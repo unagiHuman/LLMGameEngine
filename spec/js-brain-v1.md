@@ -44,14 +44,29 @@ brains.add(agent, {states: {sleep: {enter(b) { b.stand(); }, update(b, dt) { ret
 
 `update` は次の state の名前か何も返さない。`b.react()`（感覚が求める state）、`b.walkTo(p, speed)`、`b.there`、`b.stand()`、`b.face(p, dt)`、`b.time`、`b.data`（自分用の数・文字。保存される）。
 
+## 組：囲む・順番に攻める・隊列
+
+```js
+const pack = brains.squad([a, b, c, d], {patrol: [p, q], formation: 'wedge'});   // a が先頭。add・onAttack は 1 人の時と同じ
+```
+
+これだけで、次のようになる。1 人ずつの設定・`onAttack`・自分の state はそのまま使える。
+
+- **知らせる**：1 人が見ている相手は、`voice`（30 m）以内の仲間も知っている。
+- **囲む**：確信した者は `surround` になり、相手から `distance`（3.5 m）の所に、互いにできるだけ離れて立ち、相手を向く。壁で立てない向きは使わず、狭い所では後ろに並ぶ。`attack` が `distance` より長い者（弓）は、その 8 割の距離に立つ。
+- **順番**：同時に攻めるのは `attackers`（2）人。`blows`（1）回打つと下がり、`pause`（0.5 秒）後に、近くて長く待った者が行く。弓も同じ順番に入る。6 秒打てなければ交代。組の人数が `attackers` 以下なら、下がらずに攻め続ける。
+- **隊列**：`patrol`（組の設定。無ければ先頭の者の `patrol`）を先頭が歩き、ほかは `formation` の位置につく。`'column'`・`'line'`・`'wedge'`・`'square'`・`'circle'`、または `(i, n, spacing) => ({x: 右へ, z: 前へ})`（m）。門や通路では、先頭の通った道を 1 列でたどり、抜けると元の形に戻る。遅れた者がいれば先頭がゆっくりになる。
+- `pack.goTo(place, speed)`（着いてそろうと `pack.arrived`）、`goTo(null)` で見回りへ戻る。`pack.follow(player)` は、動く物について行く（味方の隊。`team` を相手と同じにする）。
+- `pack.target`、`pack.attacking`（順番が来ている者）、`pack.members`、`pack.leader`、`pack.add(b)`、`pack.remove(b)`。`brains.remove(b)` で組からも抜け、先頭が抜ければ次の者が先頭になる。`b.squad?.members.length` は `flee` の条件に使える。
+
 ## 保存・表示
 
-`JSON.stringify(brains)` と `brains.fromJSON(text)`（同じ順に `watch`・`add` した後で）。続きは保存しなかった時とほぼ同じだが、群衆の速さは保存しないので 1 歩ずつの一致はしない。`new SightHelper(guard)` を scene に足し、毎コマ `update()` すると、視界が床に緑・黄・赤で出る（足元から 1 m の高さで壁を見る。見えている範囲の目安で、判定そのものではない）。
+`JSON.stringify(brains)` と `brains.fromJSON(text)`（同じ順に `watch`・`add`・`squad` した後で。組の順番と立ち位置も続く。`follow` の相手は保存しないので、もう一度渡す）。続きは保存しなかった時とほぼ同じだが、群衆の速さは保存しないので 1 歩ずつの一致はしない。`new SightHelper(guard)` を scene に足し、毎コマ `update()` すると、視界が床に緑・黄・赤で出る（足元から 1 m の高さで壁を見る。見えている範囲の目安で、判定そのものではない）。
 
 ## 知らせ・費用
 
-`JS_BRAIN_LEVEL`、`JS_BRAIN_CROWD`、`JS_BRAIN_AGENT`、`JS_BRAIN_TARGET`、`JS_BRAIN_SETTING`、`JS_BRAIN_STATE`、`JS_BRAIN_SAVE`。敵 200 体・相手 4 人・家 400 軒で 1 回 0.07 ms（この PC）。
+`JS_BRAIN_LEVEL`、`JS_BRAIN_CROWD`、`JS_BRAIN_AGENT`、`JS_BRAIN_TARGET`、`JS_BRAIN_SETTING`、`JS_BRAIN_STATE`、`JS_BRAIN_SQUAD`、`JS_BRAIN_SAVE`。敵 200 体・相手 4 人・家 400 軒で 1 回 0.07 ms（この PC）。囲んでいる 6 人の組 20 個（120 体）で 1 回 0.03 ms（広場、相手 1 人）。
 
-含まない物：チームでの作戦（挟み撃ち、隊列）、遮蔽物に隠れて撃つ動き、音の回り込み、明るさからの自動判定（`visible` に入れる）、振る舞いを組む画面。`World` の区画では、`entered` で `brains.sight.add(group)`、`left` で `remove`。
+含まない物：組どうしの作戦（おとり、別の道からの回り込み）、遮蔽物に隠れて撃つ動き、音の回り込み、明るさからの自動判定（`visible` に入れる）、振る舞いを組む画面。`World` の区画では、`entered` で `brains.sight.add(group)`、`left` で `remove`。
 
-試験 `eng/verify-js-brain.mjs`、見本 `src/Samples.ThreeJs/js/pages/sneak`（夜の倉庫。`?auto=1` で自動）。
+試験 `eng/verify-js-brain.mjs`、`eng/verify-js-squad.mjs`。見本 `src/Samples.ThreeJs/js/pages/sneak`（夜の倉庫）、`pages/squad`（砦の見回り隊。`?alone=1` は組なし）。どちらも `?auto=1` で自動。

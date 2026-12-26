@@ -5,9 +5,10 @@
 //   const hero = brains.watch(player, {height: 1.7});                // player: anything with a position
 //   const guard = brains.add(crowd.add(position, {speed: 4}), {patrol: [a, b, c]});
 //   guard.onAttack = () => player.hurt(10);
+//   const pack = brains.squad([a, b, c], {patrol: [p, q], formation: 'wedge'});  // together: they surround and take turns
 //   each frame: hero.noise = running ? 7 : 0; brains.update(seconds); crowd.update(seconds);
 //
-// guard.state is 'patrol', 'suspicious', 'chase', 'attack', 'search' or 'flee'; guard.states takes more. guard.awareness goes from 0 to 1.
+// guard.state is 'patrol', 'suspicious', 'chase', 'surround' (in a squad), 'attack', 'search' or 'flee'; guard.states takes more. guard.awareness goes from 0 to 1.
 // Plain JavaScript: the same steps and results in a browser. Docs: spec/js-brain-v1.md.
 import {BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Vector3} from 'three';
 
@@ -148,6 +149,8 @@ export class Brain {
     this.data = {}; this.time = 0; this.state = ''; this.since = (brains.list.length * 7 % 6) / 60;
     /** onChange(state, before); onAttack(target): a blow has hit. */
     this.onChange = null; this.onAttack = null;
+    /** Its Squad, or null. */
+    this.squad = null; this.part = null;
   }
   get position() { return this.agent.position; }
   get heading() { return this.agent.heading; }
@@ -234,14 +237,14 @@ export class Brain {
   }
 }
 const eye = new Vector3(), ear = new Vector3(), place = new Vector3(), BODY = [[.93, 0], [.6, 0], [.2, 0], [.65, 1], [.65, -1]];
-const strike = b => b.attack > 0 && b.sees && whole(b.position, b.target.position) <= b.attack;
+const strike = b => b.attack > 0 && (!b.squad || b.squad._free(b)) && b.sees && whole(b.position, b.target.position) <= b.attack;
 
 /** The states that come with every Brain; use or replace them: {states: {search: {...}}}. */
 export const behaviours = {
   patrol: { // from place to place, or at its post
     enter(b) { b.interest = null; },
     update(b, dt) {
-      const r = b.react(); if (r) return r; const {data: d, patrol: way} = b;
+      const r = b.react(); if (r) return r; const {data: d, patrol: way} = b; if (b.squad?._march(b, dt)) return;
       if (!way.length) { if (flat(b.position, b.post) > .6 && !d.home) b.walkTo(b.post); else if (b.there) { d.home = 1; b.face(b.facing, dt); } if (d.home && flat(b.position, b.post) > 1.5) delete d.home; return; }
       const p = way[b.index %= way.length]; if (!d.wait) { b.walkTo(p); if (b.there && b.time > .2) d.wait = b.time; return; }
       if (b.time - d.wait < (p.wait ?? b.wait)) { b.lookAround(p.heading ?? (d.heading ??= b.heading), dt); return; }
@@ -261,6 +264,7 @@ export const behaviours = {
     enter(b) { b.interest = null; if (b.call > 0) for (const o of b.brains.list) if (o !== b && o.team === b.team && whole(o.position, b.position) <= b.call) o.tell(b.target, b.last); },
     update(b) {
       const r = b.react(); if (r === 'flee') return r; if (!b.target) return 'patrol'; if (strike(b)) return 'attack'; const k = b.known.get(b.target), {agent, data: d} = b;
+      if (b.squad && !b.squad._free(b) && (b.sees || k.ago <= b.memory) && b.part.about === b.target) return 'surround';
       if (b.sees || k.ago <= b.memory) { agent.speed = b.fast; if (agent.target !== b.target) { delete d.goal; agent.follow(b.target, Math.max(.3, Math.min(b.attack * .8, 1.2))); } return; }
       if (!d.lost) { d.lost = 1; b.walkTo(place.copy(b.last).addScaledVector(b.way, .5), b.fast); return; } b.walkTo(d.goal ? place.fromArray(d.goal) : b.last, b.fast); if (b.there) return 'search';
     },
@@ -271,8 +275,17 @@ export const behaviours = {
     update(b, dt) {
       const r = b.react(); if (r === 'flee') return r; const {data: d, target: t} = b; if (!t) return 'patrol'; b.face(t.position, dt);
       if (d.blow === undefined) { if (!strike(b) && (!b.sees || whole(b.position, t.position) > b.attack * 1.15)) return 'chase'; if (b.hit <= 0 && b.face(t.position, dt)) { d.blow = b.time; b.hit = b.every; } return; }
-      if (b.time - d.blow >= b.before) { delete d.blow; if (b.sees && whole(b.position, t.position) <= b.attack * 1.25) b.onAttack?.(t); }
+      if (b.time - d.blow >= b.before) { delete d.blow; if (b.sees && whole(b.position, t.position) <= b.attack * 1.25) b.onAttack?.(t); if (b.squad?._struck(b)) return 'surround'; }
     },
+  },
+  surround: { // in a squad, while it is not its turn: at its place around the target, facing it
+    enter(b) { b.stand(); },
+    update(b, dt) {
+      const r = b.react(); if (r === 'flee') return r; const {agent, data: d, target: t, part, squad} = b; if (!t) return 'patrol'; if (!squad || squad._free(b) || !squad._knows(b)) return 'chase';
+      const away = flat(b.position, b.last), {spot} = part; agent.facing = away < 2.5 * squad.distance && b.sees ? t.position : null; if (!spot) { if (away > squad._off(b) * 1.6) { if (!(d.at > b.time)) { d.at = b.time + .4; b.walkTo(b.last, b.fast); } } else if (d.goal) b.stand(); return; }
+      if (d.at > b.time) return; d.at = b.time + .15; const off = flat(b.position, spot), g = d.goal, speed = off > 1.5 ? b.fast : Math.min(b.fast, b.hurry); if (off < .35 && b.there) return; if (!g || (g[0] - spot.x) ** 2 + (g[2] - spot.z) ** 2 > .06) b.walkTo(spot, speed); else agent.speed = speed;
+    },
+    leave(b) { b.agent.facing = null; b.agent.halt(); b.agent.speed = b.walk; },
   },
   search: { // where it lost somebody, then behind the things around
     enter(b) { b.interest = null; b.stand(); b.data.from = b.last.toArray(); b.data.look = 0; b.data.heading = b.heading; },
@@ -293,36 +306,180 @@ export const behaviours = {
   },
 };
 
+// ---------------------------------------------------------------- several that act together
+export const squadDefaults = {
+  attackers: 2, blows: 1, pause: .5, // so many go in at a time; blows of each until another's turn; s between two turns
+  distance: 3.5,           // m from the target: where the others stand around it. One with a longer attack stays farther off
+  voice: 30,               // m: so near they tell each other whom they see
+  formation: 'column', spacing: 1.4, // on the march: 'column', 'line', 'wedge', 'square', 'circle' or (i, n, spacing) => ({x: to the right, z: to the front}); m
+  patrol: [],              // places for all of them, as a Brain's own
+};
+const FORMATIONS = {
+  column: (i, n, s) => ({x: 0, z: -i * s}), line: (i, n, s) => ({x: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * s, z: 0}), wedge: (i, n, s) => ({x: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * s, z: -Math.ceil(i / 2) * s}),
+  square: (i, n, s) => { const w = Math.ceil(Math.sqrt(n)), k = i % w; return {x: (k % 2 ? 1 : -1) * Math.ceil(k / 2) * s, z: -Math.floor(i / w) * s}; },
+  circle: (i, n, s) => { const r = Math.max(s, n * s / TURN), a = TURN * i / n; return {x: r * Math.sin(a), z: r * Math.cos(a)}; },
+};
+const WAYS = 32, STEP = TURN / WAYS;
+
+/** Brains that march in formation, tell each other whom they see, stand around the target and take turns to attack: brains.squad([a, b, c]). */
+export class Squad {
+  constructor(brains, members, settings) {
+    for (const k in settings) if (!(k in squadDefaults)) fail('JS_BRAIN_SETTING', `a squad has no '${k}'; there are ${Object.keys(squadDefaults).join(', ')}`);
+    Object.assign(this, squadDefaults, settings); if (typeof this.formation !== 'function' && !FORMATIONS[this.formation]) fail('JS_BRAIN_SETTING', `there is no formation '${this.formation}'; there are ${Object.keys(FORMATIONS).join(', ')}, or a function`);
+    /** members[0] leads. */
+    this.brains = brains; this.members = []; this.time = 0; this.since = EVERY; this.next = 0; this.order = null; this.guide = null; this.index = 0; this.step = 1; this.trail = []; this.way = {x: 0, z: 1}; this.moved = 0; this.last = null; this.ordered = false; this.add(...members);
+  }
+  add(...brains) {
+    for (const b of brains) { if (!(b instanceof Brain)) fail('JS_BRAIN_SQUAD', 'needs what brains.add returned: brains.squad([a, b])'); if (b.squad === this) continue; b.squad?.remove(b); b.squad = this; b.team ??= this.members[0]?.team; this.members.push(b); b.part = {turn: false, blows: 0, since: this.time, began: 0, angle: null, far: 0, place: -1}; }
+    this.ordered = false; return this;
+  }
+  remove(...brains) { for (const b of brains) { const k = this.members.indexOf(b); if (k < 0) continue; this.members.splice(k, 1); b.squad = b.part = null; b.agent.facing = null; this.ordered = false; } return this; }
+  get leader() { return this.members[0] ?? null; }
+  /** Whom they are after (a Watched), or null. */
+  get target() { return this.members.find(b => b.sure && b.target)?.target ?? null; }
+  /** Those whose turn it is. */
+  get attacking() { return this.members.filter(b => b.part.turn); }
+
+  /** All of them to a place, in formation; then they stay there. null: back to the patrol. */
+  goTo(point, speed = null) { this.guide = null; this.order = point ? {point: new Vector3().copy(point), speed} : null; return this; }
+  /** All of them with somebody who moves (the player, a cart), in formation around or behind; null: no more. */
+  follow(object) { if (object && !object.position) fail('JS_BRAIN_TARGET', 'follow needs an object with a position'); this.order = null; this.guide = object; this.trail.length = 0; this.last = null; this.ordered = false; return this; }
+  /** Whether the leader is where goTo sent it and all are in their places. */
+  get arrived() { return !!this.order && !!this.order.there && this.members.every((b, i) => !i || b.state === 'patrol' && b.there && b.agent.velocity.lengthSq() < .01); }
+
+  _update(dt) {
+    this.time += dt; this.since += dt; const {members: m} = this; if (!m.length) return; this._trail(dt); if (this.since < EVERY - 1e-6) return; const step = this.since; this.since = 0; this._tell();
+    for (const b of m) { const p = b.part, k = b.target && b.known.get(b.target); if (p.turn && (!k || !this._fights(b) || this.time - p.began > 6)) this._end(b); }
+    for (const w of new Set(m.filter(b => b.sure && b.target && this._fights(b)).map(b => b.target))) this._around(w, m.filter(b => b.target === w && b.sure && this._fights(b)), step);
+  }
+  _fights(b) { return b.state === 'chase' || b.state === 'attack' || b.state === 'surround'; }
+  /** Whether somebody of them knows where the target of b is. */
+  _knows(b) { const k = b.target && b.known.get(b.target); return !!k && (b.sees || k.ago <= b.memory); }
+  // What one sees, those in reach of its voice know.
+  _tell() {
+    for (const w of this.brains.watched) {
+      const eyes = this.members.filter(b => { const k = b.known.get(w); return k && k.sees && k.aware >= 1; }); if (!eyes.length) continue;
+      for (const b of this.members) { if (eyes.includes(b) || b.state === 'flee') continue; const e = eyes.find(e => whole(e.position, b.position) <= this.voice); if (!e) continue; const from = e.known.get(w); if (!(b.known.get(w)?.aware >= 1)) b.tell(w, from.last); const k = b.known.get(w); if (!k) continue; k.ago = 0; k.last.copy(from.last); k.way.copy(from.way); if (b.target === w) { b.last.copy(k.last); b.way.copy(k.way); } }
+    }
+  }
+
+  // Around the target: the turns, and a place for each of the others: as far from each other as there is floor.
+  _around(w, list, dt) {
+    const at0 = this.brains.crowd.nav._near(w.position, 3), t = w.position; let free = this.attackers - this.members.filter(b => b.part.turn).length;
+    if (free > 0 && this.time >= this.next) { // the nearest one that sees it, and who has waited long
+      let best = null, least = Infinity; for (const b of list) if (!b.part.turn && b.sees && b.attack > 0) { const s = flat(b.position, t) - 1.5 * Math.min(8, this.time - b.part.since); if (s < least) { least = s; best = b; } }
+      if (best) { best.part.turn = true; best.part.blows = 0; best.part.began = this.time; this.next = this.time + this.pause; best.agent.facing = null; }
+    }
+    if (!at0) { for (const b of list) b.part.spot = null; return; }
+    // How far the floor goes each way.
+    const nav = this.brains.crowd.nav, to = {}, reach = new Float64Array(WAYS), most = Math.max(...list.map(b => this._off(b))) + 2 * this.spacing;
+    for (let i = 0; i < WAYS; i++) { nav._walk(at0.area, at0.x, at0.z, at0.x + most * Math.sin(i * STEP), at0.z + most * Math.cos(i * STEP), false, to); reach[i] = Math.sqrt((to.x - at0.x) ** 2 + (to.z - at0.z) ** 2); }
+    for (const b of list) if (b.part.angle === null || b.part.about !== w) { b.part.angle = Math.atan2(b.position.x - t.x, b.position.z - t.z); b.part.about = w; }
+    // Along the ring they push each other apart, and out of the ways that are too short; nobody passes another.
+    const ring = [...list].sort((a, b) => turned(a.part.angle) - turned(b.part.angle)), n = ring.length, want = Math.min(TURN / n, 2.1), now = ring.map(b => b.part.angle), wayOf = a => ((Math.round(a / STEP) % WAYS) + WAYS) % WAYS;
+    for (let i = 0; i < n; i++) {
+      const b = ring[i], a = now[i], off = this._off(b), need = .7 * off; let push = 0;
+      if (n > 1) { const before = i ? a - now[i - 1] : a - now[n - 1] + TURN, after = i < n - 1 ? now[i + 1] - a : now[0] + TURN - a, l = Math.max(0, want - before), r = Math.max(0, want - after); push = n === 2 && before === after ? 0 : (l - r) / 2; if (n === 2 && before < 1e-3) push = .1; if (n === 2 && after < 1e-3) push = -.1; if (n > 2 && before < 1e-3 && after < 1e-3) push = .05 * (i - n / 2); }
+      const k = wayOf(a); if (reach[k] < need) { let l = 1; while (l < WAYS / 2 && reach[(k - l + WAYS) % WAYS] < need) l++; let r = 1; while (r < WAYS / 2 && reach[(k + r) % WAYS] < need) r++; if (l < WAYS / 2 || r < WAYS / 2) push = (r <= l ? r : -l) * STEP; }
+      else { const next = wayOf(a + clamp(push, -STEP, STEP)); if (reach[next] < need) push = 0; }
+      const m = Math.max(b.fast, 1) / Math.max(off, flat(b.position, t)) * dt * 1.2; b.part.angle = turned(a + clamp(push, -m, m));
+    }
+    // Where there is no room beside another, behind it.
+    const taken = []; for (const b of [...ring].sort((a, b) => a.part.turn - b.part.turn || flat(a.position, t) - flat(b.position, t))) {
+      if (b.part.turn) { b.part.spot = null; continue; } const {angle} = b.part, s = Math.sin(angle), c = Math.cos(angle), free = Math.max(.9, reach[wayOf(angle)] - .1); let r = this._off(b), x = 0, z = 0;
+      for (let tries = 0; tries < 40; tries++, r += .5 * this.spacing) { const d = Math.min(r, free); x = at0.x + s * d; z = at0.z + c * d; if (!taken.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < (.8 * this.spacing) ** 2)) break; if (r > free) break; }
+      if (r > free + .5 * this.spacing || taken.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < (.6 * this.spacing) ** 2)) { b.part.spot = null; b.part.full = true; continue; } taken.push([x, z]); b.part.full = false; (b.part.spot ??= new Vector3()).set(x, at0.y, z);
+    }
+  }
+  _off(b) { return Math.max(this.distance, b.attack > this.distance ? b.attack * .8 : 0); }
+  _end(b) { if (b.part.turn) { b.part.turn = false; b.part.since = this.time; this.next = Math.max(this.next, this.time + this.pause); } }
+  // After a blow of b: whether it goes back to the ring.
+  _struck(b) { if (++b.part.blows < this.blows) return false; this._end(b); return this.members.length > this.attackers; }
+  _free(b) { return b.part.turn || this.members.length <= this.attackers; }
+
+  // ---- the march
+  // Where the leader (or the guide) has come along, and which way it goes.
+  _trail(dt) {
+    const g = this.guide ?? (this.leader.state === 'patrol' ? this.leader : null); if (!g) { this.last = null; this.trail.length = 0; this.ordered = false; return; } const p = g.position, {trail, way} = this;
+    if (this.last) { const dx = p.x - this.last.x, dz = p.z - this.last.z, d = Math.sqrt(dx * dx + dz * dz), v = d / dt; this.moved += (v - this.moved) * Math.min(1, 6 * dt); if (d > 3) trail.length = 0; if (d > 1e-5 && d < 3) { const q = Math.min(1, 1.6 * d); way.x += (dx / d - way.x) * q; way.z += (dz / d - way.z) * q; const l = Math.sqrt(way.x ** 2 + way.z ** 2); if (l > .05) { way.x /= l; way.z /= l; } } }
+    else { const h = g.heading ?? this.leader.heading; way.x = Math.sin(h); way.z = Math.cos(h); this.moved = 0; } (this.last ??= new Vector3()).copy(p);
+    if (!trail.length || (trail[0][0] - p.x) ** 2 + (trail[0][2] - p.z) ** 2 > .09) { trail.unshift([p.x, p.y, p.z]); const most = Math.ceil((this.members.length + 2) * this.spacing / .3) + 4; if (trail.length > most) trail.length = most; }
+  }
+  // The place of number i: beside the leader as far as there is floor, there and some way on, else behind it on its way.
+  _place(i, n, out) {
+    const g = this.guide ?? this.leader, p = g.position, {way, spacing, trail} = this, nav = this.brains.crowd.nav, f = this.formation;
+    if (f !== 'column') {
+      const o = typeof f === 'function' ? f(i, n, spacing) : FORMATIONS[f](i, n, spacing), a = nav._near(p, 2), to = {}; if (a) { const x = p.x - way.z * o.x + way.x * o.z, z = p.z + way.x * o.x + way.z * o.z; if (nav._walk(a.area, a.x, a.z, x, z, false, to)) {
+        // Not beside a gate that the leader goes through: in time behind it.
+        const goal = this.guide ? null : this.leader.agent.goal, l = this.moved > .2 || goal ? Math.min(3, goal ? .8 * flat(goal, p) : 3) : 0, y = nav._height(to.area, x, z); if (l < .3 || nav._walk(to.area, x, z, x + way.x * l, z + way.z * l, false, to)) return out.set(x, y, z);
+      } }
+    }
+    let left = i * spacing, x = p.x, y = p.y, z = p.z; for (const q of trail) { const d = Math.sqrt((q[0] - x) ** 2 + (q[2] - z) ** 2); if (d >= left && d > 0) { const t = left / d; return out.set(x + (q[0] - x) * t, y + (q[1] - y) * t, z + (q[2] - z) * t); } left -= d; x = q[0]; y = q[1]; z = q[2]; }
+    out.set(x - way.x * left, y, z - way.z * left); const a = nav._near({x, y, z}, 2), to = {}; if (a && !nav._walk(a.area, a.x, a.z, out.x, out.z, false, to)) out.set(to.x, y, to.z); return out;
+  }
+  // Who goes where: from the front, the nearest one each time.
+  _order() {
+    const n = this.members.length + (this.guide ? 1 : 0), open = new Set(this.guide ? this.members : this.members.slice(1)); this.ordered = true; if (!this.guide) this.leader.part.place = 0;
+    for (let i = 1; open.size; i++) { this._place(i, n, slot); let best = null, least = Infinity; for (const b of open) { const d = whole(b.position, slot); if (d < least) { least = d; best = b; } } best.part.place = i; open.delete(best); }
+  }
+  // Instead of a member's own patrol; true when there was something to do.
+  _march(b, dt) {
+    const {data: d} = b;
+    if (!this.guide && b === this.leader) {
+      let lag = 0; if (this.ordered) for (const o of this.members) if (o !== b && o.state === 'patrol' && o.data.off > lag) lag = o.data.off; const slower = lag > 2.5 * this.spacing ? .45 : lag > 1.2 * this.spacing ? .75 : 1; d.slower = slower;
+      if (this.order) { const o = this.order; b.walkTo(o.point, (o.speed ?? b.walk) * slower); o.there = b.there && b.time > .2; return true; }
+      if (!this.patrol.length) return false; const p = this.patrol[this.index %= this.patrol.length];
+      if (!d.wait) { b.walkTo(p, b.walk * slower); if (b.there && b.time > .2) d.wait = b.time; return true; } if (b.time - d.wait < (p.wait ?? b.wait)) { b.lookAround(p.heading ?? (d.heading ??= b.heading), dt); return true; }
+      delete d.wait; delete d.heading; const l = this.patrol.length; if (l > 1) { if (b.back && (this.index + this.step < 0 || this.index + this.step >= l)) this.step = -this.step; this.index = (this.index + this.step + l) % l; } return true;
+    }
+    if (!this.guide && this.leader.state !== 'patrol' || !this.guide && !this.order && !this.patrol.length && !this.leader.patrol.length) return false;
+    if (!this.ordered) this._order(); if (d.at > b.time) { if (b.there) this._ease(b, dt); return true; } d.at = b.time + .2;
+    this._place(b.part.place, this.members.length + (this.guide ? 1 : 0), slot); const off = flat(b.position, slot); d.off = off; const {moved, way} = this, ahead = moved > .3 ? .35 : 0; slot.x += way.x * moved * ahead; slot.z += way.z * moved * ahead;
+    const g = d.goal, speed = Math.min(b.fast, Math.max(moved * (off > .5 ? 1.5 : 1.1), off > 2 * this.spacing ? b.fast : b.walk)); if (!g || (g[0] - slot.x) ** 2 + (g[2] - slot.z) ** 2 > .09) b.walkTo(slot, speed); else b.agent.speed = speed; return true;
+  }
+  _ease(b, dt) { b.face(Math.atan2(this.way.x, this.way.z), dt); }
+
+  toJSON() { const {time, next, index, step, trail, way, moved, ordered} = this, all = this.brains.list; return {members: this.members.map(b => ({who: all.indexOf(b), ...b.part, spot: b.part.spot?.toArray() ?? null, about: this.brains.watched.indexOf(b.part.about)})), time, next, since: this.since, index, step, trail: structuredClone(trail), way: {...way}, moved, ordered, last: this.last?.toArray() ?? null, order: this.order && {...this.order, point: this.order.point.toArray()}}; }
+  _load(s) {
+    const v = p => p ? new Vector3().fromArray(p) : null; for (const b of this.members) b.squad = b.part = null; this.members = s.members.map(({who, spot, about, ...part}) => { const b = this.brains.list[who]; b.squad = this; b.part = {...part, spot: v(spot), about: this.brains.watched[about] ?? null}; return b; });
+    for (const k of ['time', 'next', 'since', 'index', 'step', 'moved', 'ordered']) this[k] = s[k]; this.trail = structuredClone(s.trail); this.way = {...s.way}; this.last = v(s.last); this.order = s.order && {...s.order, point: v(s.order.point)};
+  }
+}
+const slot = new Vector3();
+
 // ---------------------------------------------------------------- all of them
 export class Brains {
   /** @param level what hides: an Object3D, a list, or a Sight. @param crowd the Crowd (navigation.js) the agents are in. */
-  constructor(level, crowd, {seed = 1} = {}) { if (!crowd?.nav) fail('JS_BRAIN_CROWD', 'needs a Crowd of navigation.js: new Brains(level, new Crowd(nav))'); this.sight = level instanceof Sight ? level : new Sight(level); this.crowd = crowd; this.watched = []; this.list = []; this.seed = seed; this.stats = {ms: 0, rays: 0}; this.choices = 0; }
+  constructor(level, crowd, {seed = 1} = {}) { if (!crowd?.nav) fail('JS_BRAIN_CROWD', 'needs a Crowd of navigation.js: new Brains(level, new Crowd(nav))'); this.sight = level instanceof Sight ? level : new Sight(level); this.crowd = crowd; this.watched = []; this.list = []; this.squads = []; this.seed = seed; this.stats = {ms: 0, rays: 0}; this.choices = 0; }
   /** Somebody who can be seen and heard: any object with a position. Set height, noise, visible, active of what it returns as they change. */
   watch(object, settings = {}) { if (!object?.position) fail('JS_BRAIN_TARGET', 'watch needs an object with a position'); const w = new Watched(object, settings); this.watched.push(w); return w; }
   unwatch(watched) { const k = this.watched.indexOf(watched); if (k >= 0) this.watched.splice(k, 1); for (const b of this.list) { b.known.delete(watched); if (b.target === watched) { b.target = null; b.sees = b.sure = false; b.awareness = 0; } } }
   add(agent, settings = {}) { const b = new Brain(this, agent, settings); this.list.push(b); b.go('patrol'); return b; }
   /** The agent stays in the crowd: crowd.remove(brain.agent). */
-  remove(brain) { const k = this.list.indexOf(brain); if (k >= 0) this.list.splice(k, 1); }
+  remove(brain) { brain.squad?.remove(brain); const k = this.list.indexOf(brain); if (k >= 0) this.list.splice(k, 1); }
+  /** Some that act together: they march in formation, tell each other whom they see, surround and take turns. Returns the Squad. */
+  squad(members, settings = {}) { const s = new Squad(this, members, settings); this.squads.push(s); return s; }
   /** A noise at a place, heard up to `radius` m away (half as far through a wall). by: the Watched or Brain who made it. Returns who heard it. */
   noise(point, radius, by = null) { return this.list.filter(b => b._hear(point, radius, by)); }
   /** Before crowd.update. */
-  update(seconds) { const start = performance.now(), dt = Math.min(seconds, .1), rays = this.sight.rays; if (!(dt > 0)) return; this.choices = 0; for (const b of [...this.list]) b._update(dt); this.stats.rays = this.sight.rays - rays; this.stats.ms = performance.now() - start; }
+  update(seconds) { const start = performance.now(), dt = Math.min(seconds, .1), rays = this.sight.rays; if (!(dt > 0)) return; this.choices = 0; for (const s of this.squads) s._update(dt); for (const b of [...this.list]) b._update(dt); this.stats.rays = this.sight.rays - rays; this.stats.ms = performance.now() - start; }
   _may() { return this.choices++ < 2; } // places to search or hide are chosen by two of them at a time
   random() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; let t = this.seed; t = Math.imul(t ^ t >>> 15, 0x2c1b3c6d); t = Math.imul(t ^ t >>> 12, 0x297a2d39); return ((t ^ t >>> 15) >>> 0) / 4294967296; }
 
   /** For a saved game: what everybody knows and does. The same agents and watched have to be added in the same order before fromJSON. */
   toJSON() {
     const v = p => p && p.toArray(); return {engineBrains: 1, seed: this.seed, brains: this.list.map(b => ({at: v(b.position), heading: b.heading, state: b.state, time: b.time, since: b.since, data: structuredClone(b.data), index: b.index, step: b.step, alarmed: b.alarmed, hit: b.hit, sure: b.sure, sees: b.sees, awareness: b.awareness, target: this.watched.indexOf(b.target), last: v(b.last), way: v(b.way), interest: v(b.interest),
-      known: [...b.known].map(([w, k]) => ({who: this.watched.indexOf(w), aware: k.aware, sees: k.sees, last: v(k.last), way: v(k.way), ago: k.ago}))}))};
+      known: [...b.known].map(([w, k]) => ({who: this.watched.indexOf(w), aware: k.aware, sees: k.sees, last: v(k.last), way: v(k.way), ago: k.ago}))})), ...this.squads.length ? {squads: this.squads.map(s => s.toJSON())} : {}};
   }
   fromJSON(saved) {
     if (typeof saved === 'string') saved = JSON.parse(saved); if (saved?.engineBrains !== 1 || saved.brains?.length !== this.list.length) fail('JS_BRAIN_SAVE', saved?.engineBrains === 1 ? `saved with ${saved.brains?.length} brains, there are ${this.list.length}` : 'is not saved brains');
-    const bad = saved.brains.find((s, i) => !this.list[i].states[s.state] || s.target >= this.watched.length || s.known.some(k => !this.watched[k.who])); if (bad) fail('JS_BRAIN_SAVE', `needs the state '${bad.state}' and the watched that were there`); const v = p => p ? new Vector3().fromArray(p) : null; this.seed = saved.seed;
+    const bad = saved.brains.find((s, i) => !this.list[i].states[s.state] || s.target >= this.watched.length || s.known.some(k => !this.watched[k.who])); if (bad) fail('JS_BRAIN_SAVE', `needs the state '${bad.state}' and the watched that were there`); if (saved.squads && saved.squads.length !== this.squads.length) fail('JS_BRAIN_SAVE', `saved with ${saved.squads.length} squads, there are ${this.squads.length}`); const v = p => p ? new Vector3().fromArray(p) : null; this.seed = saved.seed;
     saved.brains.forEach((s, i) => {
       const b = this.list[i]; b.agent.halt(); b.agent.teleport(v(s.at)); b.agent.heading = s.heading; b.known = new Map(s.known.map(k => [this.watched[k.who], {aware: k.aware, sees: k.sees, last: v(k.last), way: v(k.way), ago: k.ago}]));
       b.data = structuredClone(s.data); for (const k of ['state', 'time', 'since', 'index', 'step', 'alarmed', 'hit', 'sure', 'sees', 'awareness']) b[k] = s[k]; b.target = this.watched[s.target] ?? null; b.last = v(s.last); b.way = v(s.way); b.interest = v(s.interest);
-      const g = b.data.goal; if (g) { delete b.data.goal; b.walkTo(v(g), b.state === 'chase' || b.state === 'flee' ? b.fast : b.state === 'search' ? b.hurry : b.walk); }
-    }); return this;
+      const g = b.data.goal; if (g) { delete b.data.goal; b.walkTo(v(g), b.state === 'chase' || b.state === 'surround' || b.state === 'flee' ? b.fast : b.state === 'search' ? b.hurry : b.walk); }
+    });
+    this.squads.forEach((q, i) => { const s = saved.squads?.[i]; if (s) q._load(s); }); return this;
   }
 }
 
@@ -340,4 +497,4 @@ export class SightHelper extends Mesh {
 }
 
 // save.js: a Brain is saved with its Brains; the rest is made by the game's code.
-for (const c of [Sight, Watched, Brain]) c.prototype[Symbol.for('engine.part')] = true;
+for (const c of [Sight, Watched, Brain, Squad]) c.prototype[Symbol.for('engine.part')] = true;

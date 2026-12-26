@@ -368,6 +368,8 @@ export class Agent {
     this.position = new Vector3().copy(position); this.velocity = new Vector3(); this.heading = 0; this.wish = {x: 0, z: 0};
     /** 'idle', 'moving', 'arrived' (as near as it can get), 'waiting' for its way. complete: whether the goal itself can be reached. link: the jump it is on. */
     this.state = 'idle'; this.complete = true; this.link = null; this.goal = null; this.target = null; this.corners = null; this.at = 0; this.area = null;
+    /** Where it looks while it walks: something with x and z (a position), or null: where it goes. */
+    this.facing = null;
     this.wx = 0; this.wz = 0; this.nx = 0; this.nz = 0; this.px = position.x; this.pz = position.z; this.asked = false; this.aim = new Vector3(); this.seen = this.known = -1; this.way = []; this.again = 0; this.wait = 0; this.stuck = 0; this.slow = 0; this.near = 0; this.hx = this.hz = null; this.distance = Infinity;
     this._place();
   }
@@ -434,12 +436,12 @@ export class Crowd {
       const sx = a.steer ? a.wx0 : p.x, sz = a.steer ? a.wz0 : p.z, look = (this.turn + a.at) % 4 === 0;
       while (a.at < c.length - 1) { // on to the next corner as soon as it can be walked to
         const n = c[a.at + 1]; if (q.link) { if (d < Math.max(.12, a.speed * dt)) { if (a.steer) { a.at++; } else { a.link = {jump: q.link.jump, back: q.link.back, x: n.x, z: n.z, y0: p.y, y1: nav._height(n.area, n.x, n.z), x0: p.x, z0: p.z, area: n.area}; a.at++; } } break; }
-        if (d < .05 || (look || d < 2 * a.speed * dt) && nav._walk(a.area, sx, sz, n.x, n.z, false, at)) { a.at++; q = n; d = Math.sqrt((q.x - p.x) ** 2 + (q.z - p.z) ** 2); } else break;
-      }
+        if (d < (a.steer ? .05 : .002) || (look || d < 2 * a.speed * dt) && nav._walk(a.area, sx, sz, n.x, n.z, false, at)) { a.at++; q = n; d = Math.sqrt((q.x - p.x) ** 2 + (q.z - p.z) ** 2); } else break;
+      } // quite to a corner that cannot be cut: a few cm beside it the edge of a gate still holds it
       if (look && a.at === (a.last ?? -1)) { if (d > a.distance - .02 * a.speed) a.stuck++; else { a.stuck = Math.max(0, a.stuck - 1); } } if (look) { a.last = a.at; a.distance = d; }
       if (a.stuck > 8) { a.stuck = 0; if (!nav._walk(a.area, sx, sz, q.x, q.z, false, at)) a._ask(); }
       a.near = d; const last = a.at === c.length - 1, end = this._end(a), reach = a.target && a.complete ? Math.sqrt((a.target.position.x - p.x) ** 2 + (a.target.position.z - p.z) ** 2) : d;
-      if (last && reach <= end) { a.state = 'arrived'; } else { const v = last ? Math.min(a.speed, Math.sqrt(2 * a.acceleration * .5 * Math.max(0, reach - end)) + .1) : a.speed; if (d > 1e-6) { x = (q.x - p.x) / d * v; z = (q.z - p.z) / d * v; } }
+      if (last && reach <= end) { a.state = 'arrived'; } else { const v = last ? Math.min(a.speed, Math.sqrt(2 * a.acceleration * .5 * Math.max(0, reach - end)) + .1) : a.steer || q.link ? a.speed : Math.min(a.speed, d / dt); if (d > 1e-6) { x = (q.x - p.x) / d * v; z = (q.z - p.z) / d * v; } }
     } else if (a.state === 'arrived' && a.goal && a.corners) { // pushed away from where it settled: back again
       if (a.hx === null) { a.hx = p.x; a.hz = p.z; } else if ((p.x - a.hx) ** 2 + (p.z - a.hz) ** 2 > (.8 * Math.max(.5, a.radius)) ** 2) a._ask();
     }
@@ -477,13 +479,13 @@ export class Crowd {
   }
 
   _go(a, dt) {
-    const {nav} = this, p = a.position, w = a.wish;
+    const {nav} = this, p = a.position, w = a.wish, f = a.facing; if (f && !a.link) { let t = Math.atan2(f.x - p.x, f.z - p.z) - a.heading; t -= 2 * Math.PI * Math.round(t / (2 * Math.PI)); a.heading += t * Math.min(1, 10 * dt); }
     if (a.link) { const l = a.link, all = Math.sqrt((l.x - l.x0) ** 2 + (l.z - l.z0) ** 2), d = Math.sqrt((l.x - p.x) ** 2 + (l.z - p.z) ** 2), s = a.speed * dt; a.velocity.set(a.nx, 0, a.nz); a.heading = d > 0 ? Math.atan2(a.nx, a.nz) : a.heading; l.t = Math.min(1, (l.t ?? 0) + s / Math.max(all, .5 * a.speed)); p.set(l.x0 + l.t * (l.x - l.x0), l.y0 + l.t * (l.y1 - l.y0) + (Math.max(0, l.y1 - l.y0) * .6 + .5) * 4 * l.t * (1 - l.t) * (l.jump.name === 'ladder' ? 0 : 1), l.z0 + l.t * (l.z - l.z0)); if (l.t >= 1) { p.set(l.x, l.y1, l.z); a.area = l.area; a.link = null; } return; }
     if (a.steer) { a.velocity.set(a.nx, 0, a.nz); w.x = a.nx / a.speed; w.z = a.nz / a.speed; return; }
     if (!a.area) { a.velocity.set(0, 0, 0); return; }
     if (a.nx * a.nx + a.nz * a.nz < 1e-6) { a.velocity.set(0, 0, 0); return; }
     nav._walk(a.area, p.x, p.z, p.x + a.nx * dt, p.z + a.nz * dt, true, at); a.velocity.set((at.x - p.x) / dt, 0, (at.z - p.z) / dt); a.area = at.area; p.set(at.x, nav._height(at.area, at.x, at.z), at.z);
-    const v = a.velocity.length(); a.slow = v < .2 * a.speed ? a.slow + dt : 0; if (v > .15 * a.speed) { let t = Math.atan2(a.velocity.x, a.velocity.z) - a.heading; t -= 2 * Math.PI * Math.round(t / (2 * Math.PI)); a.heading += t * Math.min(1, 10 * dt); }
+    const v = a.velocity.length(); a.slow = v < .2 * a.speed ? a.slow + dt : 0; if (v > .15 * a.speed && !f) { let t = Math.atan2(a.velocity.x, a.velocity.z) - a.heading; t -= 2 * Math.PI * Math.round(t / (2 * Math.PI)); a.heading += t * Math.min(1, 10 * dt); }
   }
   // Who stands in another is pushed out.
   _part() {
