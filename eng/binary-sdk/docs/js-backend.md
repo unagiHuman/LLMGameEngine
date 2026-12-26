@@ -419,6 +419,37 @@ slash.update(seconds); tail.update(seconds); impacts.update(seconds, camera);
 - Cost: a `strike` looks through the triangles of the mesh that was hit, as a ray does: 1.3 ms for 100,000 triangles (the ray itself 3 ms), 0.4 ms for 10,000. Each `Trail` is one draw call.
 - Not there: a picture bent by heat or a shock wave, marks across a mesh with `BatchedMesh` (a flat one instead), marks that bend with the skin at a joint, `WebGPURenderer`.
 
+### A body that falls: `Ragdoll`
+
+A skinned model goes limp from the pose it is in, tumbles down stairs and slopes, and lies still. No physics world, no bone names, no shapes to set up:
+
+```js
+import {Ragdoll} from '../js/engine/ragdoll.js';
+
+const doll = new Ragdoll(gltf.scene, {level: [ground, house]});        // while it stands; level: the meshes or groups it falls on (or ground: 0, or ground: (x, z) => height)
+const hit = raycaster.intersectObject(gltf.scene)[0];
+if (hit) doll.fall({at: hit.point, push: raycaster.ray.direction.clone().multiplyScalar(3)});   // m/s. fall() alone: the knees give way
+
+// each frame, also while it stands:
+mixer.update(seconds); doll.update(seconds);
+
+// getting up, when the game wants it:
+if (doll.still) { const p = doll.position; model.position.set(p.x, groundHeight, p.z); (doll.faceUp ? upFromBack : upFromFront).reset().play(); doll.rise(.5); }
+```
+
+- One `Ragdoll` for each figure (`SkeletonUtils.clone` for several of one file). Arms, legs, elbows and knees are found from the skeleton and its skin: people and four-legged animals; look at `doll.found` and `scene.add(doll.helper())`.
+- It keeps the speed it had: the pose and the place of the last frames count. `fall({velocity: [x, y, z]})` when the game knows it better. `push` is the speed of the whole body; the part at `at` gets more. `hit(at, push)` again while it lies.
+- `state` is `'standing'`, `'down'` or `'rising'`; `down` is true for the last two: do not move the character then. With `Character` of the sample js-character: no `character.update` while `doll.down`; before `rise`, `character.teleport(place)`.
+- The model itself stays where it was; what is seen lies at `doll.position`. For the camera and for sounds use that.
+- Without a clip for getting up it rises like a board. `rise(.5)` blends from the lying pose into whatever the mixer plays.
+- `joints: {'bone name': {hinge: [0, 130]}}` or `{cone: 40, twist: 20}` (degrees) when a joint bends wrongly. `stiff` (s, .5): how long the muscles still hold a little; `mass`; `gravity`.
+- Out of `level`: `userData.ragdoll = false`. A floor that moves or disappears wakes the body.
+- Many at once: go on calling `update` for each. In the exe the first of these calls moves all falling bodies together in C#, on several threads; the numbers are the same to the last bit. In a browser each is moved in JavaScript.
+- Cost while they fall (desktop CPU, all together): 40 bodies 1.5 ms in the exe, 3.6 ms in a browser; 300 bodies 7.9 and 28 ms; so close that they fall over each other: 40 bodies 2.0 and 4.3 ms, 300 bodies 8.9 and 33 ms. Standing .003 ms each, lying .005 ms. `ground` as a function is JavaScript in the exe too; a mesh or a number is faster for a crowd.
+- Bodies of one scene push each other and pile up; one that lies wakes when another falls on it or what it lies on goes. A figure that stands (its `Ragdoll` gets `update`) stops them and is not moved; walking through a body pushes it. Nothing to write for it. A figure without a `Ragdoll`, or one that is not `visible`, is not felt.
+- Not there: pushing or being pushed by things of `cannon-es`, being carried by a moving floor, clothes and hair, a mirrored model (negative scale), `BatchedMesh` in the level.
+- The end place differs a little between the exe and a browser: do not decide a network game by it.
+
 ### Looking at one effect: `engine effect`
 
 Keep each effect in a file of its own (its textures and films are waited for) and look at it alone while making it, not only inside the game:
