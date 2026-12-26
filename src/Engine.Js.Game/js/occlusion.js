@@ -96,13 +96,18 @@ export class DepthPicture {
   }
 }
 
+const versionOf = a => (a.isInterleavedBufferAttribute ? a.data : a).version, numbers = new WeakMap(); let lastNumber = 0;
+const numberOf = a => { if (!a) return 0; let n = numbers.get(a); if (!n) numbers.set(a, n = ++lastNumber); return n; }; // an attribute put in the place of another has the same version
+/** Whether nothing shows through a material, and it is drawn at all. */
+const solid = m => m.visible !== false && !(m.transparent || m.alphaTest > 0 || m.alphaHash || m.wireframe || m.transmission > 0 || m.depthWrite === false || m.colorWrite === false);
+const solidAll = m => { if (!Array.isArray(m)) return solid(m); for (const x of m) if (!solid(x)) return false; return true; }, anyDrawn = m => !m || (Array.isArray(m) ? m.some(x => x.visible !== false) : m.visible !== false);
 const shapes = new WeakMap(); // geometry -> what is read of it: {version, points, index, min, max, own}
 function shapeOf(g) {
-  const p = g.attributes.position, version = p.version + ',' + (g.index?.version ?? 0) + ',' + p.count; let s = shapes.get(g); if (s?.version === version) return s;
+  const p = g.attributes.position, index = g.index, version = versionOf(p); let s = shapes.get(g); if (s && s.position === p && s.version === version && s.count === p.count && s.from === index && s.indexVersion === (index?.version ?? 0)) return s;
   const points = new Float32Array(3 * p.count), v = new THREE.Vector3(), min = new THREE.Vector3(Infinity, Infinity, Infinity), max = min.clone().negate();
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).toArray(points, 3 * i); min.min(v); max.max(v); }
   for (const m of g.morphAttributes?.position ?? []) for (let i = 0; i < m.count; i++) { v.fromBufferAttribute(m, i); if (g.morphTargetsRelative) { min.min(new THREE.Vector3().fromArray(points, 3 * i).add(v)); max.max(new THREE.Vector3().fromArray(points, 3 * i).add(v)); } else { min.min(v); max.max(v); } }
-  s = {version, points, index: g.index ? Uint32Array.from(g.index.array.subarray(0, g.index.count)) : null, min, max, half: min.distanceTo(max) / 2, center: min.clone().add(max).multiplyScalar(.5)}; shapes.set(g, s); return s;
+  s = {position: p, version, count: p.count, from: index, indexVersion: index?.version ?? 0, points, index: g.index ? Uint32Array.from(g.index.array.subarray(0, g.index.count)) : null, min, max, half: min.distanceTo(max) / 2, center: min.clone().add(max).multiplyScalar(.5)}; shapes.set(g, s); return s;
 }
 const local = new THREE.Matrix4(), projection = new THREE.Matrix4(), instance = new THREE.Matrix4(), norms = new Float64Array(5);
 
@@ -142,9 +147,9 @@ export class Occlusion {
     const put = v => { if (now[n] !== v) { now[n] = v; same = false; } n++; };
     for (let k = 0; k < 16; k++) put(projection.elements[k]); put(camera.layers.mask); put(camera.coordinateSystem);
     for (const h of this.hiders) {
-      const o = h.object; let shown = o.layers.test(camera.layers), top = o; for (let p = o; p; p = p.parent) { if (!p.visible) shown = false; top = p; } h.shown = shown = shown && top === this.scene; put(shown); if (!shown) continue;
+      const o = h.object; let shown = o.layers.test(camera.layers), top = o; for (let p = o; p; p = p.parent) { if (!p.visible) shown = false; top = p; } shown = shown && top === this.scene && (h.geometry ? !o.isMesh || anyDrawn(o.material) : solidAll(o.material)); h.shown = shown; put(shown); if (!shown) continue;
       o.updateWorldMatrix(true, false); const e = o.matrixWorld.elements, was = h.matrix; for (let k = 0; k < 16; k++) if (was[k] !== e[k]) { was[k] = e[k]; same = false; }
-      const g = h.geometry ?? o.geometry; put(g.id); put(g.attributes.position.version); put(g.index?.version ?? 0); put(g.drawRange.start); put(g.drawRange.count);
+      const g = h.geometry ?? o.geometry; put(g.id); put(numberOf(g.attributes.position)); put(versionOf(g.attributes.position)); put(numberOf(g.index)); put(g.index?.version ?? 0); put(g.drawRange.start); put(g.drawRange.count);
       if (o.isInstancedMesh) { put(o.count); put(o.instanceMatrix.version); }
     }
     if (now.length !== n) { now.length = n; same = false; } if (same) return this; this.known = true; this.version = ++pictures;

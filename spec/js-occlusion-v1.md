@@ -35,3 +35,7 @@ occlusion.add(house, {geometry: box});            // 細かい物には、内側
 ## 無いもの
 
 自動での隠す形の生成、`three/webgpu` での確認、C#（`Engine.Three`）の入口、間に合わない読み込みとの連携。効くのは手前の物が奥を隠す場面（街、室内、谷）。海や草原では、隠す物を登録しない方が速い。
+
+## 隠す物の状態（2026-12-26 の見直し）
+- 隠す物として足した後に、材質が透ける・描かれない（`visible`・`transparent`・`alphaTest`・`depthWrite`・`colorWrite` など）状態になれば、その間は何も隠さない。`{geometry}` を渡した物は、mesh の材質がすべて `visible: false` の間だけ隠さない。
+- 位置や index の attribute を別の物に差し替えても、数と version が同じでも、読み直す。
