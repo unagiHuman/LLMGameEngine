@@ -1042,13 +1042,15 @@ unsafe sealed partial class Executor {
         if (!color && !depth && !sten) return;
         bool rest = depth || sten;
         // The pixels written: the rectangle, less what lies outside either image or the scissor rectangle.
-        var (cs, ct) = (color ? Resolve(src.Colors[src.ReadIndex]) : Resolve(src.Depth ?? src.Stencil), color ? Resolve(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]) : Resolve(dst.Depth ?? dst.Stencil));
+        // Their sizes hold while they are discarded too (invalidateFramebuffer), when they have no image to ask.
+        var (cs, ct) = (SizeOf(color ? src.Colors[src.ReadIndex] : src.Depth ?? src.Stencil), SizeOf(color ? dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)] : dst.Depth ?? dst.Stencil));
+        (uint w, uint h) SizeOf(Attachment a) => Attached(a) is { } t && (t.Img.Handle != 0 || t.Discarded) ? (Math.Max(1, t.W >> a.Level), Math.Max(1, t.H >> a.Level)) : default;
         bool straight = d2 - d0 == s2 - s0 && d3 - d1 == s3 - s1; // the same size and direction
         int x0 = Math.Max(0, Math.Min(d0, d2)), y0 = Math.Max(0, Math.Min(d1, d3)), x1 = (int)Math.Min(ct.w, (uint)Math.Max(0, Math.Max(d0, d2))), y1 = (int)Math.Min(ct.h, (uint)Math.Max(0, Math.Max(d1, d3)));
         if (scissorTest) { x0 = Math.Max(x0, sx); y0 = Math.Max(y0, sy); x1 = Math.Min(x1, sx + sw); y1 = Math.Min(y1, sy + sh); }
         int ox = s0 - d0, oy = s1 - d1; // straight: from a target pixel to its source
         if (straight) { x0 = Math.Max(x0, -ox); y0 = Math.Max(y0, -oy); x1 = Math.Min(x1, (int)cs.w - ox); y1 = Math.Min(y1, (int)cs.h - oy); }
-        if (ct.view.Handle != 0 && cs.view.Handle != 0 && (x1 <= x0 || y1 <= y0)) return;
+        if (ct.w != 0 && cs.w != 0 && (x1 <= x0 || y1 <= y0)) return;
         var area = new Rect2D(new Offset2D(x0, y0), new Extent2D((uint)Math.Max(0, x1 - x0), (uint)Math.Max(0, y1 - y0)));
         bool whole = ox == 0 && oy == 0 && straight && x0 == 0 && y0 == 0 && area.Extent.Width == ct.w && area.Extent.Height == ct.h;
         if (shared != null) {
