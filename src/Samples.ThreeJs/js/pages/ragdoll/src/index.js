@@ -11,7 +11,7 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(38, innerW
 const sun = new THREE.DirectionalLight(0xfff0dc, 3); sun.position.set(-6, 10, 7); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, {left: -14, right: 14, top: 10, bottom: -10}); scene.add(sun, new THREE.HemisphereLight(0xc0d8f0, 0x807060, 1.3));
 
 const level = new THREE.Group(); scene.add(level); const box = (x, y, z, w, h, d, color) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({color, roughness: .9})); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; level.add(m); return m; };
-box(0, -1, 0, 60, 1, 40, 0x8f978c); for (let i = 0; i < 8; i++) box(-6, 0, -2.6 + .3 * (7 - i), 1.8, .2 * (i + 1), .3, 0x5f8297); box(-6, 0, -3.7, 1.8, 1.6, 1.9, 0x5f8297);
+box(0, -1, 0, 60, 1, query.has('crowd') ? 200 : 40, 0x8f978c); for (let i = 0; i < 8; i++) box(-6, 0, -2.6 + .3 * (7 - i), 1.8, .2 * (i + 1), .3, 0x5f8297); box(-6, 0, -3.7, 1.8, 1.6, 1.9, 0x5f8297);
 const slope = box(-3, 0, -2.2, 1.8, .3, 5, 0xc7a468); slope.rotation.x = .5; slope.position.y = .9; box(0, 0, -2.4, 1.8, 2.2, .3, 0x9aa39a); box(3, 0, -.9, 1.2, .5, .5, 0xb45a48); box(6, 0, -2.6, 1.8, 2, 2, 0x76808c);
 
 // Who falls, where it stands, which way it looks, and the blow (m/s, and how high it hits).
