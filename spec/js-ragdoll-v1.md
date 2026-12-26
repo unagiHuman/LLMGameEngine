@@ -55,4 +55,4 @@ Unity 7000.0.0b2（PhysX、Windows の製品、描画なし、15 worker）に同
 `node eng/verify-js-ragdoll.mjs`（骨格 3 種、起伏のある地形で 60 回、薄い壁、フレームレート、起き上がり、誤用）。画面は ragdoll の `?at=.6`、`?view=sink&only=sink&at=.9`、`?crowd=40&at=2.5`、`?rise=3&at=3.4`、`&bones=1`。`hero.glb` を `index.html` の隣に置く。
 
 ## 対象外
-`cannon-es` の物との衝突、動く床に運ばれること、服と髪、鏡写しの model、`BatchedMesh` の地形、exe とブラウザーで同じ結果（アニメーションの数値がわずかに違い、終わりの位置が 20 cm ほど変わることがある）。
+`cannon-es` の物との衝突、動く床に運ばれること、服と髪（`spec/js-cloth-v1.md` にある）、鏡写しの model、`BatchedMesh` の地形、exe とブラウザーで同じ結果（アニメーションの数値がわずかに違い、終わりの位置が 20 cm ほど変わることがある）。

@@ -26,10 +26,10 @@ const plans = new WeakMap();
 function skinsOf(model) { const list = []; model?.traverse?.(o => { if (o.isSkinnedMesh) list.push(o); }); if (!list.length) fail('RAGDOLL_MODEL', `new Ragdoll(model, options): model needs a SkinnedMesh in it (gltf.scene)${model?.isObject3D ? '; this one has none' : ''}`); return list; }
 
 /** What moves as one piece, its capsule and its joint, in the space of its bone. Bones are numbers here, so clones share it. */
-function planOf(skins, bones, inverses, joints) {
+function planOf(skins, bones, inverses, joints, without) {
   const count = bones.length, index = new Map(bones.map((b, i) => [b, i])), up = bones.map(b => { let p = b.parent; while (p && !index.has(p)) p = p.parent; return p ? index.get(p) : -1; }), kids = bones.map((_, i) => bones.map((__, k) => k).filter(k => up[k] === i)), bind = inverses.map(m => m.clone().invert()), at = bind.map(m => V().setFromMatrixPosition(m));
   // The skin: each vertex belongs to the bone that moves it most.
-  const points = bones.map(() => []), v = V(); for (const skin of skins) { const g = skin.geometry.attributes, own = skin.skeleton.bones.map(b => index.get(b)), n = g.position.count, step = Math.max(1, Math.floor(n / 20000)); for (let i = 0; i < n; i += step) { let most = 0, bone = -1; for (let k = 0; k < 4; k++) { const w = g.skinWeight.getComponent(i, k); if (w > most) { most = w; bone = own[g.skinIndex.getComponent(i, k)]; } } if (bone >= 0) points[bone].push(v.fromBufferAttribute(g.position, i).applyMatrix4(skin.bindMatrix).clone()); } }
+  const points = bones.map(() => []), v = V(); for (const skin of skins) { const g = skin.geometry.attributes, own = skin.skeleton.bones.map(b => index.get(b)), n = g.position.count, step = Math.max(1, Math.floor(n / 20000)); for (let i = 0; i < n; i += step) { let most = 0, bone = -1; for (let k = 0; k < 4; k++) { const w = g.skinWeight.getComponent(i, k); if (w > most) { most = w; bone = own[g.skinIndex.getComponent(i, k)]; } } if (bone >= 0 && !without?.(skin, i, bones[bone])) points[bone].push(v.fromBufferAttribute(g.position, i).applyMatrix4(skin.bindMatrix).clone()); } }
   const under = Array(count), all = i => under[i] ??= points[i].length + kids[i].reduce((s, k) => s + all(k), 0); let root = up.indexOf(-1); if (!all(root)) root = up.findIndex((u, i) => u < 0 && all(i)); while (points[root].length === 0 || kids[root].filter(all).length === 1 && points[root].length < .01 * all(root)) { const next = kids[root].filter(all); if (next.length !== 1) break; root = next[0]; }
   // Up as it stands now; the axis on whose two sides the bones mirror each other.
   const rise = V().set(0, 1, 0).transformDirection(new Matrix4().multiplyMatrices(bones[root].matrixWorld, inverses[root]).invert()), inside = i => { for (; i >= 0; i = up[i]) if (i === root) return true; return false; }, mine = bones.map((_, i) => i).filter(i => inside(i) && all(i)); let low = Infinity, high = -Infinity; for (const i of mine) for (const p of points[i]) { const h = p.dot(rise); low = Math.min(low, h); high = Math.max(high, h); }
@@ -72,17 +72,25 @@ function planOf(skins, bones, inverses, joints) {
   return {parts: parts.map(({points: _, ...p}) => p), root, up, faces: faces && inBone(root, faces), order: mine};
 }
 
+/** The capsules of a figure as it is drawn, for js/engine/cloth.js: {bone, a, b, r} in the space of each bone. without(skin, vertex, bone): what does not belong to the body. */
+export function capsulesOf(skins, without) {
+  const bones = [], inverses = []; for (const s of skins) s.skeleton.bones.forEach((b, i) => { if (b && !bones.includes(b)) { bones.push(b); inverses.push(s.skeleton.boneInverses[i]); } }); for (const b of bones) b.updateWorldMatrix(b === bones[0], false);
+  return planOf(skins, bones, inverses, null, without).parts.map(p => ({bone: p.bone, name: p.name, a: p.a, b: p.b, r: p.r}));
+}
+/** Cloths and ropes (js/engine/cloth.js): nobody falls on them. */
+export const SOFT = new WeakSet();
+
 // ================================================================ the level
 /** The triangles of the level near the body. They are looked for again when it leaves the neighbourhood, or something there has moved. */
-class Near {
-  constructor(level, ground, model) { this.sources = level === null ? [] : Array.isArray(level) ? level : [level]; for (const s of this.sources) if (!s?.isObject3D) fail('RAGDOLL_LEVEL', 'level needs an Object3D (a mesh, a group, the scene) or a list of them'); this.ground = ground; this.model = model; this.box = new Box3(); this.box.makeEmpty(); this.list = []; this.moved = []; }
+export class Near {
+  constructor(level, ground, model, but = null) { this.but = but; this.sources = level === null ? [] : Array.isArray(level) ? level : [level]; for (const s of this.sources) if (!s?.isObject3D) fail('RAGDOLL_LEVEL', 'level needs an Object3D (a mesh, a group, the scene) or a list of them'); this.ground = ground; this.model = model; this.box = new Box3(); this.box.makeEmpty(); this.list = []; this.moved = []; }
   /** True when the triangles are other ones now. */
   look(bounds) {
     let fresh = !this.box.containsBox(bounds); if (!fresh) for (const [o, was] of this.moved) { if (was) o.updateWorldMatrix(true, false); if (was ? !o.matrixWorld.equals(was) || !seen(o) : o.visible) { fresh = true; break; } } if (!fresh) return false; this.box.copy(bounds).expandByScalar(1.2); this.list.length = 0; this.moved.length = 0;
     for (const s of this.sources) { s.updateWorldMatrix(true, false); this._go(s); } return true;
   }
   _go(o) {
-    if (o === this.model || o.userData.ragdoll === false) return; if (!o.visible) { this.moved.push([o, null]); return; } if (o.isMesh && !o.isSkinnedMesh && o.userData.sight !== false && o.geometry.attributes.position) { if (o.isBatchedMesh) fail('RAGDOLL_LEVEL', 'a BatchedMesh cannot be fallen on; give plain meshes or an InstancedMesh, or userData.ragdoll = false to leave it out'); const g = o.geometry; g.boundingBox ?? g.computeBoundingBox(); o.updateWorldMatrix(false, false); this.moved.push([o, o.matrixWorld.clone()]); if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); this._take(g, _m.premultiply(o.matrixWorld)); } else this._take(g, _m.copy(o.matrixWorld)); }
+    if (o === this.model || o.userData.ragdoll === false || SOFT.has(o)) return; if (!o.visible) { this.moved.push([o, null]); return; } if (o.isMesh && !o.isSkinnedMesh && o.userData.sight !== false && !this.but?.has(o) && o.geometry.attributes.position) { if (o.isBatchedMesh) fail('RAGDOLL_LEVEL', 'a BatchedMesh cannot be fallen on; give plain meshes or an InstancedMesh, or userData.ragdoll = false to leave it out'); const g = o.geometry; g.boundingBox ?? g.computeBoundingBox(); o.updateWorldMatrix(false, false); this.moved.push([o, o.matrixWorld.clone()]); if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); this._take(g, _m.premultiply(o.matrixWorld)); } else this._take(g, _m.copy(o.matrixWorld)); }
     for (const c of o.children) this._go(c);
   }
   _take(g, m) {

@@ -451,8 +451,38 @@ if (doll.still) { const p = doll.position; model.position.set(p.x, groundHeight,
 - Many at once: go on calling `update` for each. In the exe the first of these calls moves all falling bodies together in C#, on several threads; the numbers are the same to the last bit. In a browser each is moved in JavaScript.
 - Cost while they fall (desktop CPU, all together): 40 bodies 1.5 ms in the exe, 3.6 ms in a browser; 300 bodies 7.9 and 28 ms; so close that they fall over each other: 40 bodies 2.0 and 4.3 ms, 300 bodies 8.9 and 33 ms. Standing .003 ms each, lying .005 ms. `ground` as a function is JavaScript in the exe too; a mesh or a number is faster for a crowd.
 - Bodies of one scene push each other and pile up; one that lies wakes when another falls on it or what it lies on goes. A figure that stands (its `Ragdoll` gets `update`) stops them and is not moved; walking through a body pushes it. Nothing to write for it. A figure without a `Ragdoll`, or one that is not `visible`, is not felt.
-- Not there: pushing or being pushed by things of `cannon-es`, being carried by a moving floor, clothes and hair, a mirrored model (negative scale), `BatchedMesh` in the level.
+- Not there: pushing or being pushed by things of `cannon-es`, being carried by a moving floor, a mirrored model (negative scale), `BatchedMesh` in the level.
 - The end place differs a little between the exe and a browser: do not decide a network game by it.
+
+### Cloth, hair and ropes: `Cloth`, `Sway`, `Rope`
+
+Any mesh with enough triangles becomes cloth; the bones of hair, tails, ears and skirts swing; a rope hangs, with something on it. No physics world:
+
+```js
+import {Cloth, Sway, Rope} from '../js/engine/cloth.js';
+
+const wind = new THREE.Vector3(5, 0, 1);                                     // m/s, may be shared and changed at any time
+const flag = new Cloth(flagMesh, {pin: 'left', wind});                       // new THREE.PlaneGeometry(1.8, 1.1, 36, 22), material.side = THREE.DoubleSide
+const cloth = new Cloth(sheet, {pin: null, against: table, ground: 0});      // falls on the table and hangs over its edges
+const cape = new Cloth(capeMesh, {pin: 'top', wind});                        // capeMesh was added to a bone of the back (bone.attach(capeMesh)), or is a SkinnedMesh
+const hair = new Sway(gltf.scene);                                           // finds the bones by their names; hair.found shows them
+const rope = new Rope({from: hook, length: 2, carry: lamp}); scene.add(rope); // from, to: an Object3D or [x, y, z]
+
+// each frame, after the mixer and whatever moves the things they hang on:
+mixer.update(seconds); for (const c of [flag, cloth, cape, hair, rope]) c.update(seconds);
+```
+
+- `pin`: `'top'` `'bottom'` `'left'` `'right'` `'corners'` (sides of the geometry before it is turned), `null`, a list of vertices, or `(place, vertex) => true | false | 0..1`. What is pinned stays where the mesh or its bones put it. `release()` lets go: the flag flies off, the rope falls.
+- A cape does not go through who wears it: arms, legs and body are found from the skin. `against` is for everything else: meshes or groups, which may move. Boxes, spheres, capsules and cylinders of three.js cost least; any other mesh is felt from the front of its triangles. `ground`: a height, or `(x, z) => height`.
+- `stiff` 0..1 (silk .1, cotton .25, canvas .7), `weight` (kg/m2), `gust` 0..1, `gravity`, `thick` (m), `warm: 2` (has hung there for 2 s already, for the first picture).
+- One mesh of body and cape: `pin: (place, vertex) => !isCape(vertex)`. The skin goes on working for what is pinned.
+- `Sway`: `bones` (a pattern, a list of names or bones) when the names say nothing; `stiff` 0..1: how fast it comes back to what the animation plays; `gravity: 9.8` for long hair that shall hang. Each chain keeps its length.
+- `Rope`: `to` for both ends, `length` longer than the way for a bow, `radius`, `material`, `load` (how many times as heavy as the rope). What it carries turns with it.
+- `push(place, speed, radius)`: a blow, a hand, an explosion. `positionOf(i)` for something that sits on it.
+- Lying still it costs nothing (`still`), until something stirs it. The same at any frame rate. A teleport takes the cloth along.
+- Many at once: go on calling `update` for each. In the exe all of a frame are moved together in C#, on several threads; the numbers are the same to the last bit. In a browser each is moved in JavaScript.
+- Cost (desktop CPU, while they move): the page of the samples, 10 things with 8,700 points together, 5.4 ms a frame in the exe and 13 ms in a browser; with 60 more flags (34,000 points) 12 and 40 ms. The points decide: 500 to 1,000 are enough for a flag or a cape.
+- Not there: cloth against cloth or against itself, tearing, cloth that pushes things or is felt by `cannon-es`, `InstancedMesh` as cloth, morph targets, `WebGPURenderer`. It differs a little between the exe and a browser.
 
 ### Looking at one effect: `engine effect`
 
