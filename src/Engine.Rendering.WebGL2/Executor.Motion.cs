@@ -89,8 +89,10 @@ unsafe sealed partial class Executor {
             b.RingBuffer = g.Uniforms.Buffer; b.RingOffset = h.Ring + pt.offset;
         }
         if (m.VsData != null || m.FsData != null) {
+            // Standing still with loose uniforms (three.js WebGLRenderer): the last frame's camera sees the object where it is now.
+            byte[] still = motionStill && d.Frame == motionFrame - 1 && p.ViewAt >= 0 && p.Blocks.Count == 0 && d.Uniforms?.Length == p.VsData.Length ? StandingStill(p, d.Uniforms) : null;
             foreach (var (stage, before, to, from, size) in m.MotionUniforms) {
-                var src = stage == 0 ? before && known && d.Uniforms != null ? d.Uniforms : p.VsData : p.FsData;
+                var src = stage == 0 ? before && still != null ? still : before && known && d.Uniforms != null ? d.Uniforms : p.VsData : p.FsData;
                 src.AsSpan(from, size).CopyTo((stage == 0 ? m.VsData : m.FsData).AsSpan(to));
             }
             if (p.VsData != null) d.Uniforms = Copy(d.Uniforms, p.VsData);
@@ -110,6 +112,16 @@ unsafe sealed partial class Executor {
         for (int k = 0; k < 16; k++) if (vao.A[k].Enabled && buffers.GetValueOrDefault(vao.A[k].Buffer) is { } b) b.MotionFrame = motionFrame;
         d.Frame = motionFrame;
         return d;
+    }
+    byte[] stillUniforms;
+    byte[] StandingStill(GlProgram p, byte[] last) {
+        var to = stillUniforms = Copy(stillUniforms, p.VsData);
+        System.Numerics.Matrix4x4 At(byte[] b, int at) => System.Runtime.InteropServices.MemoryMarshal.Read<System.Numerics.Matrix4x4>(b.AsSpan(at));
+        var was = At(last, p.ViewAt); System.Runtime.InteropServices.MemoryMarshal.Write(to.AsSpan(p.ViewAt), was);
+        // Column-major matrices read as rows: the products run the other way round.
+        if (p.ModelViewAt >= 0 && System.Numerics.Matrix4x4.Invert(At(p.VsData, p.ViewAt), out var back))
+            System.Runtime.InteropServices.MemoryMarshal.Write(to.AsSpan(p.ModelViewAt), At(p.VsData, p.ModelViewAt) * back * was);
+        return to;
     }
     readonly (VkBuffer, ulong)[] motionVb = new (VkBuffer, ulong)[16];
     // The buffer as the last frame's draws read it.
@@ -142,7 +154,7 @@ unsafe sealed partial class Executor {
     }
     // A data texture of a motion draw: as this frame reads it, or for the second run as the last one did.
     ImageView MotionView(SamplerBinding s, GlTexture t) {
-        if (!s.Previous) return t.View;
+        if (!s.Previous) return SampledView(t);
         t.MotionFrame = motionFrame;
         return motionKnown && t.Kept != null && t.KeptFrame == motionFrame - 1 ? t.Kept.View : t.View;
     }

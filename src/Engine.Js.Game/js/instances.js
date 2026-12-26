@@ -240,3 +240,6 @@ export class InstancedLod extends THREE.Group {
     this.clear();
   }
 }
+
+// save.js: of an InstancedLod only its place; the copies are made by the game's code.
+InstancedLod.prototype[Symbol.for('engine.part')] = true;

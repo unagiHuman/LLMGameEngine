@@ -6,7 +6,7 @@
 import {Target} from './dom.js';
 import {Context2D, ImageData, Path2D, CanvasGradient, CanvasPattern} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
-import {installNetwork, networkStats, shutdownNetwork} from './network.js';
+import {installNetwork, networkClosing, networkStats, shutdownNetwork} from './network.js';
 import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 import {watching, tree, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
@@ -992,6 +992,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   installWorkers(); // J23
   globalThis.__workerStats = () => JSON.stringify(workerStats());
   globalThis.__networkStats = networkStats;
+  globalThis.__engineClosing = networkClosing;
   globalThis.__engineShutdown = () => { shutdownNetwork(); shutdownWorkers(); };
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},

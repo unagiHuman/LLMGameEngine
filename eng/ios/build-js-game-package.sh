@@ -42,6 +42,10 @@ if [ -n "$(find "$out/run/src" -name '*.compute.ts' -print -quit)" ]; then
     const {SOURCE: source, TOOL} = process.env; globalThis.__toolInput = JSON.stringify({source, target: source}); await import(TOOL);
     const r = JSON.parse(globalThis.__toolOutput); for (const f in r.kernels) console.log("JS_COMPUTE src/" + f + ": " + r.kernels[f].join(", ")); for (const e of r.errors) console.error(e); process.exit(r.errors.length ? 4 : 0);'
 fi
+# npm packages: what the page imports from the node_modules beside the --game folder, as a browser would load it.
+if [ -d "$game/../node_modules" ]; then
+  node tools/packages/run.mjs "$out/run/src" "$game/../node_modules" "$out/run/node_modules" || { echo "JS_PACKAGES_FAILED: see above" >&2; exit 4; }
+fi
 packed="$out/game"; mkdir -p "$packed/js/engine/jsc"
 node --experimental-import-meta-resolve src/Engine.Js/bundle/bundle.mjs --root "$out/run" --html src/index.html --out "$packed/page.bundle.js"
 for query in "${queries[@]:$once}"; do

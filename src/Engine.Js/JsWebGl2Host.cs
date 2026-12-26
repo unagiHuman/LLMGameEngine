@@ -20,6 +20,8 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly WebGl2Backend backend;
     private readonly WebGl2FrameSubmitter submit;
     private readonly int parts, partWords;
+    // Behind the parts: what the page writes between two frames. The last frame's part may be full, and its words may still be read.
+    private const int SpareWords = 256 * 1024 / 4 + 32 * 1024;
     private readonly JsUploadMemory<int> ring;
     private readonly JsUploadArena[] arenas;
     private readonly JsPageRuntime runtime;
@@ -79,7 +81,7 @@ public sealed class JsWebGl2Host : IDisposable
         if (ringParts < 1) throw new ArgumentOutOfRangeException(nameof(ringParts));
         this.backend = backend; this.submit = submit;
         parts = ringParts; partWords = partBytes / 4;
-        ring = new(parts * partWords, zeroed: true); // the parts of it that no frame reaches cost nothing
+        ring = new(parts * partWords + SpareWords, zeroed: true); // the parts of it that no frame reaches cost nothing
         arenas = new JsUploadArena[parts];
         partBuffers = new List<JsUploadMemory<int>>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
         apart = new List<JsUploadMemory<byte>>[parts]; apartFree = new List<JsUploadMemory<byte>>[parts];
@@ -204,7 +206,7 @@ public sealed class JsWebGl2Host : IDisposable
             var global = JSValue.Global;
             global["__host"] = host;
             global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.Memory);
-            global["__partWords"] = partWords;
+            global["__partWords"] = partWords; global["__spareWords"] = SpareWords;
             globals?.Invoke(global);
             runtime.Import(url);
         }
@@ -520,6 +522,9 @@ public sealed class JsWebGl2Host : IDisposable
             using var scope = scopes.Enter();
             var shutdown = JSValue.Global["__engineShutdown"];
             if (shutdown.IsFunction()) shutdown.Call();
+            // WebSockets say good-bye: until the servers have answered, at most 300 ms.
+            var closing = JSValue.Global["__engineClosing"];
+            for (long end = Environment.TickCount64 + 300; closing.IsFunction() && (bool)closing.Call() && Environment.TickCount64 < end; Thread.Sleep(2)) { RunTicks(); runtime.LoopNoWait(); }
         }
         catch (Exception e) { Console.Error.WriteLine("JS_WORKER_SHUTDOWN_FAILED: " + e.Message); }
         if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }

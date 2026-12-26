@@ -62,6 +62,8 @@ export interface Compute {
   write(buffer: ComputeBuffer, array: ArrayBufferView): void;
   read<T extends ArrayBufferView>(buffer: ComputeBuffer, out: T): Promise<T>;
   share(buffer: ComputeBuffer, attribute: object): void;
+  free(buffer: ComputeBuffer): void;
+  dispose(): void;
   kernel(kernel: Kernel, buffers: BufferSet | BufferSet[]): Promise<(params: Params, set?: number) => void>;
 }
 export function computeOf(renderer: object): Compute;

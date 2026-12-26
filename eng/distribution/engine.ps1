@@ -6,6 +6,8 @@
 #   engine check [...]                       check-game.ps1
 #   engine web <folder>                      publish-js-web.ps1: a JS game as a static folder for a browser
 #   engine split <file.glb> <folder>         split-world.ps1: one large glTF file into squares that load as the player goes
+#   engine bake <kind> <out.json> [...]     bake-effect.ps1: a fire, a smoke or an explosion computed as a fluid, as a film for js/engine/film.js
+#   engine effect <file> [...]               view-effect.ps1: one effect of a js-three game alone, as a picture with numbers
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
@@ -22,6 +24,8 @@ engine build [-Runtime NativeAOT]       build the game into a folder
 engine check -Gpu                       build and run the game's self-check
 engine web <new folder>                 a js-three game as a folder for a browser (itch.io, any web server)
 engine split <file.glb> <new folder>    one large world into squares that load as the player goes (-Size 64)
+engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fluid into a film (-Wide 1.2 -Tall 1 -Wind .3 -Wild 1 -Seed 2 -Draft)
+engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
 engine sdk                              print the SDK folder
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
@@ -90,6 +94,11 @@ switch ($verb) {
         Invoke-Sdk 'publish-js-web.ps1'
     }
     'split' { Invoke-Sdk 'split-world.ps1' }
+    'bake' { Invoke-Sdk 'bake-effect.ps1' }
+    'effect' {
+        if ($positional.Count -gt 0) { $named['File'] = $positional[0]; $positional = @() }
+        Invoke-Sdk 'view-effect.ps1'
+    }
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'

@@ -1,0 +1,13 @@
+import {g, R, G, clear, check, target} from '../common.js';
+target(1,2);clear(R);
+g.enable(g.SCISSOR_TEST);g.scissor(0,1,1,1);clear(G);g.disable(g.SCISSOR_TEST);
+const pixels=new Uint8Array(12).fill(19);
+g.pixelStorei(g.PACK_ALIGNMENT,8);
+g.readPixels(0,0,1,2,g.RGBA,g.UNSIGNED_BYTE,pixels);
+check('row padding',[...pixels],[...R,19,19,19,19,...G]);
+const p=g.createBuffer();g.bindBuffer(g.PIXEL_PACK_BUFFER,p);
+g.bufferData(g.PIXEL_PACK_BUFFER,new Uint8Array(12).fill(19),g.STREAM_READ);
+g.readPixels(0,0,1,2,g.RGBA,g.UNSIGNED_BYTE,0);
+g.getBufferSubData(g.PIXEL_PACK_BUFFER,0,pixels);
+check('PBO row padding',[...pixels],[...R,19,19,19,19,...G]);
+g.bindBuffer(g.PIXEL_PACK_BUFFER,null);g.pixelStorei(g.PACK_ALIGNMENT,4);

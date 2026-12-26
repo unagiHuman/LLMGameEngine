@@ -22,6 +22,8 @@ public sealed record JsScreenGameOptions
     public double LeastPixelRatio { get; init; }
     /// <summary>The page's location.search, with its "?".</summary>
     public string Query { get; init; } = "";
+    /// <summary>Where the page's localStorage is saved (<see cref="JsStorage"/>); null, or with <see cref="FixedSteps"/>: it starts empty and is gone with the game.</summary>
+    public string StorageFolder { get; init; }
     /// <summary>Checks: the page's clock is the frame count (60 a second) and its sound renders into no device.</summary>
     public bool FixedSteps { get; init; }
     /// <summary>One long frame leaves an extra image waiting for the display, and it never leaves by itself while the game keeps the
@@ -51,6 +53,7 @@ public sealed class JsScreenGame : IDisposable
     private ForwardWindowPresenter presenter;
     private JsWebGl2Host js;
     private Audio.WebAudioHost audio;
+    private JsStorage storage, sessionStorage;
     private RenderSceneFrame current, frameScene;
     private bool frameWait, uiForce = true, disposed;
     private double scale, lastTick, clock;
@@ -147,13 +150,13 @@ public sealed class JsScreenGame : IDisposable
             RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         js = new JsWebGl2Host(backend, Submit, null, ringParts: 2, partBytes: 2 << 20) { LoadTimeout = TimeSpan.FromMinutes(5) };
-        audio = new Audio.WebAudioHost(options.FixedSteps);
+        audio = new Audio.WebAudioHost(options.FixedSteps); storage = new JsStorage(options.FixedSteps ? null : options.StorageFolder); sessionStorage = new JsStorage(null);
         try
         {
             js.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
-                g["__audio"] = audio.Bind();
+                g["__audio"] = audio.Bind(); g["__storage"] = storage.Bind(); g["__sessionStorage"] = sessionStorage.Bind();
                 if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
                 if (options.Game.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 foreach (var x in JsPageExtensions.All) x.Setup(Extension(g));
@@ -238,13 +241,13 @@ public sealed class JsScreenGame : IDisposable
         uiForce = true; Guard(() => js.Resize(CssWidth, CssHeight, PagePixelRatio));
     }
 
-    /// <summary>Before the app loses the screen: the page gets blur, and all GPU work is finished when this returns.</summary>
+    /// <summary>Before the app loses the screen: the page gets blur, its localStorage is written (the system may end the app without a word), and all GPU work is finished when this returns.</summary>
     public void Suspend()
     {
         held.Clear(); heldSeconds = 0; waited = sinceSkip = 0; patience = MinimumPatience; WaitMilliseconds = 0; // fingers and time of before the pause
         backend.HoldPipelineList(true);
         Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); });
-        PrintLogs();
+        PrintLogs(); storage.Flush();
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         present.Invoke(presenter.DiscardForPause);
         if (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds is > 500 and var ms) Console.WriteLine($"warn: JS_SCREEN_PAUSE_SLOW: the GPU needed {ms:F0} ms to finish");
@@ -292,7 +295,7 @@ public sealed class JsScreenGame : IDisposable
         Close(() => present.Invoke(() => presenter?.Dispose())); Close(() => present.Invoke(() => renderer?.Dispose()));
         // As JsGame does at its end: extensions let go of what they hold of the page.
         if (js != null && folder != null) foreach (var x in JsPageExtensions.All) try { js.InScope(() => x.Finish(Extension(JSValue.Global), [])); } catch (Exception e) { Console.WriteLine("JS_SCREEN_EXTENSION: " + e.Message); }
-        Close(() => js?.Dispose()); Close(() => audio?.Dispose()); Close(backend.DisposeCompiler); Close(present.Dispose);
+        Close(() => js?.Dispose()); Close(() => storage?.Dispose()); Close(() => sessionStorage?.Dispose()); Close(() => audio?.Dispose()); Close(backend.DisposeCompiler); Close(present.Dispose);
         Volatile.Write(ref dropped, 1);
     }
     private static void Close(Action part) { try { part(); } catch (Exception e) { Console.WriteLine("JS_SCREEN_CLOSE: " + e.Message); } }

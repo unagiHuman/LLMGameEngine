@@ -1,0 +1,12 @@
+{
+  "name": "js-colyseus",
+  "private": true,
+  "type": "module",
+  "scripts": {"server": "node server.mjs"},
+  "dependencies": {
+    "@colyseus/core": "^0.18.30",
+    "@colyseus/schema": "^5.0.53",
+    "@colyseus/sdk": "^0.18.10",
+    "@colyseus/ws-transport": "^0.18.5"
+  }
+}

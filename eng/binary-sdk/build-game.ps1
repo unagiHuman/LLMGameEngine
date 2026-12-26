@@ -315,6 +315,13 @@ try {
             if($LASTEXITCODE -ne 0){throw 'JS_COMPUTE_FAILED: a kernel file did not convert; see the lines above.'}
             Write-BuildTiming 'js-compute'
         }
+        # npm packages: the finished product takes what the game's pages import from its node_modules, as a browser would load it.
+        if($manifest.templateId -like 'js-*' -and [IO.Directory]::Exists((Join-Path $gameRoot 'node_modules'))){
+            $packages=@('--packages',$gameRoot,'--packages-tools',(Join-Path $sdk 'tools/packages'))
+            if($Runtime -ceq 'NativeAOT'){& (Join-Path $output ($gameName+'.exe')) @packages}else{& $Dotnet (Join-Path $output ($gameName+'.dll')) @packages}
+            if($LASTEXITCODE -ne 0){throw 'JS_PACKAGES_FAILED: an npm package the pages import cannot be used; see the lines above.'}
+            Write-BuildTiming 'js-packages'
+        }
         # Shaders translated now instead of at each start: the finished product runs hidden through the pages that
         # shader-package.json names and keeps what it translated in shaders.pkg (docs/js-backend.md). Needs the GPU.
         $shaderRuns=Join-Path $gameRoot 'shader-package.json'

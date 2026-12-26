@@ -6,16 +6,16 @@ namespace Engine.Rendering.WebGL2;
 
 /// <summary>Everything a pipeline takes from the GL state, in GL's own values.</summary>
 readonly record struct PipeState(bool Blend, int SrcRgb, int DstRgb, int SrcA, int DstA, int EqRgb, int EqA, bool DepthTest, bool DepthMask, int DepthFunc,
-    bool Cull, int CullMode, bool FrontFaceCw, int ColorMask, bool PolyOffset, bool AlphaToCoverage, ulong ColorFmts, int DrawMask, int DepthFmt, int Mode, int Samples)
+    bool Cull, int CullMode, bool FrontFaceCw, int ColorMask, bool PolyOffset, bool AlphaToCoverage, ulong ColorFmts, int DrawMask, int DepthFmt, int Mode, int Samples, int Stencil = 0)
 {
     // The values GL ignores in this state do not make another pipeline.
-    public string Text => string.Create(CultureInfo.InvariantCulture, $"{(Blend ? $"{SrcRgb:X} {DstRgb:X} {SrcA:X} {DstA:X} {EqRgb:X} {EqA:X}" : "0 0 0 0 0 0")} {(DepthTest ? DepthFunc : 0):X} {(DepthTest && DepthMask ? 1 : 0)} {(Cull ? CullMode : 0):X} {(FrontFaceCw ? 1 : 0)} {ColorMask:X} {(PolyOffset ? 1 : 0)} {(AlphaToCoverage && Samples > 1 ? 1 : 0)} {ColorFmts:X} {DrawMask:X} {DepthFmt:X} {Mode:X} {Samples:X}");
+    public string Text => string.Create(CultureInfo.InvariantCulture, $"{(Blend ? $"{SrcRgb:X} {DstRgb:X} {SrcA:X} {DstA:X} {EqRgb:X} {EqA:X}" : "0 0 0 0 0 0")} {(DepthTest ? DepthFunc : 0):X} {(DepthTest && DepthMask ? 1 : 0)} {(Cull ? CullMode : 0):X} {(FrontFaceCw ? 1 : 0)} {ColorMask:X} {(PolyOffset ? 1 : 0)} {(AlphaToCoverage && Samples > 1 ? 1 : 0)} {ColorFmts:X} {DrawMask:X} {DepthFmt:X} {Mode:X} {Samples:X}{(Stencil != 0 ? " " + Stencil.ToString("X") : "")}");
     public static PipeState Parse(string text)
     {
         ulong[] v = [.. text.Split(' ').Select(t => ulong.Parse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture))]; int I(int k) => (int)v[k];
         bool blend = v[4] != 0;
         return new(blend, I(0), I(1), I(2), I(3), blend ? I(4) : 0x8006, blend ? I(5) : 0x8006, v[6] != 0, v[7] != 0, v[6] != 0 ? I(6) : 0x201,
-            v[8] != 0, I(8), v[9] != 0, I(10), v[11] != 0, v[12] != 0, v[13], I(14), I(15), I(16), I(17));
+            v[8] != 0, I(8), v[9] != 0, I(10), v[11] != 0, v[12] != 0, v[13], I(14), I(15), I(16), I(17), v.Length > 18 ? I(18) : 0);
     }
 }
 
@@ -87,8 +87,8 @@ unsafe sealed class PipelineList : IDisposable
             }
             p = s.Program;
         }
-        var (bindings, attributes) = Executor.ParseLayout(part[1]);
-        return Executor.MakePipeline(g, p, bindings, attributes, PipeState.Parse(part[2]), part[3] == "flip" ? height : 0, default, out _);
+        var inputs = Executor.ParseLayout(part[1], g.Divisors);
+        return Executor.MakePipeline(g, p, inputs, PipeState.Parse(part[2]), part[3] == "flip" ? height : 0, default, out _);
     }
 
     /// <summary>Render thread. The caller owns the pipeline; default: it has to make it itself.</summary>

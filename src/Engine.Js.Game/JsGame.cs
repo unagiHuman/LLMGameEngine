@@ -144,6 +144,11 @@ public static class JsGame
             try { return JsCompute.Main(a.ComputeConvert, a.ComputeTools); }
             catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
         }
+        if (a.Packages != null)
+        {
+            try { return JsPackages.Main(a.Packages, a.PackagesTools); }
+            catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
+        }
         a.PowerThrottling = a.AllowPowerThrottling ? "allowed (--allow-power-throttling)" : JsProcessPower.KeepExecutionSpeed();
         try
         {
@@ -171,6 +176,9 @@ internal sealed class JsGameArgs
     /// <summary>GPU kernels in TypeScript (JsCompute): --compute-convert &lt;game&gt; converts them into this product and exits;
     /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
     public string ComputeConvert, ComputeTools;
+    /// <summary>npm packages (JsPackages): --packages &lt;game&gt; puts them into this product and exits; --packages-tools &lt;dir&gt; is
+    /// the SDK's tool (with it or with --dev).</summary>
+    public string Packages, PackagesTools;
     public string ShaderPackage, ShaderPackageOut;
     /// <summary>J28: --storage folder for localStorage, in every mode.</summary>
     public string Storage;
@@ -202,6 +210,8 @@ internal sealed class JsGameArgs
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
                 case "--compute-convert": a.ComputeConvert = Path.GetFullPath(Next(ref i, "--compute-convert")); break;
                 case "--compute-tools": a.ComputeTools = Path.GetFullPath(Next(ref i, "--compute-tools")); break;
+                case "--packages": a.Packages = Path.GetFullPath(Next(ref i, "--packages")); break;
+                case "--packages-tools": a.PackagesTools = Path.GetFullPath(Next(ref i, "--packages-tools")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
                 case "--storage": a.Storage = Path.GetFullPath(Next(ref i, "--storage")); break;
                 case "--hidden": a.Hidden = true; break;
@@ -334,7 +344,7 @@ internal sealed class JsGameHost : IDisposable
             try { firstHost = NewHost(1); } finally { try { present.Wait(); } catch { firstHost?.Dispose(); throw; } }
         }
         if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
-        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools);
+        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools, args.PackagesTools);
         if (args.InputReplay != null)
         {
             if (!args.Deterministic) throw new JsGameException("JS_GAME_INPUT_REPLAY_MODE: --input-replay runs with --capture or --self-test");
@@ -1080,6 +1090,7 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsDevStatus))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsComputeResult))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(JsPackagesResult))]
 internal sealed partial class JsGameJson : System.Text.Json.Serialization.JsonSerializerContext { }
 
 /// <summary>J17b: the thread that runs <see cref="JsGameOptions.Step"/>. One step at a time: Start, then Wait on the main

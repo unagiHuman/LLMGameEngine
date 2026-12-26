@@ -31,6 +31,7 @@ scene.add(ground);
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(window.devicePixelRatio); // another monitor, or the browser's zoom
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 

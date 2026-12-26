@@ -2,6 +2,9 @@
 import {installNetwork, shutdownNetwork, networkStats} from '../js/engine/network.js';
 import {installResources, resource, loads} from '../js/engine/resources.js';
 import {Room} from '../js/engine/room.js';
+import {installStorage} from '../js/engine/storage.js';
+import {Save} from '../js/engine/save.js';
+import {Group, Vector3} from 'three';
 
 const {P, Q, G, R} = globalThis.__given, base = import.meta.url, said = [], wait = ms => new Promise(g => setTimeout(g, ms));
 globalThis.console = {log: t => __say('  ' + t), info() { }, debug() { }, error: t => said.push(String(t?.message ?? t)), warn: t => said.push(String(t?.message ?? t))}; globalThis.__pageError = e => said.push('Uncaught ' + __engineDescribe(e));
@@ -11,6 +14,12 @@ const fails = async (p, name, message = null) => { let e = null; try { await p; 
 const opened = w => new Promise((g, no) => { w.onopen = g; w.onclose = no; }), state = async () => (await fetch(P + '/state')).json(), until = async f => { for (let i = 0; i < 200 && !await f(); i++) await wait(16); };
 
 const tests = {
+  // The second run of the app finds what the first one left.
+  async 'localStorage and save.js'() {
+    installStorage(globalThis, __storage, __sessionStorage); const second = localStorage.length > 0, begin = () => { const me = {hp: 5, at: new Vector3(), hero: new Group(), bag: new Map()}, s = new Save('遊び'); s.keep('me', me); return [s, me]; }, [s, me] = begin();
+    if (second) { eq([localStorage.getItem('鹿'), localStorage.length, Object.keys(localStorage).sort()], ['肉\ud800', 2, ['遊び/save/auto', '鹿']]); ok(s.read(), 'read ' + said.at(-1)); eq([me.hp, me.at.z, me.hero.position.x, [...me.bag]], [2, 3, 4, [['木', {n: 1}]]]); eq(s.list().map(x => x.info), [{day: 2}]); return 'the second run'; }
+    eq(s.read(), false); localStorage.setItem('鹿', '肉\ud800'); me.hp = 2; me.at.set(1, 2, 3); me.hero.position.x = 4; me.bag.set('木', {n: 1}); ok(s.write('auto', {day: 2}), 'written'); sessionStorage.setItem('a', '1'); eq(sessionStorage.length, 1); let e = null; try { localStorage.setItem('x', 'y'.repeat(6e6)); } catch (x) { e = x.name; } eq(e, 'QuotaExceededError'); class Private { #n = 1; get n() { return this.#n; } } e = null; try { s.keep('p', new Private()); } catch (x) { e = x.code; } eq(e, 'SAVE_PRIVATE'); return 'the first run';
+  },
   async 'fetch: methods, bodies, headers, answers'() {
     const echo = async (more, path = '/echo') => (await fetch(P + path, {method: 'POST', ...more})).json(); eq((await echo({method: 'patch', body: 'b鹿'})).body, 'b鹿'); eq((await echo({method: 'PATCH', body: 'x'})).method, 'PATCH');
     like((await echo({body: 't'})).headers['content-type'], /^text\/plain;charset=UTF-8$/i); like((await echo({body: new URLSearchParams({a: '1 2', b: '&'})})).headers['content-type'], /urlencoded/); eq((await echo({body: new URLSearchParams({a: '1 2', b: '&'})})).body, 'a=1+2&b=%26'); eq((await echo({headers: {'content-type': 'application/json', 'X-Own': 'v'}, body: '{}'})).headers['x-own'], 'v');
@@ -77,6 +86,6 @@ const tests = {
     shutdownNetwork(); await wait(1000); eq(calls, 0, 'an old page was called'); eq(said, []); eq(networkStats().open, 0); installResources(base); installNetwork(base); ok((await state()).left >= from + 3, 'the server saw it leave'); eq(await (await fetch(P + '/plain')).text(), 'plain');
   },
 };
-let bad = 0; for (const [name, f] of Object.entries(tests)) { const t = performance.now(); try { __say(`ok   ${name}  ${await Promise.race([f(), wait(12000).then(() => { throw Error('no end after 12 s'); })]) ?? ''} (${(performance.now() - t).toFixed(0)} ms)`); } catch (e) { bad++; __say(`FAIL ${name}: ${__engineDescribe(e)}\n${said.join('\n')}`); said.length = 0; } }
+let bad = 0; for (const [name, f] of Object.entries(tests)) if (name.startsWith(globalThis.__given.only ?? '')) { const t = performance.now(); try { __say(`ok   ${name}  ${await Promise.race([f(), wait(12000).then(() => { throw Error('no end after 12 s'); })]) ?? ''} (${(performance.now() - t).toFixed(0)} ms)`); } catch (e) { bad++; __say(`FAIL ${name}: ${__engineDescribe(e)}\n${said.join('\n')}`); said.length = 0; } }
 globalThis.__finish = () => { new WebSocket(P + '/echo'); fetch(P + '/slow'); }; // the host is disposed while these are open
 globalThis.__result = bad ? bad + ' failed' : 'PASS';

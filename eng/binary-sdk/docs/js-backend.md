@@ -84,7 +84,7 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
 
 ## Saved data and gamepads
 
-Written as for a browser; a browser build uses the browser's own.
+Written as for a browser; a browser build uses the browser's own. For the state of a whole game: [`Save`](#a-saved-game-save).
 
 ```js
 const best = Number(localStorage.getItem('best') ?? 0);
@@ -104,6 +104,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
 - Named on stderr, while the game goes on: `JS_STORAGE_CORRUPT` (the `.bak` is used, the damaged file is kept),
   `JS_STORAGE_IN_USE` (a second copy of the game reads but does not save), `JS_STORAGE_VERSION`, `JS_STORAGE_READ_FAILED`,
   `JS_STORAGE_WRITE_FAILED`. `JS_STORAGE_ID_INVALID` stops the start.
+- iPhone: `localStorage` is a file of the app, kept across updates and in the owner's backup, and written before the app leaves the screen. A game whose `Options` are
+  not `base.Options with {...}` sets `StorageFolder = StorageFolder` itself.
 - `sessionStorage` lasts for the run, development reloads included.
 - The `pipelines` folder beside `local-storage.bin` is the engine's: the driver's compiled pipelines, written when the game closes,
   so that the next start does not create them again in the first frame. It holds no player data and can be deleted; a damaged file or
@@ -118,7 +120,7 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
-  pressed. macOS and iOS: `getGamepads()` has no gamepads yet, and iOS has no `localStorage` yet.
+  pressed. macOS and iOS: `getGamepads()` has no gamepads yet.
 
 ## Development reload
 
@@ -159,16 +161,31 @@ antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render
 ## Browser build
 
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
-relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
-entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`, `engine/motion`). What only the engine has does not
+relative paths: upload the folder as it is (itch.io, any web server; no special headers). The import map of every page gets the
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons`, `three/addons/`, `engine/compute`, `engine/motion`, and the game's npm packages). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
+Everything in `src` becomes public, except what only the making of the game needs: source maps, TypeScript, `.md` notes, keys, sources of
+pictures (`.psd`, `.blend` ...), names that start with a dot. `JS_WEB_LEFT_OUT` names them; `-Include 'src/data/*.md'` takes some along.
+Look through the folder before you upload it: a secret in a `.js`, `.json` or `.txt` file is not noticed. `-Html` is a page in `src`.
+
+- What the pages import is followed, and a warning names what a browser would not find: `JS_WEB_IMPORT` (a name that is in no import map),
+  `JS_WEB_FILE_MISSING` (also a file whose name differs in capitals), `JS_WEB_EXTERNAL` (loaded from another server). Names that a script puts
+  together (`import('./' + name)`) and files it fetches are not followed.
+- `-Product <folder>` takes a product of `build-game.ps1` instead of building one; it has to be of this game as it is now
+  (`JS_WEB_PRODUCT_OTHER`, `JS_WEB_PRODUCT_OLD`). When something stops, no folder is left.
+- `-Slim` leaves out what no page imports of three.js (358 files, 9.4 MB in all; the js-online example keeps 4). Decoders and fonts stay when a script names
+  their folder (`examples/jsm/libs/draco/`). Try such a game to its end before you publish it. Without `-Slim` all of three.js goes along.
+- What a browser does differently, for every game: sound starts only after a click or a key; `requestFullscreen` and `requestPointerLock`
+  work only there too, and both and `navigator.getGamepads` may be refused in a frame of another site (itch.io), so catch it and keep the
+  keyboard; a hidden page gets no animation frames, and the first one after it a long time step, so limit the step; and
+  `devicePixelRatio` changes with the monitor and the zoom, so set it in `resize` too. The examples do these.
 
 ## three.js
 
 The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS), with `three/webgpu` and `three/tsl`. A product gets it as
-`node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
-`node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
+`node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then that one
+is copied and used (`three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
 All of three.js' add-ons are there (`three/addons/...`, `import {...} from 'three/addons'`), except the large libraries nothing
 else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not the same as working on the engine:
@@ -180,11 +197,28 @@ else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not
   `webxr/*`. Files for `WebGPURenderer` need `three/webgpu`.
 - The others are unchecked.
 
+### npm packages
+
+`npm install <package>` in the game's folder, then `import {Client} from '@colyseus/sdk'` in the page, as with a bundler. No import map and no
+bundler are needed: the build follows the page's imports and puts the files a browser would run into the product, and `engine dev`, the product,
+the browser build and the iPhone's page file all run those same files. Example: `examples/js-colyseus`.
+
+- Picked as bundlers pick for a browser: `browser`, `import`, `module`, `default` in a package's `exports`, its `browser` and `module` fields.
+  CommonJS packages and JSON work. `process.env.NODE_ENV` is `"production"`.
+- Only what the page imports goes into the product, with the licences and the packages' wasm, images, fonts and sounds. The list with names, versions
+  and licences is `node_modules/packages.json` in the product. A game's server can keep its own packages in the same folder.
+- Said when the game is built or saved: `JS_PACKAGE_MISSING` (install it), `JS_PACKAGE_NO_ENTRY`, `JS_PACKAGE_NOT_SCRIPT` (a style sheet: use `<link>`), and
+  `JS_PACKAGE_NODE_ONLY`: the package needs a part of Node.js such as `fs`. On a PC that is a warning and the game runs; a browser build and an iPhone refuse it.
+- Not followed: `import(name)` with a computed name, and folders made of links (pnpm; use npm). CommonJS files run in strict mode.
+- A worker of the game (`new Worker(new URL('./w.js', import.meta.url), {type: 'module'})`) can import packages by name on the engine only: browsers have no
+  import map in workers (`JS_PACKAGE_WORKER`). Import a relative path there.
+- `cannon-es` is the engine's own physics on a PC, installed or not; a browser build uses the npm package.
+
 A walking character, with an animated model (`GLTFLoader`, `AnimationMixer`, blended clips, feet on steps and slopes): `examples/js-character`.
 
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
-A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
+A bare specifier the map does not name comes from `node_modules` ([npm packages](#npm-packages)). Scripts of other types (`x-shader/x-vertex`,
 ...) are data blocks and do not run. Classic scripts (no `type`, or a JavaScript type) run in the global scope with
 `document.currentScript` set: those without `defer` / `async` first, in document order; then the deferred list
 (`defer` classic scripts and modules without `async`) in document order; `DOMContentLoaded`; then `async` scripts;
@@ -268,10 +302,149 @@ guard.onAttack = target => player.hurt(10);
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
 
+### A cutscene: `Cutscene`
+
+`import {Cutscene} from '../js/engine/cutscene.js'`. Do not write a chain of `await` or timers: a skip in the middle would leave the door half open. Here everything that would have
+happened has happened after `skip()`, and the frame rate makes no difference.
+
+```js
+const intro = new Cutscene(camera, {bars: .1, hide: ['#hud']});
+intro.shot({from: [0, 6, 14], to: [0, 2, 6], look: gate, duration: 4})
+     .to(gate.position, {y: 4, duration: 2, ease: 'power2.inOut'}, '<1')            // 1 s after the shot began
+     .shot({on: elder, from: [1, 1.7, 2], look: [0, 1.5, 0], fov: 35})              // numbers as seen from the elder
+     .say('長老', 'よく来たな。', {voice}, '<').act(elderMixer, wave, {}, '<.3')      // voice: a loaded THREE.Audio
+     .call(() => quest.start())
+     .back({duration: 1});                                                          // to the game's own view
+await intro.play();                                                                 // {skipped}
+// each frame, after the game's camera and mixers, before render:  intro.update(seconds);
+// keys: Escape: intro.skip();  a click: intro.next();   while intro.playing the player does not steer (controls.enabled = false)
+```
+
+- When: the last argument, as in GSAP. Nothing: after everything so far. `2`: a second. `'<'`, `'>'`: start, end of the one before; `'<.5'`, `'>-.2'`, `'+=1'`, `'-=.5'`; `label('open')`, then `'open'`, `'open+=1'`.
+- `to(target, {…, duration: .5, ease: 'power1.out'})`: numbers, vectors, rotations, colours, `{position: {y: 3}}`, `'+=1'`, a list of targets; `fromTo(target, from, to)`; `set(target, values)` at once, any value
+  (`{visible: true}`). Eases: `none`, `sine power1 power2 power3 power4 expo circ back elastic bounce` with `.in .out .inOut`, or a function. `along(object, points, {duration, turn: true})` walks a way.
+- `shot({from, to, path, look, lookTo, fov, fovTo, roll, shake, blend, on, duration: 3, ease})`: a cut, or `blend` seconds from the view before. Places are `[x, y, z]`, a `Vector3`, an `Object3D` that may
+  move (its origin: often the feet) or a function. What is left out stays as it was. The camera itself is only moved with `shot`; afterwards the game has its own view again, also without `back`.
+- `act(mixer, clip, {fade: .25, loop, duration, speed, from, hold, weight})` lays a clip over what the game plays there and goes back to it. The game's actions keep their weights and times. An `Object3D`
+  without a mixer works too. Inverse kinematics of the game: after `update`.
+- `say(who, text, {duration, voice, wait})`: as long as the voice, or as it takes to read. `wait: true`: the scene waits there for `next()`; loops and shaking go on. `next()` ends any line that is shown.
+  CSS: `.cutscene-text`, `.cutscene-who` (`!important`). Your own box: `new Cutscene(camera, {text: line => …})` gets `{who, text, wait}` or null.
+- `sound(audio, {volume, fade: .5, duration})` does not make the scene longer; at the end it fades out. `fadeOut(1)`, `fadeIn(1)` (`{duration, color}`), `wait(1)`.
+- `call(run)`: `run` also runs in a skip, with `{skipped: true}`; it may `pause()` the scene until something is loaded and `resume()` it.
+- `stay: true`: the last view, bars and fade stay until `clear()`, for a change of level. `play()` again starts again; it does not put moved things back.
+- While making it: `intro.seek(6.5)` or `intro.seek('open')` shows that moment; also backwards, but functions that ran are not undone. A page with `?at=6.5` and `--capture` gives a picture of it.
+- Saved games: `if (!seen.has('intro')) await intro.play(); else intro.play(), intro.skip();` leaves the same world. Do not save while a scene plays.
+
+### Fire, smoke, sparks, rain: `Particles`
+
+```js
+import {Particles, looks} from '../js/engine/particles.js';
+const smoke = new Particles({...looks.smoke, ground: 0}); chimney.add(smoke);            // a Mesh: goes with what it is in
+const sparks = new Particles({...looks.sparks, ground: 0}); scene.add(sparks);
+const rain = new Particles({...looks.rain, from: {box: [30, 0, 30]}, ground: heightAt, onLand: p => splash.burst(2, p)}); rain.position.y = 12; scene.add(rain);
+sparks.burst(40, hitPoint, {direction: normal});      // at a place of the world; also speed, spread, color, size
+// each frame:
+for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
+```
+
+- `looks`: `fire smoke sparks embers dust rain snow splash ripple`, plain options to spread and change; `scale: 2` makes a look twice as large.
+  Looks with `rate: 0` (`sparks`, `dust`, `splash`, `ripple`) wait for `burst()`.
+- Options: `rate` (per second), `life`, `speed`, `spin` (one number, or `[from, to]` by chance), `from` (`'point'`, `{sphere} {ball} {disc} {ring}`
+  with a radius, `{box: [x, y, z]}`, `{mesh}` also a moving or skinned one, or a function filling a Vector3), `direction` (`'out'`: away from the middle, or the
+  normal of the mesh), `spread` (radians), `gravity` (9.8 pulls down), `rise`, `wind`, `drag`, `turbulence`, `vary` (0..1, sizes),
+  `size`, `color`, `opacity` (one value, or several over the life; `[when, value]` for a time of its own), `brightness`, `glow` (0 covers, 1 adds light), `flicker`, `lit` (by the lights of the scene),
+  `shape` (`soft dot smoke flame streak ring`) or `map` with `frames: [columns, rows]`, `facing` (`camera upright flat`), `stretch` (longer when fast), `local` (all of them go along),
+  `ground` (a height or `(x, z) => height`), `bounce`, `dies` (on landing), `onLand(place)`, `soft`, `depth`, `sort`, `warm` (begins as if it had run for long), `max`, `seed`, `playing`. An unknown name stops with `PARTICLES_SETTING`.
+- `rate`, `playing`, `wind`, `gravity` (a Vector3), `drag`, `position` may change at any time; those in the air go on from where they are. A wind that changes every frame costs a new
+  flight for each particle: change it a few times a second when there are thousands. `positionOf(i)` gives a place, `alive` how many, `clear()`, `dispose()`.
+- `soft: .3` fades the last 0.3 m above `ground`. For walls too: draw the scene without the particles into a target with a `depthTexture` first and give that as `depth`.
+- Cost of `update` with 20,000: 0.4 ms, with `sort` (from the far to the near; on unless `glow` is 1) 3.7 ms. Large ones that cover much of the screen cost the GPU far more than many small ones.
+- Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), trails, an editor. The order between two `Particles`
+  is that of their positions (`renderOrder`). `depth` does not work with `logarithmicDepthBuffer`. `WebGPURenderer` does not draw them.
+
+### Fire, smoke, explosions that look real: `engine bake` and `Film`
+
+Flames, smoke and explosions made of soft dots or noise do not look like the real thing, however long their numbers are tuned: the motion is missing. So compute it once as a fluid and play it as a film:
+
+`engine bake fire src\campfire.json -Wide 1.3 -Tall 1.25` (also `smoke`, `explosion`) writes `src\campfire.json` and `src\campfire.png` and shows eight moments in one picture (`EFFECT_LOOK`).
+One to three minutes on the processor (Node 22 or later); **choose with `-Draft`** (about 10 to 30 s, coarse), then run it once without. No downloads, no pictures by others: the result is yours.
+
+```js
+import {Film, loadFilm} from '../js/engine/film.js';
+const fire = new Film(await loadFilm('./campfire.json'), {height: 1.9}); fire.position.set(0, .1, 0); scene.add(fire);   // stands on its place
+const boom = new Film(await loadFilm('./boom.json'), {height: 6}); scene.add(boom);                                      // not seen before play()
+boom.play(hitPoint);                                 // once; for several at a time have several Films of the same file
+fire.power = .4;                                     // 0..1: burns low; 0 is out
+fire.update(seconds); boom.update(seconds);          // each frame
+```
+
+- Bake: `-Wide` how broad the foot is, `-Tall`, `-Wind -1..1` (to the right of the picture when above 0), `-Wild 0..2` how torn and whirled, `-Seed` another one of the same kind. `EFFECT_HINT CUT`: too large for the picture.
+- `height` (m) is that of the whole picture; the flames of a fire reach about two thirds of it. Twice as large moves 1.4 times slower, as in nature; `speed` changes that.
+- Options: `power`, `smoke` (its colour), `colors: {edge, body, core}` of the flames, `brightness`, `opacity`, `lit` (smoke takes the light of the scene; true), `layers` (a fire is two pictures behind each other; 1 is cheaper), `start` (s): give fires side by side different ones.
+- Many small ones, each playing it over its life: `new Particles({film: await loadFilm('./boom.json'), size: 2, life: 1.5, ...})`; `color` and `lit` are for its smoke. A picture turns to the camera: from every side it looks the same.
+- A fire gives no light by itself: add a `PointLight` whose intensity flickers a little, and `looks.embers` or `looks.sparks` for sparks. Those, rain, dust and leaves are what `Particles` alone does well.
+- Memory on the GPU: a fire about 9 MB, an explosion or smoke about 27 MB; files 0.7 to 2 MB.
+
+### Looking at one effect: `engine effect`
+
+Keep each effect in a file of its own (its textures and films are waited for) and look at it alone while making it, not only inside the game:
+
+```js
+// src/effects/fire.js: the game imports it too
+import {looks} from '../../js/engine/particles.js';
+export default [{...looks.fire, scale: 1.5}, looks.embers];
+```
+
+`engine effect src\effects\fire.js` (or `view-effect.ps1 -Game . -File src\effects\fire.js`) draws it at some moments, by night and by day, beside a person of 1.7 m and
+a cube of 10 cm on tiles of 1 m, into one picture (`EFFECT_PICTURE`), and prints numbers. About 5 s, and 10 s more for the GPU time (`-NoGpu` leaves it out); the first time it builds the game.
+
+- An export is: options of `Particles` (with `rate: 0` it gets a `burst` of `-Burst 40`), an Object3D, `{object, update(seconds, camera)}`, a list of these, or a function
+  `({scene, camera, renderer}) => ...` that returns one or adds to `scene`. So an effect made of own shaders, or a class of the game, is shown as well. A function starts afresh for each showing.
+- `-Name smoke` another export, `-Times 0.1,0.2,0.3` (seconds; close together to judge a motion), `-Box -1,0,1,2` the part to look at (left, bottom, right, top in metres; else it is found),
+  `-Tone aces|agx|neutral|none` as the game's, `-Out fire.png`.
+- `EFFECT_SIZE`: metres. `EFFECT_AT`: particles, `covers` % of the picture, `white` % of its bright part that is plain white, `contrast` to what is behind it (0..255). `EFFECT_HINT` names
+  what is likely wrong: `WHITE`, `FAINT_BY_DAY`, `FAINT_BY_NIGHT`, `UNDER` the floor, `LARGE`, `MOST`. `EFFECT_UNSEEN`: nothing is seen. `EFFECT_GPU`: the time of the GPU over a screen of 1920x1080.
+- The numbers find what is broken, not what is ugly: look at the picture.
+
+### A saved game: `Save`
+
+`import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
+the screen. `Save` writes what the game has as it is, and puts it back into the same objects.
+
+```js
+const save = new Save('garden', {version: 2, upgrade: {1: data => { data.player.coins = data.player.money; delete data.player.money; }}});
+save.keep('player', player);                                   // an object: a mesh, a Map, an array, a class of your own
+save.keep('score', () => score, v => { score = v; });          // a variable (`let`), also one that gets a new array: enemies = enemies.filter(...)
+save.keep('trees', trees, {make: d => plant(d.kind, d.mesh ?? spot), drop: t => scene.remove(t.mesh)});   // things that come and go; also for a variable that holds one thing or null
+
+if (!save.read('auto')) startNewGame();                        // false: there is no such slot, or it cannot be used (save.problem says why); nothing has changed then
+save.write('auto', {day: 3});                                  // the second is for the list
+for (const {slot, at, info, broken} of save.list()) addButton(slot, at, info);   // the newest first
+save.reset();                                                  // everything as it was at keep(): a new game
+```
+
+- Call `keep` once the things exist, and `read` after it. What is kept after a `read` gets its saved value at that moment (`keep` returns true), so models may still be loading.
+- Saved: numbers (`NaN`, `Infinity` too), texts, `null`, `undefined`, arrays, plain objects, `Map`, `Set`, `Date`, typed arrays, the vectors, colours, boxes and matrices of three.js; of an
+  `Object3D` its position, rotation, scale, `visible`, `userData`, the fields the game added, and whether it is in its group; of a cannon-es body its place and speeds; the fields of your own
+  classes. Two things that point to the same one do so again (`player.target = enemies[2]`).
+- Left as they are, because the game's code makes them: functions, geometries, materials, textures, animations, sounds, controls, HTML, the children of a mesh, the colour or strength of a light
+  (keep them as values if they change), the copies of an `InstancedMesh`.
+- `Brains`, `World` and an `Agent` of the engine can be kept as they are (a `Brains` after its brains were added). After a `read` in the middle of a game: `await world.load(camera.position)`.
+- A list whose things have meshes needs `make` and `drop`. `read` drops everything that is there and calls `make(data, key)` for each saved thing; what it returns then gets all saved values,
+  so `make` only needs what the thing is built from. `data.mesh` is undefined. A field that is not in the save stays as `make` gave it. Vectors and plain objects in it are replaced, not filled.
+- What cannot be made again (a mesh that came after `keep`, a shot enemy that is still somebody's target) is `null` in the save, and an error names it: `SAVE_NEW`, `SAVE_FUNCTION`, `SAVE_MADE`.
+- Constants that things point to: `new Save(name, {tables: {ITEMS}})`; then `player.weapon` is `ITEMS.bow` itself again, with the numbers of today's version. Without it, it is a copy.
+- `skip: ['keys', 'game']` leaves fields of that name alone everywhere. A class with `#fields` needs `toJSON()` and `fromJSON(data)`; other classes may have them.
+- A new field that an old save does not have gets the value it had at `keep`. When something changed its name or meaning, raise `version` and add an `upgrade`. It sees the save as JSON: a vector is
+  `{"$": "Vector3", "v": [1, 2, 3]}`. A slot that this game cannot read (`SAVE_NEWER`, `SAVE_UPGRADE`, `SAVE_DAMAGED`) stays in the list with `broken`; the next `write` puts its text aside, not over it.
+- The slots are in `localStorage`: 5 million letters for all of them (about 25,000 small things). Full: `write` returns false, `problem` is `SAVE_FULL`, and the old slot is still there. 5,000 things take
+  about 0.1 s to write and 0.15 s to read, so do not write each frame.
+- `renderer`-level state, timers and animations in progress are not saved. After a `read` things may be drawn in another order (three.js orders by material number).
+
 ### Several players: `Room`
 
 `import {Room} from '../js/engine/room.js'`. Do not write your own positions over `WebSocket`: the smoothing, the way back after a lost connection and who was first are done here.
-The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game.
+The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game. For a shooter whose hits a server has to judge: Colyseus, `examples/js-colyseus`.
 
 ```js
 const room = await Room.join('ws://localhost:8787', 'lawn', {name});    // rejects with error.code: ROOM_NO_SERVER, ROOM_FULL, ROOM_REFUSED. Play alone then
@@ -339,7 +512,7 @@ for (const t of [sceneRT, small, null]) discardTarget(renderer, t);   // null: t
   (ping-pong), a shadow map or mirror that is not drawn every frame, and a target that several `render()` calls still add to.
 - It is `gl.invalidateFramebuffer`, which raw WebGL2 code may call itself; browsers accept it too. three.js calls it for the
   samples on its own only on Quest. Cube, array, 3D and mipmapped targets keep their memory.
-- A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
+- Only the engine says so when it was wrong; a browser shows what its driver left there. A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
   `unsupported` list and stderr name it (`WEBGL2_DISCARDED_TARGET_READ`, with its size and format).
 - The engine finds places as the targets come; when a frame's order has been the same for 30 frames it computes the smallest
   arrangement and moves to it, so memory is briefly higher then. What nothing used for 120 frames is freed.
@@ -476,7 +649,13 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
-WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple render targets).
+WebGL2 (three.js r174's use, multisampled renderbuffers, `blitFramebuffer`, stencil, line loops, multiple render targets).
+- Stencil needs `new THREE.WebGLRenderer({stencil: true})` for the canvas or `stencilBuffer: true` on a target, as in a browser.
+- Not built in raw WebGL2: queries and transform feedback (the methods are absent). Named once under `unsupported`: a clear of an integer target
+  under a partial color mask (it writes every channel). Silently different: `checkFramebufferStatus` does not look at formats that cannot be drawn
+  into, and a cube map's mip level counts as given with its first face.
+- As in a browser, a texture with a mipmapped filter and missing mip levels draws black, and a program whose fragment shader reads a varying
+  that its vertex shader does not write fails to link.
 - Multiple render targets: `new THREE.WebGLRenderTarget(w, h, {count: n})` with `layout(location = i) out` in a GLSL3
   `ShaderMaterial`, up to `MAX_DRAW_BUFFERS` / `MAX_COLOR_ATTACHMENTS` (8, or the GPU's limit if lower). Each texture may have
   its own type (RGBA8, half, float); depth, `samples` (each target is resolved), mipmaps, blending, `clear()` and the color mask
@@ -487,7 +666,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
     (e.g. a `MeshBasicMaterial` drawn into a `count: 2` target) or `WEBGL2_DRAW_BUFFER_OUTPUT_TYPE`.
   - Throws where it is called: `WEBGL2_DRAW_BUFFERS_INVALID` (an entry other than `NONE` or its own `COLOR_ATTACHMENTi`),
     `WEBGL2_DRAW_BUFFERS_LIMIT`, `WEBGL2_COLOR_ATTACHMENT_LIMIT`, `WEBGL2_READ_BUFFER_INVALID`.
-  - Not built: integer color targets, a blend state per target
+  - Not built: a blend state per target
     (`OES_draw_buffers_indexed` is not offered), `gl_FragData` in GLSL ES 1.00, one `blitFramebuffer` into several targets.
 - Uniform blocks (`bindBufferBase` / `bindBufferRange`, 24 points), `copyBufferSubData`, `getBufferSubData` (waits for the GPU, except for pixels that
   `readPixels` put into a `PIXEL_PACK_BUFFER` in a frame the GPU has finished: `readRenderTargetPixelsAsync`; RGBA/UNSIGNED_BYTE only)
@@ -538,7 +717,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
 - `querySelector(All)`: tag, #id, .class, [attr], descendant, `>`, `+` and `~` combinators, comma lists, `:is()` / `:where()` / `:has()` / `:not()`.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (`drawImage` of the WebGL canvas, `direction: rtl`), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
-a second WebGL2 canvas, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
+a second WebGL2 canvas, Web Audio nodes outside the built set,
 `SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no

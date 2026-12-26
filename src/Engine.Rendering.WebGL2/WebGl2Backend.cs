@@ -37,12 +37,13 @@ public sealed class WebGl2CommandFrame
     /// <summary>Render thread: when the engine observed this frame's fence (Stopwatch ticks).</summary>
     public long CompletedTicks { get; internal set; }
     internal unsafe byte* ReadbackPointer;
-    internal int ReadbackBytes;
+    internal int ReadbackBytes; internal (int x, int y, int w, int h, int row)? ReadbackPart;
     /// <summary>Copies the readPixels result of this frame (valid after its completion).</summary>
     public unsafe void CopyReadback(Span<byte> destination)
     {
         if (!Completed || ReadbackPointer == null) throw new InvalidOperationException("WEBGL2_READBACK_NOT_READY");
-        new ReadOnlySpan<byte>(ReadbackPointer, ReadbackBytes).CopyTo(destination);
+        if (ReadbackPart is not { } part) { new ReadOnlySpan<byte>(ReadbackPointer, ReadbackBytes).CopyTo(destination); return; }
+        for (int r = 0; r < part.h; r++) { int at = (part.y + r) * part.row + part.x; new ReadOnlySpan<byte>(ReadbackPointer + at, part.w).CopyTo(destination[at..]); }
     }
 }
 
@@ -340,7 +341,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         while (retired.TryDequeue(out var done)) gpu.Later(done.Dispose);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        if (executor == null) { var own = programs; executor = new Executor(gpu, id => own[id], initialWidth, initialHeight) { Unlinked = id => own.TryRemove(id, out _), UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null }; }
+        if (executor == null) { var own = programs; executor = new Executor(gpu, id => own[id], initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)own).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null }; }
         executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
@@ -352,7 +353,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
                 foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span, work.ArenaApart);
                 executor.Execute(work.Words.Span, work.Arena.Span, work.ArenaApart);
             }
-            work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
+            work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes; work.ReadbackPart = executor.ReadbackPart;
         }
         if (wholeFrame) executor.EndOutput(); else executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
         executor.EndFrame(partOfFrame: work is null or { ReadbackBytes: > 0 });

@@ -9,7 +9,7 @@ const start = async (options, port = 0) => { const s = http.createServer(); s.ro
 /** The way to a server: each way `late` ms and up to `uneven` more, in order; cut() breaks what is open, open = false refuses, quiet swallows. */
 async function way(port, late = 0, uneven = 0) {
   const w = {open: true, quiet: false, pairs: new Set()}, server = net.createServer(a => {
-    if (!w.open) return a.destroy(); const b = net.connect(port, '127.0.0.1'), pair = [a, b]; w.pairs.add(pair); for (const [f, t] of [[a, b], [b, a]]) { let due = 0; f.setNoDelay(true); f.on('data', d => { if (w.quiet) return; due = Math.max(due, performance.now() + late + Math.random() * uneven); setTimeout(() => t.destroyed || t.write(d), due - performance.now()); }); f.on('error', () => { }); f.on('close', () => { t.destroy(); w.pairs.delete(pair); }); }
+    if (!w.open) return a.destroy(); const b = net.connect(port, '127.0.0.1'), pair = [a, b]; w.pairs.add(pair); for (const [f, t] of [[a, b], [b, a]]) { let due = 0; const line = []; f.setNoDelay(true); f.on('data', d => { if (w.quiet) return; due = Math.max(due, performance.now() + late + Math.random() * uneven); line.push(d); setTimeout(() => { const x = line.shift(); t.destroyed || t.write(x); }, Math.max(1, due - performance.now())); }); f.on('error', () => { }); f.on('close', () => { t.destroy(); w.pairs.delete(pair); }); }
   }); await new Promise(g => server.listen(0, '127.0.0.1', g)); w.at = 'ws://127.0.0.1:' + server.address().port; w.cut = () => { for (const p of w.pairs) for (const s of p) s.destroy(); }; w.stop = () => { w.cut(); server.close(); }; return w;
 }
 const loop = (rooms, f = null, after = null) => { const t = setInterval(() => { f?.(); for (const r of rooms) r.update(); after?.(); }, 1000 / 60); return () => clearInterval(t); };
@@ -67,6 +67,30 @@ const tests = {
     for (const [f, c] of [[() => a.share({}), 'ROOM_SHARE_OBJECT'], [() => a.share(thing(), {run: 1}), 'ROOM_SHARE_DATA'], [() => a.send('x'.repeat(20000)), 'ROOM_TOO_LARGE'], [() => a.set('', 1), 'ROOM_KEY']]) assert.throws(f, {code: c});
     // What does not follow the rules is sent away, and nobody else notices.
     const raw = async f => { const w = new WebSocket(s.at); let no = null; w.onmessage = e => { no = JSON.parse(e.data).no ?? no; }; await new Promise(g => { w.onopen = g; }); f(w); await new Promise(g => { w.onclose = g; }); return no; }; assert.equal(await raw(w => w.send('{')), 'ROOM_BROKEN'); assert.equal(await raw(w => w.send('null')), 'ROOM_BROKEN'); assert.equal(await raw(w => w.send('{"v":9,"join":"x"}')), 'ROOM_VERSION'); assert.equal(await raw(w => { w.send('{"v":1,"join":"z"}'); for (let i = 0; i < 1000; i++) w.send('{"at":[[1,"x"]],"set":[5],"claim":[],"to":{}}'); }), 'ROOM_TOO_MANY'); assert.equal(await raw(w => w.send('x'.repeat(300000))), null); assert.equal(a.state, 'open'); assert.equal(a.people.size, 1); a.close(); b.close(); await s.stop();
+  },
+  async 'given up'() { // nobody waits any more: no referee judges it, not the one who has it, not the next one
+    const s = await start(), rooms = []; for (const n of ['a', 'b', 'c']) rooms.push(await Room.join(s.at, 'x', {name: n})); const [a, b, c] = rooms, ran = [], asks = id => s.rooms.rooms.get('x').people.get(id).asks.size; rooms.forEach((r, i) => { r.onAsk = q => { ran.push('abc'[i] + q); return q + '!'; }; });
+    assert.equal(await b.ask('old', {timeout: .1}), undefined); await wait(50); assert.equal(asks(b.id), 0, 'the server forgets it'); a.update(); assert.deepEqual(ran, [], 'judged after it was given up');
+    const own = a.ask('own', {timeout: .05}); assert.equal(await own, undefined); a.update(); assert.deepEqual(ran, []);
+    // Who asked becomes the referee: judged once, and the server hears that it is answered. The one after gets nothing.
+    const q = b.ask('q'); await wait(50); a.close(); await until(() => b.isHost); await wait(50); b.update(); assert.equal(await q, 'q!'); await wait(50); assert.equal(asks(b.id), 0); b.close(); await until(() => c.isHost); await wait(50); c.update(); assert.deepEqual(ran, ['bq']); c.close(); await s.stop();
+  },
+  async 'a hidden page hands over'() { // its timers go on, its frames do not
+    const s = await start(), rooms = []; for (const n of ['a', 'b', 'c']) rooms.push(await Room.join(s.at, 'x', {name: n})); const [a, b, c] = rooms, ran = []; rooms.forEach((r, i) => { r.onAsk = q => { ran.push('abc'[i] + q); return q; }; }); let end = loop([b, c]); a.update(); const q = c.ask('q', {timeout: 9}); await until(() => b.isHost); await until(() => b.isHost); assert(b.isHost && a.hostId === b.id, 'nobody took over'); assert.equal(await q, 'q');
+    end(); end = loop(rooms); await wait(300); assert.deepEqual(ran, ['bq'], 'judged again on return'); assert(b.isHost); end(); end = loop([a]); b.close(); await until(() => c.isHost || a.isHost); assert(a.isHost, 'back and awake'); end(); a.close(); await until(() => c.isHost); assert(c.isHost, 'better one asleep than none'); c.close(); await s.stop();
+  },
+  async 'another server, a silent server'() {
+    const s = await start(), w = await way(s.address().port), a = await Room.join(w.at, 'x', {name: 'a'}); await wait(1500); const before = a.time; assert(before > 1.2); const port = s.address().port; await s.stop(); w.cut(); const t = await start({}, port); await until(() => a.state === 'lost'); await until(() => a.state === 'open'); const first = a.time; await wait(200); assert(first < before && a.time > first + .1, `${before} -> ${first} -> ${a.time}`);
+    w.quiet = true; w.cut(); await until(() => a.state === 'lost'); await wait(1500); w.quiet = false; for (let i = 0; i < 4; i++) await until(() => a.state === 'open'); assert.equal(a.state, 'open', 'waits for ever for a server that says nothing'); a.close(); w.stop(); await t.stop();
+  },
+  async 'the server ends twice'() {
+    const s = http.createServer(), r = openRooms(s); r.close(); r.close(); assert.equal(s.listenerCount('upgrade') + s.listenerCount('close'), 0);
+  },
+  async 'much of everything'() { // 100 hosted things with much data: in parts the server takes; the last ones get their turn too
+    const s = await start(), a = await Room.join(s.at, 'x', {name: 'a'}), b = await Room.join(s.at, 'x', {name: 'b'}), end = loop([a, b]); let round = 0; for (const [k, size] of [['m', 3000], ['l', 15000]]) { const mine = [], theirs = []; for (let i = 0; i < 100; i++) { a.hosted(k + i, mine[i] = thing(), () => ({round, s: '\u3042'.repeat(size)})); theirs[i] = b.hosted(k + i, thing()); }
+      for (round = 1; round < 4; round++) { mine.forEach((o, i) => { o.position.x = round * 100 + i; }); await wait(300); } round = 9; mine.forEach((o, i) => { o.position.x = 900 + i; }); const all = () => theirs.every((t, i) => t.data?.round === 9 && t.object.position.x === 900 + i); await until(all); assert(all(), 'some never came'); assert.equal(a.state + b.state, 'openopen'); for (let i = 0; i < 100; i++) { a.hosted(k + i, null); b.hosted(k + i, null); } await wait(100); }
+    end(); a.close(); b.close(); await s.stop();
+    const t = await start({letters: 1000}), c = await Room.join(t.at, 'x', {name: 'c'}), stop = loop([c]); for (let i = 0; i < 50; i++) c.set('same', 'v'.repeat(900)); c.set('same', undefined); c.set('other', 'v'.repeat(900)); await wait(100); assert.equal(c.state, 'open'); c.set('more', 'v'.repeat(200)); await until(() => c.state === 'closed'); assert.equal(c.closedBy, 'ROOM_VALUES'); stop(); await t.stop();
   },
 };
 const names = Object.keys(tests); let bad = 0; const print = t => process.stdout.write(t + '\n');

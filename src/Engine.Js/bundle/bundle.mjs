@@ -2,7 +2,7 @@
 // has no module loader. Runs on the developer's machine with Node 24+; the app carries only the result.
 //   node --experimental-import-meta-resolve bundle.mjs --root <app folder> --html src/index.html --out <file> [--module <path> ...]
 // <app folder> is the built game's folder (js/engine, src, node_modules). Specifiers resolve as in the Node host: the page's
-// import map first, then Node's resolver; .ts files have their types removed; .json modules are supported.
+// import map first, then the npm packages prepared by tools/packages (node_modules/packages.json), then Node's resolver; .ts files have their types removed; .json modules are supported.
 // All modules share one function scope, so an import is the exporter's variable itself (live, no property reads). Names that
 // collide are renamed. Function declarations exist before any module runs, as when modules link. Import cycles work; reading a
 // let/const/class of a module that has not run gives undefined instead of a ReferenceError.
@@ -44,6 +44,9 @@ if (opt.html) {
   const scripts = pageScripts({getElementsByTagName: () => elements}, url, 'JS_GAME');
   for (const s of scripts.steps) if (s.kind === 'module') { entries.push(s.url); if (!s.el.hasAttribute('src')) inline.set(s.url, s.el.textContent); }
   mapped = scripts.resolve;
+} else if (fs.existsSync(path.join(root, 'node_modules/packages.json'))) {
+  const list = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/packages.json'), 'utf8')).imports;
+  mapped = name => Object.hasOwn(list, name) ? new URL(list[name], rootUrl).href : null;
 }
 
 function resolve(specifier, parent) {

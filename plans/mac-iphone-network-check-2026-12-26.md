@@ -1,6 +1,6 @@
 # Mac と iPhone の通信の確認手順（2026-12-26）
 
-対象は branch `codex/js-network-apple`（統合後は `engine`）。確認だけの手順で、merge、push、SDK の公開の許可ではない。
+対象は `engine`（`720864a0` 以後）。確認だけの手順で、merge、push、SDK の公開の許可ではない。
 用意する物と、うまくいかない時の対処は、`mac-iphone-check-2026-12-23.md` と同じ（いつもの Mac の checkout、Xcode、Node 24 以降、対にした iPhone）。
 
 Windows では V8 が JavaScriptCore の代わりをして、全項目が通っている。ここで確かめるのは、JavaScriptCore そのもの、Apple の TLS、iPhone の通信の許可と背景からの復帰。
