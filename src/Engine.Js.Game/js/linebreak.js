@@ -1,6 +1,7 @@
 // Engine.Js.Game: where a line of text can break. ROWS[a][b] is 1 where Chrome 159 breaks between a character of class a and one of
 // class b, read from its layout of every pair (white-space: normal, line-break: auto); CLASSES has the characters of a class as
-// hexadecimal ranges. Characters that are in none are ideographs (IDEOGRAPHS) or letters. Thai and the like, which need a dictionary, do not break.
+// hexadecimal ranges. Characters that are in none are ideographs (IDEOGRAPHS) or letters. Thai and the like break between the words
+// of Intl.Segmenter's dictionary, as in Chrome.
 // ThreeLineBreak.cs (Engine.Three) has the same table.
 const CLASSES = [
   '21 7d',
@@ -101,6 +102,13 @@ export function breaks(a, b, how, before = a, earlier = 0) {
 }
 export const OBJECT = 0xfffc; // an inline box, in breaks()
 export const lastOf = t => { const c = t.charCodeAt(t.length - 1); return c >= 0xdc00 && c < 0xe000 && t.length > 1 ? t.codePointAt(t.length - 2) : c; };
+// Thai, Lao, Burmese and Khmer: the places between two words, from a dictionary.
+const DICTIONARY = /[\u0e01-\u0eff\u1000-\u109f\u1780-\u17ff\uaa60-\uaa7f]/, segmenter = typeof Intl === 'object' && Intl.Segmenter ? new Intl.Segmenter('th', {granularity: 'word'}) : null, cutUp = new Map();
+function wordsOf(t) {
+  let l = cutUp.get(t); if (l) return l; l = [];
+  for (const {segment: q} of segmenter.segment(t)) if (l.length && DICTIONARY.test(q[0]) && DICTIONARY.test(l.at(-1).at(-1))) l.push(q); else if (l.length) l[l.length - 1] += q; else l.push(q);
+  if (cutUp.size > 2000) cutUp.clear(); cutUp.set(t, l); return l;
+}
 // The parts of t between which a line can break: runs of spaces (with tabs: as in a field), and text without a place to break.
 export function pieces(t, how, tabs) {
   const out = []; let from = 0, last = -1, base = -1, earlier = -1, space = false;
@@ -109,5 +117,5 @@ export function pieces(t, how, tabs) {
     if (k && (blank !== space || !blank && breaks(last, c, how, base, earlier))) { out.push(t.slice(from, k)); from = k; }
     space = blank; earlier = last; last = c; if (classOf(c) >= 0) base = c; k += c > 0xffff ? 2 : 1;
   }
-  if (from < t.length) out.push(t.slice(from)); return out;
+  if (from < t.length) out.push(t.slice(from)); return how !== 'break-all' && segmenter && DICTIONARY.test(t) ? out.flatMap(p => DICTIONARY.test(p) ? wordsOf(p) : [p]) : out;
 }
