@@ -6,6 +6,7 @@
 import {Target} from './dom.js';
 import {Context2D, ImageData, Path2D, CanvasGradient, CanvasPattern} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
+import {installNetwork, networkStats, shutdownNetwork} from './network.js';
 import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 import {watching, tree, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
@@ -422,12 +423,12 @@ export class Element extends Target {
   getElementsByClassName(names) { return withClasses(this._walk(), names); }
   getElementsByTagName(tag) { return tagged(this._walk(), tag); }
   getElementsByTagNameNS(ns, local) { return taggedNS(this._walk(), ns, local); }
-  focus() { const d = this.ownerDocument; if (d._canFocus(this)) d._focus(this); }
+  focus(options) { const d = this.ownerDocument; if (d._canFocus(this)) { d._focus(this); if (!options?.preventScroll) d._reveal?.(this); } }
   blur() { const d = this.ownerDocument; if (d.activeElement === this) d._focus(d.body); }
   // With the visible UI (ui.js) it also does what a press does: a box is ticked, a form sent, a summary opened.
   click() { if (this.hasAttribute('disabled') && FOCUSABLE.has(this.localName)) return; const d = this.ownerDocument; if (d._click && this.isConnected) d._click(this); else this.dispatchEvent(d => d.makeEvent('click', {pointerId: -1, pointerType: ''})); }
-  // Nothing scrolls here but the text of a <textarea>.
-  scrollIntoView() { this.ownerDocument._scrolled?.(this); } scrollTo() { } scroll() { } scrollBy() { }
+  // What scrolls is in the visible UI (ui.js, scroll.js); without it an element has no box.
+  scrollIntoView() { } scrollTo() { } scroll() { } scrollBy() { }
   // No layout: an element has no box. Canvases report their CSS size at the window origin.
   getBoundingClientRect() { return {left: 0, top: 0, x: 0, y: 0, width: 0, height: 0, right: 0, bottom: 0}; }
   dispatchEvent(ev) { const d = this.ownerDocument; if (typeof ev === 'function') ev = ev(d); return d._dispatch(ev, this); }
@@ -567,7 +568,7 @@ class Form extends Element {
   submit() { if ((this.getAttribute('method') ?? '').toLowerCase() === 'dialog') { this.closest('dialog')?.close(); return; } this.ownerDocument._notes.add('JS_FORM_SUBMIT_UNSUPPORTED: a form was submitted without preventDefault() (a browser would load another page; nothing happens here)'); }
   reset() {
     if (!this.dispatchEvent(d => d.makeEvent('reset', {}))) return;
-    for (const e of this._controls()) if (e.localName === 'select') { e._selected = null; } else if (e.localName !== 'button') { if (e._setValue) e._setValue(e.defaultValue); e._value = null; if (e.localName === 'input') e._checked = undefined; }
+    tree.version++; for (const e of this._controls()) if (e.localName === 'select') { e._selected = null; } else if (e.localName !== 'button') { if (e._setValue) e._setValue(e.defaultValue); e._value = null; if (e.localName === 'input') e._checked = undefined; }
   }
 }
 class Input extends Element {
@@ -603,7 +604,7 @@ class OptionElement extends Element {
   get text() { return this.textContent; } set text(v) { this.textContent = v; }
   get selected() { const s = this.closest('select'); return !!s && s.selectedIndex >= 0 && s.options[s.selectedIndex] === this; }
   // J21b: selecting an option selects it in its <select>; unselecting the selected one leaves the select's default (the first).
-  set selected(v) { const s = this.closest('select'); if (!s) return; if (v) s._selected = this; else if (this.selected) s._selected = null; }
+  set selected(v) { const s = this.closest('select'); if (!s) return; tree.version++; if (v) s._selected = this; else if (this.selected) s._selected = null; }
 }
 class Select extends Element {
   constructor(doc, tag) { super(doc, tag); this._selected = null; }
@@ -638,8 +639,8 @@ export class Canvas extends Element {
   getContext(kind, attrs) {
     if (this._kind && this._kind !== kind) return null;
     if (this._ctx) return this._ctx;
-    if (kind === '2d') { this._kind = kind; this._ctx = new Context2D(this); return this._ctx; }
-    if (kind === 'webgl2') { this._kind = kind; this._ctx = this.ownerDocument._makeGl(this, attrs); return this._ctx; }
+    if (kind === '2d') { this._kind = kind; tree.version++; this._ctx = new Context2D(this); return this._ctx; }
+    if (kind === 'webgl2') { this._kind = kind; tree.version++; this._ctx = this.ownerDocument._makeGl(this, attrs); return this._ctx; }
     throw Error('canvas.getContext("' + kind + '") is not in the Engine.Js browser surface (webgl2, 2d)');
   }
   // Un-premultiplied RGBA, top row first: what texImage2D receives from a 2D canvas.
@@ -990,7 +991,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   installWorkers(); // J23
   globalThis.__workerStats = () => JSON.stringify(workerStats());
-  globalThis.__engineShutdown = () => shutdownWorkers();
+  globalThis.__networkStats = networkStats;
+  globalThis.__engineShutdown = () => { shutdownNetwork(); shutdownWorkers(); };
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     ...(FormFields ? {FormData: FormFields} : null),
@@ -1024,6 +1026,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   Object.assign(win, {alert: t => { ask('alert', t); }, confirm: t => ask('confirm', t) === true, prompt: t => { console.error('JS_PROMPT_UNSUPPORTED: prompt(' + JSON.stringify(String(t ?? '')) + ') (answered null; use an <input> in a <dialog>)'); return null; },
     scrollTo() { }, scroll() { }, scrollBy() { }, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0});
   if (!win.navigator) win.navigator = {userAgent: 'LLMGameEngine Engine.Js'};
+  installNetwork(u.href);
 
   const mods = new Set(), last = new Map();
   const modProps = () => ({shiftKey: mods.has('ShiftLeft') || mods.has('ShiftRight'), ctrlKey: mods.has('ControlLeft') || mods.has('ControlRight'),
@@ -1152,7 +1155,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   function dispatch(type, targetName, props) {
     props = {...props};
     const locked = targetName === 'canvas' && document.pointerLockElement;
-    if (ui && targetName === 'canvas' && !locked && ui.intercept(type, props)) return false;
+    const taken = ui && targetName === 'canvas' && !locked && ui.intercept(type, props); if (taken === 'cancel') { type = 'pointercancel'; props.buttons = 0; } else if (taken) return false; // a finger that begins to scroll
     let target;
     const mouse = targetName === 'canvas' && (props.pointerType ?? 'mouse') === 'mouse' && /^pointer(down|up|move)$/.test(type);
     if (targetName === 'document') {
@@ -1281,7 +1284,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     // The observers run after them, inside the frame.
     waitsForFrame: () => rafs.size > 0,
     runAnimationFrame(t) {
-      mediaFrame(t);
+      mediaFrame(t); ui?.scrolls?.(t);
       for (const f of soon.splice(0)) { if (!globalThis.__pageError) f(); else try { f(); } catch (e) { globalThis.__pageError(e); } }
       const list = [...rafs.values()]; rafs = new Map();
       for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }

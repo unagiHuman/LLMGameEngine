@@ -1,0 +1,37 @@
+// node eng/verify-js-network.mjs   (Node 24; no GPU, no .NET, nothing outside this computer; some seconds)
+// The page's network (js/engine/network.js) against a server here: fetch, XMLHttpRequest, WebSocket, EventSource, what is said when it fails, and that
+// a page that has gone is not called any more.
+import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import {fileURLToPath, pathToFileURL} from 'node:url';
+import {gameServer, webSocket} from '../src/Samples.ThreeJs/js/pages/online/server.mjs';
+const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'Engine.Js', 'js'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'js-net-')); for (const f of ['network.js', 'resources.js']) fs.copyFileSync(path.join(src, f), path.join(tmp, f)); fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(tmp, 'a.txt'), 'file');
+const said = [], listen = s => new Promise(g => s.listen(0, '127.0.0.1', () => g('http://127.0.0.1:' + s.address().port))), wait = ms => new Promise(g => setTimeout(g, ms)); for (const k of ['error', 'warn']) console[k] = t => said.push(String(t));
+const {installNetwork, shutdownNetwork, networkStats} = await import(pathToFileURL(path.join(tmp, 'network.js'))), {installResources, resource, loads} = await import(pathToFileURL(path.join(tmp, 'resources.js'))), base = pathToFileURL(path.join(tmp, 'index.html')).href;
+installResources(base); installNetwork(base);
+let left = 0, sockets = []; const plain = http.createServer(async (q, r) => {
+  if (q.url === '/slow') { r.on('close', () => { if (!r.writableEnded) left++; }); return; } if (q.url === '/agent') return r.end(q.headers['user-agent']); if (q.url === '/part') { r.setHeader('access-control-allow-origin', '*'); r.write('a'); return setTimeout(() => r.end('b'), 60); }
+  if (q.url === '/once') { r.writeHead(200, {'content-type': 'text/event-stream'}); r.write('retry: 50\nid: 7\ndata: ' + (q.headers['last-event-id'] ?? 'new') + '\r\n\r'); return setTimeout(() => r.end('\n'), 10); } const b = []; for await (const c of q) b.push(c); r.statusCode = q.url === '/bad' ? 404 : 200; r.end(q.method + ' ' + Buffer.concat(b));
+}); plain.on('upgrade', (q, s) => { const w = webSocket(q, s); sockets.push(w); w.onclose = c => { w.code = c; }; w.onmessage = m => w.send(m); }); const P = await listen(plain), game = gameServer(), G = await listen(game);
+{ // fetch and what is said
+  assert.equal(await (await fetch(P + '/x', {method: 'PATCH', body: 'b'})).text(), 'PATCH b'); assert.equal(said.length, 1); assert.match(said[0], /^JS_NETWORK_BROWSER: http:\/\/127\.0\.0\.1:\d+ does not answer with Access-Control/); await fetch(P + '/x'); assert.equal(said.length, 1, 'once per server'); await fetch(P + '/x', {mode: 'no-cors'});
+  assert.match(await (await fetch(P + '/agent')).text(), /LLMGameEngine/); assert.equal(await (await fetch('a.txt')).text(), 'file'); await assert.rejects(fetch('a.txt', {method: 'POST'}), /Only GET/); said.length = 0;
+  await assert.rejects(fetch('http://nowhere.invalid/a?key=secret'), e => e instanceof TypeError && e.message === 'Failed to fetch'); assert.match(said.at(-1), /^JS_FETCH_NETWORK GET http:\/\/nowhere\.invalid\/a \(ENOTFOUND/); assert(!said.join().includes('secret'));
+  const c = new AbortController(); setTimeout(() => c.abort(), 30); await assert.rejects(fetch(P + '/slow', {signal: c.signal}), {name: 'AbortError'}); await assert.rejects(fetch(P + '/slow', {signal: AbortSignal.timeout(30)}), {name: 'TimeoutError'}); await wait(30); assert.equal(left, 2);
+  assert.equal((await resource(new URL(P + '/y'))).bytes.toString(), 'GET '); await assert.rejects(resource(new URL(P + '/bad'))); assert.equal(loads.files, 0); const waits = resource(new URL(P + '/slow')); assert.equal(loads.files, 0, 'the first frame does not wait for a server'); waits.catch(() => { });
+}
+{ // XMLHttpRequest
+  const x = new XMLHttpRequest(), log = []; x.onreadystatechange = () => log.push(x.readyState); x.onprogress = e => log.push('p' + e.loaded); x.open('GET', P + '/part'); x.send(); await new Promise(g => { x.onloadend = g; }); assert.deepEqual(log, [1, 2, 3, 'p1', 3, 'p2', 4]); assert.equal(x.responseText, 'ab'); assert.throws(() => x.open('GET', P, false), /JS_XHR_SYNC/);
+  x.open('GET', P + '/slow'); x.timeout = 30; x.send(); assert.equal(await new Promise(g => { x.ontimeout = () => g('timeout'); x.onload = () => g('load'); }), 'timeout'); x.open('GET', 'a.txt'); x.responseType = 'arraybuffer'; x.timeout = 0; x.send(); await new Promise(g => { x.onload = g; }); assert.equal(x.response.byteLength, 4);
+}
+{ // EventSource: a line end cut in two, the id it goes on from
+  const e = new EventSource(P + '/once'), got = []; await new Promise(g => { e.onmessage = m => { got.push(m.data); if (got.length === 3) g(); }; }); e.close(); assert.deepEqual(got, ['new', '7', '7']); assert.equal(e.readyState, 2);
+}
+{ // the game server of the sample
+  const a = new WebSocket(G + '/play'), b = new WebSocket(G.replace('http', 'ws') + '/play'), got = {}; let gone = null; for (const [k, w] of [['a', a], ['b', b]]) w.onmessage = e => { const m = JSON.parse(e.data); if (m.people) got[k] = m.people; if (m.left) gone = m.left; }; await Promise.all([a, b].map(w => new Promise(g => { w.onopen = g; }))); a.send('{"at":[1,0,2]}'); b.send('{"at":[3,0,4]}'); b.send('{"at":["x",0,4]}'); b.send('no'); await wait(150);
+  assert.deepEqual(got.a.map(p => p.slice(1)), [[1, 0, 2], [3, 0, 4]]); b.close(); await wait(100); assert.equal(gone, 2); a.close(); const say = v => fetch(G + '/scores', {method: 'POST', body: v}); const n = new EventSource(G + '/news'); await new Promise(g => { n.onopen = g; }); const heard = new Promise(g => { n.onmessage = e => g(JSON.parse(e.data)); });
+  assert.equal((await say('{"name":"鹿","score":3}')).status, 201); assert.deepEqual(await heard, {name: '鹿', score: 3}); assert.equal((await say('{"name":1}')).status, 400); assert.equal((await say('x'.repeat(2000))).status, 413); await say('{"name":"b","score":9}'); assert.deepEqual((await (await fetch(G + '/scores')).json()).map(s => s.name), ['b', '鹿']); n.close();
+}
+{ // the page goes: nothing of it is called any more, the server sees it leave, the next page works
+  const w = new WebSocket(P); await new Promise(g => { w.onopen = g; }); let calls = 0; const hear = () => { calls++; }; w.onmessage = w.onclose = w.onerror = hear; w.addEventListener('message', hear); w.addEventListener('close', hear); fetch(P + '/slow').then(hear, hear); const late = new XMLHttpRequest(); late.onerror = late.onloadend = hear; late.open('GET', P + '/slow'); late.send(); const e = new EventSource(P + '/slow'); e.onerror = hear; await wait(50); left = 0; w.send('echo'); said.length = 0;
+  shutdownNetwork(); await wait(1200); assert.equal(calls, 0, 'an old page was called'); assert(left >= 3, `${left} left`); assert(sockets.at(-1).code, 'the socket was closed'); assert.deepEqual(said, []); assert.equal(networkStats().open, 0); installResources(base); installNetwork(base); assert.equal(await (await fetch(P + '/x')).text(), 'GET ');
+}
+plain.closeAllConnections(); game.closeAllConnections(); plain.close(); game.close(); fs.rmSync(tmp, {recursive: true}); console.log('JS_NETWORK PASS'); setTimeout(() => { process.stderr.write('something keeps the process alive\n'); process.exit(1); }, 3000).unref();

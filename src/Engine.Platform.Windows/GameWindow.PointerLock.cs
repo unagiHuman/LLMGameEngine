@@ -158,6 +158,8 @@ public sealed unsafe partial class GameWindow
     public void ReplayTouch(Engine.Gameplay.PointerEventKind kind, int finger, int x, int y)
     { Own(); if (replayInput && focused) Pointer(kind, new(x, y), key: new(Engine.Gameplay.InputSource.Touch, "touch" + finger, finger)); }
     public void ReplayMouse(uint message, int x, int y) { Own(); if (replayInput) Process(message, 0, (nint)((y & 0xffff) << 16 | (x & 0xffff))); }
+    /// <summary>Input replay: the wheel at a client position (120 per notch, positive away from the user).</summary>
+    public void ReplayWheel(int delta, int x, int y) { Own(); if (!replayInput) return; ReplayMouse(0x200, x, y); PresentationWheel?.Invoke(delta); }
     /// <summary>Input replay: relative mouse movement (as raw input or a move from the lock's centre while locked; a move by
     /// that much from the last position otherwise).</summary>
     public void ReplayMovement(int dx, int dy)

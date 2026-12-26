@@ -73,6 +73,13 @@ public sealed record WebGl2BackendOptions
     /// <summary>Windows and macOS: <see cref="ShaderPackage"/> only saves time. A shader that is not in it is translated as without
     /// one, and a package that cannot be read or is of another engine version is not used (<see cref="WebGl2Backend.ShaderPackageSummary"/>).</summary>
     public bool ShaderPackageOptional { get; init; }
+    /// <summary>With <see cref="ShaderPackage"/>: a list of the game's pipelines (<see cref="WebGl2Backend.WritePipelineList"/>). They are made on
+    /// several threads from the start on, while the page loads. Not there: each is made when it is first drawn with.</summary>
+    public string PipelineList { get; init; }
+    /// <summary>With <see cref="PipelineList"/>: the engine output's height, which is part of the pipelines that draw straight into it. With another one they are made on demand.</summary>
+    public int OutputHeight { get; init; }
+    /// <summary>Remember the pipelines in use for <see cref="WebGl2Backend.WritePipelineList"/>.</summary>
+    public bool RecordPipelines { get; init; }
     /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
     /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
     public bool PassTimestamps { get; init; }
@@ -144,6 +151,13 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Game thread: adds the SPIR-V of every shader linked so far to a package file for <see cref="WebGl2BackendOptions.ShaderPackage"/>
     /// (an existing package at that path is kept and extended). Returns the number of shaders in the file.</summary>
     public int WriteShaderPackage(string path) => compiler.WritePackage(path);
+    /// <summary>With <see cref="WebGl2BackendOptions.RecordPipelines"/>, between two frames: adds the pipelines used so far to a list for
+    /// <see cref="WebGl2BackendOptions.PipelineList"/> (an existing one at that path is kept and extended). Returns how many are in it.</summary>
+    public int WritePipelineList(string path) { lock (frames) return Engine.Rendering.WebGL2.PipelineList.Write(path, used ?? throw new InvalidOperationException("WEBGL2_PIPELINES_NOT_RECORDED: set WebGl2BackendOptions.RecordPipelines")); }
+    private readonly List<string> used; private readonly string listPath; private readonly int outputHeight; private PipelineList prepared;
+    /// <summary>The work of <see cref="WebGl2BackendOptions.PipelineList"/> so far, or null without one.</summary>
+    public string PipelineListSummary => prepared is not { } l ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{l.Made}/{l.Count} made{(l.Seconds > 0 ? $" in {l.Seconds:F1} s" : "")}, {l.Taken} taken, {l.Waited} waited for ({l.WaitedMilliseconds:F0} ms), {l.Failed} failed{(l.Problem != null ? ": " + l.Problem : "")}; on demand {PipelineCreateMilliseconds:F0} ms");
     /// <summary>Shaders in the shader package, those read from it and those that were not in it, or null without one.</summary>
     public Dictionary<string, object> ShaderPackageSummary() => compiler.PackageNote is { } note ? new() { ["notUsed"] = note }
         : compiler.PackageCount == 0 ? null : new() { ["shaders"] = compiler.PackageCount, ["read"] = compiler.PackageHits, ["notInPackage"] = compiler.PackageMisses };
@@ -181,6 +195,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         UnfusedArithmetic = options.UnfusedArithmetic
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
         compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage, options.ShaderPackageOptional);
+        listPath = options.PipelineList; outputHeight = options.OutputHeight; used = options.RecordPipelines ? [] : null;
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
@@ -200,6 +215,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         {
             gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
             deviceKey = renderer.RecorderDeviceKey;
+            // Half of the processors, and one for the page. The graphics system's own compiler does most of it, in its own process.
+            if (compiler.Package != null && File.Exists(listPath)) prepared = new(gpu, compiler.Package, listPath, outputHeight, Math.Clamp(Environment.ProcessorCount - 2, 1, 4));
             var lim = gpu.Props.Limits;
             info = Json(new()
             {
@@ -304,7 +321,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
-        executor.NewCommands(); executor.UpscaleCode = upscale;
+        executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {
@@ -350,6 +367,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     internal override void Detach(ForwardRenderer renderer)
     {
         if (Detached) return;
+        prepared?.Dispose();
         executor?.Dispose();
         gpu?.Dispose();
         executor = null;

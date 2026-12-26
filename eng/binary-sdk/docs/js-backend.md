@@ -77,7 +77,7 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
-  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
+  (`x`, `y`), `wheel` (`x`, `y`, `deltaY`: 100 for a notch towards the user), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
   (`{"frame":10,"type":"gamepad","index":0,"axes":[0,-1],"buttons":{"0":1}}`: the page's own values, what is left out stays). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
   `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. A `keyDown` whose `key` is one character also types it into the
   focused text field; `text` (`text`) types a string, `composition` (`text`, `caret`, `targetStart`, `targetEnd`) and `compositionEnd` play an input method. Pages log what they check with `console.log`.
@@ -210,6 +210,116 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
 
+### A world larger than the memory: `World`
+
+```js
+import {World} from '../js/engine/world.js';
+const world = new World(scene, {size: 64, distance: 200, farDistance: 600, nav, occlusion});   // m; nav and occlusion are optional
+world.build = async (x, z, saved) => { const g = new THREE.Group(); /* plain three.js around (0, 0, 0) */ return g; };
+world.far = (x, z) => new THREE.Mesh(simpleGeometry(x, z), material);   // optional: seen until farDistance
+world.save = group => ({open: group.userData.open});                    // optional: comes back as `saved`
+world.keep(material, treeGeometry);                                     // shared by squares, never given back
+await world.load(camera.position);   // before the start, and before a jump
+world.update(camera);                // each frame, before render
+```
+
+Squares nearer than `distance` are made, sent to the GPU in parts of about 3 ms per frame and then seen; those left behind give back the geometries, materials and textures no other square uses. Put an `await` between the heavy parts of `build` (`JS_WORLD_SLOW_BUILD` tells when it held the picture up). `InstancedLod`s in a square are updated by the world. `userData.occluder = true` (or a simple geometry) on a mesh registers it with `occlusion`; `userData.navigation = false` keeps it out of `nav`. A saved game takes `JSON.stringify(world)` and `world.fromJSON(...)`.
+
+A town that is one large `.glb`: `engine split town.glb src\town` (`split-world.ps1`, Node.js; `-Size 64 -Far 2.5`) cuts it into squares, with a simple shape of each for far away; then `await world.open('./town/', new GLTFLoader())` instead of `build` and `far`. Meshes larger than a square are cut at the borders; what an animation or a skeleton moves stays whole, and its clips are in `group.animations` (start them in `world.entered`). Shapes used in several squares, materials and pictures are loaded once. Suns and cameras are in `world.common`. Names and extras stay; the parents of things that do not move are gone. Leave the `.glb` itself outside `src`.
+
+### Who walks by themselves: `NavMesh` and `Crowd`
+
+`import {NavMesh, NavMeshHelper, Crowd} from '../js/engine/navigation.js'`: enemies and passers-by that find their way around walls, up
+stairs and over bridges, and do not walk into each other. Do not write your own path search. Same results in a browser.
+
+```js
+const nav = new NavMesh(level, {radius: .35, height: 1.8});   // level: a Group or list of the ground, walls, stairs
+const crowd = new Crowd(nav), guard = crowd.add(position, {speed: 3}), hero = crowd.add(player.position, {body: true});
+guard.follow(hero, 1.2);  // or goTo(point), halt()
+// each frame:  hero.position.copy(player.position); crowd.update(seconds); mesh.position.copy(guard.position); mesh.rotation.y = guard.heading;
+```
+
+- `guard.state`: `idle`, `waiting` (for its way), `moving`, `arrived`; `guard.complete` false: the goal itself cannot be reached.
+- Leave out water, decoration and people with `mesh.userData.navigation = false`; `'block'`: in the way, but nobody walks on it (roofs, tables).
+- A door or crate that moved: `nav.refresh(door)`; also `nav.add`, `nav.remove`. Not for things that move every frame: those are `{body: true}`.
+- A jump, drop or ladder: `nav.link(from, to, {both, name})`. `nav.findPath(a, b)` → `{points, complete, length}` or null; `nav.clear(a, b)`:
+  can walk straight there; `nav.nearest(p)`; `nav.random(Math.random, {near, within})`.
+- With a character controller (`examples/js-character`): `crowd.add(p, {steer: true})`, each frame set `agent.position`, then use `agent.wish` as its input.
+- Large levels: `cell: .25` (default: a third of the radius). Somebody walks where they should not, or not where they should: add `new NavMeshHelper(nav)` to the scene.
+
+### Enemies that see, hear and decide: `Brains`
+
+`import {Brains, SightHelper} from '../js/engine/brain.js'`, on top of `Crowd`. Do not write your own line of sight or state machine.
+
+```js
+const brains = new Brains(level, crowd), hero = brains.watch(player, {height: 1.7});   // level: what hides; player: anything with a position
+const guard = brains.add(crowd.add(position, {speed: 4}), {patrol: [a, b, c]});
+guard.onAttack = target => player.hurt(10);
+// each frame:  hero.height = crouching ? .95 : 1.7; hero.noise = running ? 7 : 0; brains.update(seconds); crowd.update(seconds);
+```
+
+- `guard.state`: `patrol`, `suspicious`, `chase`, `attack`, `search`, `flee`; `onChange(state, before)`; `awareness` 0..1, `sure`, `sees`, `target`.
+- Settings: `sight: 18, angle: 110, near: 1.5, notice: 1.5, forget: 5, attack: 1.4` (12 for one that shoots), `before, every, search, call: 0` (m its shout
+  brings others), `flee: false` (`true` or `b => b.health < 3`), `walk, hurry, wait, back, team`. The chase has the agent's own speed.
+- `brains.noise(place, radius, hero)`: half as far through walls. `hero.visible` 0..1 for the dark, grass or a disguise. `guard.tell(hero)`: an alarm.
+- See-through materials do not hide; `userData.sight = false` for grass and fences. A door that moved: `brains.sight.refresh(door)`.
+  `brains.sight.blocked(a, b)` and `guard.canSee(point)` also serve bullets and cameras.
+- A state of your own: `{states: {sleep: {enter(b) {}, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}`, `guard.go('sleep')`; keep numbers in `b.data`.
+- Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
+- A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
+
+### Several players: `Room`
+
+`import {Room} from '../js/engine/room.js'`. Do not write your own positions over `WebSocket`: the smoothing, the way back after a lost connection and who was first are done here.
+The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game.
+
+```js
+const room = await Room.join('ws://localhost:8787', 'lawn', {name});    // rejects with error.code: ROOM_NO_SERVER, ROOM_FULL, ROOM_REFUSED. Play alone then
+room.share(player, () => ({running}));                                  // your own Object3D, and anything small that goes with it (which clip plays)
+room.onJoin = p => { p.object = makePerson(p.info.name); scene.add(p.object); };   // also for those who are there already
+room.onLeave = p => scene.remove(p.object);
+// each frame, after your own movement:  room.update();  then p.object stands where p is, p.data is what they gave: for (const p of room.people.values()) ...
+```
+
+- A moment (a shot, a word): `room.send(message, person?)` and `room.onMessage = (message, person) => ...`. A state (a door, a score): `room.set(key, value)`, `room.get(key)` and
+  `room.onChange = (key, value) => ...` (your own changes too); the room keeps it for those who come later, until the last player has gone. Not `set` each frame: that is what `share` is for.
+- Who picks a thing up: `if (await room.claim('nut7')) ...` is true for one player only. `room.set('nut7', undefined)` gives it free again.
+- What nobody owns (enemies, a ball, who was hit) one player looks after, the referee (`room.isHost`). They stay it while they are connected; then another player goes on:
+
+  ```js
+  const shared = room.hosted('wolf', wolf, () => ({hp, target}));   // everybody, with their own Object3D and the same name; null instead of it: gone
+  // each frame:  if (room.isHost) moveWolf(dt);  room.update();    // for the others update() moves it; shared.data is what the referee gave with it
+  room.onAsk = (question, person) => {                              // everybody sets it, it runs at the referee only. person: object, data, info, id (your own questions: room.me)
+    if (question.hit !== 'wolf' || person.object.position.distanceTo(wolf.position) > 20) return false;
+    hp -= 10; room.set('wolf hp', hp); return true;                 // the answer; a promise works too
+  };
+  if (await room.ask({hit: 'wolf'})) spark();                       // undefined: no answer (the connection was lost, 20 s)
+  room.onHost = (person, mine) => { if (mine) ({hp, target} = shared.data ?? {hp, target}); };   // you are the referee now: go on from what the last one said
+  ```
+
+  A question the referee did not answer before leaving goes to the next one: it can be judged twice, so write down what it changes (`room.set`) in the same turn as the answer.
+  Enemies that come and go: keep the list of their names in `room.set('enemies', [...])` and call `hosted` for each in `onChange`. 100 hosted things are the most.
+- `room.time` (seconds) is the same for all: moving platforms, countdowns.
+- `room.onState`: `'lost'` while it tries to come back (15 s keep the place: same `room.id`, nobody sees a leave; `p.away` is true for the others), then `'open'`. `room.close()` leaves.
+- The others are shown about 0.1 to 0.2 s late, more on an uneven connection: do not decide a hit between two fast players by it. Faster than 100 m/s counts as being put there (no drawing on the way).
+  Each player decides where they are, so this is for playing together, not proof against cheating. `position` is sent as it is in the object's parent. One object for each player.
+- On the internet: `wss:`, and `allow(name, info, request)` in the server. In `info`, messages and values come from other people: put them on the page with `textContent`, not `innerHTML`.
+
+### What is behind walls and hills: `Occlusion`
+
+`import {Occlusion} from '../js/engine/occlusion.js'` leaves out meshes, and copies of an `InstancedLod`, that are completely hidden.
+Worth it in towns, rooms and valleys; not on open sea or plains.
+
+```js
+const occlusion = new Occlusion(scene);
+occlusion.add(hill); occlusion.add(house, {geometry: box});   // what hides; box: a simple shape INSIDE the real one
+```
+
+Then render as always. The test is made for the camera of each picture on the CPU, so nothing appears late, and shadows of hidden things
+stay. It leaves out only what `frustumCulled` may (same rule for shaders that move vertices: a larger `boundingSphere` or `frustumCulled = false`).
+A shape that sticks out of what is drawn makes visible things vanish: compare the picture with `occlusion.enabled = false`. `occlusion.stats` has
+`tested`, `hidden`, `triangles`, `ms`; `trees.hidden` the copies. Hiders must be opaque (`JS_OCCLUSION_SEE_THROUGH`: give `geometry`).
+
 ### Render targets that share memory: `discardTarget`
 
 Every render target keeps its memory for good, also while nothing needs what is in it: the multisampled buffers after three.js
@@ -290,7 +400,13 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - Events the page makes: `dispatchEvent(new CustomEvent(...))`, `KeyboardEvent`, `PointerEvent` ..., also on `window`. `elementFromPoint()`, `scrollHeight` and
   `getBoundingClientRect()` right after a change give the new values. `alert()` and `confirm()` show a Windows message box (none in captures and
   replays, where `confirm()` is false); `prompt()` answers null and is named in the log: use an `<input>` in a `<dialog>`.
-- No element scrolls but a `<textarea>` (`JS_UI_SCROLL_UNSUPPORTED`): make pages of long lists.
+- Elements scroll as in Chrome on Windows (`overflow: auto` / `scroll`, and `hidden` from a script): the wheel (Shift: sideways), the bars, a finger, the
+  arrow / Page / Home / End / Space keys after a press in the box, `scrollTop` / `scrollLeft`, `scrollTo()` / `scrollBy()` / `scrollIntoView()`, `focus()`,
+  `scroll` / `scrollend`, `scroll-behavior`, `scroll-margin` / `padding`, `overscroll-behavior`, `touch-action`, `position: sticky`. A bar takes 15 px
+  (`scrollbar-width: thin` 10, `none` 0); style it with `scrollbar-color` or `::-webkit-scrollbar`, `-thumb` (`:hover`, `:active`), `-track`, `-corner`.
+  While the pointer is over a box the wheel goes to it, not to the canvas. The page is laid out again only when something in it changed or moves by itself (an animation, a video, a 2D canvas in the page, a text field with
+  the focus); scrolling only moves what is there. A layout of 500 rows takes about 35 ms: change long lists rarely, or keep them short.
+  Not there: scrolling of the page itself (`JS_UI_SCROLL_UNSUPPORTED`: put it in a box), `scroll-snap`, a sideways wheel or touchpad.
 - `display: grid`: `grid-template-columns` / `rows` / `areas` (px, %, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, `repeat()`
   with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
 - Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs
@@ -385,17 +501,28 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   `cs.dispatchCompute(x, y, z)`. The engine orders dispatches and draws: no barrier calls. The same buffer can be a vertex
   attribute, so results need not come back to JavaScript. Another point throws `WEBGL2_BUFFER_BINDING_POINT`.
 - Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
-  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
-  `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
+  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s): see Network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
   `createImageBitmap` / `ImageBitmap` (from a Blob, `<img>`, 2D canvas or ImageBitmap; `imageOrientation`,
   `premultiplyAlpha`). three.js `TextureLoader`, `ImageBitmapLoader`, `CubeTextureLoader`, `FileLoader` and
   `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. `DRACOLoader`, `KTX2Loader` (Basis
   transcoder) and `MeshoptDecoder` work unchanged too (Draco, `KHR_texture_basisu`, `EXT_meshopt_compression`): their
   wasm decoders are in the SDK's three at `three/examples/jsm/libs/` (wasm builds only; licenses in `libs/LICENSES.md`),
   e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')` from `src/index.html`.
+- Network (every platform), written as in a browser: `fetch` of http(s) (every method, headers, `FormData`, streams, `AbortSignal`),
+  `WebSocket` (text, Blob, ArrayBuffer), `XMLHttpRequest` (not synchronous), `EventSource`, `navigator.sendBeacon`; images, fonts, sounds and videos from http(s) too.
+  A failed request rejects with `TypeError: Failed to fetch` and `JS_FETCH_NETWORK` with the reason on the console (a `--capture` run then exits with 1, as for every console error).
+  Answers arrive between frames: a round trip takes one frame at least. The first frame does not wait for a server. Reload and closing the window end every request and socket.
+  - Different from a browser: no origin check, no cookies, the system's proxy settings are not used. `JS_NETWORK_BROWSER` names once per server what the browser build would
+    be refused: an answer without `Access-Control-Allow-Origin`, or `http:` / `ws:` from an https page (itch.io is one). A `content-type: application/json` or an own header
+    also makes a browser ask first with OPTIONS: the server has to answer that with `Access-Control-Allow-Headers`.
+  - Never put a secret key in the game: anyone can read it there. A score sent by a player can be made up; the server has to check what matters.
+  - Stop, named: modules and `importScripts` from http(s) (put the file in the game).
+  - iPhone, and the Mac's page on JavaScriptCore: the same, with .NET's client instead of Node's. A server in the same Wi-Fi needs `NSLocalNetworkUsageDescription` in the app's
+    `Info.plist` (the player is asked once; what was asked before the answer fails). iOS closes the connections of an app in the background: `Room` comes back by itself, a `WebSocket` of
+    your own hears `close`. TLS up to 1.2. `close()` without a code reaches the server as 1000. No workers there, so none of theirs.
 - Workers: `new Worker(url, {type})` (classic or module; file:, data: or blob: URLs, so loaders' Blob workers work),
   `postMessage` with transfer, `onmessage` / `onerror`, `terminate()`; inside: `self`, `postMessage`, `close()`,
-  `importScripts`, `fetch`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
+  `importScripts`, `fetch`, `WebSocket`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
   Reload and closing the window stop them; `--stats` counts them under `workers`.
 - Compressed textures: `WEBGL_compressed_texture_s3tc` (and `_srgb`), `EXT_texture_compression_bptc`,
   `EXT_texture_compression_rgtc` when the GPU has BC formats (as Chrome on Windows), with `compressedTexImage2D` /

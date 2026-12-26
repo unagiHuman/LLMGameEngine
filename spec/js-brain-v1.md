@@ -1,0 +1,57 @@
+# 敵の頭脳：見る・聞く・行動を切り替える（three.js のゲーム・v1）
+
+`js/engine/brain.js`。歩くのは `Crowd`（`spec/js-navigation-v1.md`）、何をするかを決めるのが `Brains`。JavaScript だけなので、ブラウザでも同じ計算・同じ結果。
+
+```js
+import {Brains, SightHelper} from '../js/engine/brain.js';
+const brains = new Brains(level, crowd);                    // level: 隠す物（壁・箱）の mesh
+const hero = brains.watch(player, {height: 1.7});           // position を持つ物なら何でも
+const guard = brains.add(crowd.add(position, {speed: 4}), {patrol: [a, b, c]});
+guard.onAttack = () => player.hurt(10);
+// 毎コマ
+hero.height = crouching ? .95 : 1.7; hero.noise = running ? 7 : 0;
+brains.update(seconds); crowd.update(seconds);
+mesh.position.copy(guard.position); mesh.rotation.y = guard.heading;
+```
+
+## 見る・聞く
+
+- 1/10 秒ごとに、頭・胸・足・左右の 5 か所へ線を引き、`level` の三角形に遮られない割合を出す。`sight`（18 m）、`angle`（110 度）。視野の端は半分の速さ。`near`（1.5 m）より近ければ、後ろでもすぐ気付く（間に壁があれば気付かない）。
+- `awareness` が 0→1 に上がり、1 で確信（`sure`）。全身が見える時、視界の端の距離で `notice`（1.5 秒）、すぐ近くで 1/5。一度確信した後の 20 秒は 2 倍早い。見えなくなると `forget`（5 秒）で 0 に戻る。
+- 相手の `height`（しゃがむと低い箱に隠れる）、`visible`（0〜1。暗がり・草むら・変装）、`noise`（足音が届く m）、`active`（倒れた・乗り物の中）を、変わった時に入れる。同じ `team` の相手は無視する。
+- 音：`brains.noise(place, radius, by)`。間に壁があれば届く距離は `muffled`（半分）。分かるのは場所だけで、誰かは分からない。聞いた者の配列を返す。
+- 隠す物：半透明・透過の材質は隠さない（窓ごしに見える）。`userData.sight = false`（草、金網）／`true` で決められる。`SkinnedMesh` は隠さない。葉の抜き（`alphaTest`）は板として隠す。動いた扉は `brains.sight.refresh(door)`、足す `add`、除く `remove`。
+- `brains.sight.blocked(a, b)`、`brains.sight.reach(from, direction, far)`、`guard.canSee(point)` は、弾や監視カメラにも使える。
+
+## 行動
+
+| state | すること | 次 |
+|---|---|---|
+| `patrol` | `patrol` の場所を順に回り、着くと `wait` 秒見回す。場所が無ければ持ち場に立つ | 気配で `suspicious`、確信で `chase` |
+| `suspicious` | 止まって向き、見に行き、見回す | 何も無ければ `patrol` |
+| `chase` | 追う。見失って `memory` 秒は居場所が分かり、その後は最後に見た所へ | 届けば `attack`、着いても居なければ `search` |
+| `attack` | 構えて（`before` 秒、避けられる）打つ。当たった時に `onAttack(target)` | 離れれば `chase` |
+| `search` | 近くの見えない所を `search` 秒探す。仲間と場所を分ける | `patrol` |
+| `flee` | `flee: true` か `flee: b => b.health < 3`。相手から見えない所へ逃げる | 落ち着けば `patrol` |
+
+`onChange(state, before)`。`call: 15` で、追い始めた時に 15 m 以内の仲間へ知らせる。`guard.tell(hero, place)`（警報・カメラ）、`guard.calm()`、`guard.go('patrol')`。離れて撃つ敵は `attack: 12`（見えている時だけ `attack` になる）。
+
+自分の行動を足す・替える：
+
+```js
+brains.add(agent, {states: {sleep: {enter(b) { b.stand(); }, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}).go('sleep');
+```
+
+`update` は次の state の名前か何も返さない。`b.react()`（感覚が求める state）、`b.walkTo(p, speed)`、`b.there`、`b.stand()`、`b.face(p, dt)`、`b.time`、`b.data`（自分用の数・文字。保存される）。
+
+## 保存・表示
+
+`JSON.stringify(brains)` と `brains.fromJSON(text)`（同じ順に `watch`・`add` した後で）。続きは保存しなかった時とほぼ同じだが、群衆の速さは保存しないので 1 歩ずつの一致はしない。`new SightHelper(guard)` を scene に足し、毎コマ `update()` すると、視界が床に緑・黄・赤で出る（足元から 1 m の高さで壁を見る。見えている範囲の目安で、判定そのものではない）。
+
+## 知らせ・費用
+
+`JS_BRAIN_LEVEL`、`JS_BRAIN_CROWD`、`JS_BRAIN_AGENT`、`JS_BRAIN_TARGET`、`JS_BRAIN_SETTING`、`JS_BRAIN_STATE`、`JS_BRAIN_SAVE`。敵 200 体・相手 4 人・家 400 軒で 1 回 0.07 ms（この PC）。
+
+含まない物：チームでの作戦（挟み撃ち、隊列）、遮蔽物に隠れて撃つ動き、音の回り込み、明るさからの自動判定（`visible` に入れる）、振る舞いを組む画面。`World` の区画では、`entered` で `brains.sight.add(group)`、`left` で `remove`。
+
+試験 `eng/verify-js-brain.mjs`、見本 `src/Samples.ThreeJs/js/pages/sneak`（夜の倉庫。`?auto=1` で自動）。

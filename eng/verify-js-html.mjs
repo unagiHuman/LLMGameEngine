@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers, DOMParser, tables, clip-path, backdrop-filter, SVG files, style sheet files, dialogs, floats, columns and Canvas 2D, against values worked out from CSS
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers, scrolling, DOMParser, tables, clip-path, backdrop-filter, SVG files, style sheet files, dialogs, floats, columns and Canvas 2D, against values worked out from CSS
 // or recorded in Chrome.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'js-html-'));
 for (const d of ['Engine.Js/js', 'Engine.Js.Game/js']) for (const f of fs.readdirSync(path.join(src, d))) if (f.endsWith('.js')) fs.copyFileSync(path.join(src, d, f), path.join(tmp, f));
 fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(tmp, 'a.png'), 'x');
+globalThis.__uiCheck = true; // what ui.js keeps from frame to frame is compared with a new layout
 globalThis.__host = {decodeImage: () => ({width: 200, height: 100, data: new Uint8Array(200 * 100 * 4)})};
 const {page} = await import(pathToFileURL(path.join(tmp, 'page.js')).href), {installUi} = await import(pathToFileURL(path.join(tmp, 'ui.js')).href);
 const measure = (t, px) => t.length * px / 2 + ',' + px * 1.25;
@@ -384,5 +385,29 @@ open('canvas{display:block}', '<canvas id="v"></canvas><canvas id="c" width="40"
   g.reset(); g.setLineDash([4, 4]); g.lineWidth = 2; g.beginPath(); g.moveTo(0, 5); g.lineTo(40, 5); g.stroke(); assert.deepEqual([px(1, 5)[3], px(6, 5)[3], px(9, 5)[3]], [255, 0, 255]); g.beginPath(); g.roundRect(0, 0, 20, 20, 8); assert.deepEqual([g.isPointInPath(1, 1), g.isPointInPath(10, 1)], [false, true]);
   g.save(); g.beginPath(); g.arc(30, 10, 5, 0, 7); g.clip(); g.fillStyle = '#00f'; g.fillRect(20, 0, 20, 20); g.restore(); assert.deepEqual([px(30, 10)[2], px(22, 1)[3]], [255, 0]);
   sent.length = 0; const l = at(0).find(i => i[0] === 'i'); assert.deepEqual(l.slice(1, 5), [0, id('v').getBoundingClientRect().height, 40, 20]); assert.equal(sent.length, 1); at(16); assert.equal(sent.length, 1); g.fillRect(0, 0, 1, 1); at(32); assert.deepEqual(sent.map(c => c[1]), [40, 0, 40]); }
+
+// Boxes that scroll (scroll.js): the room of the bars, places, what the wheel, a bar, a finger, the keys and a script do. The numbers are Chrome's on Windows.
+{
+  const css = '*{box-sizing:border-box}.s{position:absolute;width:120px;height:150px;overflow:auto;border:2px solid #888}', P = page({html: `<style>body{margin:0}${css}#k::-webkit-scrollbar{width:8px}#k::-webkit-scrollbar-thumb{background:#c33}</style>
+<div class="s" id="a" style="left:0;top:0;padding:5px"><div id="t" style="position:sticky;top:0;height:20px;width:20px"></div><div style="width:300px;height:380px"></div></div><div class="s" id="c" style="left:200px;top:0"><div id="ci" style="height:500px"></div></div>
+<div class="s" id="o" style="left:400px;top:0;width:200px;height:200px"><div class="s" id="n" style="position:static"><div style="height:300px"></div></div><div style="height:600px"></div></div><div class="s" id="k" style="left:650px;top:0"><div style="height:500px"></div><button id="b" style="height:20px">b</button><div style="height:500px"></div></div>`, url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500});
+  forget(); ui = installUi({document, win: globalThis, measure, image: () => {}, Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement}); P.setUi(ui);
+  const [a, c, o, n, k] = ['a', 'c', 'o', 'n', 'k'].map(id), real = performance.now, run = ms => { for (const e = now + ms; now < e;) { now += 1000 / 60; P.runAnimationFrame(now); ui.frame(false, now); } }; now = 0; performance.now = () => now; let log = [];
+  const send = (type, x, y, p) => P.dispatch(type, 'canvas', JSON.stringify({clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, isPrimary: true, ...p})), up = (x, y, p) => send('pointerup', x, y, {buttons: 0, ...p}), wheel = (x, y, deltaY, p) => { P.dispatch('wheel', 'canvas', JSON.stringify({clientX: x, clientY: y, deltaY, deltaMode: 0, ...p})); run(300); };
+  const zero = () => { for (const e of [a, c, o, n, k]) e.scrollTo({top: 0, left: 0, behavior: 'instant'}); run(300); log = []; };
+  run(20); assert.deepEqual([a.clientWidth, a.clientHeight, a.scrollWidth, a.scrollHeight, c.clientWidth, k.clientWidth, id('ci').offsetWidth], [101, 131, 310, 410, 101, 108, 101]);
+  a.scrollTop = 100.6; a.scrollLeft = -5; assert.deepEqual([a.scrollTop, a.scrollLeft, id('t').getBoundingClientRect().top, id('t').offsetTop], [101, 0, 7, 106]); a.scrollTop = 1e5; assert.equal(a.scrollTop, 279);
+  id('b').focus(); assert.equal(k.scrollTop, 437); k.scrollTop = 0; id('b').scrollIntoView(); assert.equal(k.scrollTop, 500); id('b').scrollIntoView({block: 'end'}); assert.equal(k.scrollTop, 374); k.scrollTop = 0; id('b').blur(); id('b').focus({preventScroll: true}); assert.equal(k.scrollTop, 0);
+  zero(); wheel(250, 50, 100); assert.equal(c.scrollTop, 100); wheel(50, 50, 0, {deltaX: 60}); assert.equal(a.scrollLeft, 60); c.addEventListener('wheel', e => e.preventDefault(), {once: true}); wheel(250, 50, 100); assert.equal(c.scrollTop, 100);
+  zero(); n.scrollTop = 500; run(300); wheel(440, 50, 100); assert.deepEqual([n.scrollTop, o.scrollTop], [154, 100]); zero(); n.style.overscrollBehavior = 'contain'; n.scrollTop = 500; run(300); wheel(440, 50, 100); assert.equal(o.scrollTop, 0);
+  for (const e of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click']) document.addEventListener(e, x => log.push(e + ':' + x.target.id));
+  zero(); send('pointerdown', 311, 40); send('pointermove', 311, 60); run(20); assert.equal(c.scrollTop, 91); up(311, 60); assert.deepEqual(log, ['pointerdown:c', 'pointerup:c']); // the thumb: no click
+  for (const [y, want] of [[142, 40], [110, 127]]) { zero(); send('pointerdown', 311, y); run(80); up(311, y); run(300); assert.equal(c.scrollTop, want); } // an arrow, beside the thumb
+  zero(); send('pointerdown', 50, 60); up(50, 60); for (const [code, want] of [['ArrowDown', 40], ['PageDown', 114], ['End', 279]]) { a.scrollTo(0, 0); P.dispatch('keydown', 'document', JSON.stringify({code, key: code})); run(300); assert.equal(a.scrollTop, want); }
+  const finger = {pointerId: 7, pointerType: 'touch'}; zero(); send('pointerdown', 250, 120, finger); for (let y = 116; y >= 60; y -= 4) send('pointermove', 250, y, finger); run(200); up(250, 60, finger); run(200); near(c.scrollTop, 60, 1); assert.deepEqual(log, ['pointerdown:ci', 'pointermove:ci', 'pointercancel:ci']);
+  zero(); k.style.touchAction = 'none'; run(20); send('pointerdown', 700, 120, finger); send('pointermove', 700, 60, finger); up(700, 60, finger); run(100); assert.equal(k.scrollTop, 0); assert.ok(!log.includes('pointercancel:ci'));
+  zero(); for (const e of ['scroll', 'scrollend']) c.addEventListener(e, () => log.push(e)); log = []; c.scrollTop = 30; c.scrollTop = 40; run(40); assert.deepEqual(log, ['scroll', 'scrollend']); c.scrollTo({top: 354, behavior: 'smooth'}); run(100); assert.ok(c.scrollTop > 40 && c.scrollTop < 354); run(300); assert.equal(c.scrollTop, 354);
+  c.scrollTop = 200; id('ci').style.height = '200px'; run(40); assert.equal(c.scrollTop, 54); c.style.display = 'none'; assert.equal(c.scrollTop, 0); c.style.display = ''; assert.equal(c.scrollTop, 54); performance.now = real;
+}
 
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');

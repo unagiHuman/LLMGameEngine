@@ -40,6 +40,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
 
     public JscRuntime()
     {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsIOS()) throw new PlatformNotSupportedException("JS_JSC_PLATFORM: JavaScriptCore is part of macOS and iOS only");
         group = JSContextGroupCreate();
         ctx = JSGlobalContextCreateInGroup(group, 0);
         undefined = JSValueMakeUndefined(ctx);

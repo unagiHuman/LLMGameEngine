@@ -16,8 +16,8 @@ import * as THREE from 'three';
 
 const KEYS = 256, KEEP = .87;
 // Of `input`: the matrix from the group to the screen 0..15, the eye in the group 16..18, pixels per radius at distance 1 19,
-// orthographic 20, farthest distance 21, triangles 22, distance of shadows 23, the sources changed 24.
-const EYE = 16, FOCAL = 19, FLAT = 20, FARTHEST = 21, BUDGET = 22, SHADOWS = 23, CHANGED = 24, INPUTS = 25;
+// orthographic 20, farthest distance 21, triangles 22, distance of shadows 23, which picture of what hides (0: none) 24, the sources changed 25.
+const EYE = 16, FOCAL = 19, FLAT = 20, FARTHEST = 21, BUDGET = 22, SHADOWS = 23, OCCLUSION = 24, CHANGED = 25, INPUTS = 26, HIDING = Symbol.for('engine.occlusion');
 
 /** The choice, step for step as LodChoice in JsInstances.cs. Change both. */
 class Choice {
@@ -34,6 +34,7 @@ class Choice {
     this.counts = new Int32Array(outputs); this.starts = new Int32Array(outputs); this.ends = new Int32Array(outputs);
     this.balls = new Float64Array(count * 4); this.whole = new Float64Array(4); this.reach = 1;
     this.wanted = new Uint8Array(count).fill(255);
+    this.norms = new Float64Array(5); this.behind = null; this.hidden = new Int32Array(1);
     this.heads = new Int32Array(KEYS); this.next = new Int32Array(count); this.planes = new Float64Array(24);
   }
   measure() {
@@ -75,7 +76,8 @@ class Choice {
     }
     for (let l = 0; l < this.counts.length; l++) { this.counts[l] = 0; this.starts[l] = count; this.ends[l] = 0; }
     heads.fill(-1);
-    const ex = input[EYE], ey = input[EYE + 1], ez = input[EYE + 2], focal = input[FOCAL], flat = input[FLAT] !== 0, farthest = input[FARTHEST], shadows = input[SHADOWS], reach = this.reach, last = costs[levels - 1];
+    const ex = input[EYE], ey = input[EYE + 1], ez = input[EYE + 2], focal = input[FOCAL], flat = input[FLAT] !== 0, farthest = input[FARTHEST], shadows = input[SHADOWS], reach = this.reach, last = costs[levels - 1], behind = input[OCCLUSION] !== 0 ? this.behind : null;
+    if (behind) behind.constructor.norms(input, this.norms); this.hidden[0] = 0;
     let extra = input[BUDGET];
     for (let i = 0; i < count; i++) {
       if (shown[i] === 0) continue;
@@ -90,6 +92,7 @@ class Choice {
       while (l < levels && size < pixels[l] * (l === was ? KEEP : 1)) l++;
       wanted[i] = l;
       if (l === levels) continue;
+      if (behind && behind.ball(input, this.norms, x, y, z, r)) { this.hidden[0]++; continue; }
       extra -= last;
       const key = Math.min(KEYS - 1, Math.floor(KEYS * d / (d + reach)));
       next[i] = heads[key]; heads[key] = i;
@@ -141,7 +144,7 @@ export class InstancedLod extends THREE.Group {
     for (let i = 0; i < count; i++) identity.toArray(choice.sources[0], 16 * i);
     if (colors) choice.sources[1].fill(1);
     this.count = count; this.maxDistance = maxDistance; this.maxTriangles = maxTriangles; this.shadowDistance = shadow ? shadow.distance ?? maxDistance : 0;
-    this.sphere = new THREE.Sphere();
+    this.sphere = new THREE.Sphere(); this.levels = levels;
     const mesh = (level, arrays) => {
       // The geometry's own data stays shared; the attributes of the copies are this mesh's.
       let geometry = level.geometry;
@@ -186,6 +189,8 @@ export class InstancedLod extends THREE.Group {
   setVisibleAt(i, visible) { this.choice.shown[this._index(i)] = visible ? 1 : 0; this.choice.input[CHANGED] = 1; }
   /** The copy a raycast hit: {object, instanceId} of the intersection. -1: not one of these. */
   indexOf(hit) { const l = this.meshes.indexOf(hit.object); return l < 0 ? -1 : this.choice.slots[l][hit.instanceId]; }
+  /** How many copies in view were left out by the scene's Occlusion (occlusion.js) at the last update. */
+  get hidden() { return this.choice.hidden[0]; }
   /** How many copies each level draws. */
   get drawn() { return this.meshes.map(m => m.visible ? m.count : 0); }
 
@@ -201,6 +206,11 @@ export class InstancedLod extends THREE.Group {
     // Distances are measured in the group: with a scale of the group, one of its units is `scale` of the world's.
     input[FOCAL] = p[5] * height / 2 * (flat ? scale : 1); input[FLAT] = flat ? 1 : 0;
     input[FARTHEST] = this.maxDistance / scale; input[BUDGET] = this.maxTriangles; input[SHADOWS] = this.shadowDistance / scale;
+    // What stands behind the shapes of the scene's Occlusion is not drawn; its shadow is.
+    let top = this; while (top.parent) top = top.parent; const hiding = top[HIDING]; input[OCCLUSION] = 0;
+    if (hiding?.enabled && hiding.hiders.length && (!hiding.camera || hiding.camera === camera)) {
+      const start = performance.now(); hiding.look(camera); hiding.early += performance.now() - start; if (hiding.depth.triangles) { input[OCCLUSION] = hiding.version; if (!c.occlude) c.behind = hiding.depth; else if (this.behind !== hiding.version) { this.behind = hiding.version; (this.depths ??= c.occlude()).set(hiding.depth.data); } }
+    }
     if (!c.update()) return false;
     const w = c.whole; this.sphere.center.set(w[0], w[1], w[2]); this.sphere.radius = w[3];
     this.children.forEach((m, l) => {
@@ -217,6 +227,7 @@ export class InstancedLod extends THREE.Group {
     return true;
   }
   /** Lets go of the GPU's instance data. The geometries and materials belong to the caller. */
+  get isInstancedLod() { return true; }
   dispose() {
     for (const m of this.children) {
       m.dispose?.();

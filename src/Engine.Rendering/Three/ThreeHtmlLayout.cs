@@ -1390,6 +1390,7 @@ public static partial class THREE
                 // The overflow of <html> and <body> is the window's: it clips nothing here.
                 if (!inline && !page && ((s["overflow-x"] ?? "visible") != "visible" || (s["overflow-y"] ?? "visible") != "visible"))
                 {
+                    if ((s["overflow-y"] is "auto" or "scroll") && b.Inside > b.H - b.Vertical + .5) Note("overflow: " + s["overflow-y"] + " (what does not fit is cut off: nothing scrolls here)");
                     inner = [b.X + b.Border[3], b.Y + b.Border[0], b.W - b.Border[1] - b.Border[3], b.H - b.Border[0] - b.Border[2]];
                     double[] radii = Corners(s, b.W, b.H);
                     if (radii.Length > 1 || radii[0] > 0 && b.Border.Any(v => v != b.Border[0])) inner = RoundOff(inner, Within(radii, b.Border), clip, 0);

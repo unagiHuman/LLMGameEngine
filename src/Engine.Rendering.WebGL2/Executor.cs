@@ -80,6 +80,8 @@ sealed class GlProgram {
     public GlProgram Motion, MotionOf; public bool MotionReady; public List<(int stage, bool before, int to, int from, int size)> MotionUniforms = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
+    /// <summary>The names of its stages in the shader package (PipelineList), null without one.</summary>
+    public string PackageName;
     /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
     public int FsOutputs, FsNotFloat;
     /// <summary>J25: a later link of the same id replaced this program (uniforms by location then reach the new one).</summary>

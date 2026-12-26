@@ -55,4 +55,6 @@ cp -R "$out/shaders" "$packed/shaders"; find "$packed/shaders" \( -name '*.sourc
 (cd "$out/run" && find src -type f ! -name '*.js' ! -name '*.mjs' ! -name '*.ts' ! -name '*.map' ! -name '.*' | cpio -pdm --quiet "$packed")
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js (the game's version) - MIT=$three/LICENSE" "AMD FidelityFX Super Resolution 1, inside Engine.Rendering.WebGL2 - MIT=$root/third_party/amd-fidelityfx-fsr1-1.0.2/LICENSE.md" "AMD FidelityFX Super Resolution 2, shader sources inside Engine.Rendering.WebGL2 - MIT=$root/third_party/amd-fidelityfx-fsr2-2.2.1/LICENSE.md" "node-api-dotnet 0.9.47 - MIT=$root/eng/ios/licenses/node-api-dotnet-LICENSE.txt" "${notices[@]+"${notices[@]}"}"
 "$out/run/JsGameTool" screen "$packed" "$out/check" 1280x720 120 "${queries[1]:-}" | tee "$out/check.log" | grep -E 'ok  |FAIL|WEBGL2_|JS_|TOUCH|script|error' ; grep -q 'JS_SCREEN PASS' "$out/check.log"
+# The graphics pipelines the check used: the app makes them on several threads while the page loads (after each update a phone compiles them anew).
+cp "$out/check/pipelines.txt" "$packed/pipelines.txt"; grep JS_PIPELINES "$out/check.log"
 echo "JS_GAME_PACKAGE $(du -sh "$packed" | cut -f1) $packed"

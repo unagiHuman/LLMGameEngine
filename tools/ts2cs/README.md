@@ -102,6 +102,7 @@ node tools/ts2cs/tests/touch.mjs --typescript ... --three <three.js の package>
 - 要素の property：`id`、`className`、`classList`、`style`、`hidden`、`disabled`、`textContent`、`innerHTML`（代入）、`appendChild`・`append`・`removeChild`・`remove`・`parentElement`、属性の読み書き、`click()`。取得は `document.getElementById` と、文字列で書いた `document.querySelector`。
 - event：`click`、`pointerdown`・`move`・`up`・`cancel`、`pointerenter`・`leave`。要素の上の pointer はその要素、親、`window` の順に届き、canvas と OrbitControls には届かない。`stopPropagation()` で止まる。
 - 効かない CSS（`transition`、`box-shadow`、`letter-spacing` など）は変換の時に `note:` と `htmlNotes` に出し、残りは描く。実行時にも `THREE_HTML_STYLE` を 1 回ずつ出す。
+- 要素のスクロールは無い：`overflow: auto`・`scroll` は中身を切り取り、はみ出すと実行時に `THREE_HTML_STYLE` で名前を出す。`scrollTop` などの property は変換で止まる。
 - 止めるもの（`TS2CS_HTML_UI`）：`input`・`select`・`textarea`・`img`・`a`・表などの要素、`<link rel="stylesheet">`、`onclick=` などの属性、無い property と、`style` の無い性質。
 - `"html": "omit"` は前と同じで、`index.html` の要素を捨てて報告に載せる。
 

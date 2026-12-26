@@ -27,6 +27,8 @@ public sealed record JsScreenGameOptions
     /// <summary>One long frame leaves an extra image waiting for the display, and it never leaves by itself while the game keeps the
     /// display's pace: every later frame waits and touches show one image later. true: skip one frame when that wait lasts.</summary>
     public bool CatchUp { get; init; } = true;
+    /// <summary>On the developer's machine: remember the pipelines for <see cref="JsScreenGame.WritePipelineList"/>.</summary>
+    public bool RecordPipelines { get; init; }
     /// <summary>Diagnostics: <see cref="JsScreenGame.PassTimes"/> gets the GPU time of each pass. The measuring itself slows the GPU.</summary>
     public bool PassTimes { get; init; }
     /// <summary>The page file, HtmlUi and the C# simulation hooks. Step runs on the calling thread between Tick and AfterStep.</summary>
@@ -66,7 +68,7 @@ public sealed class JsScreenGame : IDisposable
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
         CollectDropped();
         JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Game.Upscale, UpscaleSharpness = options.Game.UpscaleSharpness, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg") });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Game.Upscale, UpscaleSharpness = options.Game.UpscaleSharpness, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg"), PipelineList = Path.Combine(root, "pipelines.txt"), OutputHeight = Output(height), RecordPipelines = options.RecordPipelines });
         current = placeholder; presentFrame = PresentFrame;
         try
         {
@@ -109,6 +111,11 @@ public sealed class JsScreenGame : IDisposable
     /// <summary>The page's errors so far (console.error and uncaught exceptions).</summary>
     public int Errors => int.Parse(js.Call("errorCount"), System.Globalization.CultureInfo.InvariantCulture);
     public int Draws => backend.Draws;
+    /// <summary>With <see cref="JsScreenGameOptions.RecordPipelines"/>: writes the pipelines used so far. As pipelines.txt in the packed game they
+    /// are made on several threads from the app's start on, while the page loads, instead of one by one when they are first drawn with. Returns how many are in the list.</summary>
+    public int WritePipelineList(string path) { present.Wait(); return backend.WritePipelineList(path); }
+    /// <summary>What came of the packed game's pipelines.txt so far, null without one.</summary>
+    public string PipelineListSummary => backend.PipelineListSummary;
     /// <summary>The page's animation frame alone (JavaScript with its gl calls), last frame, ms.</summary>
     public double ScriptMilliseconds { get; private set; }
     /// <summary>The game's own C# before the page's frame (Tick, Step, AfterStep, BeforeFrame), last frame, ms.</summary>

@@ -16,6 +16,7 @@ import {clipper} from './clip.js';
 import {tabler, partOf} from './table.js';
 import {pieces, breaks, lastOf, OBJECT} from './linebreak.js';
 import {animations} from './animate.js';
+import {scroller} from './scroll.js';
 import {words, slashes, parseTracks, parseAreas, lines, place, sizeTracks, positions} from './grid.js';
 
 const UA = `
@@ -96,7 +97,7 @@ svg{overflow:hidden}
 const INHERITED = new Set(['color', 'font-size', 'font-weight', 'font-family', 'font-style', 'line-height', 'white-space', 'text-align',
   'visibility', 'pointer-events', 'letter-spacing', 'accent-color', 'caret-color', 'cursor', 'text-transform', 'word-break', 'overflow-wrap', 'text-shadow',
   'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'clip-rule', 'paint-order', 'text-anchor', 'dominant-baseline',
-  'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'list-style-type', 'list-style-position']);
+  'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'list-style-type', 'list-style-position', 'scrollbar-color']);
 const RADII = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(c => `border-${c}-radius`), MASK = ['image', 'position', 'size', 'repeat', 'origin', 'clip', 'composite', 'mode'];
 const SVG_LENGTHS = ['stroke-width', 'stroke-dashoffset', 'cx', 'cy', 'r', 'x', 'y', 'rx', 'ry'], SVG_UNITS = ['fill-opacity', 'stroke-opacity', 'stop-opacity'];
 const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'min-width', 'min-height', 'max-width',
@@ -108,17 +109,18 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
   'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'vertical-align', 'content', 'order',
   'background-position', 'background-size', 'background-repeat', 'background-origin', 'appearance', // appearance: only the room for a number's arrows
+  'touch-action', 'scroll-behavior', 'overscroll-behavior-x', 'overscroll-behavior-y', 'scrollbar-width', 'scrollbar-color', 'scrollbar-gutter', ...['top', 'right', 'bottom', 'left'].flatMap(p => ['scroll-margin-' + p, 'scroll-padding-' + p]), // scroll.js
   'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'table-layout', 'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
   'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transform', 'transform-origin', 'translate', 'rotate', 'scale',
   'fill', 'fill-rule', 'stroke', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stop-color', 'vector-effect', 'transform-box', 'outline-color', 'outline-style', 'outline-width', 'outline-offset', 'caret-color', ...SVG_LENGTHS, ...SVG_UNITS,
   ...['name', 'duration', 'timing-function', 'delay', 'iteration-count', 'direction', 'fill-mode', 'play-state'].map(p => 'animation-' + p)]);
 // No visible effect in this surface, by design (documented in the spec, no note): text is in the engine's UI font or the page's own fonts (fonts.js).
-const QUIET = new Set(['cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select', 'touch-action',
+const QUIET = new Set(['cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select',
   '-webkit-font-smoothing', '-moz-osx-font-smoothing', '-webkit-backdrop-filter', // which Chrome does not read either
-  '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
+  '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', '-webkit-tap-highlight-color',
   'tab-size', '-webkit-text-size-adjust', 'text-size-adjust', 'text-rendering', 'font-variant-numeric', 'font-feature-settings',
-  'overscroll-behavior', 'content-visibility', 'speak', 'scroll-margin', 'scroll-padding', 'scroll-margin-top', 'scroll-snap-type', 'scroll-snap-align', 'scrollbar-width', 'scrollbar-color', 'scrollbar-gutter', 'color-scheme', 'orphans', 'widows']);
+  '-webkit-overflow-scrolling', 'content-visibility', 'speak', 'color-scheme', 'orphans', 'widows']);
 // The properties by the direction of the text, which here goes to the right and down: [for both ends or the start, for the end].
 const LOGICAL = {'inline-size': ['width'], 'block-size': ['height'], 'min-inline-size': ['min-width'], 'min-block-size': ['min-height'], 'max-inline-size': ['max-width'], 'max-block-size': ['max-height'], 'overflow-inline': ['overflow-x'], 'overflow-block': ['overflow-y'],
   'border-start-start-radius': ['border-top-left-radius'], 'border-start-end-radius': ['border-top-right-radius'], 'border-end-start-radius': ['border-bottom-left-radius'], 'border-end-end-radius': ['border-bottom-right-radius'], 'page-break-inside': ['break-inside'], 'grid-row-gap': ['row-gap'], 'grid-column-gap': ['column-gap']};
@@ -162,7 +164,7 @@ const FILTERS = {blur: ['0px', '0px'], 'drop-shadow': [null, '0px 0px 0px transp
 const plainName = p => /^-?webkit-(appearance|filter|clip-path|mask|border)/.test(p) ? p.replace(/^-?webkit-/, '') : p;
 const EASE = {ease: [.25, .1, .25, 1], linear: [0, 0, 1, 1], 'ease-in': [.42, 0, 1, 1], 'ease-out': [0, 0, .58, 1], 'ease-in-out': [.42, 0, .58, 1]};
 
-export function installUi({document, win, measure, image, advances, clipboard, textInput, Element, Input, Select, reuse = true}) { // reuse: false works everything out in every frame (for checking)
+export function installUi({document, win, measure, image, advances, clipboard, textInput, Element, Input, Select}) {
   const notes = document._notes;
   const noted = new Set();
   const note = (code, what) => { const k = code + ': ' + what; if (!noted.has(k)) { noted.add(k); notes.add(k); } };
@@ -264,6 +266,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (p === '*') continue;
       if (/^::?(before|after)$/i.test(p) && !element) { element = p.replace(/:/g, '').toLowerCase(); spec[2]++; continue; }
       if (/^::(backdrop|marker|-webkit-details-marker)$/i.test(p) && !element) { element = /backdrop/i.test(p) ? 'backdrop' : 'marker'; spec[2]++; continue; }
+      if (/^::-webkit-scrollbar(-thumb|-track|-corner)?$/i.test(p) && !element) { element = p.slice(16).toLowerCase().replace('-', ':'); spec[2]++; continue; }
+      if (element === 'bar:thumb' && /^:(hover|active)$/i.test(p)) { element = 'bar' + p.toLowerCase(); spec[1]++; continue; }
       if (element) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (after ::' + element + '; the rule is not applied)'); return null; }
       if (/^::(-webkit-input-)?placeholder$/i.test(p) || /^::selection$/i.test(p)) { element = /selection/i.test(p) ? 'selection' : 'placeholder'; spec[2]++; continue; }
       if (p.startsWith('::')) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (pseudo-element ' + p + '; the rule is not applied)'); return null; }
@@ -375,7 +379,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const parts = splitValues(value);
     const box = (name, suffix = '') => { const [a, b = a, c = a, d = b] = parts; set(name + '-top' + suffix, a); set(name + '-right' + suffix, b); set(name + '-bottom' + suffix, c); set(name + '-left' + suffix, d); };
     switch (prop) {
-      case 'margin': case 'padding': return box(prop);
+      case 'margin': case 'padding': case 'scroll-margin': case 'scroll-padding': return box(prop);
+      case 'overscroll-behavior': set(prop + '-x', parts[0]); set(prop + '-y', parts[1] ?? parts[0]); return;
       case 'inset': { const [a, b = a, c = a, d = b] = parts; set('top', a); set('right', b); set('bottom', c); set('left', d); return; }
       case 'border-width': return box('border', '-width');
       case 'border-color': return box('border', '-color');
@@ -516,57 +521,17 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const splitValues = words;
   const named = v => /^-?\d|^span\b|^auto$/i.test(v.trim()) ? 'auto' : v;
   const UNITLESS = new Set(['opacity', 'flex-grow', 'flex-shrink', 'z-index', 'order', 'font-weight', 'column-count', ...SVG_UNITS]);
-  const SHORT = new Set(['list-style', 'columns', 'column-rule', 'border-radius', 'mask', 'outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
+  const SHORT = new Set(['scroll-margin', 'scroll-padding', 'overscroll-behavior', 'list-style', 'columns', 'column-rule', 'border-radius', 'mask', 'outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
     'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'word-wrap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
-
-  // ---------- what changed since the last frame ----------
-  // Everything a layout reads from the page: the tree, attributes, controls, pictures, fonts, pointer and focus states (these decide
-  // which rules match), element.style and the texts. 0: nothing changed, 1: only element.style and texts (`restyled` has the elements), 2: more.
-  let seen = [], seenTexts = [], seenInline = new Map(), restyled = new Set();
-  function changes() {
-    pageFonts.sync();
-    const now = [win.innerWidth, win.innerHeight, win.devicePixelRatio, document.activeElement, document.activeElement?._ring, pageFonts.version, ...document._full ?? [], document._top.length, ...document._top], texts = [], inline = new Map();
-    const picture = el => now.push(el.complete, el._gen, el.naturalWidth, el.naturalHeight, el._vector);
-    let level = 0; restyled = new Set();
-    const visit = el => {
-      const nodes = el.childNodes, st = el.style, tag = el.localName;
-      now.push(el, nodes.length, hover.has(el), active.has(el), el._checked, el._value, el._selected, el._kind, el._custom);
-      for (const [k, v] of el._attrs) now.push(k, v);
-      if (tag === 'img') picture(el); else if (tag === 'canvas') now.push(el.width, el.height, el._kind === '2d' ? el._ctx?.version : 0); else if (tag === 'select') now.push(el.selectedIndex);
-      else if (tag === 'video' || tag === 'textarea') level = 2; // their pictures and places are not in the tree
-      if (st) {
-        const was = seenInline.get(el), mine = [];
-        for (const k of Object.keys(st)) mine.push(k, st[k]);
-        inline.set(el, mine);
-        if (!was || was.length !== mine.length || mine.some((v, i) => v !== was[i])) { restyled.add(el); level ||= 1; }
-      }
-      for (const n of nodes) {
-        if (n.nodeType === 3) { now.push(n, n.data === '', tag === 'style' ? n.data : null); texts.push(n.data); } // :empty asks for the second; a <style>'s text is rules
-        else if (n.nodeType === 1) visit(n);
-      }
-    };
-    visit(document.documentElement);
-    for (const el of backdrops.values()) picture(el);
-    const differs = (a, b) => { if (a.length !== b.length) return true; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true; return false; };
-    if (differs(texts, seenTexts)) level ||= 1;
-    if (differs(now, seen)) level = 2;
-    seen = now; seenTexts = texts; seenInline = inline;
-    return level;
-  }
-  // Whether the next frame can be the last one's: false while something moves by the clock, was looked at half way (flush), waits
-  // for a file or is about to be let go, and while a text is edited.
-  let clocked = false, unsettled = false, dirty = false, aging = false, hadPopup = false;
-  const calm = () => reuse && last !== null && !clocked && !unsettled && !dirty && !aging && !popup && !hadPopup && !ended.length && !scripted.any() && !scripted.news.length
-    && !isField(document.activeElement) && !(pageFonts.used && pageFonts.status === 'loading');
 
   let restyle = null, rootSize = 16; // the root's font size, which a rem is
   const MATHS = /^(calc|min|max|clamp|abs|round|mod|rem|sqrt|pow|hypot|sin|cos|tan|sign)\(/i;
   // apart: {root}: an SVG file, a tree of its own where nothing moves; it gets its restyle.
-  // kept: the styles of the last frame when the same rules match as then. An element whose own and parent's style is as before keeps its style.
-  function computeStyles(allRules, only, apart, kept) {
+  function computeStyles(allRules, only, apart) {
     const out = only ? styles : new Map();
-    const active = {element: [], before: [], after: [], placeholder: [], selection: [], backdrop: [], marker: []}, wasRoot = rootSize; if (apart) rootSize = 16;
+    const active = {element: [], before: [], after: [], placeholder: [], selection: [], backdrop: [], marker: [], bar: [], 'bar:thumb': [], 'bar:track': [], 'bar:corner': [], 'bar:hover': [], 'bar:active': []}, wasRoot = rootSize; if (apart) rootSize = 16;
     for (const r of allRules) if (!r.media || matchMedia(r.media)) active[r.pseudo ?? 'element'].push(r);
+    if (active.bar.length) { active['bar:hover'].unshift(...active['bar:thumb']); active['bar:active'].unshift(...active['bar:hover']); }
     const byTag = new Map(), rulesFor = tag => { let l = byTag.get(tag); if (!l) byTag.set(tag, l = active.element.filter(r => !r.tag || r.tag === tag)); return l; };
     const root = {color: [0, 0, 0, 1], 'font-size': 16, 'font-weight': 400, 'line-height': 'normal', 'white-space': 'normal', 'text-align': 'start',
       visibility: 'visible', 'list-style-type': 'disc', 'list-style-position': 'outside', unsized: true, 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', 'text-shadow': 'none', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
@@ -602,6 +567,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       // The width and height attributes of <img> are its size where no rule gives one.
       if (el.localName === 'img' || el.localName === 'video') for (const p of ['width', 'height']) if (s[p] == null) { const v = /^\s*([\d.]+)(%?)/.exec(el.getAttribute(p) ?? ''); if (v) s[p] = v[1] + (v[2] || 'px'); }
+      { const x = s['overflow-x'] ?? 'visible', y = s['overflow-y'] ?? 'visible', free = v => v === 'visible' || v === 'clip', to = v => v === 'clip' ? 'hidden' : 'auto'; if (free(x) !== free(y)) { if (free(x)) s['overflow-x'] = to(x); else s['overflow-y'] = to(y); } }
       if (TABLED.has(el.localName)) {
         const v = /^\s*([\d.]+)(%?)/.exec(el.getAttribute('width') ?? ''); if (v && s.width == null) s.width = v[1] + (v[2] || 'px');
         for (const a of ['border', 'cellpadding', 'cellspacing', 'bgcolor', 'align', 'valign']) if (el.hasAttribute(a)) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + el.localName + ' ' + a + '> (not applied: use CSS)');
@@ -616,7 +582,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (typeof s.color === 'string') s.color = color(s.color, parent.color) || parent.color;
       s['font-weight'] = weight(s['font-weight'], parent['font-weight']);
       if (typeof s['letter-spacing'] === 'string' && s['letter-spacing'] !== 'normal') s['letter-spacing'] = spacing(s['letter-spacing'], s['font-size']);
-      if (kind && kind !== 'backdrop' && kind !== 'marker') { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
+      if (kind && kind !== 'backdrop' && kind !== 'marker' && !kind.startsWith('bar')) { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
       if (s['font-style'] && s['font-style'] !== 'normal' && !ownFont(s, ' ')) note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       s.gone = !!parent.gone || s.display === 'none';
       if (!kind && (el.localName === 'button' || el.localName === 'select' || isField(el))) s.native = !decls.some(({d, origin}) => origin && /^(border|background)/.test(d.prop)); // Chrome draws its own box until the page styles it
@@ -637,14 +603,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     restyle = (el, parent) => cascade(el, parent, null, el, true);
     const visit = (el, parent) => {
-      const old = kept && !restyled.has(el) ? kept.get(el) : null;
-      if (old && (el === document.documentElement || kept.get(el.parentNode) === parent)) {
-        out.set(el, old); for (const p of Object.values(pseudos.get(el) ?? {})) if (kept.has(p)) out.set(p, kept.get(p));
-        for (const c of el.children) visit(c, old); return old;
-      }
       const s = cascade(el, parent, null, el);
       if (active.before.length || active.after.length || shownPseudo) for (const kind of ['before', 'after']) if (active[kind].length || pseudos.has(el)) { const p = pseudoOf(el, kind); if (cascade(p, s, kind, el)) shownPseudo = true; else out.delete(p); }
       if (el.localName === 'dialog' && document._top.includes(el)) s.back = cascade(pseudoOf(el, 'backdrop'), s, 'backdrop', el);
+      if (active.bar.length && /auto|scroll/.test(s['overflow-x'] + s['overflow-y'])) { const part = k => cascade(pseudoOf(el, k), s, k, el, true); s.bars = {bar: part('bar'), track: part('bar:track'), thumb: part('bar:thumb'), hover: part('bar:hover'), held: part('bar:active'), corner: part('bar:corner')}; }
       if (active.marker.length && s.display === 'list-item') s.mark = cascade(pseudoOf(el, 'marker'), s, 'marker', el, true);
       if (!only) for (const c of el.children) visit(c, s);
       return s;
@@ -790,17 +752,17 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     s.target = {};
     for (const p in shown) if (shown[p] !== undefined) { s.target[p] = value(s, p); s[p] = shown[p]; }
-    if (!runs.size) moving.delete(el); else clocked = true;
+    if (!runs.size) moving.delete(el); else restless = true;
   }
   // The boxes are those of the last layout; one for another window size, or none yet, is made first.
   // light: for the game's canvas, whose size a page asks for in every frame: no layout after a change of the page (it is a frame late).
   function flush(el, light) {
-    if (!laying && (laid[0] !== win.innerWidth || laid[1] !== win.innerHeight || !light && laid[2] !== tree.version)) { layoutNow(); if (styles.has(el)) return; }
+    if (!laying && (laid[0] !== win.innerWidth || laid[1] !== win.innerHeight || !light && (laid[2] !== tree.version || rolled))) { hits = layout().hits; if (styles.has(el)) return; }
     const all = rules();
     if (styles?.has(el) && !sheetMoves && !scripted.any() && !el.style?.transition && !el.style?.animation && !el.style?.animationName && !/transition|animation/.test(el.getAttribute?.('style') ?? '')) return;
     const line = []; for (let n = el; n && n.nodeType === 1; n = n.parentNode) line.unshift(n);
     if (line[0] !== document.documentElement) return;
-    styles ??= new Map(); dirty = true;
+    styles ??= new Map();
     computeStyles(all, line);
   }
 
@@ -849,6 +811,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (runs) for (const [key, r] of runs) if (!list?.some(a => a.key === key) || !old || old.gone) stop(r, key);
     if (!list) { animating.delete(el); return; }
     for (const a of list) {
+      if (!a.paused && !runs?.get(a.key)?.ended) restless = true;
       const k = keyframes.get(a.name)?.findLast(x => !x.media || matchMedia(x.media)); if (!k) continue;
       if (!runs) animating.set(el, runs = new Map());
       let r = runs.get(a.key); if (!r) runs.set(a.key, r = {name: a.name, start: now, held: null, index: -1, ended: false});
@@ -857,7 +820,6 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       const time = (r.held ?? now - r.start) - a.delay, whole = a.duration > 0 && a.count > 0 ? a.duration * a.count : 0, over = time >= whole;
       if (time >= 0 && r.index < 0) { r.index = 0; heard(el, 'animationstart', a.name, Math.min(Math.max(0, -a.delay), whole)); }
       if (over && time >= 0 && !r.ended) { r.ended = true; heard(el, 'animationend', a.name, whole); } else if (!over) r.ended = false;
-      if (!r.ended && r.held === null) clocked = true;
       const fill = a.fill === 'both' || a.fill === (time < 0 ? 'backwards' : 'forwards');
       if ((time < 0 || over) && !fill) continue;
       let at = time < 0 ? 0 : over ? a.count : time / a.duration, index = Math.floor(at), part = at - index;
@@ -983,7 +945,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // it moves they are made at a few sizes only (factors of 1.41) and scaled by the GPU.
   const drawnAs = new WeakMap(); // element -> its matrix in the frame before
   function drawing(el, m) {
-    const key = m.join(), rest = (drawnAs.get(el) ?? key) === key, size = Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])), dpr = win.devicePixelRatio || 1; drawnAs.set(el, key); if (!rest) unsettled = true;
+    const key = m.join(), rest = (drawnAs.get(el) ?? key) === key, size = Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])), dpr = win.devicePixelRatio || 1; drawnAs.set(el, key); if (!rest) restless = true;
     const k = rest ? Math.max(.05, Math.min(8, size)) : Math.max(.5, Math.min(4, 2 ** (Math.ceil(Math.log2(size || 1) * 2 - 1e-6) / 2)));
     return {k, m: rest && !m[1] && !m[2] ? [...m.slice(0, 4), Math.round(m[4] * dpr) / dpr, Math.round(m[5] * dpr) / dpr] : m};
   }
@@ -1066,11 +1028,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // clip-path: a round box {clip}, or shapes {items} (px from the corner of its border box) that are drawn as a mask; null: none.
   const clips = clipper({words, splitTop, len, placeOf, note, betweenLengths});
   const clipped = b => !b.anon && b.s && b.s['clip-path'] && b.s['clip-path'] !== 'none' && boxed(b, 'clip-path');
-  // Before b.m, its margins, becomes its matrix (paint).
+  // b.m, its margins, becomes its matrix when it is painted: they are b.margin from then on.
   function clipOf(b) {
     const s = b.s, c = b.x != null && clips.parse(s['clip-path']); if (!c) return null;
     if (c.url) { const cut = clipShapes(c.url, b.w, b.h, svgEnv); return cut && {items: cut.length > 1 ? [{o: 1, items: cut[0], cut: cut.slice(1)}] : cut[0], lists: cut}; }
-    const e = SIDES.map((_, k) => c.box === 'margin-box' ? -b.m[k] : c.box === 'padding-box' ? b.bd[k] : c.box === 'content-box' || c.box === 'fill-box' ? b.bd[k] + b.pd[k] : 0);
+    const e = SIDES.map((_, k) => c.box === 'margin-box' ? -(b.margin ?? b.m)[k] : c.box === 'padding-box' ? b.bd[k] : c.box === 'content-box' || c.box === 'fill-box' ? b.bd[k] + b.pd[k] : 0);
     const p = clips.place(c.shape, [e[3], e[0], b.w - e[1] - e[3], b.h - e[0] - e[2]], s['font-size']);
     if (p.geo) { const one = {geo: p.geo, m: [1, 0, 0, 1, ...p.at], fill: [0, 0, 0, 1], fo: 1, ...p.odd && {odd: 1}}; return {items: [one], lists: [[one]]}; }
     const [x, y, w, h] = p.box, r = [b.x + x, b.y + y, w, h]; if (!(w > 0 && h > 0)) return {clip: [r[0], r[1], 0, 0]};
@@ -1412,6 +1374,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const s = styles.get(el);
     if (!s || s.display === 'none') return null;
     const tag = el.localName;
+    if (tag === 'video' || drawnCanvas(el)) restless = true; // its picture changes without a word
     if (tag === 'iframe') note('JS_UI_ELEMENT_UNSUPPORTED', '<iframe> (not drawn)');
     if (tag === 'input' && !isField(el) && !['range', 'checkbox', 'button', 'submit', 'reset', 'radio', 'hidden'].includes(el.type)) note('JS_UI_ELEMENT_UNSUPPORTED', '<input type=' + el.type + '> (drawn as a box with its value; not editable)');
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + ' controls> (the controls are not drawn; make them with HTML)');
@@ -1464,6 +1427,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     b.bd = SIDES.map(side => { const st = s['border-' + side + '-style']; return !st || st === 'none' || st === 'hidden' ? 0 : len(s['border-' + side + '-width'] ?? 'medium', null, s['font-size']) ?? 0; });
     if (b.part && b.part !== 'table' && b.part !== 'caption') { b.m = [0, 0, 0, 0]; b.mAuto = [false, false, false, false]; if (b.part !== 'cell') b.pd = b.bd = [0, 0, 0, 0]; }
     if (b.half) { b.bd = b.half; if (b.part === 'table') b.pd = [0, 0, 0, 0]; }
+    scrolls.room(b); // its bars take room at the right and at the bottom
   }
   const hpb = b => b.pd[1] + b.pd[3] + b.bd[1] + b.bd[3];
   const vpb = b => b.pd[0] + b.pd[2] + b.bd[0] + b.bd[2];
@@ -1484,7 +1448,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     if (prop === 'width' && (said == null || said === 'auto') && !b.replaced && b.s['aspect-ratio']) { const r = ratioOf(b), h = r && declared(b, 'height', null); if (h != null) return b.s['box-sizing'] === 'border-box' ? h * r.r : Math.max(0, h - vpb(b)) * r.r + hpb(b); }
     const v = len(said, base, b.s['font-size']); if (v == null) return null;
-    return b.s['box-sizing'] === 'border-box' ? v : v + (prop.includes('width') ? hpb(b) : vpb(b));
+    return b.s['box-sizing'] === 'border-box' ? v : v + (prop.includes('width') ? hpb(b) - (b.sb?.[0] ?? 0) : vpb(b) - (b.sb?.[1] ?? 0));
   }
   function clampW(b, w, base) {
     const mx = declared(b, 'max-width', base), mn = declared(b, 'min-width', base);
@@ -2094,6 +2058,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
 
   // ---------- paint ----------
+  const FAR = 100; // how far outside its clip a box can still be seen: shadows and outlines
   function paint(root, vw, vh) {
     let list = [], positioned = []; const hits = [];
     // clip: what clips b; outer: what clips the absolute boxes in b (an overflow box clips them only when it is positioned).
@@ -2115,11 +2080,12 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (snip && game(b)) { note('JS_UI_CSS_UNSUPPORTED', 'clip-path of the WebGL canvas, or of an element around it (not applied)'); snip = null; }
       if (snip?.clip) { const c = snip.clip, and = v => v ? intersect(v, c) : c; clip = and(clip); outer = and(outer); g = {...g, clip: and(g.clip)}; }
       if (!whole && (filtered(b) || masked(b) || snip?.items) && group(b, clip, op, g, snip?.items && snip)) return;
-      b.m = g.m; grain = (g.tag ? g.tag[6] : 1) * g.k;
+      b.margin ??= b.m; b.m = g.m; grain = (g.tag ? g.tag[6] : 1) * g.k;
+      const off = clip && b.x != null && b.display !== 'inline' && (b.x > clip[0] + clip[2] + FAR || b.y > clip[1] + clip[3] + FAR || b.x + b.w < clip[0] - FAR || b.y + b.h < clip[1] - FAR); // scrolled out: only what is in it can show
       const first = list.length, touch = (r, c) => { if (s['pointer-events'] !== 'none' && !s.inert) hits.push({el: b.el.host ?? b.el, r, clip: c, g}); };
       const tag = from => { if (g.tag) for (let k = from; k < list.length; k++) g.over.length ? list[k].push(g.tag, g.over) : list[k].push(g.tag); };
       const o = whole ? op : op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity)));
-      const visible = s.visibility !== 'hidden' && s.visibility !== 'collapse';
+      const visible = s.visibility !== 'hidden' && s.visibility !== 'collapse' && !off;
       if (b.x == null && b.display !== 'inline') return;
       // The WebGL2 canvas is drawn under the whole UI: what a browser paints before it is behind it.
       if (b.tag === 'canvas' && b.el._kind === 'webgl2') { cut = list.length; cutHits = hits.length; }
@@ -2145,12 +2111,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       let inner = clip;
       // The overflow of <html> and <body> is the window's: it clips nothing here.
       if (b.el !== document.documentElement && b.el !== document.body && ((s['overflow-x'] && s['overflow-x'] !== 'visible') || (s['overflow-y'] && s['overflow-y'] !== 'visible'))) {
-        const c = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]], radius = corners(s, b.w, b.h);
-        if (Array.isArray(radius) || radius > 0 && b.bd.some(v => v !== b.bd[0])) inner = roundOff(c, within1(radius, b.bd), clip);
-        else { const left = radius - b.bd[0]; if (left > 0) c.push(...c, left, left); inner = clip ? intersect(clip, c) : c; }
+        const c = shownIn(b), all = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]], radius = corners(s, b.w, b.h); // the corners are those of the box with its bars
+        if (Array.isArray(radius) || radius > 0 && b.bd.some(v => v !== b.bd[0])) { inner = roundOff(all, within1(radius, b.bd), clip); if (b.sb?.some(v => v)) inner = intersect(inner, c); }
+        else { const left = radius - b.bd[0]; if (left > 0) c.push(...all, left, left); inner = clip ? intersect(clip, c) : c; }
       }
+      if (visible && b.sb && (b.sb[0] || b.sb[1])) scrolls.paint(b, list, clip, o, {fill: (x, y, w, h, c, r = 0) => list.push(['f', ...[x, y, w, h].map(R2), R2(r), rgba(c, o), clip]), sign: (kind, x, y, w, h, c) => sign(list, kind, x, y, w, h, c, clip, o), box: (s, r) => { const q = {el: pseudoOf(b.el, 'bar'), s, display: 'block', children: []}; edges(q, r[2]); box(list, q, r, clip, o); }});
       const forAbsolute = b.pos === 'static' && !moved && !whole && !filtered(b) ? outer : inner;
-      for (const r of b.textRuns || []) if (r.s.visibility !== 'hidden') text(list, r, inner, o);
+      for (const r of b.textRuns || []) if (r.s.visibility !== 'hidden' && !(inner && (r.y > inner[1] + inner[3] + FAR || r.y + r.h < inner[1] - FAR))) text(list, r, inner, o);
       tag(first);
       for (const c of [...b.children, ...(b.anons || [])]) {
         if (c.text != null || c.br || c.top) continue;
@@ -2291,6 +2258,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // A small shape in a colour as a picture: the markers of lists and of <summary>.
   const shapeSize = (kind, s) => { const px = s['font-size'], a = Math.round(textSize('Xg', s)[2] ?? px * 1.079); if (kind.startsWith('disclosure')) return [px * .66, px * .66]; const d = Math.floor((Math.floor(a * 2 / 3) + 1) / 2); return [d, Math.floor(3 * (a - Math.floor(a * 2 / 3)) / 2) + d - a < 0 ? a - Math.floor(3 * (a - Math.floor(a * 2 / 3)) / 2) : d]; };
   const signs = new Map(), POINTS = {'disclosure-open': [[0, .07], [1, .07], [.5, .93]], 'disclosure-closed': [[0, 0], [.86, .5], [0, 1]],
+    up: [[.4, 0], [.6, 0], [1, .8], [.93, 1], [.07, 1], [0, .8]], down: [[.4, 1], [.6, 1], [1, .2], [.93, 0], [.07, 0], [0, .2]], left: [[0, .4], [0, .6], [.8, 1], [1, .93], [1, .07], [.8, 0]], right: [[1, .4], [1, .6], [.2, 1], [0, .93], [0, .07], [.2, 0]],
     check: [[.244, .45], [.383, .605], [.731, .144], [.85, .256], [.394, .813], [.131, .556]]};
   function sign(list, kind, x, y, w, h, c, clip, o) {
     if (kind === 'square') { list.push(['f', ...[x, y, w, h].map(R2), 0, rgba(c, o), clip]); return; } if (kind === 'disc') { list.push(['f', ...[x, y, w, h].map(R2), R2(w / 2), rgba(c, o), clip]); return; } if (kind === 'circle') { list.push(['F', ...[x, y, w, h].map(R2), R2(w / 2), 1, rgba(c, o), clip]); return; }
@@ -2316,7 +2284,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function gauge(list, b, clip, o) {
     const el = b.el, r = [b.x, b.y, b.w, b.h], s = b.s, bar = b.tag === 'progress', own = s['background-color'] || s['background-image'] || SIDES.some(k => s['border-' + k + '-style']), accent = bar && s['accent-color'] && s['accent-color'] !== 'auto' ? color(s['accent-color'], s.color) : null;
     const high = bar ? Math.min(r[3], Math.max(6, r[3] / 2)) : r[3] / 2, y = r[1] + (r[3] - high) / 2, rad = high / 2; let part, c;
-    if (bar) { part = el.position; c = accent ?? [0, 117, 255, 1]; if (part < 0) { const k = now / 1500 % 1, w = r[2] / 4; part = 0; if (!own) track(); fill(r[0] + (r[2] + w) * k - w, w); return; } }
+    if (bar) { part = el.position; c = accent ?? [0, 117, 255, 1]; if (part < 0) { restless = true; const k = now / 1500 % 1, w = r[2] / 4; part = 0; if (!own) track(); fill(r[0] + (r[2] + w) * k - w, w); return; } }
     else { const {min, max, value, low, high: up, optimum} = el, at = value < low ? 0 : value > up ? 2 : 1, best = optimum < low ? 0 : optimum > up ? 2 : 1, off = Math.abs(at - best); part = max > min ? (value - min) / (max - min) : 0; c = off === 0 ? [16, 124, 16, 1] : off === 1 ? [255, 185, 0, 1] : [216, 59, 1, 1]; }
     if (!own) track(); fill(r[0], r[2] * part);
     function edge(c) { list.push(['F', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), 1, rgba(c, o), clip]); }
@@ -2435,10 +2403,12 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     advances: (t, s) => { if (!t) return [0]; if (!advances) return prefixes(t, s); const dpr = win.devicePixelRatio || 1, out = [0];
       for (let k = 0; k < t.length; k += 4000) { const l = advances(t.slice(k, k + 4000), Math.min(256, Math.max(1, s['font-size'] * dpr)), s['font-weight'], ownFont(s, t)), x = out.at(-1); if (!l) return prefixes(t, s); for (const v of l.split(',')) out.push(x + v / dpr); }
       return out; }});
+  const scrolls = scroller({document, note, len, color, easing, words, back, extent, roll, box: el => boxes.get(el), style: el => styles.get(el), ratio: () => win.devicePixelRatio, touched: () => { rolled = true; }, contains: (a, b) => a.contains(b)});
+  const shownIn = b => [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3] - (b.sb?.[0] ?? 0), b.h - b.bd[0] - b.bd[2] - (b.sb?.[1] ?? 0)];
   // Whether an element is shown now, for the focus: with what the page just changed.
   function fresh(el) {
     const line = []; for (let n = el; n && n.nodeType === 1; n = n.parentNode) line.unshift(n); if (line[0] !== document.documentElement) return null;
-    styles ??= new Map(); dirty = true; computeStyles(rules(), line); return styles.get(el);
+    styles ??= new Map(); computeStyles(rules(), line); return styles.get(el);
   }
   const visibleNow = s => !!s && !s.gone && s.visibility !== 'hidden' && s.visibility !== 'collapse';
   document._shown = el => visibleNow(fresh(el));
@@ -2453,24 +2423,45 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   if (Area) for (const [name, d] of Object.entries({scrollTop: {get() { return edit.scrollTop(this); }, set(v) { edit.scrollTop(this, v); }}, scrollHeight: {get() { return edit.scrollHeight(this); }}})) Object.defineProperty(Area, name, {...d, configurable: true});
 
   // ---------- one frame ----------
-  let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, styles = null, laid = [], laying = false, usedRules = null;
-  function layout(level = 2) { laying = true; try { return layoutPage(level); } finally { laying = false; } }
-  // Between two frames, for a script that asks: the next frame is worked out whole, as its comparison is with the frame before.
-  function layoutNow() { hits = layout().hits; dirty = true; }
-  function layoutPage(level) {
+  let listed = false; // whether the last frame had an open select list
+  let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, styles = null, laid = [], laying = false;
+  // What the last layout was made from; the page is laid out again when that changed (tree.version counts what a script changes, dirty is
+  // for what the pointer and the keys change) or while something moves by itself (restless). A box that only scrolled is moved and drawn.
+  let kept = null, rolled = false, dirty = true, restless = false, worked = true;
+  const madeOf = () => [win.innerWidth, win.innerHeight, win.devicePixelRatio, tree.version, rules(), pageFonts.version, document._full.length, document._top.length];
+  function layout() {
+    const from = madeOf(), same = kept && !dirty && !restless && !ended.length && !scripted.any() && !isField(document.activeElement) && from.every((v, i) => v === kept.from[i]);
+    if (same && !rolled) return globalThis.__uiCheck ? checked(kept.out) : kept.out; laying = worked = true;
+    try {
+      if (same) { rolled = false; for (const [b, dx, dy] of stuck) shift(b, -dx, -dy); scrolls.apply(placed.values()); stick(kept.root, kept.view); kept.out = paint(kept.root, laid[0], laid[1]); return globalThis.__uiCheck ? checked(kept.out) : kept.out; }
+      dirty = rolled = restless = false; const out = layoutPage(); kept = basis ? {from, out, ...basis} : null; return out;
+    } finally { laying = false; }
+  }
+  // For the tests: what was kept must be what a new layout gives.
+  function checked(out) { const was = JSON.stringify(out.list), now = layoutPage(); const is = JSON.stringify(now.list); if (is !== was) { let i = 0; while (is[i] === was[i]) i++; throw Error(`JS_UI_KEPT: a change was missed: kept ...${was.slice(Math.max(0, i - 60), i + 40)}, now ...${is.slice(Math.max(0, i - 60), i + 40)}`); } kept = {...kept, ...basis, out: now}; return now; }
+  let basis = null, stuck = [];
+  function layoutPage() {
     const vw = win.innerWidth, vh = win.innerHeight; laid = [vw, vh, tree.version];
-    clocked = unsettled = dirty = false;
-    styles = computeStyles(level < 2 ? usedRules : usedRules = rules(), null, null, level < 2 ? styles : null);
+    styles = computeStyles(rules());
+    const viewport = {x: 0, y: 0, w: vw, h: vh}; let root; basis = null;
+    // Again when a box that scrolls needs other bars than it had: they take room.
+    for (let turn = 0; turn < 5; turn++) { root = place1(vw, vh, viewport); if (!root) return {list: [], hits: []}; if (!scrolls.settle(placed.values(), !turn)) break; }
+    scrolls.apply(placed.values()); stick(root, viewport);
+    if (root.h > vh + 1 && ![document.documentElement, document.body].some(e => /hidden|clip/.test(styles.get(e)?.['overflow-y'] ?? ''))) note('JS_UI_SCROLL_UNSUPPORTED', 'the page is higher than the window (the page itself does not scroll here: put it in an element with overflow: auto)');
+    boxes = placed; basis = {root, view: viewport};
+    return paint(root, vw, vh);
+  }
+  function place1(vw, vh, viewport) {
     const root = build(document.documentElement, styles, null);
     runs = []; absolutes = []; placed = new Map(); fragLog = []; stood = new Map();
-    if (!root) return {list: [], hits: []};
+    if (!root) return null;
     root.pos = 'relative';
     edges(root, vw); within = vh;
     layoutBlock(root, 0, 0, vw); within = null;
     // Absolutes, outermost first; each one's containing block is its nearest positioned ancestor (or the viewport).
-    const viewport = {x: 0, y: 0, w: vw, h: vh}, inlines = new Map(); let seen = 0;
+    const inlines = new Map(); let seen = 0;
     const inlineOf = el => { for (; seen < fragLog.length; seen++) inlines.set(fragLog[seen][0].el, fragLog[seen][0]); return inlines.get(el); };
-    const insideOf = b => { const [x, y, w, h] = around(partsOf(b)); return {x: x + b.bd[3], y: y + b.bd[0], w: w - b.bd[1] - b.bd[3], h: h - b.bd[0] - b.bd[2]}; };
+    const insideOf = b => { const [x, y, w, h] = around(partsOf(b)); return {x: x + b.bd[3], y: y + b.bd[0], w: w - b.bd[1] - b.bd[3] - (b.sb?.[0] ?? 0), h: h - b.bd[0] - b.bd[2] - (b.sb?.[1] ?? 0)}; };
     for (let k = 0; k < absolutes.length; k++) {
       const b = absolutes[k];
       let cb = viewport;
@@ -2496,32 +2487,41 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     // A button higher than what is in it has it in the middle.
     for (const b of placed.values()) if (b.tag === 'button' && inner(b.display) === 'block') { const free = b.h - vpb(b) - b.inside; if (free > .01) { shift(b, 0, free / 2); b.y -= free / 2; } }
-    moveColumns(); stick(root, viewport);
+    moveColumns();
     // Relative offsets move a box and its content (with the text runs above).
     for (const b of [...placed.values(), ...new Set(fragLog.map(f => f[0]))]) if (b.pos === 'relative' && b !== root && !b.sticky) {
       const fs = b.s['font-size'], dx = len(b.s.left, 0, fs) ?? -(len(b.s.right, 0, fs) ?? 0), dy = len(b.s.top, 0, fs) ?? -(len(b.s.bottom, 0, fs) ?? 0);
       if (dx || dy) shift(b, dx, dy);
     }
-    boxes = placed;
-    return paint(root, vw, vh);
+    return root;
   }
-  // position: sticky: nothing scrolls, so it only keeps a box that would be outside in the window (or in the box around that clips), as far as its parent goes.
+  // position: sticky keeps a box that would be outside in the window (or in the box around that scrolls or clips, inside its padding), as far as its parent goes.
   function stick(root, viewport) {
+    stuck = [];
     for (const b of placed.values()) if (b.sticky && b.x != null) {
-      let port = viewport, a = b.el.parentElement; for (let e = a; e; e = e.parentElement) { const q = placed.get(e); if (q && e !== document.body && e !== document.documentElement && q.s['overflow-x'] && q.s['overflow-x'] !== 'visible') { port = {x: q.x + q.bd[3], y: q.y + q.bd[0], w: q.w - q.bd[1] - q.bd[3], h: q.h - q.bd[0] - q.bd[2]}; break; } }
-      const q = placed.get(a); if (!q) continue; const fs = b.s['font-size'], in0 = q.x + q.bd[3] + q.pd[3], in1 = q.x + q.w - q.bd[1] - q.pd[1], up0 = q.y + q.bd[0] + q.pd[0], up1 = q.y + q.h - q.bd[2] - q.pd[2], L = len(b.s.left, port.w, fs), R = len(b.s.right, port.w, fs), T = len(b.s.top, port.h, fs), B = len(b.s.bottom, port.h, fs); let dx = 0, dy = 0;
-      if (B != null && b.y + b.h > port.y + port.h - B) dy = Math.min(0, Math.max(port.y + port.h - B - b.h, up0 + b.m[0]) - b.y); if (T != null && b.y + dy < port.y + T) dy += Math.max(0, Math.min(port.y + T, up1 - b.m[2] - b.h) - b.y - dy);
-      if (R != null && b.x + b.w > port.x + port.w - R) dx = Math.min(0, Math.max(port.x + port.w - R - b.w, in0 + b.m[3]) - b.x); if (L != null && b.x + dx < port.x + L) dx += Math.max(0, Math.min(port.x + L, in1 - b.m[1] - b.w) - b.x - dx);
-      if (dx || dy) shift(b, dx, dy);
+      let port = viewport, a = b.el.parentElement; for (let e = a; e; e = e.parentElement) { const q = placed.get(e); if (q && e !== document.body && e !== document.documentElement && q.s['overflow-x'] && q.s['overflow-x'] !== 'visible') { port = {x: q.x + q.bd[3] + q.pd[3], y: q.y + q.bd[0] + q.pd[0], w: q.w - hpb(q), h: q.h - vpb(q)}; break; } }
+      const q = placed.get(a); if (!q) continue; const fs = b.s['font-size'], m = b.margin ?? b.m, [ox, oy] = q.off ?? [0, 0], in0 = q.x + q.bd[3] + q.pd[3] - ox, up0 = q.y + q.bd[0] + q.pd[0] - oy, in1 = q.sb ? in0 + scrolls.far(q, 0) - q.pd[3] - q.pd[1] + q.sb[0] : q.x + q.w - q.bd[1] - q.pd[1], up1 = q.sb ? up0 + scrolls.far(q, 1) - q.pd[0] - q.pd[2] + q.sb[1] : q.y + q.h - q.bd[2] - q.pd[2], L = len(b.s.left, port.w, fs), R = len(b.s.right, port.w, fs), T = len(b.s.top, port.h, fs), B = len(b.s.bottom, port.h, fs); let dx = 0, dy = 0;
+      if (B != null && b.y + b.h > port.y + port.h - B) dy = Math.min(0, Math.max(port.y + port.h - B - b.h, up0 + m[0]) - b.y); if (T != null && b.y + dy < port.y + T) dy += Math.max(0, Math.min(port.y + T, up1 - m[2] - b.h) - b.y - dy);
+      if (R != null && b.x + b.w > port.x + port.w - R) dx = Math.min(0, Math.max(port.x + port.w - R - b.w, in0 + m[3]) - b.x); if (L != null && b.x + dx < port.x + L) dx += Math.max(0, Math.min(port.x + L, in1 - m[1] - b.w) - b.x - dx);
+      if (dx || dy) { shift(b, dx, dy); stuck.push([b, dx, dy]); }
     }
   }
-  // An absolute box in b moves with it when b, or a box in b, is what it is placed in, or where it has no offset of its own.
+  // What is in b, scrolled: not what stands in a box outside b.
+  let rolling = false; // while it moves
+  function roll(b, dx, dy) {
+    rolling = true; try {
+      for (const r of b.textRuns || []) { r.x += dx; r.y += dy; }
+      for (const c of [...b.children, ...b.anons || []]) if ((c.x != null || c.display === 'inline') && c.pos !== 'fixed' && !(c.pos === 'absolute' && !standsIn(c, b))) shift(c, dx, dy, b);
+    } finally { rolling = false; }
+  }
+  const standsIn = (c, b) => !!c.within && (c.within === b || c.within.el !== b.el && b.el.contains(c.within.el));
   function shift(b, dx, dy, top = b) {
     if (b.x != null) { b.x += dx; b.y += dy; } // an inline box has fragments only
     for (const r of b.textRuns || []) { r.x += dx; r.y += dy; }
+    for (const l of b.part === 'table' && b.lines || []) { l[0] += dx; l[1] += dy; }
     for (const c of [...b.children || [], ...b.anons || []]) {
       if (c.x == null && c.display !== 'inline' || c.pos === 'fixed') continue;
-      const all = c.pos !== 'absolute' || c.within && (c.within === top || top.el?.contains?.(c.within.el)), own = (p, q) => !all && [c.s[p], c.s[q]].some(v => v != null && v !== 'auto');
+      const all = c.pos !== 'absolute' || c.within && (c.within === top || top.el?.contains?.(c.within.el)), own = (p, q) => !all && (rolling || [c.s[p], c.s[q]].some(v => v != null && v !== 'auto'));
       const x = own('left', 'right') ? 0 : dx, y = own('top', 'bottom') ? 0 : dy; if (x || y) shift(c, x, y, all ? top : c);
     }
     if (b.frags) for (const r of b.frags.values()) { r.x0 += dx; r.x1 += dx; r.y0 += dy; r.y1 += dy; }
@@ -2563,7 +2563,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   const chain = el => { const s = new Set(); for (let n = el; n && n.nodeType === 1; n = n.parentNode) s.add(n); return s; };
   const downs = new Map(); // pointer id -> the element it went down on (two fingers press two buttons)
-  let drag = null;
+  let drag = null, spot = null; // spot: where the mouse is
   const fire = (el, type) => el.dispatchEvent(d => d.makeEvent(type, {cancelable: type === 'click'}));
   const labelled = l => { const id = l.getAttribute('for'); return id ? document.getElementById(id) : l.querySelector('input,select,button,textarea'); };
   function setRange(el, p) {
@@ -2574,9 +2574,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const before = el.value; el.value = String(min + (max - min) * t);
     if (el.value !== before) fire(el, 'input');
   }
+  const point = h => { const [a] = h, [b] = hover; if (a !== b) { dirty = true; hover = h; } };
   // Before routing: the open select list takes the pointer. Returns true when the event is consumed.
   function intercept(type, p) {
-    if (!popup || !('clientX' in p)) return false;
+    if (!('clientX' in p)) return false; if (!popup) return scrolls.intercept(type, p, pane.stepped ? now : performance.now()); // a replay scrolls the same every time
     const [x, y, w, h] = popup.rect || [0, 0, 0, 0];
     const inside = p.clientX >= x && p.clientX < x + w && p.clientY >= y && p.clientY < y + h;
     const i = inside ? Math.floor((p.clientY - y) / popup.lh) : -1;
@@ -2590,13 +2591,18 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   // After a pointer event went through the DOM: hover, focus, click and the controls' default actions.
   function after(type, target, ev, p) {
-    if (type === 'pointermove' || type === 'pointerdown' || type === 'pointerup') { const h = chain(target); if (gameOf(target) && !hits.some(x => x.el === target)) h.clear(); hover = h; }
-    if (type === 'pointerleave' || type === 'pointercancel') hover = new Set();
+    if (type === 'pointermove' || type === 'pointerdown' || type === 'pointerup') { const h = chain(target); if (gameOf(target) && !hits.some(x => x.el === target)) h.clear(); point(h); }
+    if (type !== 'pointermove' && type !== 'wheel') dirty = true;
+    if (type === 'pointerleave' || type === 'pointercancel') { hover = new Set(); spot = null; scrolls.leave(); }
+    if (type === 'pointermove' || type === 'pointerdown') { spot = p.pointerType === 'touch' ? null : [p.clientX, p.clientY]; scrolls.point(target, p); }
+    if (type === 'pointerup' || type === 'pointercancel') scrolls.release(p);
     if (type === 'pointercancel') { downs.delete(p.pointerId ?? 1); active = new Set(); if (drag?.id === (p.pointerId ?? 1)) drag = null; }
     if (type === 'pointermove' && edit.dragging()) edit.pull(...back(boxes.get(document.activeElement)?.m, p.clientX, p.clientY));
     const selected = (type === 'pointerup' || type === 'pointercancel') && edit.drop(); // text was selected: no click
-    if (type === 'wheel' && !ev.defaultPrevented && target.localName === 'textarea') edit.wheel(target, p.deltaY ?? 0);
+    if (type === 'wheel' && !ev.defaultPrevented && !(target.localName === 'textarea' && edit.wheel(target, p.deltaY ?? 0))) scrolls.wheel(target, p, ev);
     if (type === 'pointermove' && drag && drag.id === (p.pointerId ?? 1)) setRange(drag.el, p);
+    if (type === 'pointerdown') scrolls.pressedOn(target);
+    if (type === 'pointerdown' && (p.button ?? 0) === 0 && p.pointerType !== 'touch' && scrolls.hold(target, p)) { downs.delete(p.pointerId ?? 1); return; } // a bar: no focus, no click
     if (type === 'pointerdown' && (p.button ?? 0) === 0) {
       downs.set(p.pointerId ?? 1, target); active = chain(target);
       edit.setKeyboard(false);
@@ -2611,6 +2617,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         if (target.localName === 'input' && target.type === 'range') { drag = {el: target, start: target.value, id: p.pointerId ?? 1}; document._capture.set(p.pointerId ?? 1, target); setRange(target, p); }
         if (target.localName === 'select') popup = {select: target, hover: target.selectedIndex};
       }
+      if (p.pointerType === 'touch' && drag?.id !== (p.pointerId ?? 1)) scrolls.touch(target, p);
     }
     if (type === 'pointerup' && (p.button ?? 0) === 0) {
       const down = downs.get(p.pointerId ?? 1); downs.delete(p.pointerId ?? 1);
@@ -2653,7 +2660,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // A link: to a place in the page it changes location.hash; others are named (a game has no other page here).
   function follow(href) {
     if (/^javascript:/i.test(href)) return; if (href[0] !== '#') { note('JS_UI_LINK_UNSUPPORTED', '<a href="' + href.slice(0, 80) + '"> (not opened)'); return; }
-    const to = decodeURIComponent(href.slice(1)), e = to && document.getElementById(to); if (e && document._canFocus(e)) document._focus(e);
+    const to = decodeURIComponent(href.slice(1)), e = to && document.getElementById(to); if (e && document._canFocus(e)) document._focus(e); e?.scrollIntoView();
   }
   document._click = el => { const b = boxes.get(el), [x, y, w, h] = b ? around(partsOf(b)) : [0, 0, 0, 0]; click(el, {clientX: Math.round(x + w / 2), clientY: Math.round(y + h / 2)}, 1); };
   document._pressed = el => active.has(el); document._hover ??= el => hover.has(el);
@@ -2681,20 +2688,34 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // The element offsetLeft and offsetTop count from: the nearest positioned one around it, else <body>.
   const parentOf = el => {
     const b = boxes.get(el); if (!b || b.pos === 'fixed' || el === document.body || el === document.documentElement) return null;
-    for (let a = el.parentElement; a; a = a.parentElement) { const q = boxes.get(a); if (a === document.body || a === document.documentElement) return document.body; if (q && (q.pos && q.pos !== 'static' || holds(q))) return a; } return null;
+    for (let a = el.parentElement; a; a = a.parentElement) { const q = boxes.get(a); if (a === document.body || a === document.documentElement) return document.body; if (q && (q.pos && q.pos !== 'static' || holds(q) || (b.pos ?? 'static') === 'static' && /^(td|th|table)$/.test(a.localName))) return a; } return null;
   };
   const whole = b => around(partsOf(b)), inline = b => b.x == null && !!b.frags;
-  const fromParent = (b, i) => { const p = b.el && parentOf(b.el), q = p && p !== document.body && boxes.get(p); return partsOf(b)[0][i] - (q ? partsOf(q)[0][i] + (inline(q) ? 0 : q.bd[i ? 0 : 3]) : 0); };
-  for (const [name, f] of [['offsetWidth', b => whole(b)[2]], ['offsetHeight', b => whole(b)[3]], ['clientWidth', b => inline(b) ? 0 : b.w - b.bd[1] - b.bd[3]], ['clientHeight', b => inline(b) ? 0 : b.h - b.bd[0] - b.bd[2]], ['offsetLeft', b => fromParent(b, 0)], ['offsetTop', b => fromParent(b, 1)]])
+  const fromParent = (b, i) => { const p = b.el && parentOf(b.el), q = p && p !== document.body && boxes.get(p); let rolled = 0; for (let a = b.el?.parentElement; a && b.pos !== 'fixed'; a = a.parentElement) { const c = boxes.get(a); if (c?.off && (b.pos !== 'absolute' || b.within && standsIn(b, c))) rolled += c.off[i]; if (a === p) break; } return rolled + partsOf(b)[0][i] - (q ? partsOf(q)[0][i] + (inline(q) ? 0 : q.bd[i ? 0 : 3]) : 0); };
+  for (const [name, f] of [['offsetWidth', b => whole(b)[2]], ['offsetHeight', b => whole(b)[3]], ['clientWidth', b => inline(b) ? 0 : b.w - b.bd[1] - b.bd[3] - (b.sb?.[0] ?? 0)], ['clientHeight', b => inline(b) ? 0 : b.h - b.bd[0] - b.bd[2] - (b.sb?.[1] ?? 0)], ['offsetLeft', b => fromParent(b, 0)], ['offsetTop', b => fromParent(b, 1)]])
     if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); const b = boxes.get(this); return b ? Math.round(f(b)) : 0; }, configurable: true});
   // The size of what is in a box, which can be more than the box shows.
   const reach = (el, i) => {
-    flush(el); const b = boxes.get(el); if (!b || b.x == null || gameOf(el)) return 0; const x = b.x + b.bd[3], y = b.y + b.bd[0]; let far = i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]; const put = (l, t, w, h) => { far = Math.max(far, i ? t + h - y : l + w - x); };
-    const walk = q => { for (const r of q.textRuns ?? []) put(r.x, r.y, r.w, r.h); for (const c of [...q.children ?? [], ...q.anons ?? []]) { if (c.text != null || c.br || c.pos === 'fixed' || c.top) continue; if (c.x != null) put(c.x, c.y, c.w, c.h + (i && q === b && inner(b.display) === 'block' && !c.replaced ? Math.max(0, c.m?.[2] ?? 0) : 0)); if (c.x == null || !c.s['overflow-x'] || c.s['overflow-x'] === 'visible') walk(c); } };
-    walk(b); if (b.s['overflow-x'] && b.s['overflow-x'] !== 'visible' || i) { const end = b.inside != null && i ? b.inside + b.pd[0] + b.pd[2] : 0; far = Math.max(far, end); } return Math.round(far);
+    flush(el); const b = boxes.get(el); return !b || b.x == null || gameOf(el) ? 0 : Math.round(b.sb ? scrolls.far(b, i) : extent(b, i));
   };
+  function extent(b, i) {
+    const x = b.x + b.bd[3], y = b.y + b.bd[0]; let far = b.sb ? 0 : i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]; const end = b.sb ? i ? b.pd[2] - b.sb[1] : b.pd[1] - b.sb[0] : 0, put = (l, t, w, h) => { far = Math.max(far, i ? t + h - y : l + w - x); };
+    const walk = q => { const more = q === b || q.anon && b.anons?.includes(q) ? end : 0; for (const r of q.textRuns ?? []) put(r.x, r.y, r.w + (i ? 0 : more), r.h); for (const c of [...q.children ?? [], ...q.anons ?? []]) { if (c.text != null || c.br || c.pos === 'fixed' || c.top || b.sb && c.pos === 'absolute' && !standsIn(c, b)) continue; const last = c.pos === 'absolute' ? 0 : more; if (c.x != null) put(c.x, c.y, c.w + (last && !i ? Math.max(0, last + ((c.margin ?? c.m)?.[1] ?? 0)) : 0), c.h + (last && i ? Math.max(0, last + Math.min(0, (c.margin ?? c.m)?.[2] ?? 0)) : 0) + (i && q === b && inner(b.display) === 'block' && !c.replaced ? Math.max(0, (c.margin ?? c.m)?.[2] ?? 0) : 0)); if (c.x == null || !c.s['overflow-x'] || c.s['overflow-x'] === 'visible') walk(c); } };
+    walk(b); if (b.s['overflow-x'] && b.s['overflow-x'] !== 'visible' || i) { const all = b.inside != null && i ? b.inside + b.pd[0] + b.pd[2] - (b.sb?.[1] ?? 0) : 0; far = Math.max(far, all); } return far;
+  }
   for (const [name, i] of [['scrollWidth', 0], ['scrollHeight', 1]]) if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { return reach(this, i); }, configurable: true});
-  for (const name of ['scrollTop', 'scrollLeft']) if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { return 0; }, set(v) { if (+v) note('JS_UI_SCROLL_UNSUPPORTED', name + ' of <' + this.localName + '> (nothing scrolls but the text of a <textarea>)'); }, configurable: true});
+  // Scrolling from the page. The page itself (<html>, <body>) stays where it is.
+  const sheet = el => el === document.body || el === document.documentElement, still = () => note('JS_UI_SCROLL_UNSUPPORTED', 'scrolling of the page itself (put it in an element with overflow: auto)');
+  function send(el, x, y, more, behavior) {
+    if (sheet(el)) { if (x > 0 || y > 0) still(); return; } if (el.localName === 'textarea') { if (y != null) el.scrollTop = (more ? el.scrollTop : 0) + y; return; }
+    flush(el); const [a, b] = scrolls.offset(el); scrolls.to(el, x == null ? a : more ? a + x : x, y == null ? b : more ? b + y : y, behavior);
+  }
+  const finite = v => Number.isFinite(+v) ? +v : 0;
+  for (const [name, i] of [['scrollLeft', 0], ['scrollTop', 1]]) if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); return scrolls.offset(this)[i]; }, set(v) { v = finite(v); send(this, i ? null : v, i ? v : null); }, configurable: true});
+  for (const [name, more] of [['scrollTo', false], ['scroll', false], ['scrollBy', true]]) Element.prototype[name] = function (x, y) { const o = x !== null && typeof x === 'object', get = v => v === undefined ? null : finite(v); if (arguments.length) send(this, get(o ? x.left : x), get(o ? x.top : y), more, o ? x.behavior : undefined); };
+  const show = (el, ways, behavior) => { flush(el); const b = boxes.get(el); if (b && !gameOf(el)) scrolls.reveal(el, around(partsOf(b)), ways, behavior); };
+  Element.prototype.scrollIntoView = function (o) { const way = o !== null && typeof o === 'object' ? o : {}; show(this, [way.inline ?? 'nearest', way.block ?? (o === false ? 'end' : 'start')], way.behavior); };
+  document._reveal = el => show(el, ['needed', 'needed']);
   Object.defineProperty(Element.prototype, 'offsetParent', {get() { flush(this); return parentOf(this); }, configurable: true});
   if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; tree.version++; }, configurable: true});
   for (const C of [Element, Select]) if (!Object.getOwnPropertyDescriptor(C.prototype, 'disabled')) Object.defineProperty(C.prototype, 'disabled', {get() { return this.hasAttribute('disabled'); }, set(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }, configurable: true});
@@ -2723,8 +2744,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const out = []; for (let a = el.parentElement; a && a !== root && a !== document.body && a !== document.documentElement; a = a.parentElement) { const s = styles.get(a); if (s && [s['overflow-x'], s['overflow-y']].some(v => v && v !== 'visible') && boxes.get(a)?.x != null) out.push(insideRect(a)); }
     return out;
   };
-  const insideRect = el => { const b = boxes.get(el), s = styles.get(el); if (b?.x == null) return null; const cut = [s['overflow-x'], s['overflow-y']].some(v => v && v !== 'visible'); const r = cut ? [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]] : [b.x, b.y, b.w, b.h]; return rectFrom(b.m ? bounds(b.m, ...r) : r); };
-  return {
+  const insideRect = el => { const b = boxes.get(el), s = styles.get(el); if (b?.x == null) return null; const cut = [s['overflow-x'], s['overflow-y']].some(v => v && v !== 'visible'); const r = cut ? [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]].map((v, i) => i > 1 ? v - (b.sb?.[i - 2] ?? 0) : v) : [b.x, b.y, b.w, b.h]; return rectFrom(b.m ? bounds(b.m, ...r) : r); };
+  const pane = {
     // For ResizeObserver and IntersectionObserver (observers.js), after the frame's animation callbacks.
     layout(time) { now = time; layout(); }, clips: cutsOf, inside: insideRect, rect: el => !el.isConnected || !boxes.has(el) ? null : el.localName === 'canvas' ? el.getBoundingClientRect() : rectOf(el),
     box(el) {
@@ -2737,25 +2758,26 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     hit(x, y) { return hit(x, y); },
     // For elementsFromPoint: with what a script just changed, from the top, each once; at the end what the hits leave out.
     under(x, y) {
-      if (!laying && (laid[2] !== tree.version || !styles)) layoutNow(); const l = []; hit(x, y, l); const all = document.body.getElementsByTagName('canvas').filter(gameOf), game = all.at(-1); if (game && !document._isInert(game) && !l.includes(game) && styles.get(game) && !styles.get(game).gone && styles.get(game)['pointer-events'] !== 'none') l.push(game);
+      if (!laying && (laid[2] !== tree.version || rolled || !styles)) hits = layout().hits; const l = []; hit(x, y, l); const all = document.body.getElementsByTagName('canvas').filter(gameOf), game = all.at(-1); if (game && !document._isInert(game) && !l.includes(game) && styles.get(game) && !styles.get(game).gone && styles.get(game)['pointer-events'] !== 'none') l.push(game);
       return [...new Set([...l, document.body, document.documentElement])].filter(e => e === document.documentElement || !document._top.length || document._top.at(-1).contains(e));
     },
     // Where offsetX and offsetY count from: the padding box; null for the game's canvas and the page itself.
     corner(el) { const b = gameOf(el) || el === document.body || el === document.documentElement ? null : boxes.get(el); return b?.x == null ? null : p => { const [x, y] = back(b.m, p.clientX, p.clientY); return [x - b.x - b.bd[3], y - b.y - b.bd[0]]; }; },
     hovered: el => hover.has(el),
-    key: (ev, prevented) => edit.key(ev, prevented), text: t => edit.text(t), composition: m => edit.compose(m), composing: () => edit.composing(), windowFocus: on => edit.setWindow(on),
+    key(ev, prevented) { dirty = true; edit.key(ev, prevented); if (ev.type === 'keydown' && !prevented) scrolls.key(ev); },
+    // Before the frame's animation callbacks: boxes that glide move on, scroll and scrollend events.
+    scrolls: t => scrolls.step(t), text(t) { dirty = true; return edit.text(t); }, composition(m) { dirty = true; return edit.compose(m); }, composing: () => edit.composing(), windowFocus(on) { dirty = true; return edit.setWindow(on); },
     // After the frame's animation callbacks: the display list as JSON when it changed, else null.
     // time: the frame's requestAnimationFrame time in ms, the clock of the transitions.
     frame(force, time = now) {
       now = time; askedFrame(); scripted.step(); edit.tick(now);
-      const level = calm() ? changes() : 2; if (level === 2 && !calm()) seen = []; // not compared: the next frame is worked out whole
-      if (level === 0 && !force) return null;
-      turn++; hadPopup = !!popup;
-      const {list, hits: h} = layout(level); hits = h; focusFrame();
+      const {list, hits: h} = layout(); hits = h; focusFrame();
+      if (scrolls.moved() && spot && !scrolls.busy()) { const t = hit(...spot); point(t ? chain(t) : new Set()); }
       edit.frame((el, x, y) => { const m = boxes.get(el)?.m; return m ? on(m, x, y) : [x, y]; });
+      if (!worked && !force && !popup && !listed && !ended.length && !scripted.news.length) return null; // the same picture
+      if (worked) turn++; worked = false; listed = !!popup;
       const all = list.concat(popupList());
       if (images.size) dropImages(); if (drawings.size || cutouts.size) dropDrawings(); if (arts.size) dropArts();
-      aging = [...images.keys()].some(el => !el.isConnected && el._shown !== turn) || [...drawings.values(), ...cutouts.values(), ...[...arts.values()].flatMap(a => [...a.sizes.values()])].some(d => d.turn !== turn);
       // After the frame's styles, so what a listener changes shows in the next frame.
       for (const [el, type, propertyName, elapsedTime] of ended.splice(0)) (el.host ?? el).dispatchEvent(d => d.makeEvent(type, {[type.startsWith('animation') ? 'animationName' : 'propertyName']: propertyName, elapsedTime, pseudoElement: el.pseudo ? '::' + el.pseudo : '', cancelable: false}));
       for (const [a, type, currentTime] of scripted.news.splice(0)) {
@@ -2768,4 +2790,5 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     },
     camel,
   };
+  return pane;
 }

@@ -1,3 +1,5 @@
+2026-12-26：[iPhone の初回の起動の短縮](plans/engine-ios-port-progress.md#更新後の初回の起動を短くするパイプラインの一覧2026-12-26mac-と-iphone-で確認)。three.js のゲームのパイプラインを、一覧から読み込みの裏で並列に作る。Windows は未確認。
+
 2026-12-25：[engine の最新を iOS の枝へ取り込み](plans/engine-ios-port-progress.md#engine-の最新の取り込み2026-12-25mac-で確認iphone-は未確認)。HTML の半透明がブラウザと同じ濃さになる。Mac で 2 本のゲームを確認。速さ、iPhone、Windows は未確認。
 
 2026-12-24：[three.js のゲームの拡大を設定 1 つに](plans/engine-ios-port-progress.md#fsr-1-の拡大をエンジンの設定にする2026-12-24mac-で確認iphone-は未確認)。`JsGameOptions.Upscale`（FSR 1）。既定は使わない。iPhone と Windows は未確認。
