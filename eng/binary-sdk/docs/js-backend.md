@@ -359,7 +359,7 @@ for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
   flight for each particle: change it a few times a second when there are thousands. `positionOf(i)` gives a place, `alive` how many, `clear()`, `dispose()`.
 - `soft: .3` fades the last 0.3 m above `ground`. For walls too: draw the scene without the particles into a target with a `depthTexture` first and give that as `depth`.
 - Cost of `update` with 20,000: 0.4 ms, with `sort` (from the far to the near; on unless `glow` is 1) 3.7 ms. Large ones that cover much of the screen cost the GPU far more than many small ones.
-- Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), trails, an editor. The order between two `Particles`
+- Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), an editor. Trails: `Trail` below. The order between two `Particles`
   is that of their positions (`renderOrder`). `depth` does not work with `logarithmicDepthBuffer`. `WebGPURenderer` does not draw them.
 
 ### Fire, smoke, explosions that look real: `engine bake` and `Film`
@@ -384,6 +384,40 @@ fire.update(seconds); boom.update(seconds);          // each frame
 - Many small ones, each playing it over its life: `new Particles({film: await loadFilm('./boom.json'), size: 2, life: 1.5, ...})`; `color` and `lit` are for its smoke. A picture turns to the camera: from every side it looks the same.
 - A fire gives no light by itself: add a `PointLight` whose intensity flickers a little, and `looks.embers` or `looks.sparks` for sparks. Those, rain, dust and leaves are what `Particles` alone does well.
 - Memory on the GPU: a fire about 9 MB, an explosion or smoke about 27 MB; files 0.7 to 2 MB.
+
+### Sword trails, bullets, hits, marks, a shaking camera: `Trail`, `Impacts`, `Shake`
+
+```js
+import {Trail, Impacts, Shake} from '../js/engine/impact.js';
+
+const slash = new Trail(sword, {from: [0, .2, 0], to: [0, 1.1, 0]}); scene.add(slash);   // foot and point of the blade, in the space of `sword` (any Object3D, also a bone)
+slash.playing = attacking;                                                               // only during the blow
+const tail = new Trail(bullet, {width: .03, life: .1}); scene.add(tail);                 // without `to`: a line behind it
+scene.remove(bullet); tail.end();                                                        // the bullet is gone: its tail fades, then takes itself out (go on calling its update)
+
+const impacts = new Impacts({ground: 0, shake: new Shake(camera)}); scene.add(impacts);
+wall.userData.surface = 'metal';                                                         // or on the group it is in; without one: 'stone'
+const hit = raycaster.intersectObjects(level)[0];
+if (hit) impacts.strike(hit, {direction: raycaster.ray.direction});                      // sparks or splinters or dust, a flash of light, a mark that stays
+impacts.strike({point, normal: [0, 1, 0]}, 'explosion', {power: 1.5});                   // without a ray; the kind by name
+
+// each frame, after everything has moved, before render:
+slash.update(seconds); tail.update(seconds); impacts.update(seconds, camera);
+```
+
+- Kinds: `metal stone wood dirt water body slash energy muzzle explosion`. Your own: `new Impacts({kinds: {ice: {...kinds.stone, mark: {shape: 'hole', size: .3}}}})` (`kinds` is exported): `particles` (a list of options of
+  `Particles` with `count`; `back: true` flies off as the blow bounces, `away` metres from the wall), `mark` and `wave` (options of `Marks`), `light: [colour, strength, seconds]`, `shake: 0..1`. `kinds: ['metal', 'stone']` makes only these ready.
+- `strike(hit, kind?, {power, direction, along, color, mark: false})`: `power` 2 is more and larger; `along` is the way of a cut. An unknown kind or surface stops with `IMPACT_KIND`. Two swords, a parry: `strike({point, normal}, 'metal')`.
+- **A good explosion**: `engine bake explosion src\boom.json` once, then `new Impacts({film: await loadFilm('./boom.json')})`. Without it the ball of fire is made of dots and looks like it.
+- `Trail`: `life` (s, .2), `color` and `opacity` (several: over the life), `width` (several too), `brightness`, `glow` (1 adds light, 0 covers), `map`. Fast swings are drawn as arcs, not corners. A target that is `visible = false` or
+  not in the scene leaves nothing, so bullets that are used again need no more; one that jumps while visible needs `cut()`. For the smoke of a rocket put `Particles` into it.
+- Marks lie on the triangles of what was hit, round a post and over the edges of floor tiles, and go with it when it moves (on a skinned body with the bone). `new Marks({shape, size, color, max})` alone, `marks.add(hit)`: `hole dent scorch splat cut`, or `map`;
+  `max` (200): the oldest fade; `life` (s). They darken what is there, so they are right in light and shadow.
+- `Shake` moves only the picture: `camera.position` and `rotation`, controls and following cameras never notice. Alone: `shake.add(.5)`, `shake.add(.5, place, {reach: 25})` (weaker farther away), `shake.update(seconds)`; `shake.strength = 0` for a setting.
+- A stop at the moment of a hit: `if (hit) stop = .06; stop -= seconds; world.update(stop > 0 ? seconds * .05 : seconds)`, and give the effects the full `seconds`.
+- Everything is in the scene from the start, so the first hit does not wait for shaders. `lights: 0` without the flash light (one `PointLight` is always there; more: several flashes at once). `reset()` for a new game, `dispose()`.
+- Cost: a `strike` looks through the triangles of the mesh that was hit, as a ray does: 1.3 ms for 100,000 triangles (the ray itself 3 ms), 0.4 ms for 10,000. Each `Trail` is one draw call.
+- Not there: a picture bent by heat or a shock wave, marks across a mesh with `BatchedMesh` (a flat one instead), marks that bend with the skin at a joint, `WebGPURenderer`.
 
 ### Looking at one effect: `engine effect`
 
