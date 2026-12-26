@@ -64,6 +64,27 @@ const reach = f => {
   go(f.body);
   return { fns: [...helpers.values()].filter(h => seen.has(h.name.text)), tabs: [...t] };
 };
+// The helpers that change an array of the kernel: a call of one may stand only where it is written once in the result.
+const changers = new Map(), changes = f => {
+  if (!changers.has(f)) {
+    changers.set(f, false); // calling itself is refused elsewhere
+    const h = helpers.get(f), own = new Set(h.parameters.filter(q => ARR[q.type?.getText()]).map(q => q.name.text));
+    const go = x => {
+      const l = ts.isBinaryExpression(x) && x.operatorToken.kind >= K.FirstAssignment && x.operatorToken.kind <= K.LastAssignment ? x.left
+        : (ts.isPostfixUnaryExpression(x) || ts.isPrefixUnaryExpression(x)) && [K.PlusPlusToken, K.MinusMinusToken].includes(x.operator) ? x.operand : null;
+      if ((l && ts.isElementAccessExpression(l) && own.has(l.expression.getText())) || (ts.isCallExpression(x) && ['atomicAdd', 'setVec3', 'setVec4'].includes(x.expression.getText())))
+        changers.set(f, true);
+      ts.forEachChild(x, go);
+    };
+    go(h.body);
+    if (!changers.get(f) && calling(h.body))
+      changers.set(f, true);
+  }
+  return changers.get(f);
+};
+const calling = n => (ts.isCallExpression(n) && helpers.has(n.expression.getText()) && changes(n.expression.getText())) || !!ts.forEachChild(n, x => calling(x) || undefined);
+const once = (n, where) => { if (calling(n))
+  stop(n, `a function that changes an array inside ${where}`, 'It would run several times: put its result in a const first.'); };
 function gen(kernel, G) {
   const T = t => G ? { f32: 'float', i32: 'int' }[t] ?? t : { vec2: 'vec2f', vec3: 'vec3f', vec4: 'vec4f' }[t] ?? t, id = n => n + '_';
   const arrays = new Map(), written = new Set();
@@ -180,6 +201,7 @@ function gen(kernel, G) {
     }
     if (f === 'vec4At' || f === 'vec3At' || f === 'vec2At') {
       const a = arr(n.arguments[0]), i = as(e[1], 'i32', n), k = +f[3];
+      once(n.arguments[1], f);
       if (/[(]/.test(i) && i.length > 60)
         stop(n, `${f} with a long index`, 'Put the index in a const first.');
       return { t: 'vec' + k, c: `${T('vec' + k)}(${[...Array(k).keys()].map(j => at(a, `${i} + ${j}`)).join(', ')})` };
@@ -323,6 +345,8 @@ function gen(kernel, G) {
       t = 'f32'; // 7 / 2 is 3.5 in TypeScript, also for i32
     if (op === K.PercentToken) {
       const x = as(a, t, n), y = as(b, t, n);
+      once(n.left, '%');
+      once(n.right, '%');
       return { t, c: t === 'i32' ? (G ? `(${x} - ${y} * (${x} / ${y}))` : `(${x} % ${y})`) : `(${x} - ${y} * trunc(${x} / ${y}))` };
     }
     if ([K.PlusToken, K.MinusToken, K.AsteriskToken, K.SlashToken].includes(op))
@@ -373,6 +397,7 @@ function gen(kernel, G) {
     };
     if (ts.isPostfixUnaryExpression(n) || (ts.isPrefixUnaryExpression(n) && [K.PlusPlusToken, K.MinusMinusToken].includes(n.operator))) {
       mark(n.operand);
+      once(n.operand, 'the index of ++ or --');
       const l = ex(n.operand), o = n.operator === K.PlusPlusToken ? '+' : '-';
       return `${l.c} = ${l.c} ${o} ${l.t === 'f32' ? '1.0' : '1'}`;
     }
@@ -386,6 +411,7 @@ function gen(kernel, G) {
       return `${l.c} = ${as(ex(n.right), l.t, n)}`;
     if (!COMPOUND[op])
       stop(n, 'this assignment', 'Use = += -= *= /=.');
+    once(n.left, 'the index of ' + ts.tokenToString(op));
     return `${l.c} = ${as(bin(n, COMPOUND[op], l, ex(n.right)), l.t, n)}`;
   }
   const decls = (list, inFor) => list.declarations.map(d => {
