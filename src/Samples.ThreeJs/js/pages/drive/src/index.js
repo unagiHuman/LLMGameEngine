@@ -51,7 +51,7 @@ function thing(body, material, colors = []) {
 const box = (x, y, z) => new CANNON.Box(V(x, y, z)), wood = paint(0x9a6b41), pale = paint(0xc9a877);
 function table(x, z) { const b = new CANNON.Body({mass: 14, position: V(x, height(x, z) + .5, z)}); b.addShape(box(.8, .04, .5), V(0, .36, 0)); for (const i of [-.7, .7]) for (const j of [-.4, .4]) b.addShape(box(.04, .36, .04), V(i, -.04, j)); thing(b, wood); }
 function chair(x, z, turn) { const b = new CANNON.Body({mass: 5, position: V(x, height(x, z) + .4, z)}); b.quaternion.setFromEuler(0, turn, 0); b.addShape(box(.24, .03, .24), V(0, .08, 0)); b.addShape(box(.24, .26, .03), V(0, .37, -.21)); for (const i of [-.2, .2]) for (const j of [-.2, .2]) b.addShape(box(.025, .2, .025), V(i, -.15, j)); thing(b, pale); }
-for (const a of [.55, 2.5, 4.4]) { const [x, z] = at(a, .4); table(x, z); chair(x + 1.2, z, -1.5); chair(x - 1.2, z + .1, 1.6); chair(x + .3, z - 1.1, .1); }
+for (const a of [.55, 2.5, 4.4]) { const [x, z] = at(a, 4); table(x, z); chair(x + 1.2, z, -1.5); chair(x - 1.2, z + .1, 1.6); chair(x + .3, z - 1.1, .1); }
 for (const a of [1.5, 3.4]) { const [x, z] = at(a); for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) thing(new CANNON.Body({mass: 4, shape: box(.35, .35, .35), position: V(x + (i - (3 - r) / 2) * .74, height(x, z) + .4 + r * .72, z)}), paint(0xb78a4e)); }
 
 // A sign on a post: it swings, but never farther than its joint lets it.
@@ -62,7 +62,7 @@ for (const a of [.2, 5.3]) {
 }
 
 // The car. Forward is -x, as in the cannon-es example.
-const START = 0, [sx, sz] = at(START), chassis = new CANNON.Body({mass: 180, position: V(sx, height(sx, sz) + 1.2, sz), angularDamping: .3}); chassis.quaternion.setFromEuler(0, -Math.PI / 2, 0);
+const START = 0, [sx, sz] = at(START), chassis = new CANNON.Body({mass: 180, position: V(sx, height(sx, sz) + 1.2, sz), angularDamping: .3}); { const [x, z] = at(START + .1); chassis.quaternion.setFromEuler(0, Math.atan2(z - sz, sx - x), 0); }
 chassis.addShape(box(1.9, .28, .85)); chassis.addShape(box(.95, .26, .72), V(.25, .53, 0));
 const red = paint(0xc23b2a, .35, .25), glass = paint(0x25303a, .15, .4), car = thing(chassis, red, [red, glass]);
 { const add = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; car.add(b); }, lamp = new THREE.MeshStandardMaterial({color: 0xfff3d0, emissive: 0xffe6a8, emissiveIntensity: .8}), tail = new THREE.MeshStandardMaterial({color: 0x7a1010, emissive: 0xc01818, emissiveIntensity: .5});
@@ -75,7 +75,7 @@ const tyre = new THREE.CylinderGeometry(.42, .42, .3, 28).rotateX(Math.PI / 2), 
 const wheels = vehicle.wheelInfos.map(() => { const g = new THREE.Group(); g.add(new THREE.Mesh(tyre, black), new THREE.Mesh(rim, silver)); g.traverse(m => { m.castShadow = true; }); scene.add(g); return g; });
 
 // The wagon: every part is a body, its wheels turn on hinges.
-const [wx, wz] = at(.32, -1.2), bed = new CANNON.Body({mass: 40, position: V(wx, height(wx, wz) + 1, wz)}), wagon = new CANNON.RigidVehicle({chassisBody: bed}); bed.quaternion.setFromEuler(0, -1.9, 0);
+const [wx, wz] = at(.32, -5), bed = new CANNON.Body({mass: 40, position: V(wx, height(wx, wz) + 1, wz)}), wagon = new CANNON.RigidVehicle({chassisBody: bed}); bed.quaternion.setFromEuler(0, -1.9, 0);
 bed.addShape(box(1.1, .06, .6)); for (const z of [-.6, .6]) bed.addShape(box(1.1, .16, .04), V(0, .2, z)); const lie = new CANNON.Quaternion(); lie.setFromEuler(Math.PI / 2, 0, 0);
 for (const [x, z] of [[-.8, .78], [-.8, -.78], [.8, .78], [.8, -.78]]) { const b = new CANNON.Body({mass: 4, angularDamping: .3}); b.addShape(new CANNON.Cylinder(.34, .34, .12, 20), V(0, 0, 0), lie); wagon.addWheel({body: b, position: V(x, -.12, z), axis: V(0, 0, 1)}); }
 thing(bed, wood); for (const b of wagon.wheelBodies) thing(b, paint(0x5b4028)); wagon.addToWorld(world);

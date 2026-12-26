@@ -916,6 +916,10 @@ gets the same module (the engine has no network); one that points at a file of t
   cylinders of more than 32 segments, a plane or a mesh among several shapes of a body, own equations,
   collision filters on shapes (set them on the body),
   linear/angular factors other than all-1 (angular all-0 = `fixedRotation`), `body.sleep()`, a changed fixed time step.
+- For a browser build, which runs the npm `cannon-es` 0.20.0: after `new CANNON.Body({mass: 0, shape: new CANNON.Plane()})` and turning its
+  `quaternion`, also set `body.aabbNeedsUpdate = true` (or pass `quaternion` in the options); without it rays and the wheels of a `RaycastVehicle`
+  miss half of the ground there. `RigidVehicle.setMotorSpeed` stops the wheels there whatever the value: use `setWheelForce`, or
+  `vehicle.constraints[i].enableMotor()` and `.setMotorSpeed(speed)`. On flat ground a car drives as on a PC to about 1%; after hits the paths differ.
 - Silently different (full list in the spec `js-physics-cannon-v1`): a different solver (trajectories differ from cannon-es),
   sleep by island with one threshold per world, contacts begin/end on a positive normal impulse, rays test every body, the
   broadphase / solver objects do nothing.
