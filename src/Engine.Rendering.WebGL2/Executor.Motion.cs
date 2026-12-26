@@ -154,7 +154,7 @@ unsafe sealed partial class Executor {
     }
     // A data texture of a motion draw: as this frame reads it, or for the second run as the last one did.
     ImageView MotionView(SamplerBinding s, GlTexture t) {
-        if (!s.Previous) return t.View;
+        if (!s.Previous) return SampledView(t);
         t.MotionFrame = motionFrame;
         return motionKnown && t.Kept != null && t.KeptFrame == motionFrame - 1 ? t.Kept.View : t.View;
     }
