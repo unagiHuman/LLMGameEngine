@@ -16,4 +16,4 @@
 `node eng/verify-js-particles.mjs`。画面は campsite の `?at=3`、`&day=1&rain=1`、`&check=1`、`&depth=1`、`&only=many&count=20000`。
 
 ## 対象外
-物との衝突、粒子の影、粒子による照明、軌跡、編集画面、`logarithmicDepthBuffer` での `depth`、WebGPURenderer。
+物との衝突、粒子の影、粒子による照明、編集画面（軌跡は [impact](js-impact-v1.md)）、`logarithmicDepthBuffer` での `depth`、WebGPURenderer。
