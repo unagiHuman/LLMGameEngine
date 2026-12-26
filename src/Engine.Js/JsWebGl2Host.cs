@@ -507,6 +507,9 @@ public sealed class JsWebGl2Host : IDisposable
             using var scope = scopes.Enter();
             var shutdown = JSValue.Global["__engineShutdown"];
             if (shutdown.IsFunction()) shutdown.Call();
+            // WebSockets say good-bye: until the servers have answered, at most 300 ms.
+            var closing = JSValue.Global["__engineClosing"];
+            for (long end = Environment.TickCount64 + 300; closing.IsFunction() && (bool)closing.Call() && Environment.TickCount64 < end; Thread.Sleep(2)) { RunTicks(); runtime.LoopNoWait(); }
         }
         catch (Exception e) { Console.Error.WriteLine("JS_WORKER_SHUTDOWN_FAILED: " + e.Message); }
         if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }

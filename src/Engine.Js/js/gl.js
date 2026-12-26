@@ -476,11 +476,17 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   function upload(op, header, src, format, type) {
     const bitmap = src instanceof ImageBitmap;
     const kind = bitmap ? 'bitmap' : src.localName === 'img' || src.localName === 'video' ? src.localName : 'canvas2d';
-    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : kind === 'video' ? 'a <video>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    const few = format === GL.RED ? 1 : format === GL.RG ? 2 : 0; // one or two of the four channels: three.js RedFormat, RGFormat
+    if (format !== GL.RGBA && !few || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : kind === 'video' ? 'a <video>' : 'a canvas') + ': only RGBA, RG or RED with UNSIGNED_BYTE in the Engine.Js browser surface');
     if (kind === 'video' && !(src._shown >= 0)) { stats['image:video before its first picture'] = (stats['image:video before its first picture'] || 0) + 1; return; } // as in a browser: nothing is uploaded
     if (kind === 'img' && src._vector && (src._vector.n.w == null || src._vector.n.h == null) && !sizeless.has(src)) { sizeless.add(src); console.warn('JS_SVG_TEXTURE_SIZE: ' + src.src + ' has no width and height of its own: drawn here at ' + src.naturalWidth + ' x ' + src.naturalHeight + ', but a browser uploads nothing for it (give the <svg> both)'); }
     stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
-    const data = src.__pixels();
+    let data = src.__pixels();
+    if (few) {
+      if (unpackPremultiply && !bitmap) throw Error('tex(Sub)Image2D: RED and RG from a picture with UNPACK_PREMULTIPLY_ALPHA are not in the Engine.Js browser surface');
+      const from = data, n = from.length / 4; data = new Uint8Array(n * few); for (let i = 0; i < n; i++) for (let c = 0; c < few; c++) data[i * few + c] = from[i * 4 + c];
+      w2(OP.PIXEL_STORE, GL.UNPACK_ALIGNMENT, 1);
+    }
     // ImageBitmap already has its final orientation and alpha. Scope the overrides to
     // this command, leaving unpack state intact for the following array or DOM image.
     if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 0);
@@ -488,6 +494,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     try { withData(op, header, data); }
     finally {
       if (kind === 'img') src.__uploaded();
+      if (few) w2(OP.PIXEL_STORE, GL.UNPACK_ALIGNMENT, store.get(GL.UNPACK_ALIGNMENT));
       if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 1);
       if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     }
