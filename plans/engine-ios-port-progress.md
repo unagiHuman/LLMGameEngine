@@ -1245,3 +1245,22 @@ Mac と iPhone で使えない物：動画と音の要素、ページ自身の�
 `alert` と `confirm` の箱は Windows だけで出る。Mac と iPhone では記録を残し、`confirm` は「いいえ」で続く。
 
 未確認：速さ、iPhone での動作、Windows。
+
+### iOS の機能を `main` へまとめる（2026-12-26、Mac で確認。iPhone は未確認）
+
+`ios-compute` に、`main` の `c0de1f92` と `engine` の `c84cae52` を取り込み、`main` へ入れた。入ったのは、TestFlight へ送る仕組み、描画の準備と GPU の仕事の重ね合わせ、three.js のゲームの描画の区切りの削減、FSR 1 の拡大の設定、コードの見直しで見つかった不具合の修正。
+
+`main` と両方で直していた所は、次のようにそろえた。
+
+- WebGL2 のプログラムの寿命と uniform の番号、部屋の大きな内容の送り分け：`main` の形。サーバー側には、1 件ごとの大きさの上限を足した。
+- iPhone だけの部分（中断、パイプラインの一覧、シェーダーのまとめを読む時だけ開く、FSR 1）：こちらの形。中断の時に、`main` の `localStorage` の書き出しも行う。
+- 途中で失敗した GL の呼び出しが命令の列に残らないことと、数の合わない uniform を知らせることは、`main` の形の上に載せ直した。
+
+Mac での検査：
+
+- `verify-js-webgl2.mjs`：44 ページ、描画のまとめ方 2 通りとも合格。
+- `verify-js-network-apple.mjs`、room、save、packages、particles、impact、cutscene、film、navigation、world、network、html：合格。
+- `MacQueuedPresent.Probe` 52 件、SoftStep の自己検査：合格。
+- iPhone 用の SDK、見本の 2 本（`Samples.ThreeJs.Ios`、`Samples.LanternTrail.Ios`）の NativeAOT のビルドと中身の検査：合格。きつねの森は Mac での画面の検査も合格。
+
+未確認：iPhone での動作と速さ、Windows。`verify-js-web.mjs` は Mac に PowerShell 7 がなく動かせなかった。`QuickMaterial.Probe` は、前と同じ理由（主画像の RGBA16F が Windows だけ）で Mac では動かない。
