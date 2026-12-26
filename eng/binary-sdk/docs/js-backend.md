@@ -331,6 +331,33 @@ await intro.play();                                                             
 - While making it: `intro.seek(6.5)` or `intro.seek('open')` shows that moment; also backwards, but functions that ran are not undone. A page with `?at=6.5` and `--capture` gives a picture of it.
 - Saved games: `if (!seen.has('intro')) await intro.play(); else intro.play(), intro.skip();` leaves the same world. Do not save while a scene plays.
 
+### Fire, smoke, sparks, rain: `Particles`
+
+```js
+import {Particles, looks} from '../js/engine/particles.js';
+const smoke = new Particles({...looks.smoke, ground: 0}); chimney.add(smoke);            // a Mesh: goes with what it is in
+const sparks = new Particles({...looks.sparks, ground: 0}); scene.add(sparks);
+const rain = new Particles({...looks.rain, from: {box: [30, 0, 30]}, ground: heightAt, onLand: p => splash.burst(2, p)}); rain.position.y = 12; scene.add(rain);
+sparks.burst(40, hitPoint, {direction: normal});      // at a place of the world; also speed, spread, color, size
+// each frame:
+for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
+```
+
+- `looks`: `fire smoke sparks embers dust rain snow splash ripple`, plain options to spread and change; `scale: 2` makes a look twice as large.
+  Looks with `rate: 0` (`sparks`, `dust`, `splash`, `ripple`) wait for `burst()`.
+- Options: `rate` (per second), `life`, `speed`, `spin` (one number, or `[from, to]` by chance), `from` (`'point'`, `{sphere} {ball} {disc} {ring}`
+  with a radius, `{box: [x, y, z]}`, `{mesh}` also a moving or skinned one, or a function filling a Vector3), `direction` (`'out'`: away from the middle, or the
+  normal of the mesh), `spread` (radians), `gravity` (9.8 pulls down), `rise`, `wind`, `drag`, `turbulence`, `vary` (0..1, sizes),
+  `size`, `color`, `opacity` (one value, or several over the life; `[when, value]` for a time of its own), `brightness`, `glow` (0 covers, 1 adds light), `flicker`, `lit` (by the lights of the scene),
+  `shape` (`soft dot smoke flame streak ring`) or `map` with `frames: [columns, rows]`, `facing` (`camera upright flat`), `stretch` (longer when fast), `local` (all of them go along),
+  `ground` (a height or `(x, z) => height`), `bounce`, `dies` (on landing), `onLand(place)`, `soft`, `depth`, `sort`, `warm` (begins as if it had run for long), `max`, `seed`, `playing`. An unknown name stops with `PARTICLES_SETTING`.
+- `rate`, `playing`, `wind`, `gravity` (a Vector3), `drag`, `position` may change at any time; those in the air go on from where they are. A wind that changes every frame costs a new
+  flight for each particle: change it a few times a second when there are thousands. `positionOf(i)` gives a place, `alive` how many, `clear()`, `dispose()`.
+- `soft: .3` fades the last 0.3 m above `ground`. For walls too: draw the scene without the particles into a target with a `depthTexture` first and give that as `depth`.
+- Cost of `update` with 20,000: 0.4 ms, with `sort` (from the far to the near; on unless `glow` is 1) 3.7 ms. Large ones that cover much of the screen cost the GPU far more than many small ones.
+- Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), trails, an editor. The order between two `Particles`
+  is that of their positions (`renderOrder`). `depth` does not work with `logarithmicDepthBuffer`. `WebGPURenderer` does not draw them.
+
 ### A saved game: `Save`
 
 `import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on

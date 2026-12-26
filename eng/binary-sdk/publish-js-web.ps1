@@ -109,7 +109,7 @@ try{
     if(Test-Path -LiteralPath (Join-Path $game 'public')){Write-Warning "JS_WEB_PUBLIC_FOLDER: the folder 'public' of the game is in no build (not in a product either); put its files into src."}
     # The engine's helpers that also run in a browser: all, when a page names their folder ('../js/engine/targets.js').
     if($scripts.Contains('js/engine/')){
-        foreach($helper in 'brain.js','cutscene.js','instances.js','navigation.js','occlusion.js','room.js','save.js','targets.js','world.js'){Copy-One (Join-Path $from "js/engine/$helper") "js/engine/$helper"}
+        foreach($helper in 'brain.js','cutscene.js','instances.js','navigation.js','occlusion.js','particles.js','room.js','save.js','targets.js','world.js'){Copy-One (Join-Path $from "js/engine/$helper") "js/engine/$helper"}
     }
 
     # 'three' is the same file as on the engine, whatever else a page imports; both builds stand on three.core.js, so their classes are the same.
