@@ -1,12 +1,15 @@
-// A character on a small test level: keyboard and mouse, or a gamepad. The movement is character.js.
+// A character on a small test level: keyboard and mouse, a gamepad, or fingers (touch.js). The movement is character.js.
 import * as THREE from 'three';
 import {Character, LevelOctree, Mover} from './character.js';
 import {loadModel, Model} from './model.js';
 import {Poses} from './pose.js';
 import {makeLevel, makeMovers} from './level.js';
+import {TouchControls} from './touch.js';
 
 const renderer = new THREE.WebGLRenderer({antialias: true});
-renderer.setPixelRatio(window.devicePixelRatio);
+// A phone has 3 pixels to a point: more than one sees, and much work for its GPU. 2 are enough there.
+const pixelRatio = () => globalThis.matchMedia?.('(pointer: coarse)').matches ? Math.min(2, window.devicePixelRatio) : window.devicePixelRatio;
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -62,15 +65,17 @@ let yaw = 0, pitch = 0.3;
 window.addEventListener('keydown', e => { if (!e.repeat && e.code === 'Space') character.jump(); keys.add(e.code); });
 window.addEventListener('keyup', e => { if (e.code === 'Space') character.releaseJump(); keys.delete(e.code); });
 window.addEventListener('blur', () => { keys.clear(); character.releaseJump(); });
-renderer.domElement.addEventListener('click', async () => { try { await renderer.domElement.requestPointerLock(); } catch { } }); // refused in some frames of other sites: then a held button turns the view
+renderer.domElement.addEventListener('click', async () => { if (!touch.finger) try { await renderer.domElement.requestPointerLock(); } catch { } }); // refused in some frames of other sites: then a held button turns the view
 document.addEventListener('mousemove', e => { if (document.pointerLockElement || e.buttons & 1) turn(e.movementX * 0.0025, e.movementY * 0.0025); });
 function turn(x, y) { yaw -= x; pitch = THREE.MathUtils.clamp(pitch + y, -0.6, 1.3); }
+const touch = new TouchControls(renderer.domElement, {turn, jump: () => character.jump(), release: () => character.releaseJump()});
 let jumpHeld = false;
 // A frame of another site may refuse gamepads (it throws); one with an unknown layout is left alone.
 function gamepad() { try { return [...navigator.getGamepads?.() ?? []].find(p => p?.mapping === 'standard' && p.axes.length >= 4 && p.buttons.length > 4); } catch { return null; } }
 function readInput(dt) {
   let x = keys.has('KeyD') - keys.has('KeyA'), y = keys.has('KeyS') - keys.has('KeyW');
   let run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  x += touch.x; y += touch.y; run ||= touch.run;
   const pad = gamepad();
   if (pad) {
     const stick = (h, v) => {                       // nothing in the middle 15%, then from 0 to 1
@@ -127,8 +132,9 @@ function moveCamera(dt) {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(window.devicePixelRatio); // another monitor, or the browser's zoom
+  renderer.setPixelRatio(pixelRatio()); // another monitor, or the browser's zoom
   renderer.setSize(window.innerWidth, window.innerHeight);
+  touch.draw();
 });
 
 let last = null, time = 0;
