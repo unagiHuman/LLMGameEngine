@@ -358,9 +358,32 @@ for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
 - Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), trails, an editor. The order between two `Particles`
   is that of their positions (`renderOrder`). `depth` does not work with `logarithmicDepthBuffer`. `WebGPURenderer` does not draw them.
 
+### Fire, smoke, explosions that look real: `engine bake` and `Film`
+
+Flames, smoke and explosions made of soft dots or noise do not look like the real thing, however long their numbers are tuned: the motion is missing. So compute it once as a fluid and play it as a film:
+
+`engine bake fire src\campfire.json -Wide 1.3 -Tall 1.25` (also `smoke`, `explosion`) writes `src\campfire.json` and `src\campfire.png` and shows eight moments in one picture (`EFFECT_LOOK`).
+One to three minutes on the processor (Node 22 or later); **choose with `-Draft`** (about 10 to 30 s, coarse), then run it once without. No downloads, no pictures by others: the result is yours.
+
+```js
+import {Film, loadFilm} from '../js/engine/film.js';
+const fire = new Film(await loadFilm('./campfire.json'), {height: 1.9}); fire.position.set(0, .1, 0); scene.add(fire);   // stands on its place
+const boom = new Film(await loadFilm('./boom.json'), {height: 6}); scene.add(boom);                                      // not seen before play()
+boom.play(hitPoint);                                 // once; for several at a time have several Films of the same file
+fire.power = .4;                                     // 0..1: burns low; 0 is out
+fire.update(seconds); boom.update(seconds);          // each frame
+```
+
+- Bake: `-Wide` how broad the foot is, `-Tall`, `-Wind -1..1` (to the right of the picture when above 0), `-Wild 0..2` how torn and whirled, `-Seed` another one of the same kind. `EFFECT_HINT CUT`: too large for the picture.
+- `height` (m) is that of the whole picture; the flames of a fire reach about two thirds of it. Twice as large moves 1.4 times slower, as in nature; `speed` changes that.
+- Options: `power`, `smoke` (its colour), `colors: {edge, body, core}` of the flames, `brightness`, `opacity`, `lit` (smoke takes the light of the scene; true), `layers` (a fire is two pictures behind each other; 1 is cheaper), `start` (s): give fires side by side different ones.
+- Many small ones, each playing it over its life: `new Particles({film: await loadFilm('./boom.json'), size: 2, life: 1.5, ...})`; `color` and `lit` are for its smoke. A picture turns to the camera: from every side it looks the same.
+- A fire gives no light by itself: add a `PointLight` whose intensity flickers a little, and `looks.embers` or `looks.sparks` for sparks. Those, rain, dust and leaves are what `Particles` alone does well.
+- Memory on the GPU: a fire about 9 MB, an explosion or smoke about 27 MB; files 0.7 to 2 MB.
+
 ### Looking at one effect: `engine effect`
 
-Keep each effect in a file of its own and look at it alone while making it, not only inside the game:
+Keep each effect in a file of its own (its textures and films are waited for) and look at it alone while making it, not only inside the game:
 
 ```js
 // src/effects/fire.js: the game imports it too

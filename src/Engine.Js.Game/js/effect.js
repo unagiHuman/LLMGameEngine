@@ -19,18 +19,21 @@ const camera = new THREE.PerspectiveCamera(32, 1, .05, 400), place = (box, aspec
 // ---------------------------------------------------------------- the effect
 const file = query.get('file'), module = await import('../../src/' + file); if (!(name in module)) throw Error(`EFFECT_EXPORT: src/${file} has no ${name === 'default' ? 'export default' : `export '${name}'`}. It has ${Object.keys(module).join(', ') || 'none'}`);
 /** Made anew for each showing: {root, update(), particles}. */
+// Pictures and models that an effect loads without waiting for them: they are there before it is looked at.
+let loading = false; const missing = [], files = THREE.DefaultLoadingManager; files.onStart = () => { loading = true; }; files.onLoad = () => { loading = false; }; files.onError = url => missing.push(url);
+const loaded = async () => { for (let n = 0; loading; n++) { if (n > 2000) throw Error('EFFECT_LOAD: its files were not loaded within 20 s'); await new Promise(done => setTimeout(done, 10)); } if (missing.length) throw Error(`EFFECT_LOAD: ${missing.join(', ')} could not be loaded`); };
 async function make() {
   const root = new THREE.Group(), before = new Set(stage.children), parts = [], particles = []; stage.add(root);
   const take = v => {
     if (!v) return; if (Array.isArray(v)) return v.forEach(take); if (typeof v !== 'object') throw Error(`EFFECT_KIND: ${name} of src/${file} is ${typeof v}; options of Particles, an Object3D, {object, update}, a list or a function giving these`);
     if (v.isObject3D) { let up = v; while (up && up !== root) up = up.parent; if (!up) root.add(v); } else if (v.object || typeof v.update === 'function') { if (v.object) take(v.object); if (typeof v.update === 'function') parts.push(v); return; } else { v = new Particles(v); root.add(v); if (!v.rate) v.burst(Number(query.get('burst') ?? 40)); }
-    if (typeof v.update === 'function') parts.push(v);
+    if (typeof v.update === 'function') parts.push(v); if (v.type === 'Film') v.play();
   };
   const given = module[name]; take(typeof given === 'function' ? await given({scene: root, camera, renderer}) : given); for (const o of [...stage.children]) if (!before.has(o) && o !== root) root.add(o); root.traverse(o => { if (o.type === 'Particles') { particles.push(o); if (!parts.includes(o) && !parts.some(p => p.object)) parts.push(o); } }); let seen = false; root.traverse(o => { seen ||= o !== root; }); if (!seen) throw Error(`EFFECT_EMPTY: ${name} of src/${file} gives nothing to draw`);
-  let frame = 0; return {root, particles, async to(time) { for (const n = Math.round(time / STEP); frame < n; frame++) for (const p of parts) await p.update(STEP, camera); }, end() { stage.remove(root); root.traverse(o => { o.geometry?.dispose(); [].concat(o.material ?? []).forEach(m => m.dispose()); }); }};
+  await loaded(); let frame = 0; return {root, particles, async to(time) { for (const n = Math.round(time / STEP); frame < n; frame++) for (const p of parts) await p.update(STEP, camera); }, end() { stage.remove(root); root.traverse(o => { o.geometry?.dispose(); [].concat(o.material ?? []).forEach(m => m.dispose()); }); }};
 }
 const draw = (look, x, y, w, h) => { stage.background = new THREE.Color(look.back); sun.intensity = look.sun; sky.intensity = look.sky; if (x !== null) { renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true); } renderer.clear(); renderer.render(stage, camera); };
-const ALONE = {back: GREY, sun: 1, sky: 1}, gl = renderer.getContext(), read = (x, y, w, h) => { const p = new Uint8Array(4 * w * h); gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, p); return p; }, differs = (a, b, i, by) => Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > by;
+const ALONE = {back: GREY, sun: 1, sky: 1}, DARK = {back: 0x081020, sun: 1, sky: 1}, /* grey smoke is not seen on grey */ gl = renderer.getContext(), read = (x, y, w, h) => { const p = new Uint8Array(4 * w * h); gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, p); return p; }, differs = (a, b, i, by) => Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > by;
 
 // ---------------------------------------------------------------- how large it is: seen alone on grey
 let unseen = false; const W = innerWidth, H = innerHeight, box = new THREE.Box3(), look = query.get('box')?.split(',').map(Number);
@@ -39,7 +42,7 @@ else {
   const S = Math.min(W, H, 720); props.visible = false; camera.fov = 4;
   for (const half of [12, 2]) { // a wide look; a near one for what is small
     if (!box.isEmpty() && Math.max(box.max.x, -box.min.x, box.max.y) > 1.9) break; box.makeEmpty(); const e = await make(); camera.aspect = 1; camera.position.set(0, half * .8, half / Math.tan(2 * Math.PI / 180)); camera.near = 10; camera.far = 2000; camera.lookAt(0, half * .8, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-    e.root.visible = false; draw(ALONE, 0, 0, S, S); const none = read(0, 0, S, S); e.root.visible = true; for (const t of times) { await e.to(t); draw(ALONE, 0, 0, S, S); const p = read(0, 0, S, S); for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i += 4) if (differs(p, none, i, 12)) box.expandByPoint(new THREE.Vector3(((x + .5) / S * 2 - 1) * half, ((y + .5) / S * 2 - 1) * half + half * .8, 0)); }
+    for (const t of times) { await e.to(t); for (const alone of [ALONE, DARK]) { e.root.visible = false; draw(alone, 0, 0, S, S); const none = read(0, 0, S, S); e.root.visible = true; draw(alone, 0, 0, S, S); const p = read(0, 0, S, S); for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i += 4) if (differs(p, none, i, 12)) box.expandByPoint(new THREE.Vector3(((x + .5) / S * 2 - 1) * half, ((y + .5) / S * 2 - 1) * half + half * .8, 0)); } }
     e.end();
   }
   camera.fov = 32; props.visible = true; unseen = box.isEmpty();

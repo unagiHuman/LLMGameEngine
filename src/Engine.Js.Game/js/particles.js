@@ -9,6 +9,7 @@
 // Where a particle is follows from how it was born and its age alone, so the GPU works it out: JavaScript only sends those that are born or gone, and the order of those that hide each other.
 // Plain three.js: the same in a browser. Docs: spec/js-particles-v1.md.
 import {Color, CustomBlending, AddEquation, OneFactor, OneMinusSrcAlphaFactor, DoubleSide, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, BufferAttribute, Matrix4, Mesh, Quaternion, ShaderMaterial, Sphere, UniformsLib, UniformsUtils, Vector2, Vector3} from 'three';
+import {FILM, FLAMES} from './film.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
 const number = (v, what, least = -Infinity) => typeof v === 'number' && Number.isFinite(v) && v >= least ? v : fail('PARTICLES_NUMBER', `${what} is ${v}${least > -Infinity && v < least ? `, less than ${least}` : ', not a number'}`);
@@ -32,7 +33,7 @@ export const looks = {
   ripple: {rate: 0, life: [.4, .7], speed: 0, size: [.02, .22, .34], color: '#dcecf4', opacity: [.5, .25, 0], shape: 'ring', facing: 'flat', vary: .3},
 };
 
-const DEFAULTS = {rate: 10, life: 1, from: 'point', direction: [0, 1, 0], spread: 0, speed: 1, gravity: 0, rise: 0, wind: null, drag: undefined, turbulence: 0, size: .1, color: '#ffffff', opacity: [1, 0], brightness: 1, glow: 0, shape: 'soft', map: null, frames: null, facing: 'camera', stretch: 0,
+const DEFAULTS = {rate: 10, life: 1, from: 'point', direction: [0, 1, 0], spread: 0, speed: 1, gravity: 0, rise: 0, wind: null, drag: undefined, turbulence: 0, size: .1, color: '#ffffff', opacity: [1, 0], brightness: 1, glow: 0, shape: 'soft', map: null, film: null, frames: null, facing: 'camera', stretch: 0,
   angle: undefined, spin: 0, vary: 0, flicker: 0, lit: false, soft: 0, depth: null, ground: null, bounce: .3, dies: false, onLand: null, local: false, sort: undefined, warm: false, max: MOST, scale: 1, seed: 1, playing: true};
 const SHAPES = ['soft', 'dot', 'smoke', 'flame', 'streak', 'ring'], FACINGS = ['camera', 'upright', 'flat'];
 
@@ -64,7 +65,7 @@ const VERTEX = `
 #include <logdepthbuf_pars_vertex>
 #include <lights_pars_begin>
 attribute vec4 a, b, c, d, e;
-uniform vec4 shades[${SAMPLES}]; uniform vec4 sizes[${SAMPLES / 4}]; uniform float stretch, flicker, soft, frames; uniform bool local;
+uniform vec4 shades[${SAMPLES}]; uniform vec4 sizes[${SAMPLES / 4}]; uniform float stretch, flicker, soft; uniform vec4 reel; uniform vec2 pace; uniform bool local;
 varying vec4 vColor; varying vec2 vAt; varying vec3 vMore; varying float vFar, vGround, vFrame;
 ${FLIGHT}
 float sizeAt(int i) { vec4 four = sizes[i / 4]; int n = i - i / 4 * 4; return n == 0 ? four.x : n == 1 ? four.y : n == 2 ? four.z : four.w; }
@@ -82,6 +83,9 @@ void main() {
 #ifdef STRETCH
   vec3 seen = speed - eye * dot(speed, eye) / max(dot(eye, eye), 1e-9); float fast = length(seen); if (fast > 1e-4) { up = seen / fast; across = normalize(cross(up, eye) + vec3(0., 0., 1e-9)); longer = 1. + fast * stretch / max(size, 1e-6); }
 #endif
+#ifdef PACE
+  corner.x *= pace.y;
+#endif
 #if SHAPE == 3 && !defined(PICTURE)
   corner.y += .75; // a flame stands on its place
 #endif
@@ -91,6 +95,9 @@ void main() {
 #endif
   vec4 view = viewMatrix * vec4(world, 1.); gl_Position = projectionMatrix * view; if (now - e.w >= b.w || size <= 0.) gl_Position = vec4(2., 2., 2., 1.);
   vAt = position.xy; vMore = vec3(c.w, age, longer); vFar = -view.z; vGround = world.y - d.z; vFrame = d.w;
+#ifdef PACE
+  vFrame = reel.w > .5 ? mod(d.w + now * pace.x, reel.z) : min(age * reel.z, reel.z - 1.);
+#endif
 #ifdef LIT
   vec3 normal = normalize(mat3(viewMatrix) * normalize(eye) * .7 + mat3(viewMatrix) * (across * corner.x + up * corner.y)), light = ambientLightColor;
   #if NUM_HEMI_LIGHTS > 0
@@ -110,14 +117,23 @@ void main() {
 const FRAGMENT = `
 #include <common>
 #include <logdepthbuf_pars_fragment>
-uniform float brightness, glow, soft, nearest; uniform sampler2D map, depth; uniform vec2 grid, clip, screen; uniform vec3 fogColor; uniform float fogNear, fogFar, fogDensity;
+uniform float brightness, glow, soft, nearest; uniform sampler2D depth;
+#ifdef PACE
+${FILM}
+uniform vec3 edge, body, core;
+#else
+uniform sampler2D map;
+#endif
+uniform vec2 grid, clip, screen; uniform vec3 fogColor; uniform float fogNear, fogFar, fogDensity;
 varying vec4 vColor; varying vec2 vAt; varying vec3 vMore; varying float vFar, vGround, vFrame;
 float chance(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(chance(i), chance(i + vec2(1., 0.)), f.x), mix(chance(i + vec2(0., 1.)), chance(i + 1.), f.x), f.y); }
 void main() {
   #include <logdepthbuf_fragment>
   vec4 color = vColor; vec2 p = vAt; float r = length(p);
-#ifdef PICTURE
+#ifdef PACE
+  vec3 film = filmAt(vFrame, p * .5 + .5); float heat = filmHeat(film), burns = filmHides(heat);
+#elif defined(PICTURE)
   vec2 cell = vec2(mod(vFrame, grid.x), floor(vFrame / grid.x)), uv = p * .5 + .5; color *= texture2D(map, vec2((cell.x + uv.x) / grid.x, 1. - (cell.y + 1. - uv.y) / grid.y));
 #elif SHAPE == 0
   float s = max(0., 1. - r * r); color.a *= s * s;
@@ -139,7 +155,12 @@ void main() {
 #ifdef SOFT_DEPTH
   float z = texture2D(depth, gl_FragCoord.xy / screen).x, behind = clip.x > 0. ? clip.x * clip.y / (clip.y - z * (clip.y - clip.x)) : -clip.x + z * (clip.y + clip.x); fade *= smoothstep(0., 1., (behind - vFar) / soft);
 #endif
-  color.a = min(1., color.a) * fade; if (color.a < .002) discard;
+  color.a = min(1., color.a) * fade;
+#ifdef PACE
+  float hides = film.g * (1. - burns); color.rgb *= .25 + .75 * film.b; if (color.a * (burns + hides) < .002) discard;
+#else
+  if (color.a < .002) discard;
+#endif
   gl_FragColor = vec4(color.rgb * brightness, color.a); float haze = 0.;
 #ifdef USE_FOG
   #ifdef FOG_EXP2
@@ -152,6 +173,12 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a * (1. - glow));
+#ifdef PACE
+  vec3 dim = gl_FragColor.rgb * hides; gl_FragColor = vec4(filmFlame(heat, edge, body, core) * (1. - haze), 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  gl_FragColor = vec4(gl_FragColor.rgb * color.a + dim, color.a * (burns + hides));
+#endif
   gl_FragColor += (chance(gl_FragCoord.xy + vMore.x * 173.) - .5) / 255. * min(vec4(1.), gl_FragColor * 510.); // many thin layers would show the steps of 8 bits
 }`;
 
@@ -161,7 +188,8 @@ export class Particles extends Mesh {
   /** @param options see DEFAULTS and the docs. Two numbers in life, speed, spin: between them by chance. Several values in size, color, opacity: over the life. */
   constructor(options = {}) {
     for (const k in options) if (!Object.hasOwn(DEFAULTS, k)) fail('PARTICLES_SETTING', `there is no '${k}'. There are ${Object.keys(DEFAULTS).join(', ')}`);
-    const o = {...DEFAULTS, ...options}, scale = number(o.scale, 'scale', 1e-6), geometry = new InstancedBufferGeometry(); super(geometry); this.type = 'Particles'; this.frustumCulled = false; this.castShadow = this.receiveShadow = false; Object.assign(this.userData, {sight: false, navigation: false});
+    const o = {...DEFAULTS, ...options}, film = o.film; if (film) { if (!film.isFilm) fail('PARTICLES_SETTING', 'film needs what `await loadFilm(url)` of film.js gives'); o.map = film.map; o.frames = [film.columns, film.rows]; }
+    const scale = number(o.scale, 'scale', 1e-6), geometry = new InstancedBufferGeometry(); super(geometry); this.type = 'Particles'; this.frustumCulled = false; this.castShadow = this.receiveShadow = false; Object.assign(this.userData, {sight: false, navigation: false});
     geometry.setAttribute('position', new BufferAttribute(QUAD, 3)); geometry.setIndex([0, 1, 2, 0, 2, 3]); geometry.boundingSphere = new Sphere(new Vector3(), Infinity); geometry.instanceCount = 0;
     if (!SHAPES.includes(o.shape)) fail('PARTICLES_SETTING', `shape is one of ${SHAPES.join(', ')}, or give a map`); if (!FACINGS.includes(o.facing)) fail('PARTICLES_SETTING', `facing is one of ${FACINGS.join(', ')}`); if (o.map && !o.map.isTexture) fail('PARTICLES_SETTING', 'map needs a Texture');
     /** New ones per second; false in `playing`: none, and those there are fly on. */
@@ -171,10 +199,10 @@ export class Particles extends Mesh {
     this.wind = o.wind ? vector(o.wind, 'wind') : new Vector3(); this.drag = number(o.drag ?? (o.wind ? 1 : 0), 'drag', 0); this.dies = o.dies; this.onLand = o.onLand; this.local = o.local; this.max = Math.floor(number(o.max, 'max', 1)); if (this.max > 131072 && (o.sort ?? o.glow < 1)) fail('PARTICLES_NUMBER', 'max is at most 131072 with sort'); this._bounce = number(o.bounce, 'bounce', 0); if (this._bounce > .95) fail('PARTICLES_NUMBER', 'bounce is at most 0.95');
     this.sort = o.sort ?? o.glow < 1; this.frames = o.frames ? o.frames.map(n => number(n, 'frames', 1)) : [1, 1]; this.random = o.seed | 0 || 1; this.time = 0; this.alive = 0; this.dropped = 0; this._rest = 0; this._warm = o.warm; this._last = null; this._capacity = 0; this._data = new Float32Array(0); this._keys = this._camera = null; this._sent = new Vector3(NaN); this._sentWind = new Vector3(); this._sentDrag = 0;
     const colors = curve(o.color, 'color', c => new Color(c), (a, b, k) => a.clone().lerp(b, k), c => c), alphas = curve(o.opacity, 'opacity', v => number(v, 'opacity', 0), (a, b, k) => a + (b - a) * k, v => v), sizes = curve(o.size, 'size', v => number(v, 'size', 0) * scale, (a, b, k) => a + (b - a) * k, v => v); this._largest = Math.max(...sizes) * (1 + this.vary);
-    const defines = {SHAPE: SHAPES.indexOf(o.shape), FACING: FACINGS.indexOf(o.facing)}; if (o.map) defines.PICTURE = 1; if (o.stretch) defines.STRETCH = 1; if (o.lit) defines.LIT = 1; if (o.soft > 0 && o.ground !== null) defines.SOFT_GROUND = 1; if (o.soft > 0 && o.depth) defines.SOFT_DEPTH = 1;
+    const defines = {SHAPE: SHAPES.indexOf(o.shape), FACING: FACINGS.indexOf(o.facing)}; if (o.map) defines.PICTURE = 1; if (film) defines.PACE = 1; if (o.stretch) defines.STRETCH = 1; if (o.lit) defines.LIT = 1; if (o.soft > 0 && o.ground !== null) defines.SOFT_GROUND = 1; if (o.soft > 0 && o.depth) defines.SOFT_DEPTH = 1;
     this.material = new ShaderMaterial({defines, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: true, lights: !!o.lit, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, uniforms: {...(o.lit ? UniformsUtils.clone(UniformsLib.lights) : {}), ...UniformsUtils.clone(UniformsLib.fog),
       pull: {value: new Vector3()}, wind: {value: new Vector3()}, drag: {value: 0}, turbulence: {value: number(o.turbulence, 'turbulence', 0) * scale}, waves: {value: 1 / scale}, bounce: {value: this._bounce}, now: {value: 0}, shades: {value: colors.flatMap((c, i) => [c.r, c.g, c.b, alphas[i]])}, sizes: {value: sizes}, stretch: {value: number(o.stretch, 'stretch', 0)},
-      flicker: {value: number(o.flicker, 'flicker', 0)}, soft: {value: number(o.soft, 'soft', 0) * scale}, local: {value: !!o.local}, brightness: {value: number(o.brightness, 'brightness', 0)}, glow: {value: number(o.glow, 'glow', 0)}, nearest: {value: .1}, map: {value: o.map}, depth: {value: o.depth}, grid: {value: new Vector2(...this.frames)}, clip: {value: new Vector2()}, screen: {value: new Vector2(1, 1)}}});
+      flicker: {value: number(o.flicker, 'flicker', 0)}, soft: {value: number(o.soft, 'soft', 0) * scale}, local: {value: !!o.local}, brightness: {value: number(o.brightness, 'brightness', 0)}, glow: {value: number(o.glow, 'glow', 0)}, nearest: {value: .1}, map: {value: o.map}, reel: {value: film ? [film.columns, film.rows, film.count, film.loop ? 1 : 0] : [1, 1, 1, 0]}, pace: {value: film ? [film.fps, film.width / film.height] : [0, 1]}, edge: {value: FLAMES.edge}, body: {value: FLAMES.body}, core: {value: FLAMES.core}, depth: {value: o.depth}, grid: {value: new Vector2(...this.frames)}, clip: {value: new Vector2()}, screen: {value: new Vector2(1, 1)}}});
     this._grow(Math.min(64, this.max));
   }
   raycast() { }
