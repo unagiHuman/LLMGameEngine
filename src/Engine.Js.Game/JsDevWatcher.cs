@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Engine.Js.Game;
 
@@ -28,9 +29,9 @@ internal sealed class JsDevStatus
 /// <summary>Development session of a JS game: gameDir/src is mirrored into the product's src (so 'three' resolves from
 /// the product's node_modules exactly as in the release), and a change reloads the page. Requests from dev-game.ps1
 /// (capture) arrive as files in gameDir/.cache/js-dev/.</summary>
-internal sealed class JsDevWatcher : IDisposable
+internal sealed partial class JsDevWatcher : IDisposable
 {
-    private readonly string source, mirror, control, computeTools;
+    private readonly string source, mirror, control, computeTools, packagesTools;
     private readonly FileSystemWatcher watcher;
     private readonly object gate = new();
     private long lastEvent;
@@ -38,13 +39,15 @@ internal sealed class JsDevWatcher : IDisposable
     private readonly JsDevStatus status = new() { ProcessId = Environment.ProcessId };
     private DateTime pendingSaveUtc;
     private bool pendingFrame;
+    private string packagesFor;
+    private readonly HashSet<string> packageWarnings = [];
 
-    /// <summary>Why the saved sources cannot be loaded (a *.compute.ts that does not convert), or null.</summary>
+    /// <summary>Why the saved sources cannot be loaded (a *.compute.ts that does not convert, an npm package that is not there), or null.</summary>
     public string SourceError { get; private set; }
 
-    public JsDevWatcher(string gameDir, string productDir, string html, string computeTools = null)
+    public JsDevWatcher(string gameDir, string productDir, string html, string computeTools = null, string packagesTools = null)
     {
-        this.computeTools = computeTools;
+        this.computeTools = computeTools; this.packagesTools = packagesTools;
         source = Path.Combine(gameDir, "src");
         mirror = Path.Combine(productDir, "src");
         if (!Directory.Exists(source)) throw new JsGameException("JS_GAME_DEV_SOURCE_MISSING: " + source);
@@ -129,8 +132,36 @@ internal sealed class JsDevWatcher : IDisposable
             }
             catch (Exception e) when (e is InvalidOperationException or JsGameException or IOException) { SourceError = e.Message; }
         }
+        // The npm packages follow the import lines (a new package, or another name from one).
+        string game = Path.GetDirectoryName(source);
+        if (SourceError == null && JsPackages.Any(game) && ImportLines() is var lines && lines != packagesFor)
+        {
+            try
+            {
+                var r = JsPackages.Prepare(game, Path.GetDirectoryName(mirror), packagesTools);
+                foreach (var w in r.Warnings) if (packageWarnings.Add(w)) Console.WriteLine("warning " + w);
+                if (r.Errors.Length > 0) SourceError = string.Join('\n', r.Errors);
+            }
+            catch (Exception e) when (e is InvalidOperationException or JsGameException or IOException) { SourceError = e.Message; }
+            packagesFor = SourceError == null ? lines : null; // after a failure (npm install) every save looks again
+        }
         return changed;
     }
+
+    private string ImportLines()
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var file in Directory.EnumerateFiles(mirror, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            switch (Path.GetExtension(file).ToLowerInvariant())
+            {
+                case ".html" or ".htm": text.Append(File.ReadAllText(file)); break;
+                case ".js" or ".mjs" or ".ts" or ".mts": foreach (Match m in ImportLine().Matches(File.ReadAllText(file))) text.Append(m.ValueSpan).Append('\n'); break;
+            }
+        return text.ToString();
+    }
+
+    [GeneratedRegex(@"\b(import|export|URL)\b[^;'""`]*['""`][^'""`]+['""`]")]
+    private static partial Regex ImportLine();
 
     public void Report(bool ok, int generation, double loadMs, string error, IReadOnlyList<string> changed, IReadOnlyList<string> notices = null)
     {

@@ -3,7 +3,8 @@
 #   publish-js-web.ps1 -Project <game> -OutputDirectory <new folder> [-Product <built product>] [-Html src/index.html]
 # It takes the pages from a product (built here when none is given), where src/*.compute.ts are already converted: their
 # kernels run as WGSL on the browser's WebGPU. The page's import map gets the entries it lacks: three, three/webgpu,
-# three/tsl, three/addons/, engine/compute and engine/motion (which has nothing to offer there: null). C# parts (Step, offload, engine/physics) are not in a browser build.
+# three/tsl, three/addons/, engine/compute and engine/motion (which has nothing to offer there: null), and the npm packages
+# that the game's scripts import (node_modules/packages.json of the product, made by the build). C# parts (Step, offload, engine/physics) are not in a browser build.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$OutputDirectory,[string]$Product,[string]$Html='src/index.html',[string]$Dotnet)
 $ErrorActionPreference='Stop'
@@ -36,8 +37,12 @@ try{
     $null=[IO.Directory]::CreateDirectory($output)
     Copy-Item -LiteralPath (Join-Path $from 'src') -Destination (Join-Path $output 'src') -Recurse
     $modules=Join-Path $from 'node_modules'
+    $listFile=Join-Path $modules 'packages.json'
+    $packages=if(Test-Path -LiteralPath $listFile){Get-Content -LiteralPath $listFile -Raw | ConvertFrom-Json -AsHashtable}
+    if($packages.blocked){throw ("JS_WEB_PACKAGES: a browser cannot load what the game imports:`n  "+($packages.blocked -join "`n  "))}
     foreach($file in Get-ChildItem -LiteralPath $modules -File -Recurse){
         $relative=[IO.Path]::GetRelativePath($from,$file.FullName).Replace('\','/')
+        if($relative -eq 'node_modules/packages.json'){continue}
         # the parts of three.js a page can load
         if($relative -like 'node_modules/three/*' -and $relative -notmatch '^node_modules/three/(LICENSE|package\.json|examples/.+|build/three\.(core|module|webgpu|tsl)(\.min)?\.js)$'){continue}
         $to=Join-Path $output $relative
@@ -61,7 +66,11 @@ try{
     # As three.js' own WebGPU examples: a page on three/webgpu gets the same build for 'three' (its addons import that).
     $main=if($scripts -match "['""]three/webgpu['""]"){'three.webgpu.js'}else{'three.module.js'}
     $defaults=[ordered]@{'three'="${up}node_modules/three/build/$main";'three/webgpu'="${up}node_modules/three/build/three.webgpu.js"
-        'three/tsl'="${up}node_modules/three/build/three.tsl.js";'three/addons/'="${up}node_modules/three/examples/jsm/";'engine/compute'="${up}engine/compute.js";'engine/motion'="${up}engine/motion.js"}
+        'three/tsl'="${up}node_modules/three/build/three.tsl.js";'three/addons/'="${up}node_modules/three/examples/jsm/";'three/examples/jsm/'="${up}node_modules/three/examples/jsm/";'engine/compute'="${up}engine/compute.js";'engine/motion'="${up}engine/motion.js"}
+    if($packages){foreach($key in $packages.imports.Keys){
+        $name=if($key.StartsWith('./')){$up+$key.Substring(2)}else{$key}
+        $defaults[$name]=$up+$packages.imports[$key].Substring(2)
+    }}
     $file=Join-Path $output $Html
     $text=[IO.File]::ReadAllText($file)
     $found=[regex]::Match($text,'(?is)<script\b[^>]*\btype\s*=\s*["'']?importmap["'']?[^>]*>(.*?)</script>')

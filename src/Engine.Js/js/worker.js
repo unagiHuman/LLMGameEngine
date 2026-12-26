@@ -29,7 +29,7 @@ const counts = {started: 0, terminated: 0, scriptErrors: 0, uncaught: 0};
 // The worker thread's first script (CommonJS, eval). d = {port, source, url, type, name}.
 const BOOT = String.raw`
 const {workerData: d, parentPort, MessageChannel: Channel, receiveMessageOnPort} = require('node:worker_threads');
-const vm = require('node:vm'), fs = require('node:fs'), util = require('node:util'), {fileURLToPath} = require('node:url');
+const vm = require('node:vm'), fs = require('node:fs'), util = require('node:util'), {fileURLToPath} = require('node:url'), {registerHooks} = require('node:module');
 const {resolveObjectURL} = require('node:buffer'); const Buf = Buffer, proc = process;
 const port = d.port, g = globalThis, send = (m, t) => { try { parentPort.postMessage(m, t); } catch { } };
 for (const level of ['log', 'info', 'warn', 'error', 'debug', 'trace'])
@@ -103,6 +103,14 @@ g.fetch = async (input, init) => {
 // localStorage: a browser's workers have none either (J28).
 for (const k of ['localStorage', 'sessionStorage', 'Storage', 'process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }
 function listen() { port.on('message', data => { if (!closing) target.dispatchEvent(new MessageEvent('message', {data})); }); port.on('messageerror', data => { if (!closing) target.dispatchEvent(new MessageEvent('messageerror', {data})); }); }
+// npm packages, as in the page (scripts.js): the names the game's scripts import, and files that are all ES modules.
+if (d.packages) {
+  const {root, imports} = d.packages, dir = root + 'node_modules/';
+  registerHooks({resolve(specifier, context, next) {
+    const r = Object.hasOwn(imports, specifier) ? {url: new URL(imports[specifier], root).href, shortCircuit: true} : next(specifier, context);
+    return r.url.startsWith(dir) && r.url.endsWith('.js') && !r.url.startsWith(dir + 'three/') ? {...r, format: 'module'} : r;
+  }});
+}
 if (d.type === 'module') {
   const src = u.protocol === 'file:' ? u.href : 'data:text/javascript;base64,' + Buf.from(d.source).toString('base64');
   import(src).then(listen, e => { send({scriptError: String(e?.stack ?? e)}); listen(); });
@@ -143,7 +151,7 @@ export class Worker extends EventTarget {
     resource(url).then(({bytes}) => {
       if (this.#closed) return;
       const node = this.#node = new NodeWorker(BOOT, {eval: true, name, stdout: false, stderr: false,
-        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name}, transferList: [port2]});
+        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages}, transferList: [port2]});
       node.unref();
       node.on('message', m => this.#control(m));
       node.on('error', e => this.#control({error: {message: 'Uncaught ' + (e?.message ?? e), filename: url.href, lineno: 0, colno: 0, stack: e?.stack ?? ''}}));

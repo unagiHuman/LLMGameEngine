@@ -156,15 +156,15 @@ antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render
 
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
 relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
-entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`, `engine/motion`). What only the engine has does not
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`, `engine/motion`, and the game's npm packages). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
 
 ## three.js
 
 The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS), with `three/webgpu` and `three/tsl`. A product gets it as
-`node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
-`node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
+`node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then that one
+is copied and used (`three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
 All of three.js' add-ons are there (`three/addons/...`, `import {...} from 'three/addons'`), except the large libraries nothing
 else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not the same as working on the engine:
@@ -176,11 +176,28 @@ else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not
   `webxr/*`. Files for `WebGPURenderer` need `three/webgpu`.
 - The others are unchecked.
 
+### npm packages
+
+`npm install <package>` in the game's folder, then `import {Client} from '@colyseus/sdk'` in the page, as with a bundler. No import map and no
+bundler are needed: the build follows the page's imports and puts the files a browser would run into the product, and `engine dev`, the product,
+the browser build and the iPhone's page file all run those same files. Example: `examples/js-colyseus`.
+
+- Picked as bundlers pick for a browser: `browser`, `import`, `module`, `default` in a package's `exports`, its `browser` and `module` fields.
+  CommonJS packages and JSON work. `process.env.NODE_ENV` is `"production"`.
+- Only what the page imports goes into the product, with the licences and the packages' wasm, images, fonts and sounds. The list with names, versions
+  and licences is `node_modules/packages.json` in the product. A game's server can keep its own packages in the same folder.
+- Said when the game is built or saved: `JS_PACKAGE_MISSING` (install it), `JS_PACKAGE_NO_ENTRY`, `JS_PACKAGE_NOT_SCRIPT` (a style sheet: use `<link>`), and
+  `JS_PACKAGE_NODE_ONLY`: the package needs a part of Node.js such as `fs`. On a PC that is a warning and the game runs; a browser build and an iPhone refuse it.
+- Not followed: `import(name)` with a computed name, and folders made of links (pnpm; use npm). CommonJS files run in strict mode.
+- A worker of the game (`new Worker(new URL('./w.js', import.meta.url), {type: 'module'})`) can import packages by name on the engine only: browsers have no
+  import map in workers (`JS_PACKAGE_WORKER`). Import a relative path there.
+- `cannon-es` is the engine's own physics on a PC, installed or not; a browser build uses the npm package.
+
 A walking character, with an animated model (`GLTFLoader`, `AnimationMixer`, blended clips, feet on steps and slopes): `examples/js-character`.
 
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
-A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
+A bare specifier the map does not name comes from `node_modules` ([npm packages](#npm-packages)). Scripts of other types (`x-shader/x-vertex`,
 ...) are data blocks and do not run. Classic scripts (no `type`, or a JavaScript type) run in the global scope with
 `document.currentScript` set: those without `defer` / `async` first, in document order; then the deferred list
 (`defer` classic scripts and modules without `async`) in document order; `DOMContentLoaded`; then `async` scripts;
@@ -267,7 +284,7 @@ guard.onAttack = target => player.hurt(10);
 ### Several players: `Room`
 
 `import {Room} from '../js/engine/room.js'`. Do not write your own positions over `WebSocket`: the smoothing, the way back after a lost connection and who was first are done here.
-The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game.
+The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game. For a shooter whose hits a server has to judge: Colyseus, `examples/js-colyseus`.
 
 ```js
 const room = await Room.join('ws://localhost:8787', 'lawn', {name});    // rejects with error.code: ROOM_NO_SERVER, ROOM_FULL, ROOM_REFUSED. Play alone then

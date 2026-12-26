@@ -17,7 +17,11 @@
 //   a browser sees the elements before it only), and document.write stops with JS_DOCUMENT_WRITE_UNSUPPORTED.
 // With an import map or an inline module, every .js / .mjs file outside node_modules loads as an ES module, as a
 // browser loads module scripts (Node would otherwise guess CommonJS without a "type": "module" package.json).
+//
+// npm packages: the product's node_modules/packages.json (tools/packages: the names the game's scripts import and the files a browser
+// would run for them) is read as a part of the import map; the page's own map wins. Those files are all ES modules.
 const nodeModule = process.getBuiltinModule('node:module');
+const fs = process.getBuiltinModule('node:fs');
 
 const classic = /^((text|application)\/(x-)?(java|ecma)script|text\/jscript|text\/livescript|text\/x-ecmascript|text\/javascript1\.[0-5])$/;
 const urlLike = s => /^(\/|\.\/|\.\.\/)/.test(s);
@@ -65,7 +69,9 @@ export function pageScripts(document, pageUrl, prefix) {
     // else: a data block (e.g. type="x-shader/x-fragment"), read by the page through the DOM
   }
   if (mapAfterModule) throw Error(prefix + '_IMPORTMAP_LATE: an import map after a module script (a browser ignores it); put it first');
-  if (map || inline.size) install(map, inline);
+  const packages = packageList();
+  if (packages) map = merge(map, parse({imports: packages.imports}, packages.root, prefix));
+  if (map || inline.size) install(map, inline, packages);
   return {entries, steps, importMap: map, resolve: (specifier, parent = pageUrl) => (map && lookupAll(map, specifier, parent)) ?? null,
     run: importModule => run(document, steps, importModule ?? (u => import(u)))};
 }
@@ -73,7 +79,7 @@ export function pageScripts(document, pageUrl, prefix) {
 // The steps in a browser's order (see the top). importModule(url) imports a module script (the caller's import, so that
 // its loader hooks and error handling apply); it may reject, which stops run() as before for module scripts.
 async function run(document, steps, importModule) {
-  const vm = process.getBuiltinModule('node:vm'), fs = process.getBuiltinModule('node:fs'), url = process.getBuiltinModule('node:url');
+  const vm = process.getBuiltinModule('node:vm'), url = process.getBuiltinModule('node:url');
   const win = globalThis.__pageWindow;
   // load / error at a script, readystatechange at the document: not bubbling; DOMContentLoaded bubbles to the window.
   const fire = (type, target) => document._dispatch(document.makeEvent(type, {cancelable: false, bubbles: type === 'DOMContentLoaded'}), target);
@@ -102,6 +108,14 @@ async function run(document, steps, importModule) {
   for (const st of steps) if (st.when === 'async') { if (st.kind === 'classic') classicScript(st); else await importModule(st.url); }
   state('complete');
   if (win) fire('load', win);
+}
+
+// {root: the product's folder as a URL, imports}, or null. This file is <product>/js/engine/scripts.js.
+function packageList() {
+  const root = new URL('../../', import.meta.url).href;
+  let text;
+  try { text = fs.readFileSync(new URL('node_modules/packages.json', root), 'utf8'); } catch { return null; }
+  return globalThis.__npmPackages = {root, imports: JSON.parse(text).imports}; // the page's workers take it too (worker.js)
 }
 
 function parse(json, base, prefix) {
@@ -142,13 +156,16 @@ function lookupAll(map, specifier, parent) {
   return lookup(map.imports, key);
 }
 
-function install(map, inline) {
+function install(map, inline, packages) {
+  const inPackages = u => packages && u.startsWith(packages.root + 'node_modules/') && !u.startsWith(packages.root + 'node_modules/three/');
   nodeModule.registerHooks({
     resolve(specifier, context, next) {
       if (inline.has(specifier)) return {url: specifier, format: 'module', shortCircuit: true};
       const mapped = map && !specifier.startsWith('node:') ? lookupAll(map, specifier, context.parentURL) : null;
+      // On a PC the engine's physics answers for cannon-es (Engine.Js.Physics), also when the npm package is there.
+      if (specifier === 'cannon-es' && packages?.imports[specifier] && inPackages(mapped)) { try { const own = next(specifier, context); if (own.url.startsWith('engine:')) return own; } catch { } }
       const r = mapped ? {url: mapped, shortCircuit: true} : next(specifier, context);
-      if (r.url.startsWith('file:') && /\.m?js$/.test(new URL(r.url).pathname) && !/\/node_modules\//.test(r.url)) return {...r, format: 'module'};
+      if (r.url.startsWith('file:') && /\.m?js$/.test(new URL(r.url).pathname) && (inPackages(r.url) || !/\/node_modules\//.test(r.url))) return {...r, format: 'module'};
       return r;
     },
     load(u, context, next) {
