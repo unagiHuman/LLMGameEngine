@@ -47,7 +47,8 @@ compute.share(position, attribute);             // three.js draws from the buffe
   read (`v.zyx`), and `v = vec3(v.x, y, v.z)` changes one member. `Math.*` works on numbers.
 - `if`, `for` (one variable), `while`, `break`, `continue`, `return`, `? :` (without calls of the file's functions: WGSL runs
   both sides), local arrays `new Float32Array(8)`.
-- A helper takes an array or the parameter object under the kernel's own name for it.
+- A helper takes an array or the parameter object under the kernel's own name for it. One that changes an array cannot be called
+  inside `%`, in the index of `vec3At` (`vec2At`, `vec4At`), or in an index with `+=` or `++`: put its result in a `const` first.
 
 Not checked, so take care: two runs of a kernel that write the same element (use one element per index, or `atomicAdd`),
 reading an element another run of the same call writes (use two buffers and swap them: pass an array of buffer sets,

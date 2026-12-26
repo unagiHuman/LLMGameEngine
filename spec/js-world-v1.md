@@ -20,6 +20,7 @@ world.update(camera);                         // 毎コマ、render の前
 - 作る順は近い順。カメラの前を後ろより先にする。同時に作るのは `builds`（2）個（`load` の間は 16 個）。
 - できた区画は、行列、texture、形、shader の順に 1 つずつ GPU へ送り、全部そろってから scene に入る。送る・捨てる・床を作る作業は 1 コマ合計 `budget`（3 ms）まで。1 つの作業（大きな texture 1 枚など）は途中で切れないので、その分は超える。
 - 捨てるとき、その区画だけが使っていた geometry・material・texture・InstancedMesh を `dispose` する。他の区画も使っている物は、使う区画が無くなるまで残る。`keep` した物は残る。three.js の shader は、次の区画のために残す。
+- `dispose` は世界の終わり。`load`・`open`・`build` の途中でもよく、後から届いた物はその場で返す。その後の `update` は何もしない。
 - `nav`（`navigation.js`）：区画の床を少しずつ作る。道を選び直すのは、作り直した所を通る人だけ。歩かせない物は `userData.navigation = false`。
 - `occlusion`（`occlusion.js`）：`userData.occluder = true`（自分の形）または隠す形の geometry を付けた mesh を登録し、捨てるとき外す。
 - 区画の中の `InstancedLod` の `update` は world が毎コマ呼ぶ。

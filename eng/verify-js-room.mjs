@@ -68,6 +68,19 @@ const tests = {
     // What does not follow the rules is sent away, and nobody else notices.
     const raw = async f => { const w = new WebSocket(s.at); let no = null; w.onmessage = e => { no = JSON.parse(e.data).no ?? no; }; await new Promise(g => { w.onopen = g; }); f(w); await new Promise(g => { w.onclose = g; }); return no; }; assert.equal(await raw(w => w.send('{')), 'ROOM_BROKEN'); assert.equal(await raw(w => w.send('null')), 'ROOM_BROKEN'); assert.equal(await raw(w => w.send('{"v":9,"join":"x"}')), 'ROOM_VERSION'); assert.equal(await raw(w => { w.send('{"v":1,"join":"z"}'); for (let i = 0; i < 1000; i++) w.send('{"at":[[1,"x"]],"set":[5],"claim":[],"to":{}}'); }), 'ROOM_TOO_MANY'); assert.equal(await raw(w => w.send('x'.repeat(300000))), null); assert.equal(a.state, 'open'); assert.equal(a.people.size, 1); a.close(); b.close(); await s.stop();
   },
+  async 'given up'() { // nobody waits any more: no referee judges it, not the one who has it, not the next one
+    const s = await start(), rooms = []; for (const n of ['a', 'b', 'c']) rooms.push(await Room.join(s.at, 'x', {name: n})); const [a, b, c] = rooms, ran = [], asks = id => s.rooms.rooms.get('x').people.get(id).asks.size; rooms.forEach((r, i) => { r.onAsk = q => { ran.push('abc'[i] + q); return q + '!'; }; });
+    assert.equal(await b.ask('old', {timeout: .1}), undefined); await wait(50); assert.equal(asks(b.id), 0, 'the server forgets it'); a.update(); assert.deepEqual(ran, [], 'judged after it was given up');
+    const own = a.ask('own', {timeout: .05}); assert.equal(await own, undefined); a.update(); assert.deepEqual(ran, []);
+    // Who asked becomes the referee: judged once, and the server hears that it is answered. The one after gets nothing.
+    const q = b.ask('q'); await wait(50); a.close(); await until(() => b.isHost); await wait(50); b.update(); assert.equal(await q, 'q!'); await wait(50); assert.equal(asks(b.id), 0); b.close(); await until(() => c.isHost); await wait(50); c.update(); assert.deepEqual(ran, ['bq']); c.close(); await s.stop();
+  },
+  async 'much of everything'() { // 100 hosted things with much data: in parts the server takes; the last ones get their turn too
+    const s = await start(), a = await Room.join(s.at, 'x', {name: 'a'}), b = await Room.join(s.at, 'x', {name: 'b'}), end = loop([a, b]); let round = 0; for (const [k, size] of [['m', 3000], ['l', 15000]]) { const mine = [], theirs = []; for (let i = 0; i < 100; i++) { a.hosted(k + i, mine[i] = thing(), () => ({round, s: '\u3042'.repeat(size)})); theirs[i] = b.hosted(k + i, thing()); }
+      for (round = 1; round < 4; round++) { mine.forEach((o, i) => { o.position.x = round * 100 + i; }); await wait(300); } round = 9; mine.forEach((o, i) => { o.position.x = 900 + i; }); const all = () => theirs.every((t, i) => t.data?.round === 9 && t.object.position.x === 900 + i); await until(all); assert(all(), 'some never came'); assert.equal(a.state + b.state, 'openopen'); for (let i = 0; i < 100; i++) { a.hosted(k + i, null); b.hosted(k + i, null); } await wait(100); }
+    end(); a.close(); b.close(); await s.stop();
+    const t = await start({letters: 1000}), c = await Room.join(t.at, 'x', {name: 'c'}), stop = loop([c]); for (let i = 0; i < 50; i++) c.set('same', 'v'.repeat(900)); c.set('same', undefined); c.set('other', 'v'.repeat(900)); await wait(100); assert.equal(c.state, 'open'); c.set('more', 'v'.repeat(200)); await until(() => c.state === 'closed'); assert.equal(c.closedBy, 'ROOM_VALUES'); stop(); await t.stop();
+  },
 };
 const names = Object.keys(tests); let bad = 0; const print = t => process.stdout.write(t + '\n');
 await Promise.all(names.filter(n => !/smooth|stops/.test(n)).map(async n => { try { print(`ok   ${n} ${await tests[n]() ?? ''}`); } catch (e) { bad++; print(`FAIL ${n}: ${e.message.slice(0, 600)} ${e.stack.split('\n').find(l => l.includes('verify-js-room')) ?? ''}`); } }));
