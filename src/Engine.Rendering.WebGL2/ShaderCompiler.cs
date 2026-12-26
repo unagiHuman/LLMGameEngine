@@ -64,6 +64,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
         rewrite = null;
         string src = source;
         // Vulkan GLSL needs ES 310+; three.js emits "#version 300 es".
+        if (!compute && src.Contains("__VERSION__")) src = src.Replace("__VERSION__", src.StartsWith("#version 300 es") ? "300" : "100"); // the compiler's own is 310
         if (src.StartsWith("#version 300 es")) {
             // glslang (Vulkan target) declares a built-in named "average" that collides with three.js common.glsl; rename three's.
             // Vulkan GLSL also makes "sampler" a type keyword; WebGL's GLSL does not, and three.js names a parameter so
@@ -121,7 +122,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     public string Preprocess(string source, bool vertex) {
         if (package != null && !packageOptional) throw new ShaderError("a shader package has no preprocessor");
         WaitForTranslator();
-        var bytes = Encoding.UTF8.GetBytes("#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n" + source["#version 300 es".Length..]);
+        var bytes = Encoding.UTF8.GetBytes("#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n" + source["#version 300 es".Length..].Replace("__VERSION__", "300"));
         CompilationResult* r;
         fixed (byte* p = bytes) r = sc.CompileIntoPreprocessedText(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, "three", "main", options);
         try {

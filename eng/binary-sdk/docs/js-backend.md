@@ -603,9 +603,11 @@ Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
 WebGL2 (three.js r174's use, multisampled renderbuffers, `blitFramebuffer`, stencil, line loops, multiple render targets).
 - Stencil needs `new THREE.WebGLRenderer({stencil: true})` for the canvas or `stencilBuffer: true` on a target, as in a browser.
-- Not built in raw WebGL2: queries, transform feedback, sampler objects (the methods are absent). Named once under `unsupported`: a clear under a
-  partial color or stencil mask (it writes everything), `TEXTURE_BASE_LEVEL` / `TEXTURE_MAX_LEVEL`. Silently different: a texture whose mip chain
-  is incomplete draws its level 0 (black in a browser), and `checkFramebufferStatus` always says complete.
+- Not built in raw WebGL2: queries and transform feedback (the methods are absent). Named once under `unsupported`: a clear of an integer target
+  under a partial color mask (it writes every channel). Silently different: `checkFramebufferStatus` does not look at formats that cannot be drawn
+  into, and a cube map's mip level counts as given with its first face.
+- As in a browser, a texture with a mipmapped filter and missing mip levels draws black, and a program whose fragment shader reads a varying
+  that its vertex shader does not write fails to link.
 - Multiple render targets: `new THREE.WebGLRenderTarget(w, h, {count: n})` with `layout(location = i) out` in a GLSL3
   `ShaderMaterial`, up to `MAX_DRAW_BUFFERS` / `MAX_COLOR_ATTACHMENTS` (8, or the GPU's limit if lower). Each texture may have
   its own type (RGBA8, half, float); depth, `samples` (each target is resolved), mipmaps, blending, `clear()` and the color mask

@@ -135,6 +135,18 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
   let drawFramebuffer = null, readFramebuffer = null;
   // A colour attachment point beyond MAX_COLOR_ATTACHMENTS stops here (WebGL: INVALID_ENUM / INVALID_OPERATION).
+  // What checkFramebufferStatus needs to know: what is bound and attached, and whether it has an image.
+  let activeUnit = 0, boundRenderbuffer = null; const boundTextures = new Array(32 * 4).fill(null);
+  const slotOf = t => t === GL.TEXTURE_2D ? 0 : t === GL.TEXTURE_3D ? 2 : t === GL.TEXTURE_2D_ARRAY ? 3 : 1;
+  function given(t) { const o = boundTextures[activeUnit * 4 + slotOf(t)]; if (o) o.given = true; }
+  function stored(samples) { if (boundRenderbuffer) { boundRenderbuffer.given = true; boundRenderbuffer.samples = samples; } }
+  function attach(t, att, o) {
+    const f = t === GL.READ_FRAMEBUFFER ? readFramebuffer : drawFramebuffer; if (!f) return;
+    for (const a of att === GL.DEPTH_STENCIL_ATTACHMENT ? [GL.DEPTH_ATTACHMENT, GL.STENCIL_ATTACHMENT] : [att]) if (o) (f.attached ??= new Map()).set(a, o); else f.attached?.delete(a);
+  }
+  function detach(o) { for (const f of [drawFramebuffer, readFramebuffer]) if (f?.attached) for (const [a, x] of f.attached) if (x === o) f.attached.delete(a); }
+  // Levels of detail go as 1/256.
+  const lod = (pname, v) => pname === GL.TEXTURE_MIN_LOD || pname === GL.TEXTURE_MAX_LOD ? Math.round(Math.min(1000, Math.max(-1000, v)) * 256) : Math.round(v);
   function attachment(att) {
     const k = att - GL.COLOR_ATTACHMENT0;
     if (k >= limits.MAX_COLOR_ATTACHMENTS && k < 32) throw Error('WEBGL2_COLOR_ATTACHMENT_LIMIT: COLOR_ATTACHMENT' + k + ' (MAX_COLOR_ATTACHMENTS is ' + limits.MAX_COLOR_ATTACHMENTS + ')');
@@ -190,11 +202,17 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     deleteSync() {},
     clientWaitSync: s => (frameCount - s.frame >= 3 ? GL.ALREADY_SIGNALED : GL.TIMEOUT_EXPIRED),
     createTexture() { const o = new Obj('texture'); w1(OP.CREATE_TEXTURE, o.id); return o; },
-    deleteTexture(o) { if (o) w1(OP.DELETE_TEXTURE, o.id); },
-    bindTexture(t, o) { w2(OP.BIND_TEXTURE, t, id(o)); },
-    activeTexture(u) { w1(OP.ACTIVE_TEXTURE, u - GL.TEXTURE0); },
-    texParameteri(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, v); },
-    texParameterf(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, Math.round(v)); },
+    deleteTexture(o) { if (!o) return; detach(o); const k = boundTextures.indexOf(o); if (k >= 0) for (let i = k; i < boundTextures.length; i++) if (boundTextures[i] === o) boundTextures[i] = null; w1(OP.DELETE_TEXTURE, o.id); },
+    bindTexture(t, o) { boundTextures[activeUnit * 4 + slotOf(t)] = o || null; w2(OP.BIND_TEXTURE, t, id(o)); },
+    activeTexture(u) { activeUnit = u - GL.TEXTURE0; w1(OP.ACTIVE_TEXTURE, activeUnit); },
+    // A sampler object bound to a unit is used instead of the texture's own filters and wrapping.
+    createSampler() { return new Obj('sampler'); },
+    deleteSampler(o) { if (o) w1(OP.DELETE_SAMPLER, o.id); },
+    bindSampler(unit, o) { w2(OP.BIND_SAMPLER, unit, id(o)); },
+    samplerParameteri(o, pname, v) { w3(OP.SAMPLER_PARAMETER, o.id, pname, lod(pname, v)); },
+    samplerParameterf(o, pname, v) { w3(OP.SAMPLER_PARAMETER, o.id, pname, lod(pname, v)); },
+    texParameteri(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, lod(pname, v)); },
+    texParameterf(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, lod(pname, v)); },
     pixelStorei(pname, v) {
       if (pname === GL.UNPACK_FLIP_Y_WEBGL) unpackFlipY = !!v;
       if (pname === GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL) unpackPremultiply = !!v;
@@ -202,9 +220,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (store.has(pname)) store.set(pname, flag ? !!v : +v);
       w2(OP.PIXEL_STORE, pname, +v);
     },
-    texStorage2D(t, levels, ifmt, w, h) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, 1); },
-    texStorage3D(t, levels, ifmt, w, h, d) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, d); },
+    texStorage2D(t, levels, ifmt, w, h) { given(t); wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, 1); },
+    texStorage3D(t, levels, ifmt, w, h, d) { given(t); wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, d); },
     texImage2D(t, level, ifmt, w, h, border, format, type, pixels, srcOffset = 0) {
+      given(t);
       if (arguments.length === 6) { // (target, level, internalformat, format, type, source)
         const src = imageSource(border), f = w, ty = h;
         return upload(OP.TEX_IMAGE, [t, level, ifmt, wide(src), high(src), 1, f, ty], src, f, ty);
@@ -214,7 +233,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], b);
     },
     texImage3D(t, level, ifmt, w, h, d, border, format, type, pixels, srcOffset = 0) {
-      const b = pixels ? u8of(pixels, srcOffset) : null;
+      given(t); const b = pixels ? u8of(pixels, srcOffset) : null;
       withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, d, format, type], b);
     },
     texSubImage2D(t, level, x, y, w, h, format, type, pixels, srcOffset = 0) {
@@ -245,7 +264,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     copyTexSubImage2D(t, level, dx, dy, x, y, w, h) { wN(OP.COPY_TEX_SUB_IMAGE, t, level, dx, dy, 0, x, y, w, h); },
     copyTexSubImage3D(t, level, dx, dy, dz, x, y, w, h) { wN(OP.COPY_TEX_SUB_IMAGE, t, level, dx, dy, dz, x, y, w, h); },
     copyTexImage2D(t, level, ifmt, x, y, w, h) {
-      withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, ifmt === GL.RGB ? GL.RGB : GL.RGBA, GL.UNSIGNED_BYTE], null);
+      given(t); withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, ifmt === GL.RGB ? GL.RGB : GL.RGBA, GL.UNSIGNED_BYTE], null);
       wN(OP.COPY_TEX_SUB_IMAGE, t, level, 0, 0, 0, x, y, w, h);
     },
     generateMipmap(t) { w1(OP.GENERATE_MIPMAP, t); },
@@ -261,15 +280,22 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (t !== GL.DRAW_FRAMEBUFFER) readFramebuffer = o || null;
       w2(OP.BIND_FRAMEBUFFER, t, id(o));
     },
-    framebufferTexture2D(t, att, tt, tex, level) { wN(OP.FB_TEXTURE, t, attachment(att), tt, id(tex), level, 0); },
-    framebufferTextureLayer(t, att, tex, level, layer) { wN(OP.FB_TEXTURE, t, attachment(att), 0, id(tex), level, layer); },
+    framebufferTexture2D(t, att, tt, tex, level) { attach(t, att, tex); wN(OP.FB_TEXTURE, t, attachment(att), tt, id(tex), level, 0); },
+    framebufferTextureLayer(t, att, tex, level, layer) { attach(t, att, tex); wN(OP.FB_TEXTURE, t, attachment(att), 0, id(tex), level, layer); },
     createRenderbuffer() { const o = new Obj('renderbuffer'); w1(OP.CREATE_RENDERBUFFER, o.id); return o; },
-    deleteRenderbuffer(o) { if (o) w1(OP.DELETE_RENDERBUFFER, o.id); },
-    bindRenderbuffer(t, o) { w2(OP.BIND_RENDERBUFFER, t, id(o)); },
-    renderbufferStorage(t, ifmt, w, h) { wN(OP.RB_STORAGE, 0, ifmt, w, h); },
-    renderbufferStorageMultisample(t, s, ifmt, w, h) { wN(OP.RB_STORAGE, s, ifmt, w, h); },
-    framebufferRenderbuffer(t, att, rt, rb) { w3(OP.FB_RENDERBUFFER, t, attachment(att), id(rb)); },
-    checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
+    deleteRenderbuffer(o) { if (o) { detach(o); if (boundRenderbuffer === o) boundRenderbuffer = null; } if (o) w1(OP.DELETE_RENDERBUFFER, o.id); },
+    bindRenderbuffer(t, o) { boundRenderbuffer = o || null; w2(OP.BIND_RENDERBUFFER, t, id(o)); },
+    renderbufferStorage(t, ifmt, w, h) { stored(0); wN(OP.RB_STORAGE, 0, ifmt, w, h); },
+    renderbufferStorageMultisample(t, s, ifmt, w, h) { stored(s); wN(OP.RB_STORAGE, s, ifmt, w, h); },
+    framebufferRenderbuffer(t, att, rt, rb) { attach(t, att, rb); w3(OP.FB_RENDERBUFFER, t, attachment(att), id(rb)); },
+    checkFramebufferStatus(t) {
+      const f = t === GL.READ_FRAMEBUFFER ? readFramebuffer : drawFramebuffer; if (!f) return GL.FRAMEBUFFER_COMPLETE;
+      const all = f.attached ? [...f.attached.values()] : []; if (!all.length) return GL.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT;
+      if (all.some(o => !o.given)) return GL.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
+      if (all.some(o => (o.samples || 0) !== (all[0].samples || 0))) return GL.FRAMEBUFFER_INCOMPLETE_MULTISAMPLE;
+      const d = f.attached.get(GL.DEPTH_ATTACHMENT), s = f.attached.get(GL.STENCIL_ATTACHMENT);
+      return d && s && d !== s ? GL.FRAMEBUFFER_UNSUPPORTED : GL.FRAMEBUFFER_COMPLETE;
+    },
     // One entry per fragment output: NONE, or (as WebGL2 requires) COLOR_ATTACHMENTi at index i; [BACK] for the canvas.
     drawBuffers(list) {
       let mask = 0;
@@ -445,15 +471,15 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (!w || !h) return;
       const tight = w * size, align = store.get(GL.PACK_ALIGNMENT), row = Math.ceil((store.get(GL.PACK_ROW_LENGTH) || w) * size / align) * align;
       const skip = store.get(GL.PACK_SKIP_ROWS) * row + store.get(GL.PACK_SKIP_PIXELS) * size, padded = h > 1 && row !== tight || skip > 0;
-      if (pack && padded) throw Error('readPixels into a PIXEL_PACK_BUFFER: only rows without padding (PACK_ROW_LENGTH, PACK_SKIP_* or PACK_ALIGNMENT 8) are in the Engine.WebGL2 surface');
+      if (pack) dst += skip;
       let into = null, from = 0;
       if (!pack) {
         into = u8of(dst); from = skip + dstOffset * (dst.BYTES_PER_ELEMENT || 1);
         if (from + row * (h - 1) + tight > into.length) return refuse('readPixels: ' + w + 'x' + h + ' pixels do not fit the array of ' + into.length + ' bytes');
       }
       const serial = pack ? host.packSerial() : 0; if (pack && !packBuffer.followed) { packBuffer.followed = true; forgotten.register(packBuffer, packBuffer.id); }
-      if (pack) packBuffer.packed = {serial, offset: dst, size: w * h * size};
-      wN(OP.READ_PIXELS, x, y, w, h, type, pack ? dst : -1, serial);
+      if (pack) packBuffer.packed = {serial, offset: dst, size: row * (h - 1) + tight};
+      wN(OP.READ_PIXELS, x, y, w, h, type, pack ? dst : -1, serial, pack ? row : tight);
       if (pack) return;
       if (!padded) return readback(into.subarray(from, from + tight * h));
       // The array's own bytes between the rows, and for pixels outside the image, stay.
@@ -555,7 +581,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },
     // The canvas's pixels (RGBA8, bottom row first), whatever framebuffer, buffer or pack state the page left set.
     readCanvas(w, h, bytes) {
-      w2(OP.BIND_FRAMEBUFFER, GL.READ_FRAMEBUFFER, 0); wN(OP.READ_PIXELS, 0, 0, w, h, GL.UNSIGNED_BYTE, -1, 0); readback(bytes);
+      w2(OP.BIND_FRAMEBUFFER, GL.READ_FRAMEBUFFER, 0); wN(OP.READ_PIXELS, 0, 0, w, h, GL.UNSIGNED_BYTE, -1, 0, w * 4); readback(bytes);
       w2(OP.BIND_FRAMEBUFFER, GL.READ_FRAMEBUFFER, id(readFramebuffer));
     },
     unknown: () => [...unknown],
