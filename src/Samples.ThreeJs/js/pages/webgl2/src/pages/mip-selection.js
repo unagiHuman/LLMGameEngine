@@ -1,0 +1,10 @@
+import {g, G, K, px, check, program, draw, R} from '../common.js';
+const t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);
+g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST_MIPMAP_NEAREST);
+const rgba=new Uint8Array([...R,...R,...R,...R]);
+g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,2,2,0,g.RGBA,g.UNSIGNED_BYTE,rgba);
+program('uniform sampler2D u;out vec4 o;void main(){o=textureLod(u,vec2(.5),0.);}');
+draw();check('incomplete is opaque black',px(),K);
+g.texImage2D(g.TEXTURE_2D,1,g.RGBA8,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(G));
+g.texParameteri(g.TEXTURE_2D,g.TEXTURE_BASE_LEVEL,1);
+draw();check('base one',px(),G);

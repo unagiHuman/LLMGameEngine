@@ -14,10 +14,12 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   const forgotten = new FinalizationRegistry(n => w1(OP.DELETE_BUFFER, n));
   const unpacked = () => { if (packBuffer) packBuffer.packed = null; };
   const unknown = new Set(), stats = Object.create(null);
-  let nextId = 1, frameCount = 0;
+  // Uniform locations carry the program's number in 16 bits, so programs have a count of their own.
+  let nextId = 1, nextProgram = 1, frameCount = 0;
+  const spare = I.length - (globalThis.__spareWords | 0); // JsWebGl2Host: the words written between two frames
   const room = n => { if (p + n > end) flush(); };
   // The part is full mid-frame: C# copies [base, p) out as an earlier segment of this frame.
-  function flush() { ringBytes += (p - base) * 4; host.overflow(base, p); p = base; }
+  function flush() { if (p === base) return; ringBytes += (p - base) * 4; host.overflow(base, p); p = base; }
   // A new frame's ring part. Words written since the last frame (script init, event handlers, dispose) go first.
   function begin(b) { if (p !== base) host.overflow(base, p); base = p = b; end = b + partWords - 64; }
   const u8of = (v, off = 0, len = 0) => {
@@ -52,7 +54,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   const id = o => (o ? o.id : 0);
 
   class Obj { constructor(kind) { this.id = nextId++; this.kind = kind; } }
-  const programs = new Map();
+  const store = new Map([[GL.UNPACK_ALIGNMENT, 4], [GL.PACK_ALIGNMENT, 4], [GL.UNPACK_COLORSPACE_CONVERSION_WEBGL, GL.BROWSER_DEFAULT_WEBGL], [GL.UNPACK_FLIP_Y_WEBGL, false], [GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false],
+    ...[GL.UNPACK_ROW_LENGTH, GL.UNPACK_IMAGE_HEIGHT, GL.UNPACK_SKIP_PIXELS, GL.UNPACK_SKIP_ROWS, GL.UNPACK_SKIP_IMAGES, GL.PACK_ROW_LENGTH, GL.PACK_SKIP_PIXELS, GL.PACK_SKIP_ROWS].map(k => [k, 0])]);
   function linkInfo(prog) { return prog.info; }
 
   const limits = info.params;
@@ -137,14 +140,17 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (k >= limits.MAX_COLOR_ATTACHMENTS && k < 32) throw Error('WEBGL2_COLOR_ATTACHMENT_LIMIT: COLOR_ATTACHMENT' + k + ' (MAX_COLOR_ATTACHMENTS is ' + limits.MAX_COLOR_ATTACHMENTS + ')');
     return att;
   }
-  let unpackFlipY = false, unpackPremultiply = false;
+  let unpackFlipY = false, unpackPremultiply = false, canvasStencil = false;
+  const refused = new Set();
+  // What WebGL reports as an error and does not do: named once, and the page goes on.
+  function refuse(what) { if (!refused.has(what)) { refused.add(what); console.warn('WEBGL2_COMMAND_REFUSED: ' + what + ' (WebGL2: an error, the command does nothing)'); } }
 
   // J20: like a browser's WebGL2RenderingContext.prototype, the constants and methods live on a prototype object and the
   // context holds only its own state. V8 keeps a prototype in fast mode, so three.js's per-object gl.* loads are plain
   // inline-cached loads (a ~750-property literal spread from GL is a dictionary, and a Proxy in front made each load a trap).
   const api = {
     ...GL,
-    getContextAttributes: () => ({alpha: true, depth: true, stencil: false, antialias: false, premultipliedAlpha: true,
+    getContextAttributes: () => ({alpha: true, depth: true, stencil: canvasStencil, antialias: false, premultipliedAlpha: true,
       preserveDrawingBuffer: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false, desynchronized: false}),
     isContextLost: () => false,
     getError: () => 0,
@@ -155,6 +161,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (k === GL.SCISSOR_BOX) return scissor.slice();
       if (k === GL.DRAW_FRAMEBUFFER_BINDING) return drawFramebuffer;
       if (k === GL.READ_FRAMEBUFFER_BINDING) return readFramebuffer;
+      if (store.has(k)) return store.get(k);
       if (!params.has(k)) { unknown.add('getParameter:' + k); return 0; }
       return params.get(k);
     },
@@ -191,6 +198,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     pixelStorei(pname, v) {
       if (pname === GL.UNPACK_FLIP_Y_WEBGL) unpackFlipY = !!v;
       if (pname === GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL) unpackPremultiply = !!v;
+      const flag = pname === GL.UNPACK_FLIP_Y_WEBGL || pname === GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL;
+      if (store.has(pname)) store.set(pname, flag ? !!v : +v);
       w2(OP.PIXEL_STORE, pname, +v);
     },
     texStorage2D(t, levels, ifmt, w, h) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, 1); },
@@ -231,6 +240,13 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     compressedTexSubImage3D(t, level, x, y, z, w, h, d, format, data, srcOffset = 0, srcLengthOverride = 0) {
       withData(OP.COMPRESSED_TEX_SUB_IMAGE, [t, level, x, y, z, w, h, d, format], u8of(data, srcOffset, srcLengthOverride));
+    },
+    // What the read framebuffer shows, into a texture (three.js copyFramebufferToTexture, copyTextureToTexture).
+    copyTexSubImage2D(t, level, dx, dy, x, y, w, h) { wN(OP.COPY_TEX_SUB_IMAGE, t, level, dx, dy, 0, x, y, w, h); },
+    copyTexSubImage3D(t, level, dx, dy, dz, x, y, w, h) { wN(OP.COPY_TEX_SUB_IMAGE, t, level, dx, dy, dz, x, y, w, h); },
+    copyTexImage2D(t, level, ifmt, x, y, w, h) {
+      withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, ifmt === GL.RGB ? GL.RGB : GL.RGBA, GL.UNSIGNED_BYTE], null);
+      wN(OP.COPY_TEX_SUB_IMAGE, t, level, 0, 0, 0, x, y, w, h);
     },
     generateMipmap(t) { w1(OP.GENERATE_MIPMAP, t); },
     createFramebuffer() { const o = new Obj('framebuffer'); w1(OP.CREATE_FRAMEBUFFER, o.id); return o; },
@@ -294,7 +310,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     deleteShader() {},
     getShaderParameter(s, pname) { return pname === GL.SHADER_TYPE ? s.type : pname === GL.DELETE_STATUS ? false : true; },
     getShaderSource: s => s.source,
-    createProgram() { const o = new Obj('program'); o.shaders = []; programs.set(o.id, o); return o; },
+    createProgram() { 
+      if (nextProgram > 0xffff) throw Error('WEBGL2_PROGRAM_LIMIT: 65535 programs were made');
+      const o = new Obj('program'); o.id = nextProgram++; o.shaders = []; return o;
+    },
     attachShader(prog, s) { prog.shaders.push(s); },
     detachShader() {},
     bindAttribLocation() { unknown.add('bindAttribLocation'); },
@@ -365,12 +384,13 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     frontFace(m) { w1(OP.FRONT_FACE, m); },
     polygonOffset(f, u) { room(3); ops++; I[p++] = OP.POLYGON_OFFSET; F[p++] = f; F[p++] = u; },
     lineWidth() {},
-    stencilMask(m) { w1(OP.STENCIL, 0); },
-    stencilMaskSeparate() { w1(OP.STENCIL, 0); },
-    stencilFunc() { w1(OP.STENCIL, 0); },
-    stencilFuncSeparate() { w1(OP.STENCIL, 0); },
-    stencilOp() { w1(OP.STENCIL, 0); },
-    stencilOpSeparate() { w1(OP.STENCIL, 0); },
+    // what (0 function, 1 operations, 2 write mask, 3 the canvas has a stencil buffer), which faces, up to three values
+    stencilMask(m) { wN(OP.STENCIL, 2, GL.FRONT_AND_BACK, m, 0, 0); },
+    stencilMaskSeparate(face, m) { wN(OP.STENCIL, 2, face, m, 0, 0); },
+    stencilFunc(f, ref, m) { wN(OP.STENCIL, 0, GL.FRONT_AND_BACK, f, ref, m); },
+    stencilFuncSeparate(face, f, ref, m) { wN(OP.STENCIL, 0, face, f, ref, m); },
+    stencilOp(a, b, c) { wN(OP.STENCIL, 1, GL.FRONT_AND_BACK, a, b, c); },
+    stencilOpSeparate(face, a, b, c) { wN(OP.STENCIL, 1, face, a, b, c); },
     viewport(x, y, w, h) { viewport = new Int32Array([x, y, w, h]); w4(OP.VIEWPORT, x, y, w, h); },
     scissor(x, y, w, h) { scissor = new Int32Array([x, y, w, h]); w4(OP.SCISSOR, x, y, w, h); },
     clearColor(r, g, b, a) { f4(OP.CLEAR_COLOR, r, g, b, a); },
@@ -415,16 +435,32 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     drawElements(m, count, type, off) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, off, count, type, 1, 1); },
     drawElementsInstanced(m, count, type, off, inst) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, off, count, type, 1, inst); },
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
-      if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
+      const size = type === GL.UNSIGNED_BYTE ? 4 : type === GL.FLOAT ? 16 : type === GL.HALF_FLOAT ? 8 : 0; // of a pixel; the image must be of that type
+      if (format !== GL.RGBA || !size) throw Error('readPixels: only RGBA with UNSIGNED_BYTE, HALF_FLOAT or FLOAT');
       // With a PIXEL_PACK_BUFFER bound dst is an offset in it: a copy on the GPU, nothing waits (WebGL2; three.js readRenderTargetPixelsAsync).
       const pack = typeof dst === 'number';
       if (pack !== !!packBuffer) throw Error(pack ? 'readPixels: an offset needs a buffer bound to PIXEL_PACK_BUFFER' : 'readPixels: a buffer is bound to PIXEL_PACK_BUFFER, so the destination is an offset in it');
       if (pack && (dst < 0 || dst % 4)) throw Error('readPixels: the PIXEL_PACK_BUFFER offset must be a multiple of 4, not ' + dst);
+      if (w < 0 || h < 0) return refuse('readPixels of ' + w + 'x' + h);
+      if (!w || !h) return;
+      const tight = w * size, align = store.get(GL.PACK_ALIGNMENT), row = Math.ceil((store.get(GL.PACK_ROW_LENGTH) || w) * size / align) * align;
+      const skip = store.get(GL.PACK_SKIP_ROWS) * row + store.get(GL.PACK_SKIP_PIXELS) * size, padded = h > 1 && row !== tight || skip > 0;
+      if (pack && padded) throw Error('readPixels into a PIXEL_PACK_BUFFER: only rows without padding (PACK_ROW_LENGTH, PACK_SKIP_* or PACK_ALIGNMENT 8) are in the Engine.WebGL2 surface');
+      let into = null, from = 0;
+      if (!pack) {
+        into = u8of(dst); from = skip + dstOffset * (dst.BYTES_PER_ELEMENT || 1);
+        if (from + row * (h - 1) + tight > into.length) return refuse('readPixels: ' + w + 'x' + h + ' pixels do not fit the array of ' + into.length + ' bytes');
+      }
       const serial = pack ? host.packSerial() : 0; if (pack && !packBuffer.followed) { packBuffer.followed = true; forgotten.register(packBuffer, packBuffer.id); }
-      if (pack) packBuffer.packed = {serial, offset: dst, size: w * h * 4};
-      room(7); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = pack ? dst : -1; I[p++] = serial;
+      if (pack) packBuffer.packed = {serial, offset: dst, size: w * h * size};
+      wN(OP.READ_PIXELS, x, y, w, h, type, pack ? dst : -1, serial);
       if (pack) return;
-      readback(u8of(dst, dstOffset, w * h * 4 / (dst.BYTES_PER_ELEMENT || 1)));
+      if (!padded) return readback(into.subarray(from, from + tight * h));
+      // The array's own bytes between the rows, and for pixels outside the image, stay.
+      const rows = new Uint8Array(tight * h);
+      for (let k = 0; k < h; k++) rows.set(into.subarray(from + k * row, from + k * row + tight), k * tight);
+      readback(rows);
+      for (let k = 0; k < h; k++) into.set(rows.subarray(k * tight, (k + 1) * tight), from + k * row);
     },
     flush() {}, finish() {},
   };
@@ -498,12 +534,30 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (w === gl.drawingBufferWidth && h === gl.drawingBufferHeight) return;
     gl.drawingBufferWidth = w; gl.drawingBufferHeight = h; w2(OP.CANVAS_SIZE, w, h);
   };
-  canvas.getContext = name => (name === 'webgl2' ? gl : null);
+  let asked = false;
+  const context = attributes => {
+    if (!asked) { // the first call makes the context: the canvas as it is now
+      asked = true; canvasStencil = !!attributes?.stencil;
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.scissor(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      if (canvasStencil) wN(OP.STENCIL, 3, 0, 1, 0, 0);
+    }
+    return gl;
+  };
+  canvas.getContext = (name, attributes) => (name === 'webgl2' ? context(attributes) : null);
   return {
-    canvas, gl, begin,
+    canvas, gl, begin, context, // context: gl, with the attributes of the page's getContext
     // end of frame: the absolute end of this frame's words in the ring
-    endFrame() { frameCount++; ringBytes += (p - base) * 4; base = p; return p; },
+    endFrame() {
+      frameCount++; ringBytes += (p - base) * 4; const last = p;
+      if (globalThis.__spareWords) { base = p = spare; end = I.length - 64; } else base = p;
+      return last;
+    },
     take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },
+    // The canvas's pixels (RGBA8, bottom row first), whatever framebuffer, buffer or pack state the page left set.
+    readCanvas(w, h, bytes) {
+      w2(OP.BIND_FRAMEBUFFER, GL.READ_FRAMEBUFFER, 0); wN(OP.READ_PIXELS, 0, 0, w, h, GL.UNSIGNED_BYTE, -1, 0); readback(bytes);
+      w2(OP.BIND_FRAMEBUFFER, GL.READ_FRAMEBUFFER, id(readFramebuffer));
+    },
     unknown: () => [...unknown],
     stats: () => stats,
   };

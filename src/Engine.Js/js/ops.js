@@ -75,4 +75,5 @@ export const OP={
   MOTION_STILL:74,
   UPSCALE:75,
   MOTION_OBJECT:76,
+  COPY_TEX_SUB_IMAGE:77,
 };
