@@ -298,6 +298,39 @@ guard.onAttack = target => player.hurt(10);
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
 
+### A cutscene: `Cutscene`
+
+`import {Cutscene} from '../js/engine/cutscene.js'`. Do not write a chain of `await` or timers: a skip in the middle would leave the door half open. Here everything that would have
+happened has happened after `skip()`, and the frame rate makes no difference.
+
+```js
+const intro = new Cutscene(camera, {bars: .1, hide: ['#hud']});
+intro.shot({from: [0, 6, 14], to: [0, 2, 6], look: gate, duration: 4})
+     .to(gate.position, {y: 4, duration: 2, ease: 'power2.inOut'}, '<1')            // 1 s after the shot began
+     .shot({on: elder, from: [1, 1.7, 2], look: [0, 1.5, 0], fov: 35})              // numbers as seen from the elder
+     .say('長老', 'よく来たな。', {voice}, '<').act(elderMixer, wave, {}, '<.3')      // voice: a loaded THREE.Audio
+     .call(() => quest.start())
+     .back({duration: 1});                                                          // to the game's own view
+await intro.play();                                                                 // {skipped}
+// each frame, after the game's camera and mixers, before render:  intro.update(seconds);
+// keys: Escape: intro.skip();  a click: intro.next();   while intro.playing the player does not steer (controls.enabled = false)
+```
+
+- When: the last argument, as in GSAP. Nothing: after everything so far. `2`: a second. `'<'`, `'>'`: start, end of the one before; `'<.5'`, `'>-.2'`, `'+=1'`, `'-=.5'`; `label('open')`, then `'open'`, `'open+=1'`.
+- `to(target, {…, duration: .5, ease: 'power1.out'})`: numbers, vectors, rotations, colours, `{position: {y: 3}}`, `'+=1'`, a list of targets; `fromTo(target, from, to)`; `set(target, values)` at once, any value
+  (`{visible: true}`). Eases: `none`, `sine power1 power2 power3 power4 expo circ back elastic bounce` with `.in .out .inOut`, or a function. `along(object, points, {duration, turn: true})` walks a way.
+- `shot({from, to, path, look, lookTo, fov, fovTo, roll, shake, blend, on, duration: 3, ease})`: a cut, or `blend` seconds from the view before. Places are `[x, y, z]`, a `Vector3`, an `Object3D` that may
+  move (its origin: often the feet) or a function. What is left out stays as it was. The camera itself is only moved with `shot`; afterwards the game has its own view again, also without `back`.
+- `act(mixer, clip, {fade: .25, loop, duration, speed, from, hold, weight})` lays a clip over what the game plays there and goes back to it. The game's actions keep their weights and times. An `Object3D`
+  without a mixer works too. Inverse kinematics of the game: after `update`.
+- `say(who, text, {duration, voice, wait})`: as long as the voice, or as it takes to read. `wait: true`: the scene waits there for `next()`; loops and shaking go on. `next()` ends any line that is shown.
+  CSS: `.cutscene-text`, `.cutscene-who` (`!important`). Your own box: `new Cutscene(camera, {text: line => …})` gets `{who, text, wait}` or null.
+- `sound(audio, {volume, fade: .5, duration})` does not make the scene longer; at the end it fades out. `fadeOut(1)`, `fadeIn(1)` (`{duration, color}`), `wait(1)`.
+- `call(run)`: `run` also runs in a skip, with `{skipped: true}`; it may `pause()` the scene until something is loaded and `resume()` it.
+- `stay: true`: the last view, bars and fade stay until `clear()`, for a change of level. `play()` again starts again; it does not put moved things back.
+- While making it: `intro.seek(6.5)` or `intro.seek('open')` shows that moment; also backwards, but functions that ran are not undone. A page with `?at=6.5` and `--capture` gives a picture of it.
+- Saved games: `if (!seen.has('intro')) await intro.play(); else intro.play(), intro.skip();` leaves the same world. Do not save while a scene plays.
+
 ### A saved game: `Save`
 
 `import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
