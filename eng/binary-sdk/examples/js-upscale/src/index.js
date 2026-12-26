@@ -34,7 +34,7 @@ window.addEventListener('pointerdown', () => { held = true; });
 window.addEventListener('pointerup', () => { held = false; small.reset(); });
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(window.devicePixelRatio); renderer.setSize(window.innerWidth, window.innerHeight);
 });
 let last = null, time = 0;
 renderer.setAnimationLoop(now => {

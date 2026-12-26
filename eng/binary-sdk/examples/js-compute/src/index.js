@@ -65,19 +65,22 @@ window.addEventListener('pointermove', e => {
   if (ray.ray.intersectPlane(floor, hit)) { params.pullX = hit.x; params.pullZ = hit.z; }
 });
 window.addEventListener('pointerdown', () => { params.pull = 14; });
-window.addEventListener('pointerup', () => { params.pull = 0; });
+for (const end of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(end, () => { params.pull = 0; });
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(window.devicePixelRatio); // another monitor, or the browser's zoom
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // The same steps for the same time everywhere: fixed 60 Hz.
 let done = 0;
-const start = performance.now(), fixed = new URLSearchParams(location.search).get('steps');
-if (fixed) while (done < +fixed) tick(); // ?steps=300: a still picture to compare
+const steps = new URLSearchParams(location.search).get('steps'), fixed = steps !== null && Math.min(36000, Math.max(0, Math.trunc(+steps) || 0));
+if (fixed !== false) while (done < fixed) tick(); // ?steps=300: a still picture to compare
 function tick() { params.time = done++ / 60; step(params); }
+let last = performance.now(), owed = 0; // steps to do: at most 4, so a page that was hidden goes on from where it was
 renderer.setAnimationLoop(() => {
-  if (!fixed) for (let n = 0; done < (performance.now() - start) * 0.06 && n < 4; n++) tick();
+  const now = performance.now(); owed = Math.min(4, owed + (now - last) * 0.06); last = now;
+  if (fixed === false) for (; owed >= 1; owed--) tick();
   renderer.render(scene, camera);
 });

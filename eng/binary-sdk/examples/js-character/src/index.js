@@ -62,14 +62,16 @@ let yaw = 0, pitch = 0.3;
 window.addEventListener('keydown', e => { if (!e.repeat && e.code === 'Space') character.jump(); keys.add(e.code); });
 window.addEventListener('keyup', e => { if (e.code === 'Space') character.releaseJump(); keys.delete(e.code); });
 window.addEventListener('blur', () => { keys.clear(); character.releaseJump(); });
-renderer.domElement.addEventListener('click', () => renderer.domElement.requestPointerLock());
-document.addEventListener('mousemove', e => { if (document.pointerLockElement) turn(e.movementX * 0.0025, e.movementY * 0.0025); });
+renderer.domElement.addEventListener('click', async () => { try { await renderer.domElement.requestPointerLock(); } catch { } }); // refused in some frames of other sites: then a held button turns the view
+document.addEventListener('mousemove', e => { if (document.pointerLockElement || e.buttons & 1) turn(e.movementX * 0.0025, e.movementY * 0.0025); });
 function turn(x, y) { yaw -= x; pitch = THREE.MathUtils.clamp(pitch + y, -0.6, 1.3); }
 let jumpHeld = false;
+// A frame of another site may refuse gamepads (it throws); one with an unknown layout is left alone.
+function gamepad() { try { return [...navigator.getGamepads?.() ?? []].find(p => p?.mapping === 'standard' && p.axes.length >= 4 && p.buttons.length > 4); } catch { return null; } }
 function readInput(dt) {
   let x = keys.has('KeyD') - keys.has('KeyA'), y = keys.has('KeyS') - keys.has('KeyW');
   let run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const pad = navigator.getGamepads().find(p => p);
+  const pad = gamepad();
   if (pad) {
     const stick = (h, v) => {                       // nothing in the middle 15%, then from 0 to 1
       const length = Math.hypot(h, v), use = Math.min(1, Math.max(0, (length - 0.15) / 0.8));
@@ -125,6 +127,7 @@ function moveCamera(dt) {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(window.devicePixelRatio); // another monitor, or the browser's zoom
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 

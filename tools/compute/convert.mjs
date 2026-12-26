@@ -1,7 +1,7 @@
 // src/<name>.compute.ts -> <name>.compute.js: every exported function becomes one compute kernel, as GLSL ES 3.10 (the
 // engine's ENGINE_compute), WGSL (WebGPU in a browser) and the plain JavaScript it was written as (a reference to test with).
 // The language and its rules: README.md. What it cannot translate stops with file:line and what to write instead.
-export const VERSION = 1;
+export const VERSION = 2;
 export class ComputeError extends Error { }
 export function convert(ts, input, text) {
 const K = ts.SyntaxKind;
@@ -421,7 +421,11 @@ function gen(kernel, G) {
     if (I && ts.isNewExpression(I) && ARR[I.expression.getText()] && I.arguments?.length === 1) {
       const len = as(ex(I.arguments[0]), 'i32', d), t = ARR[I.expression.getText()];
       scope.at(-1).set(name, { len, t });
-      return G ? `${T(t)} ${id(name)}[${len}]` : `var ${id(name)}: array<${t}, ${len}>`;
+      // JavaScript's new arrays hold zeros; WGSL's too, GLSL's hold anything.
+      const zero = t === 'f32' ? '0.0' : '0', n = Number(len);
+      if (G)
+        return n > 0 && n <= 64 ? `${T(t)} ${id(name)}[${len}] = ${T(t)}[${len}](${Array(n).fill(zero).join(', ')})` : `${T(t)} ${id(name)}[${len}]; for (int k_z = 0; k_z < ${len}; k_z++) ${id(name)}[k_z] = ${zero}`;
+      return `var ${id(name)}: array<${t}, ${len}>`;
     }
     if (I && d.type?.getText() === 'i32')
       I.int = true; // c ? 1 : 2 is an i32 where the declaration says so
@@ -485,6 +489,9 @@ function gen(kernel, G) {
     else if (structs.has(t)) {
       pName = q.name.text;
       struct = structs.get(t);
+      for (const [m, type] of struct)
+        if (type !== 'f32' && type !== 'i32')
+          stop(q, `the parameter ${m} of type ${type}`, 'A parameter is an f32 or an i32: pass x, y and z on their own.');
     }
     else
       stop(q, `the parameter type ${t}`, 'Use Float32Array, Int32Array, AtomicI32 or an interface of f32/i32.');
@@ -507,12 +514,26 @@ function gen(kernel, G) {
     go(h.body);
   };
   visit(kernel, []);
+  // GLSL knows a function only after its lines: what it calls comes first.
+  const ordered = new Set(), place = h => {
+    if (ordered.has(h))
+      return;
+    const go = n => {
+      const f = ts.isCallExpression(n) && helpers.get(n.expression.getText());
+      if (f)
+        place(f);
+      ts.forEachChild(n, go);
+    };
+    go(h.body);
+    ordered.add(h);
+  };
+  fns.forEach(place);
   let code = '';
   for (const t of tabs) {
     const d = tables.get(t), ty = d.type?.getText() === 'i32[]' ? 'i32' : 'f32', v = d.initializer.elements.map(e => as(ex(e), ty, e));
     code += G ? `const ${T(ty)} ${id(t)}[${v.length}] = ${T(ty)}[${v.length}](${v.join(', ')});\n` : `const ${id(t)} = array<${ty}, ${v.length}>(${v.join(', ')});\n`;
   }
-  for (const h of fns) {
+  for (const h of ordered) {
     ret = retOf(h);
     scope = [new Map()];
     const ps = h.parameters.filter(q => !ARR[q.type?.getText()] && !structs.has(q.type?.getText())).map(q => { const t = typeOf(q.type, q); scope[0].set(q.name.text, t); return [q.name.text, t]; });

@@ -6,7 +6,7 @@ import {Room} from '../js/engine/room.js';
 const query = new URLSearchParams(location.search), $ = id => document.getElementById(id), NUTS = 12, bot = query.has('bot');
 const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0xcfe6ee); const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, .1, 100); camera.position.set(0, 14, 13); camera.lookAt(0, 0, 1);
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); });
 scene.add(new THREE.HemisphereLight(0xffffff, 0x86a06a, 2)); const sun = new THREE.DirectionalLight(0xfff2d8, 2.5); sun.position.set(6, 12, 4); sun.castShadow = true; Object.assign(sun.shadow.camera, {left: -12, right: 12, top: 12, bottom: -12}); sun.shadow.mapSize.set(2048, 2048); scene.add(sun);
 const lawn = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, .4, 64), new THREE.MeshStandardMaterial({color: 0x8dbb62})); lawn.position.y = -.2; lawn.receiveShadow = true; scene.add(lawn);
 

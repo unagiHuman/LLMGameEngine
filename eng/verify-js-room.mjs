@@ -75,6 +75,17 @@ const tests = {
     // Who asked becomes the referee: judged once, and the server hears that it is answered. The one after gets nothing.
     const q = b.ask('q'); await wait(50); a.close(); await until(() => b.isHost); await wait(50); b.update(); assert.equal(await q, 'q!'); await wait(50); assert.equal(asks(b.id), 0); b.close(); await until(() => c.isHost); await wait(50); c.update(); assert.deepEqual(ran, ['bq']); c.close(); await s.stop();
   },
+  async 'a hidden page hands over'() { // its timers go on, its frames do not
+    const s = await start(), rooms = []; for (const n of ['a', 'b', 'c']) rooms.push(await Room.join(s.at, 'x', {name: n})); const [a, b, c] = rooms, ran = []; rooms.forEach((r, i) => { r.onAsk = q => { ran.push('abc'[i] + q); return q; }; }); let end = loop([b, c]); a.update(); const q = c.ask('q', {timeout: 9}); await until(() => b.isHost); await until(() => b.isHost); assert(b.isHost && a.hostId === b.id, 'nobody took over'); assert.equal(await q, 'q');
+    end(); end = loop(rooms); await wait(300); assert.deepEqual(ran, ['bq'], 'judged again on return'); assert(b.isHost); end(); end = loop([a]); b.close(); await until(() => c.isHost || a.isHost); assert(a.isHost, 'back and awake'); end(); a.close(); await until(() => c.isHost); assert(c.isHost, 'better one asleep than none'); c.close(); await s.stop();
+  },
+  async 'another server, a silent server'() {
+    const s = await start(), w = await way(s.address().port), a = await Room.join(w.at, 'x', {name: 'a'}); await wait(1500); const before = a.time; assert(before > 1.2); const port = s.address().port; await s.stop(); w.cut(); const t = await start({}, port); await until(() => a.state === 'lost'); await until(() => a.state === 'open'); const first = a.time; await wait(200); assert(first < before && a.time > first + .1, `${before} -> ${first} -> ${a.time}`);
+    w.quiet = true; w.cut(); await until(() => a.state === 'lost'); await wait(1500); w.quiet = false; for (let i = 0; i < 4; i++) await until(() => a.state === 'open'); assert.equal(a.state, 'open', 'waits for ever for a server that says nothing'); a.close(); w.stop(); await t.stop();
+  },
+  async 'the server ends twice'() {
+    const s = http.createServer(), r = openRooms(s); r.close(); r.close(); assert.equal(s.listenerCount('upgrade') + s.listenerCount('close'), 0);
+  },
   async 'much of everything'() { // 100 hosted things with much data: in parts the server takes; the last ones get their turn too
     const s = await start(), a = await Room.join(s.at, 'x', {name: 'a'}), b = await Room.join(s.at, 'x', {name: 'b'}), end = loop([a, b]); let round = 0; for (const [k, size] of [['m', 3000], ['l', 15000]]) { const mine = [], theirs = []; for (let i = 0; i < 100; i++) { a.hosted(k + i, mine[i] = thing(), () => ({round, s: '\u3042'.repeat(size)})); theirs[i] = b.hosted(k + i, thing()); }
       for (round = 1; round < 4; round++) { mine.forEach((o, i) => { o.position.x = round * 100 + i; }); await wait(300); } round = 9; mine.forEach((o, i) => { o.position.x = 900 + i; }); const all = () => theirs.every((t, i) => t.data?.round === 9 && t.object.position.x === 900 + i); await until(all); assert(all(), 'some never came'); assert.equal(a.state + b.state, 'openopen'); for (let i = 0; i < 100; i++) { a.hosted(k + i, null); b.hosted(k + i, null); } await wait(100); }

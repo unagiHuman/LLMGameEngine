@@ -15,17 +15,23 @@ export function computeOf(renderer) {
 }
 
 class Compute {
+  #made = new Set();
   constructor(d) { this.d = d; this.name = d.name; this.errors = d.errors; }
   // A GPU buffer with the array's contents (a Float32Array, Int32Array or Uint32Array).
   buffer(array) {
     if (!ArrayBuffer.isView(array) || array.byteLength === 0 || array.byteLength % 4) throw Error('JS_COMPUTE_BUFFER: pass a typed array of 4-byte numbers, not empty');
-    return this.d.buffer(array);
+    const b = this.d.buffer(array); this.#made.add(b); return b;
   }
   write(buffer, array) { this.d.write(buffer, array); }
   // Results in JavaScript, after the GPU has finished. Slow (it waits); drawing does not need it, see share().
   read(buffer, out) { return this.d.read(buffer, out); }
   // three.js draws straight from the buffer: pass the InterleavedBuffer or BufferAttribute whose data it replaces.
+  // The buffer stays the compute's: disposing of the geometry does not take it away. free() does, after the last drawing with it.
   share(buffer, attribute) { this.d.share(buffer, attribute); }
+  // Gives the memory of a buffer back; no kernel with it may run any more.
+  free(buffer) { if (this.#made.delete(buffer)) this.d.free(buffer); }
+  // The end of all of it: every buffer and kernel of this computeOf(). Others on the same renderer go on.
+  dispose() { for (const b of this.#made) this.d.free(b); this.#made.clear(); this.d.end(); this.d.ended = true; }
   // One kernel of a .compute.js file with its buffers by parameter name; returns run(params). params.count is how many times.
   // With an array of buffer sets (two sides that swap every step), run(params, k) uses set k.
   async kernel(k, sets) {
@@ -41,6 +47,8 @@ class Compute {
     });
     const run = await this.d.kernel(k, bound);
     return (params, set = 0) => {
+      if (this.d.ended) throw Error(`JS_COMPUTE_DISPOSED: ${k.name} after dispose()`);
+      if (!Number.isInteger(params.count) || params.count < 0) throw Error(`JS_COMPUTE_COUNT: ${k.name} with count ${params.count}; pass a whole number, 0 or more`);
       for (const [n] of k.params) if (typeof params[n] !== 'number') throw Error(`JS_COMPUTE_PARAMS: ${k.name} needs the number ${n}`);
       if (!bound[set]) throw Error(`JS_COMPUTE_BUFFERS: ${k.name} has ${bound.length} buffer set(s), not a set ${set}`);
       const groups = Math.ceil(params.count / 64);
@@ -50,14 +58,23 @@ class Compute {
   }
 }
 
-function webgpu(backend, device) {
-  const errors = [], U = GPUBufferUsage;
+const watched = new WeakMap(); // device -> its errors: one listener, however often a page calls computeOf
+function errorsOf(device) {
+  let errors = watched.get(device); if (errors) return errors; watched.set(device, errors = []);
   device.addEventListener('uncapturederror', e => { errors.push(e.error.message); console.error(e.error.message); });
+  device.lost?.then(info => { if (info.reason === 'destroyed') return; const text = `JS_COMPUTE_LOST: the browser took the GPU away (${info.message || info.reason}); load the page again`; errors.push(text); console.error(text); });
+  return errors;
+}
+function webgpu(backend, device) {
+  const errors = errorsOf(device), U = GPUBufferUsage, own = new Set(), kept = () => { };
   return {
     name: 'webgpu', errors,
+    // three.js destroys the buffer of a geometry it disposes of; a shared one is still the kernels'.
+    free(b) { delete b.destroy; b.destroy(); },
+    end() { for (const b of own) b.destroy(); own.clear(); },
     buffer(a) { const b = device.createBuffer({size: a.byteLength, usage: U.STORAGE | U.VERTEX | U.INDEX | U.COPY_SRC | U.COPY_DST}); device.queue.writeBuffer(b, 0, a); return b; },
     write(b, a) { device.queue.writeBuffer(b, 0, a); },
-    share(b, attribute) { backend.get(attribute).buffer = b; },
+    share(b, attribute) { b.destroy = kept; backend.get(attribute).buffer = b; },
     async kernel(k, sets) {
       const module = device.createShaderModule({code: k.wgsl});
       const bad = (await module.getCompilationInfo()).messages.find(m => m.type === 'error');
@@ -67,7 +84,7 @@ function webgpu(backend, device) {
       const layout = device.createBindGroupLayout({entries: [...k.arrays.map((a, i) => entry(a.write ? 'storage' : 'read-only-storage', i)), entry('uniform', k.arrays.length)]});
       const pipeline = await device.createComputePipelineAsync({layout: device.createPipelineLayout({bindGroupLayouts: [layout]}), compute: {module, entryPoint: 'main'}});
       const data = new ArrayBuffer((k.params.length * 4 + 15) & ~15), f = new Float32Array(data), i = new Int32Array(data);
-      const uniforms = device.createBuffer({size: data.byteLength, usage: U.UNIFORM | U.COPY_DST});
+      const uniforms = device.createBuffer({size: data.byteLength, usage: U.UNIFORM | U.COPY_DST}); own.add(uniforms);
       const groups = sets.map(list => device.createBindGroup({layout, entries: [...list, uniforms].map((buffer, binding) => ({binding, resource: {buffer}}))}));
       return (p, set, n) => {
         k.params.forEach(([name, t], j) => { (t === 'f32' ? f : i)[j] = p[name]; });
@@ -80,29 +97,36 @@ function webgpu(backend, device) {
     async read(b, out) {
       const copy = device.createBuffer({size: out.byteLength, usage: U.COPY_DST | U.MAP_READ}), encoder = device.createCommandEncoder();
       encoder.copyBufferToBuffer(b, 0, copy, 0, out.byteLength); device.queue.submit([encoder.finish()]);
-      await copy.mapAsync(GPUMapMode.READ);
-      new Uint8Array(out.buffer, out.byteOffset, out.byteLength).set(new Uint8Array(copy.getMappedRange()));
-      copy.destroy(); return out;
+      try { await copy.mapAsync(GPUMapMode.READ); new Uint8Array(out.buffer, out.byteOffset, out.byteLength).set(new Uint8Array(copy.getMappedRange())); } finally { copy.destroy(); }
+      return out;
     },
   };
 }
 
+const shared = new WeakMap(); // context -> buffers that three.js must not delete with a geometry
+function sharedOf(gl) {
+  let set = shared.get(gl); if (set) return set; shared.set(gl, set = new Set()); const remove = gl.deleteBuffer;
+  gl.deleteBuffer = function (b) { if (!set.has(b)) remove.call(gl, b); }; return set;
+}
 function engine(renderer, backend, gl, ext) {
+  const programs = new Set();
   const S = ext.SHADER_STORAGE_BUFFER;
   const restore = () => { if (backend) gl.useProgram(backend.state.currentProgram); else renderer.state.useProgram(null); };
   return {
     name: 'engine', errors: [],
+    free(b) { shared.get(gl)?.delete(b); gl.deleteBuffer(b); },
+    end() { for (const p of programs) gl.deleteProgram(p); programs.clear(); },
     buffer(a) { const b = gl.createBuffer(); gl.bindBuffer(S, b); gl.bufferData(S, a, gl.DYNAMIC_COPY); return b; },
     write(b, a) { gl.bindBuffer(S, b); gl.bufferSubData(S, 0, a); },
     share(b, attribute) {
       if (!backend) throw Error("JS_COMPUTE_SHARE: share() needs WebGPURenderer (in the engine with {forceWebGL: true}); with a WebGLRenderer use THREE.GLBufferAttribute(buffer, gl.FLOAT, size, 4, count)");
-      Object.assign(backend.get(attribute), {bufferGPU: b, bufferType: gl.ARRAY_BUFFER, version: attribute.version});
+      sharedOf(gl).add(b); Object.assign(backend.get(attribute), {bufferGPU: b, bufferType: gl.ARRAY_BUFFER, version: attribute.version});
       // three.js fills in the rest (the number type) when it creates an attribute, which it skips for one it already knows
       if (attribute.isBufferAttribute) backend.attributeUtils.createAttribute(attribute, gl.ARRAY_BUFFER);
     },
     async kernel(k, sets) {
       const shader = gl.createShader(ext.COMPUTE_SHADER), program = gl.createProgram();
-      gl.shaderSource(shader, k.glsl); gl.compileShader(shader); gl.attachShader(program, shader); gl.linkProgram(program);
+      gl.shaderSource(shader, k.glsl); gl.compileShader(shader); gl.attachShader(program, shader); gl.linkProgram(program); gl.deleteShader(shader); programs.add(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(`JS_COMPUTE_GLSL: ${k.name}: ${gl.getProgramInfoLog(program)}`);
       const at = k.params.map(([n]) => gl.getUniformLocation(program, 'U_' + n));
       return (p, set, n) => {
