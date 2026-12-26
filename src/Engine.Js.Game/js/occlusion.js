@@ -210,3 +210,6 @@ export class Occlusion {
   _restore() { const l = this.left; for (let i = 0; i < l.length; i += 2) l[i].layers.mask = l[i + 1]; l.length = 0; }
   dispose() { this._restore(); this._unhook(); this.scene.remove(this.last); delete this.scene[KEY]; this.hiders.length = 0; }
 }
+
+// save.js: made by the game's code, not by a saved game.
+Occlusion.prototype[Symbol.for('engine.part')] = true;

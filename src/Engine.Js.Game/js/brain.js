@@ -338,3 +338,6 @@ export class SightHelper extends Mesh {
     this.material.color.copy(b.sure ? this.colours.sure : b.interest || b.state === 'search' || b.awareness > .05 ? this.colours.wary : this.colours.calm); return this;
   }
 }
+
+// save.js: a Brain is saved with its Brains; the rest is made by the game's code.
+for (const c of [Sight, Watched, Brain]) c.prototype[Symbol.for('engine.part')] = true;

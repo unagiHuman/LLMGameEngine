@@ -13,7 +13,10 @@ public class JsIosGame : IosGame
     protected JsScreenGame? Page { get; private set; }
 
     /// <summary>The packed game's folder, the pixels drawn per point and the C# hooks. Called once, in Start.</summary>
-    protected virtual JsScreenGameOptions Options => new() { Folder = Path.Combine(IosGameHost.BundleDirectory, "js-game") };
+    protected virtual JsScreenGameOptions Options => new() { Folder = Path.Combine(IosGameHost.BundleDirectory, "js-game"), StorageFolder = StorageFolder };
+
+    /// <summary>For the options of a game that makes its own: the page's localStorage, kept across updates and in the owner's backup.</summary>
+    protected static string StorageFolder => Path.Combine(IosGameHost.SaveDirectory, "js-storage");
 
     public override void Start() => Page = new JsScreenGame(Screen.Layer, Screen.Width, Screen.Height, Screen.Scale, Options);
     public override void Frame(IReadOnlyList<PointerSample> pointers, double seconds) => Page!.Frame(pointers, seconds);

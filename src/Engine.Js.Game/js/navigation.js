@@ -376,6 +376,9 @@ export class Agent {
   follow(target, distance = 1) { if (!target?.position) fail('JS_NAV_TARGET', 'follow needs an object with a position'); this.target = target; this.keep = distance; (this.goal ??= new Vector3()).copy(target.position); this._ask(); return this; }
   /** Stays where it is. */
   halt() { this.target = this.goal = this.corners = null; this.asked = false; this.state = 'idle'; return this; }
+  /** For a saved game (save.js): where it is and where it goes; whom it follows has to be kept too (a Brain finds its own way back). */
+  toJSON() { return {position: this.position.clone(), heading: this.heading, speed: this.speed, goal: this.goal?.clone() ?? null, target: this.target?.[Symbol.for('engine.part')] ? null : this.target, keep: this.keep ?? 1}; }
+  fromJSON(saved) { this.halt(); this.teleport(saved.position); this.px = this.position.x; this.pz = this.position.z; this.heading = saved.heading; this.speed = saved.speed; if (saved.target) this.follow(saved.target, saved.keep); else if (saved.goal) this.goTo(saved.goal); return this; }
   /** Put somewhere else at once. */
   teleport(point) { this.position.copy(point); this.velocity.set(0, 0, 0); this.wx = this.wz = 0; this.link = null; this._place(); if (this.goal) this._ask(); return this; }
   _place() { const n = this.crowd.nav._near(this.position, 2); this.area = n?.area ?? null; if (n && !this.steer && !this.body) this.position.set(n.x, n.y, n.z); }
@@ -512,3 +515,6 @@ function relax(lines, n, from, max, out, extra) {
     const ox = out[0], oz = out[1]; if (solve(extra, m, max, -dz, dx, true, out) < m) { out[0] = ox; out[1] = oz; } worst = dx * (pz - out[1]) - dz * (px - out[0]);
   }
 }
+
+// save.js: made by the game's code, not by a saved game.
+for (const c of [NavMesh, Crowd]) c.prototype[Symbol.for('engine.part')] = true;

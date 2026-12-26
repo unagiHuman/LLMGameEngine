@@ -7,13 +7,14 @@ using Microsoft.JavaScript.NodeApi;
 
 string root = Path.GetFullPath(args[0]); JsWebGl2Host.AppRoot = root;
 var clock = Stopwatch.StartNew(); string result = null;
+string saved = args.FirstOrDefault(a => a.StartsWith("S=", StringComparison.Ordinal))?[2..]; using var storage = new Engine.Js.Game.JsStorage(saved); using var session = new Engine.Js.Game.JsStorage(null);
 using (var page = new JscPageRuntime(Path.Combine(root, "page.bundle.js")))
 {
     var scopes = new JsPageScopes(page); page.CalledFromOutside(() => scopes.Enter());
     using (scopes.Enter())
     {
         page.Prepare(); var given = JSValue.CreateObject(); foreach (string a in args[2..]) given[a[..a.IndexOf('=')]] = a[(a.IndexOf('=') + 1)..];
-        var global = JSValue.Global; global["__given"] = given; global["__say"] = JSValue.CreateFunction("say", a => { Console.WriteLine((string)a[0]); return JSValue.Undefined; });
+        var global = JSValue.Global; global["__given"] = given; global["__storage"] = storage.Bind(); global["__sessionStorage"] = session.Bind(); global["__say"] = JSValue.CreateFunction("say", a => { Console.WriteLine((string)a[0]); return JSValue.Undefined; });
         page.Import(new Uri(Path.Combine(root, args[1])).AbsoluteUri);
     }
     while (result is null)
@@ -30,6 +31,7 @@ using (var page = new JscPageRuntime(Path.Combine(root, "page.bundle.js")))
 }
 Console.WriteLine(result); return result.StartsWith("PASS", StringComparison.Ordinal) ? 0 : 1;
 
+namespace Engine.Js.Game { internal sealed class JsGameException(string message) : Exception(message); }
 namespace Engine.Js
 {
     internal static class JsWebGl2Host { public static string AppRoot = ""; }
