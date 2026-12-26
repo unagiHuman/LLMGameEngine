@@ -564,6 +564,7 @@ internal sealed class JsGameHost : IDisposable
                 if (options.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });
             PrintLogs(next);
+            if (gen > 1) backend.CommitContext();
             generation = gen;
             loadedAudio = pageAudio; loadedMedia = pageMedia;
             return next;
@@ -694,7 +695,8 @@ internal sealed class JsGameHost : IDisposable
         long script = Stopwatch.GetTimestamp();
         var f = js.CallFrame("frame", timeMs, frame);
         lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
-        UpdateUi();
+        // What the page drew goes to the GPU also when its HTML fails: later frames build on it.
+        try { UpdateUi(); } catch when (dev != null) { Submit(f, false); throw; }
         Submit(f, false);
         if (gpuStatistics != null && f != null) { CollectPageGpu(); pageGpu.Enqueue((f, gpuFrom != long.MaxValue)); }
         js.RunEventLoop();
@@ -835,7 +837,12 @@ internal sealed class JsGameHost : IDisposable
             long t0 = Stopwatch.GetTimestamp();
             lastBeforeFrameMs = 0; lastPresentMs = 0; lastPresentWaitMs = 0;
             try { Step(frame, now, alpha, false); }
-            catch (Exception e) when (dev != null) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message)); }
+            catch (Exception e) when (dev != null)
+            {
+                Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message));
+                // The page's next words go into the part of the frame before this one, which may still be read.
+                try { present.Wait(); } catch (Exception late) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(late.Message)); }
+            }
             double page = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             dev?.Presented(clock, context.Frame, generation);
             frame++;
@@ -1031,14 +1038,18 @@ internal sealed class JsGameHost : IDisposable
         gamepads?.StopVibration();
         tickThread?.Dispose();
         try { present.Invoke(() => { if (window.IsOpen) presenter.EndPresent(); }); } catch { }
-        present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); renderer?.Dispose(); });
-        js?.Dispose();
-        storage.Dispose(); sessionStorage.Dispose();
-        media?.Dispose(); loadedMedia?.Dispose(); audio?.Dispose(); loadedAudio?.Dispose();
-        backend?.DisposeCompiler();
-        dev?.Dispose();
-        OnWindowThread(window.Dispose);
-        present.Dispose();
+        // Each by itself: after a lost device the saves are still written and the rest is let go. The first failure is thrown at the end.
+        Exception first = null;
+        void Close(Action part) { try { part(); } catch (Exception e) { if (first == null) first = e; else Console.Error.WriteLine("JS_GAME_CLOSE: " + e.Message); } }
+        Close(() => present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); })); Close(() => present.Invoke(() => renderer?.Dispose()));
+        Close(() => js?.Dispose());
+        Close(storage.Dispose); Close(sessionStorage.Dispose);
+        Close(() => media?.Dispose()); Close(() => loadedMedia?.Dispose()); Close(() => audio?.Dispose()); Close(() => loadedAudio?.Dispose());
+        Close(() => backend?.DisposeCompiler());
+        Close(() => dev?.Dispose());
+        Close(() => OnWindowThread(window.Dispose));
+        Close(present.Dispose);
+        if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
     }
 }
 

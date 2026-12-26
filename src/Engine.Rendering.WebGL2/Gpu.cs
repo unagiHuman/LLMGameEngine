@@ -120,8 +120,7 @@ unsafe sealed class Gpu {
             }
             queried[slot] = false;
         }
-        foreach (var g in garbage[slot]) g();
-        garbage[slot].Clear();
+        Release(garbage[slot]);
         recording[slot] = false;
         staging[slot]?.Reset(); uniforms[slot]?.Reset();
         // The rings of a slot that is no longer used (a load's synchronous frames) shrink too.
@@ -129,6 +128,9 @@ unsafe sealed class Gpu {
             if (s != slot && !recording[s]) { staging[s]?.Reset(); uniforms[s]?.Reset(); }
         Generation++;
     }
+
+    // Each once: one that throws is not run again by the next call.
+    static void Release(List<Action> list) { int done = 0; try { while (done < list.Count) list[done++](); } finally { list.RemoveRange(0, done); } }
 
     public uint MemoryType(uint bits, MemoryPropertyFlags want) {
         for (int i = 0; i < mem.MemoryTypeCount; i++)
@@ -149,17 +151,20 @@ unsafe sealed class Gpu {
     public (VkBuffer, DeviceMemory, nint) CreateBuffer(ulong size, BufferUsageFlags usage, bool host) {
         var bci = new BufferCreateInfo { SType = StructureType.BufferCreateInfo, Size = Math.Max(size, 4), Usage = usage, SharingMode = SharingMode.Exclusive };
         VkBuffer b; Check(vk.CreateBuffer(Device, &bci, null, &b));
-        MemoryRequirements req; vk.GetBufferMemoryRequirements(Device, b, &req);
-        if (!host && req.Size <= BufferBlocks.Largest) {
-            var (block, offset) = blocks.Take(b.Handle, req);
-            Check(vk.BindBufferMemory(Device, b, block, offset));
-            return (b, block, 0);
-        }
-        var m = Allocate(req, host ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit);
-        Check(vk.BindBufferMemory(Device, b, m, 0));
-        void* ptr = null;
-        if (host) Check(vk.MapMemory(Device, m, 0, Vk.WholeSize, 0, &ptr));
-        return (b, m, (nint)ptr);
+        DeviceMemory m = default;
+        try {
+            MemoryRequirements req; vk.GetBufferMemoryRequirements(Device, b, &req);
+            if (!host && req.Size <= BufferBlocks.Largest) {
+                var (block, offset) = blocks.Take(b.Handle, req);
+                Check(vk.BindBufferMemory(Device, b, block, offset));
+                return (b, block, 0);
+            }
+            m = Allocate(req, host ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit);
+            Check(vk.BindBufferMemory(Device, b, m, 0));
+            void* ptr = null;
+            if (host) Check(vk.MapMemory(Device, m, 0, Vk.WholeSize, 0, &ptr));
+            return (b, m, (nint)ptr);
+        } catch { DestroyBuffer(b, m); throw; }
     }
     /// <summary>The buffer lies in a shared block, whose bytes may be an earlier buffer's.</summary>
     public bool InBlock(VkBuffer b) => blocks.Holds(b.Handle);
@@ -179,10 +184,13 @@ unsafe sealed class Gpu {
     public Image CreateUnboundImage(Format f, uint w, uint h, ImageUsageFlags usage, SampleCountFlags samples) => CreateUnboundImage(ImageType.Type2D, f, w, h, 1, 1, 1, usage, 0, samples);
     public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags, SampleCountFlags samples = SampleCountFlags.Count1Bit) {
         var img = CreateUnboundImage(type, f, w, h, d, layers, levels, usage, flags, samples);
-        MemoryRequirements req; vk.GetImageMemoryRequirements(Device, img, &req);
-        var m = Allocate(req, MemoryPropertyFlags.DeviceLocalBit);
-        Check(vk.BindImageMemory(Device, img, m, 0));
-        return (img, m);
+        DeviceMemory m = default;
+        try {
+            MemoryRequirements req; vk.GetImageMemoryRequirements(Device, img, &req);
+            m = Allocate(req, MemoryPropertyFlags.DeviceLocalBit);
+            Check(vk.BindImageMemory(Device, img, m, 0));
+            return (img, m);
+        } catch { vk.DestroyImage(Device, img, null); FreeMemory(m); throw; }
     }
     public ImageView CreateView(Image img, ImageViewType type, Format f, ImageAspectFlags aspect, uint baseLevel, uint levels, uint baseLayer, uint layers) {
         var vci = new ImageViewCreateInfo {
@@ -221,7 +229,7 @@ unsafe sealed class Gpu {
     // Device idle: everything.
     public void Dispose() {
         for (int s = 0; s < Slots; s++) {
-            foreach (var g in garbage[s]) g(); garbage[s].Clear();
+            Release(garbage[s]);
             staging[s]?.Dispose(); uniforms[s]?.Dispose();
             if (passPools[s].Handle != 0) vk.DestroyCommandPool(Device, passPools[s], null);
             if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);
@@ -238,6 +246,8 @@ unsafe sealed class HostRing : IDisposable {
     readonly BufferUsageFlags usage; readonly ulong first; ulong recent; int quiet; const int QuietFrames = 120;
     public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; first = size; Alloc(size); }
     void Alloc(ulong size) { (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0; }
+    // The buffer has another owner now. Until Alloc succeeds the ring has none, so that a failed one frees nothing twice.
+    (VkBuffer, DeviceMemory) Leave() { var old = (Buffer, mem); Buffer = default; mem = default; Ptr = null; Size = Used = 0; return old; }
     // Makes room for n bytes in one buffer (switching buffers if needed). Returns true if the buffer changed.
     public bool Reserve(ulong n) {
         ulong off = (Used + align - 1) / align * align;
@@ -248,9 +258,10 @@ unsafe sealed class HostRing : IDisposable {
     // J21: apart from Reserve, which runs at every draw: a lambda's captured locals are allocated at the start of the
     // method that declares them (about 40 bytes per call, even when the buffer is not replaced).
     void Grow(ulong n) {
-        var (ob, om) = (Buffer, mem);
-        gpu.Later(() => gpu.DestroyBuffer(ob, om));
-        Alloc(Math.Max(Size * 2, (n + align) * 2));
+        ulong size = Math.Max(Size * 2, (n + align) * 2);
+        var (ob, om) = Leave();
+        if (ob.Handle != 0) gpu.Later(() => gpu.DestroyBuffer(ob, om));
+        Alloc(size);
         gpu.Generation++;
     }
     public ulong TryAlloc(ulong n) {
@@ -267,11 +278,11 @@ unsafe sealed class HostRing : IDisposable {
                 if (++quiet >= QuietFrames) {
                     ulong size = first; while (size < recent * 2) size *= 2;
                     quiet = 0; recent = 0;
-                    if (size < Size) { gpu.DestroyBuffer(Buffer, mem); Alloc(size); }
+                    if (size < Size) { var (ob, om) = Leave(); gpu.DestroyBuffer(ob, om); Alloc(size); }
                 }
             }
         }
         Used = 0;
     }
-    public void Dispose() => gpu.DestroyBuffer(Buffer, mem);
+    public void Dispose() { var (ob, om) = Leave(); if (ob.Handle != 0) gpu.DestroyBuffer(ob, om); }
 }

@@ -14,6 +14,8 @@ public sealed record InputTape(int SchemaVersion, BindingProfile Profile, string
 public sealed class InputRouter
 {
     public const string Quantizer = "signed-integer-deadzone-rne-q32.32-v1";
+    /// <summary>Most frames and raw packets of one recorded tape.</summary>
+    public const int MaximumFrames = 4096, MaximumPackets = 16384;
     private readonly BindingProfile profile;
     private long sequence;
     private readonly List<RawInputPacket> raw = [];
@@ -34,7 +36,7 @@ public sealed class InputRouter
     {
         if (packet is null) throw new GameException("INPUT_PACKET_NULL");
         if (packet.Sequence != sequence + 1) throw new GameException("INPUT_SEQUENCE");
-        if (packet.Tick is < 1 or > 4096 || raw.Count >= 16384 || packet.Edge is not ("down" or "up" or "sample") || packet.RepeatCount is < 1 or > 65535) throw new GameException("INPUT_BOUNDS");
+        if (packet.Tick is < 1 or > MaximumFrames || raw.Count >= MaximumPackets || packet.Edge is not ("down" or "up" or "sample") || packet.RepeatCount is < 1 or > 65535) throw new GameException("INPUT_BOUNDS");
         var binding = profile.Bindings.SingleOrDefault(x => x.Source == packet.Source && x.Control == packet.Control) ?? throw new GameException("INPUT_UNKNOWN_CONTROL");
         if (packet.Value < binding.Minimum || packet.Value > binding.Maximum) throw new GameException("INPUT_RANGE");
         long value = Quantize(packet.Value, binding);
@@ -56,7 +58,7 @@ public sealed class InputRouter
     }
     public static void ValidateTape(InputTape tape)
     {
-        if (tape is null || tape.SchemaVersion != 1 || !GameFormat.IsHash(tape.BindingSha256) || tape.Profile is null || tape.Frames is null || tape.RawPackets is null || tape.Frames.Length > 4096 || tape.RawPackets.Length > 16384) throw new GameException("INPUT_TAPE_SCHEMA");
+        if (tape is null || tape.SchemaVersion != 1 || !GameFormat.IsHash(tape.BindingSha256) || tape.Profile is null || tape.Frames is null || tape.RawPackets is null || tape.Frames.Length > MaximumFrames || tape.RawPackets.Length > MaximumPackets) throw new GameException("INPUT_TAPE_SCHEMA");
         var replay = new InputRouter(tape.Profile); if (replay.BindingSha256 != tape.BindingSha256) throw new GameException("INPUT_BINDING_HASH");
         long seq = 0, tick = 0;
         foreach (var frame in tape.Frames) { if (frame is null || frame.Tick != ++tick || frame.Events is null || frame.Events.Length > 64) throw new GameException("INPUT_TAPE_SEQUENCE"); foreach (var e in frame.Events) { if (e is null || e.Sequence <= seq || e.Action is not ("drive" or "gate") || e.ValueRaw < -Fix64.Scale || e.ValueRaw > Fix64.Scale) throw new GameException("INPUT_TAPE_EVENT"); seq = e.Sequence; } }

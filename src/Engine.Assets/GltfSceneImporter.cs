@@ -77,7 +77,9 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     private readonly Dictionary<string, byte[]> resources = new(StringComparer.Ordinal);
     private readonly List<AssetDependency> dependencies = [];
     private readonly List<GltfImportDiagnostic> diagnostics = [];
+    // Buffers with the same source share its bytes; only the first bufferLengths[i] belong to buffer i.
     private byte[][] buffers = [];
+    private int[] bufferLengths = [];
     private JsonElement[] views = [], accessors = [];
     private GltfTextureAsset[] textures = [];
     private bool includeAnimation;
@@ -121,7 +123,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     }
     private void ReadBuffers()
     {
-        var declarations = Array(root, "buffers", Capacity(256, 16)); buffers = new byte[declarations.Length][];
+        var declarations = Array(root, "buffers", Capacity(256, 16)); buffers = new byte[declarations.Length][]; bufferLengths = new int[declarations.Length];
         for (int i = 0; i < declarations.Length; i++)
         {
             int size = Integer(declarations[i], "byteLength", 1, (int)Math.Min(sourceLimit, System.Array.MaxLength));
@@ -129,13 +131,14 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
             {
                 byte[] data = Resource(uri.GetString()!);
                 if (data.Length < size) Fail("GLTF_BUFFER_LENGTH", $"buffers[{i}]");
-                buffers[i] = data.AsSpan(0, size).ToArray();
+                buffers[i] = data;
             }
             else
             {
                 if (i != 0 || binary is null || binary.Length < size || binary.Length - size > 3) Fail("GLTF_BINARY_BUFFER", $"buffers[{i}]");
-                buffers[i] = binary!.AsSpan(0, size).ToArray();
+                buffers[i] = binary!;
             }
+            bufferLengths[i] = size;
         }
     }
     private byte[] Resource(string uri)
@@ -165,7 +168,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         if (index < 0 || index >= views.Length) throw new AssetImportException("GLTF_VIEW_INDEX", "bufferViews");
         var view = views[index]; int buffer = Integer(view, "buffer", 0, buffers.Length - 1), offset = OptionalInt(view, "byteOffset", 0);
         int length = Integer(view, "byteLength", 1, (int)Math.Min(sourceLimit, System.Array.MaxLength)), stride = OptionalInt(view, "byteStride", 0);
-        if (offset < 0 || (long)offset + length > buffers[buffer].Length || stride != 0 && (stride < 4 || stride > 252 || stride % 4 != 0)) Fail("GLTF_VIEW_BOUNDS", $"bufferViews[{index}]");
+        if (offset < 0 || (long)offset + length > bufferLengths[buffer] || stride != 0 && (stride < 4 || stride > 252 || stride % 4 != 0)) Fail("GLTF_VIEW_BOUNDS", $"bufferViews[{index}]");
         return (buffers[buffer], offset, length, stride);
     }
     private static JsonElement[] Array(JsonElement element, string name, int maximum)

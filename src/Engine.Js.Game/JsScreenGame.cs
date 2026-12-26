@@ -11,7 +11,7 @@ namespace Engine.Js.Game;
 /// <summary>A game's files and hooks for <see cref="JsScreenGame"/>.</summary>
 public sealed record JsScreenGameOptions
 {
-    /// <summary>The packed game (eng/ios/pack-js-game.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
+    /// <summary>The packed game (eng/ios/build-js-game-package.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
     public string Folder { get; init; }
     /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The image is enlarged to the
     /// screen's pixels, evenly or by <see cref="JsGameOptions.Upscale"/> (in <see cref="Game"/>); with the latter the visible HTML has all the screen's pixels.</summary>
@@ -239,9 +239,18 @@ public sealed class JsScreenGame : IDisposable
     }
 
     /// <summary>Before the app loses the screen: the page gets blur, and all GPU work is finished when this returns.</summary>
-    public void Suspend() { Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); }); PrintLogs(); present.Invoke(presenter.DrainForPause); }
+    public void Suspend()
+    {
+        held.Clear(); heldSeconds = 0; waited = sinceSkip = 0; patience = MinimumPatience; WaitMilliseconds = 0; // fingers and time of before the pause
+        backend.HoldPipelineList(true);
+        Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); });
+        PrintLogs();
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        present.Invoke(presenter.DiscardForPause);
+        if (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds is > 500 and var ms) Console.WriteLine($"warn: JS_SCREEN_PAUSE_SLOW: the GPU needed {ms:F0} ms to finish");
+    }
     /// <summary>The app is back; the page gets focus.</summary>
-    public void Resume() => Guard(() => { js.Focus(true); js.RunEventLoop(); });
+    public void Resume() { backend.HoldPipelineList(false); Guard(() => { js.Focus(true); js.RunEventLoop(); }); }
     /// <summary>Stops or restarts the device's sound; the page's audio time waits meanwhile.</summary>
     public void SoundAllowed(bool allowed) { int status = audio?.Hold(!allowed) ?? 0; if (status != 0) Console.WriteLine("JS_AUDIO_HOLD " + status); }
     /// <summary>The system's sound service restarted: open the device again for the same sound.</summary>
@@ -279,10 +288,12 @@ public sealed class JsScreenGame : IDisposable
     {
         if (disposed) return; disposed = true;
         try { present.Invoke(() => presenter?.EndPresent()); } catch (Exception e) { Console.WriteLine("JS_SCREEN_LAST_FRAME: " + e.Message); }
-        present.Invoke(() => { presenter?.Dispose(); renderer?.Dispose(); });
+        // Each by itself: after a lost device the rest is still let go.
+        Close(() => present.Invoke(() => presenter?.Dispose())); Close(() => present.Invoke(() => renderer?.Dispose()));
         // As JsGame does at its end: extensions let go of what they hold of the page.
         if (js != null && folder != null) foreach (var x in JsPageExtensions.All) try { js.InScope(() => x.Finish(Extension(JSValue.Global), [])); } catch (Exception e) { Console.WriteLine("JS_SCREEN_EXTENSION: " + e.Message); }
-        js?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
+        Close(() => js?.Dispose()); Close(() => audio?.Dispose()); Close(backend.DisposeCompiler); Close(present.Dispose);
         Volatile.Write(ref dropped, 1);
     }
+    private static void Close(Action part) { try { part(); } catch (Exception e) { Console.WriteLine("JS_SCREEN_CLOSE: " + e.Message); } }
 }

@@ -3,7 +3,7 @@ import {installNetwork, shutdownNetwork, networkStats} from '../js/engine/networ
 import {installResources, resource, loads} from '../js/engine/resources.js';
 import {Room} from '../js/engine/room.js';
 
-const {P, G, R} = globalThis.__given, base = import.meta.url, said = [], wait = ms => new Promise(g => setTimeout(g, ms));
+const {P, Q, G, R} = globalThis.__given, base = import.meta.url, said = [], wait = ms => new Promise(g => setTimeout(g, ms));
 globalThis.console = {log: t => __say('  ' + t), info() { }, debug() { }, error: t => said.push(String(t?.message ?? t)), warn: t => said.push(String(t?.message ?? t))}; globalThis.__pageError = e => said.push('Uncaught ' + __engineDescribe(e));
 class HTMLImageElement { } Object.assign(globalThis, {HTMLImageElement}); installResources(base); installNetwork(base);
 const show = v => typeof v === 'string' ? v : JSON.stringify(v), ok = (v, what) => { if (!v) throw Error('not so: ' + what); }, eq = (a, b, what = '') => { if (show(a) !== show(b)) throw Error(`${what} ${show(a)} instead of ${show(b)}`); }, like = (t, r) => ok(r.test(t), `${t} is like ${r}`);
@@ -46,6 +46,15 @@ const tests = {
     w.binaryType = 'arraybuffer'; w.send(new Blob(['ab'])); await next(3); ok(got[2] instanceof ArrayBuffer && got[2].byteLength === 2, 'an ArrayBuffer'); got.length = 0; for (let i = 0; i < 500; i++) w.send(String(i)); await next(500); eq(got.map(Number), Array.from({length: 500}, (_, i) => i)); const large = 'あ'.repeat(700000); got.length = 0; w.send(large); ok(w.bufferedAmount > 0, 'it waits to be sent'); await next(1); ok(got[0] === large, 'a large one'); eq(w.bufferedAmount, 0);
     const end = new Promise(g => { w.onclose = g; }); w.close(3001, '終わり'); eq(w.readyState, 2); const c = await end; eq([c.code, c.reason, c.wasClean, w.readyState], [3001, '終わり', true, 3]); eq((await state()).code, 3001); w.close(); w.send('late'); ok(w.bufferedAmount > 0, 'after the end it only counts');
     const v = new WebSocket(P + '/bye'), e = await new Promise(g => { v.onclose = g; }); eq([e.code, e.reason, e.wasClean], [4002, 'go', true]); const n = new WebSocket(P + '/echo'); await opened(n); const plain = new Promise(g => { n.onclose = g; }); n.close(); eq([(await plain).code, n.readyState], [1005, 3]); const h = new WebSocket(P + '/cut'); await opened(h); let hurt = 0; h.onerror = () => hurt++; const d = await new Promise(g => { h.onclose = g; }); eq([d.code, d.wasClean, hurt], [1006, false, 1]); eq(said, []);
+  },
+  async 'fetch: another server after a redirect'() {
+    const secret = {authorization: 'a', 'proxy-authorization': 'b', cookie: 'c=1', 'x-own': 'v', 'x-to': Q}, h = await (await fetch(P + '/away', {headers: secret})).json();
+    eq([h.authorization, h['proxy-authorization'], h.cookie, h['x-own'], h.host], [undefined, undefined, undefined, 'v', Q.slice(7)]); const own = await (await fetch(P + '/away', {headers: {...secret, 'x-to': P}})).json(); eq(own.headers.authorization, 'a');
+  },
+  async 'WebSocket: more than the page takes at once'() {
+    const w = new WebSocket(P + '/echo'), piece = 'x'.repeat(250000), each = [], n = 120; w.binaryType = 'arraybuffer'; await opened(w); let got = 0, now = 0; w.onmessage = e => { ok(e.data.length === 250000, 'whole'); got++; now++; };
+    for (let i = 0; i < n; i++) w.send(piece); for (let i = 0; i < 1000 && got < n; i++) { now = 0; await wait(16); each.push(now); } eq(got, n); ok(Math.max(...each) <= 70, 'not all at once: ' + Math.max(...each)); w.close();
+    const f = new WebSocket(P + '/echo'); await opened(f); const gone = new Promise(g => { f.onclose = g; }); let why = ''; f.onerror = e => { why = e.message; }; const big = new Uint8Array(40 << 20); f.send(big); f.send(big); eq((await gone).code, 1006); like(why, /send buffer full/);
   },
   async 'WebSocket: refusals'() {
     const bad = f => { try { f(); return null; } catch (e) { return e.name; } }; eq([bad(() => new WebSocket('ftp://x')), bad(() => new WebSocket(P, ['a', 'a'])), bad(() => new WebSocket(P, 'a b'))], ['SyntaxError', 'SyntaxError', 'SyntaxError']);

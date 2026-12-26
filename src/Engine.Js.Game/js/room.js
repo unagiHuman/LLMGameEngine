@@ -17,7 +17,7 @@
 // room.time: seconds, the same for all: platforms, countdowns.
 // Each player decides where they are: good for playing together, not proof against cheating. Every on... is called inside update().
 // The server: examples/js-online/server.mjs (Node, nothing to install). Plain JavaScript, no three.js in it. Docs: spec/js-room-v1.md.
-const VERSION = 1, LIMIT = 16000, WARP = 100, AHEAD = 100, now = () => performance.now();
+const VERSION = 1, LIMIT = 16000, LARGEST = 200000, WARP = 100, AHEAD = 100, now = () => performance.now();
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
 const round = (v, n) => Math.round(v * n) / n, median = l => [...l].sort((a, b) => a - b)[l.length >> 1];
 const pack = (v, what) => { const s = JSON.stringify(v); if (s !== undefined && s.length > LIMIT) fail('ROOM_TOO_LARGE', `${what} is ${s.length} letters as JSON; ${LIMIT} are the most. Send what changed, not everything`); return s; };
@@ -139,6 +139,8 @@ export class Room {
   }
   #value(k, v, p) { v === undefined || v === null ? this.#values.delete(k) : this.#values.set(k, v); this.#tell(() => this.onChange?.(k, v ?? undefined, p)); }
   #write(m) { if (this.#ws?.readyState !== 1 || this.state !== 'open') return false; this.#ws.send(JSON.stringify(m)); return true; }
+  // The server takes 256 KiB at once: many things with much to say go in several messages. A letter is at most 3 bytes.
+  #hat(things) { const s = JSON.stringify({hat: things}); if (s.length * 3 <= LARGEST || things.length === 1) { this.#ws.send(s); return; } const half = things.length >> 1; this.#hat(things.slice(0, half)); this.#hat(things.slice(half)); }
   #give(k) { if (this.#write({set: [k, this.#values.get(k) ?? null]})) this.#own.set(k, (this.#own.get(k) ?? 0) + 1); else this.#unsent.add(k); }
 
   /** Your own Object3D: its position and rotation go to the others `rate` times a second while they change. `more()`: anything small that goes with it. */
@@ -170,7 +172,7 @@ export class Room {
     const events = this.#events; this.#events = []; for (const f of events) try { f(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : console.error(e); }
     const at = now(); for (const p of this.people.values()) p._show(at); if (!this.isHost) for (const t of this.#things.values()) t._show(at);
     if (this.state !== 'open') return; const list = this.#mine?.next(at); if (list) this.#write({at: list}); if (!this.isHost) return;
-    const things = []; for (const [n, t] of this.#things) { const l = t._send?.next(at); if (l) { things.push([n, l]); t.data = l.at(-1)[8] ?? null; } } if (things.length) this.#write({hat: things});
+    const things = []; for (const [n, t] of this.#things) { const l = t._send?.next(at); if (l) { things.push([n, l]); t.data = l.at(-1)[8] ?? null; } } if (things.length) this.#hat(things);
   }
   /** Leaves the room; the others see it at once. */
   close() { const ws = this.#ws; this.#ws = null; clearTimeout(this.#again); clearInterval(this.#beat); this.state = 'closed'; this.#unanswered(); if (ws) { ws.onmessage = ws.onclose = null; ws.close(1000); } }

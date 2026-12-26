@@ -40,14 +40,22 @@ public sealed partial class SoftWorld
     /// contradiction) the tick throws SOFT_INTERNAL_NONFINITE and the world keeps the
     /// state, contacts and statistics of the last accepted tick.
     /// </summary>
-    public SoftStepStatistics Step()
+    public SoftStepStatistics Step() => StepScaled(default, default);
+
+    /// <summary>
+    /// As <see cref="ScaleVelocities(ReadOnlySpan{float}, ReadOnlySpan{float})"/> followed by <see cref="Step"/> (the same
+    /// bits), with the scaling part of the tick: when the tick is rejected, the velocities stay unscaled.
+    /// </summary>
+    public SoftStepStatistics StepScaled(ReadOnlySpan<float> linearFactors, ReadOnlySpan<float> angularFactors)
     {
         long t0 = Stopwatch.GetTimestamp();
         // Every dynamic body asleep: nothing can move or touch, and the full tick would give
         // the same state (spec §10.1). Only the tick advances.
         if (settings.SleepEnabled && !AnyAwakeDynamic(bodies)) return StepAllAsleep(t0);
+        CheckVelocityFactors(bodies, linearFactors, angularFactors);
         var b = working;
         b.CopyFrom(bodies);
+        ScaleVelocities(b, linearFactors, angularFactors);
         b.ClearWorldSlot();
         int n = b.Count;
         scratch.Reserve(b.Capacity);

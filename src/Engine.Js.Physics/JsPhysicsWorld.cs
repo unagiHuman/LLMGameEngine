@@ -428,9 +428,9 @@ internal sealed class JsPhysicsWorld
             }
             factorsDirty = false;
         }
-        if (anyDamping) world.ScaleVelocities(denseLinear.AsSpan(0, denseCount), denseAngular.AsSpan(0, denseCount));
         Array.Copy(state, prev, highSlot * Stride);
-        world.Step();
+        if (anyDamping) world.StepScaled(denseLinear.AsSpan(0, denseCount), denseAngular.AsSpan(0, denseCount));
+        else world.Step();
     }
 
     private void WriteState()

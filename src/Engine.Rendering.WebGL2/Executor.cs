@@ -84,8 +84,6 @@ sealed class GlProgram {
     public string PackageName;
     /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
     public int FsOutputs, FsNotFloat;
-    /// <summary>J25: a later link of the same id replaced this program (uniforms by location then reach the new one).</summary>
-    public bool Replaced;
     /// <summary>The fragment stage for the y-flipped engine output: gl_FragCoord.y and dFdy as GL has them (window height by specialization constant 7).</summary>
     public uint[] FsFlipWords; public ShaderModule FsFlip;
 }
@@ -174,11 +172,11 @@ unsafe sealed partial class Executor : IDisposable {
                     }
                     if (b.Buf.Handle == 0 || b.Size != (ulong)size) {
                         ForgetMotion(b);
-                        if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); }
+                        if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); (b.Buf, b.Mem, b.Size) = (default, default, 0); g.Later(() => g.DestroyBuffer(bb, bm)); }
                         b.Shadow = null; // a uniform buffer that outgrew the shadow size
                         CreateGpuBuffer(b, (ulong)size);
                         if (data.Length < size && g.InBlock(b.Buf)) Zero(b, (ulong)data.Length);
-                    }
+                    } else if (data.Length < size) { KeepForMotion(b); Zero(b, (ulong)data.Length); } // the same size again: zeros, not what it held
                     if (data.Length > 0) UploadBuffer(b, 0, data);
                     break;
                 }
@@ -192,7 +190,7 @@ unsafe sealed partial class Executor : IDisposable {
                     } else UploadBuffer(b, (ulong)dst, data);
                     break;
                 }
-                case Op.UNIFORM_BLOCK_BINDING: { int id = w[i++], block = w[i++], point = w[i++]; programs[id].Blocks[block].Point = point; break; }
+                case Op.UNIFORM_BLOCK_BINDING: { int id = w[i++], block = w[i++], point = w[i++]; if (programs.TryGetValue(id, out var p)) p.Blocks[block].Point = point; break; }
                 case Op.BIND_BUFFER_RANGE: {
                     int t = w[i++], point = w[i++], id = w[i++], offset = w[i++], size = w[i++]; // size -1: the whole buffer
                     BindSlot(t, id);
@@ -332,14 +330,14 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.FB_RENDERBUFFER: { int t = w[i++], att = w[i++], rb = w[i++]; Attach(t, att, rb == 0 ? null : new Attachment { Rb = true, Id = rb }); break; }
                 case Op.LINK_PROGRAM: {
-                    int id = w[i++];
+                    int id = w[i++], before = w[i++]; // before: the number of the link this one replaces, or 0
                     var p = linked(id);
-                    if (programs.Remove(id, out var old)) { old.Replaced = true; var o = old; g.Later(() => DestroyProgram(o)); }
+                    programs[id] = p; // first: what a failure leaves half made is freed with the rest
                     if (p.Ok) CreateProgramObjects(p);
-                    programs[id] = p;
+                    if (programs.Remove(before, out var old)) { if (program == old) program = p; Retire(old); }
                     break;
                 }
-                case Op.DELETE_PROGRAM: i++; break;
+                case Op.DELETE_PROGRAM: { if (programs.Remove(w[i++], out var old)) { if (program == old) program = null; Retire(old); } break; }
                 case Op.MOTION_PROGRAM: { var p = programs[w[i++]]; if (p.Motion is { MotionReady: false } m) { CreateProgramObjects(m); m.MotionReady = true; } break; }
                 case Op.UPSCALE: { int c = w[i++], d = w[i++], m = w[i++], o = w[i++]; Upscale(c, d, m, o, MemoryMarshal.Cast<int, UpscaleFrame>(w.Slice(i, UpscaleFrame.Words))[0]); i += UpscaleFrame.Words; break; }
                 case Op.MOTION_OBJECT: motionObject = w[i++]; break;
@@ -388,14 +386,14 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.CLEAR_STENCIL: clearStencil = w[i++]; break;
                 case Op.CLEAR: Clear(w[i++]); break;
                 case Op.UNIFORM_F: case Op.UNIFORM_I: {
-                    int loc = w[i++], comps = w[i++], count = w[i++];
-                    SetUniform(loc, op == Op.UNIFORM_F, 1, comps, count, w.Slice(i, comps * count));
+                    int pid = w[i++], loc = w[i++], comps = w[i++], count = w[i++];
+                    SetUniform(pid, loc, op == Op.UNIFORM_F, 1, comps, count, w.Slice(i, comps * count));
                     i += comps * count;
                     break;
                 }
                 case Op.UNIFORM_MAT: {
-                    int loc = w[i++], cols = w[i++], rows = w[i++], count = w[i++];
-                    SetUniform(loc, true, cols, rows, count, w.Slice(i, cols * rows * count));
+                    int pid = w[i++], loc = w[i++], cols = w[i++], rows = w[i++], count = w[i++];
+                    SetUniform(pid, loc, true, cols, rows, count, w.Slice(i, cols * rows * count));
                     i += cols * rows * count;
                     break;
                 }
@@ -729,7 +727,8 @@ unsafe sealed partial class Executor : IDisposable {
         var (img, mem) = g.CreateImage(is3d ? ImageType.Type3D : ImageType.Type2D, vf, w, h, is3d ? d : 1, layers, levels, usage, cube ? ImageCreateFlags.CreateCubeCompatibleBit : 0, (SampleCountFlags)samples);
         var aspect = depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit;
         var vt = cube ? ImageViewType.TypeCube : is3d ? ImageViewType.Type3D : arr ? ImageViewType.Type2DArray : ImageViewType.Type2D;
-        var view = g.CreateView(img, vt, vf, aspect, 0, levels, 0, layers);
+        ImageView view;
+        try { view = g.CreateView(img, vt, vf, aspect, 0, levels, 0, layers); } catch { vk.DestroyImage(g.Device, img, null); g.FreeMemory(mem); throw; }
         // UNDEFINED -> GENERAL, then initialize like WebGL (colour and stencil 0, depth clearDepthTo)
         var full = depth ? ImageAspectFlags.DepthBit | (HasStencil(vf) ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit;
         var range = new ImageSubresourceRange(full, 0, levels, 0, layers);

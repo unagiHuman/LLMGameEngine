@@ -197,7 +197,7 @@ unsafe sealed partial class Executor {
     }
     static void AddLoc(GlProgram p, string name, UniformInfo u, int element) {
         if (p.LocByName.ContainsKey(name)) return;
-        p.LocByName[name] = p.Id * 65536 + p.Locs.Count;
+        p.LocByName[name] = p.Locs.Count;
         p.Locs.Add((u, element));
     }
     static ShaderModule Module(Gpu g, uint[] words) {
@@ -206,6 +206,15 @@ unsafe sealed partial class Executor {
             ShaderModule m; Gpu.Check(g.vk.CreateShaderModule(g.Device, &ci, null, &m)); return m;
         }
     }
+    // Its pipelines too, once the frames that use them are done.
+    void Retire(GlProgram p) {
+        var own = new List<Pipeline>();
+        foreach (var (key, pipe) in pipelines) if (key.Program == p.Id || key.Program == -p.Id) { own.Add(pipe); pipelines.Remove(key); }
+        boundPipeline = default; Unlinked?.Invoke(p.Id);
+        g.Later(() => { foreach (var pipe in own) vk.DestroyPipeline(g.Device, pipe, null); DestroyProgram(p); });
+    }
+    /// <summary>A program's last command was read: the game thread's entry for it is no longer needed.</summary>
+    public Action<int> Unlinked;
     void DestroyProgram(GlProgram p) {
         if (p.Motion is { MotionReady: true } motion) DestroyProgram(motion);
         if (p.ComputePipe.Handle != 0) vk.DestroyPipeline(g.Device, p.ComputePipe, null);
@@ -242,11 +251,11 @@ unsafe sealed partial class Executor {
     }
 
     // ---------------- uniforms ----------------
-    void SetUniform(int loc, bool isFloat, int cols, int rows, int count, ReadOnlySpan<int> data) {
+    void SetUniform(int pid, int loc, bool isFloat, int cols, int rows, int count, ReadOnlySpan<int> data) {
         // J25: three.js sets the uniforms of the program in use: no dictionary lookup for it.
-        int pid = loc >> 16;
-        var p = program is { } current && current.Id == pid && !current.Replaced ? current : programs[pid];
-        var (u, element) = p.Locs[loc & 0xFFFF];
+        // A place from before a later link, or of a deleted program, sets nothing (GL: INVALID_OPERATION).
+        if ((program is { } current && current.Id == pid ? current : programs.GetValueOrDefault(pid)) is not { } p) return;
+        var (u, element) = p.Locs[loc];
         if (u.Sampler != null) { for (int k = 0; k < count && element + k < u.Sampler.Count; k++) u.Sampler.Units[element + k] = data[k]; return; }
         foreach (var (stage, lf) in u.Targets) {
             var dst = stage == 0 ? p.VsData : p.FsData;
@@ -993,7 +1002,7 @@ unsafe sealed partial class Executor {
     // Sized to the request (reused while it keeps its size), so a larger canvas's buffer does not stay behind.
     void SizeReadback(ulong n) {
         if (readbackSize == n) return;
-        if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
+        if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); readback = default; readbackMem = default; readbackPtr = null; readbackSize = 0; g.Later(() => g.DestroyBuffer(ob, om)); }
         (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
     }
     void PublishReadback(ulong n) {

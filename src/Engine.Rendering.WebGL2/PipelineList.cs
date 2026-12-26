@@ -31,7 +31,7 @@ unsafe sealed class PipelineList : IDisposable
     private readonly Gpu g; private readonly SpirvPackage package; private readonly int height;
     private readonly List<Entry> entries = []; private readonly Dictionary<string, Entry> byName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Shared> programs = new(StringComparer.Ordinal);
-    private readonly Thread[] threads; private int next, left; private volatile bool stop;
+    private readonly Thread[] threads; private int next, left; private volatile bool stop; private readonly ManualResetEventSlim run = new(true);
     private readonly long start = System.Diagnostics.Stopwatch.GetTimestamp();
     public int Count => entries.Count; public int Made, Taken, Waited, Failed; public double Seconds, WaitedMilliseconds; public string Problem;
 
@@ -54,6 +54,7 @@ unsafe sealed class PipelineList : IDisposable
     {
         while (!stop)
         {
+            run.Wait(); if (stop) return;
             int k = Interlocked.Increment(ref next) - 1; if (k >= entries.Count) return;
             var e = entries[k]; lock (e) { if (e.State != 0) { Done(e, false); continue; } e.State = 1; }
             Pipeline pipe = default; try { pipe = Make(e.Name); } catch (Exception x) { Problem ??= x.Message; Interlocked.Increment(ref Failed); }
@@ -61,6 +62,8 @@ unsafe sealed class PipelineList : IDisposable
             Done(e, pipe.Handle != 0);
         }
     }
+    /// <summary>true: no thread begins another one until false. The draw that needs one makes it itself.</summary>
+    public void Hold(bool hold) { if (hold && !stop) run.Reset(); else run.Set(); }
     private void Done(Entry e, bool made)
     {
         if (made) Interlocked.Increment(ref Made);
@@ -103,7 +106,7 @@ unsafe sealed class PipelineList : IDisposable
     /// <summary>Before the device goes. A pipeline that is being made is finished first.</summary>
     public void Dispose()
     {
-        stop = true; foreach (var t in threads) t.Join();
+        stop = true; run.Set(); foreach (var t in threads) t.Join();
         foreach (var e in entries) if (e.Pipe.Handle != 0) { g.vk.DestroyPipeline(g.Device, e.Pipe, null); e.Pipe = default; }
         foreach (var s in programs.Values) if (s.Program is { } p) { s.Program = null; Executor.DestroyProgramObjects(g, p); }
     }

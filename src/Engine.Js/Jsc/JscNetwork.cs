@@ -15,8 +15,11 @@ namespace Engine.Js.Jsc;
 /// Certificates: those the system trusts. No cookies, no proxy, as in the libnode host.</summary>
 internal sealed class JscNetwork : IDisposable
 {
+    // A message the page has not taken yet counts until it does; more than AheadBytes of them, and the socket is not read on (TCP then slows the server).
+    private const int LargestMessage = 64 << 20, AheadBytes = 16 << 20; private const long LargestBuffered = 64 << 20;
+    private const int DrainAtMost = 1000; // what the page hears between two frames
     private const int Chunk = 64 * 1024, Ahead = 64; // an answer is read this many pieces ahead of the page, which takes them once a frame
-    private readonly record struct Told(int Id, string Kind, object? Value = null, object?[]? More = null);
+    private readonly record struct Told(int Id, string Kind, object? Value = null, object?[]? More = null, int Bytes = 0);
     private abstract class Work : IDisposable
     {
         public readonly CancellationTokenSource Stop = new();
@@ -28,7 +31,8 @@ internal sealed class JscNetwork : IDisposable
     {
         public readonly ClientWebSocket Client = new();
         public readonly Channel<Message> Out = Channel.CreateUnbounded<Message>(new() { SingleReader = true });
-        public long Buffered;
+        public long Buffered, Waiting; // to be sent; received and not yet taken by the page
+        public readonly SemaphoreSlim Taken = new(0, 1);
         public volatile string? Failed;
         public volatile bool Bare; // the page closed it without a code
     }
@@ -75,6 +79,8 @@ internal sealed class JscNetwork : IDisposable
         {
             if (!open.TryGetValue(a[0].GetValueInt32(), out var w) || w is not Socket s) return JSValue.Undefined;
             byte[] data = a[1].GetTypedArrayData<byte>().ToArray();
+            // As browsers do when the send buffer is full: the connection ends, and the page hears why.
+            if (Interlocked.Read(ref s.Buffered) + data.Length > LargestBuffered) { s.Failed = "send buffer full: more than 64 MiB wait to be sent (watch bufferedAmount)"; s.Stop.Cancel(); return JSValue.Undefined; }
             Interlocked.Add(ref s.Buffered, data.Length); s.Out.Writer.TryWrite(new(data, (bool)a[2], 0, null)); return JSValue.Undefined;
         });
         n["buffered"] = JSValue.CreateFunction("buffered", a => open.TryGetValue(a[0].GetValueInt32(), out var w) && w is Socket s ? (double)Interlocked.Read(ref s.Buffered) : 0.0);
@@ -96,9 +102,10 @@ internal sealed class JscNetwork : IDisposable
     {
         if (told.IsEmpty) return false;
         var hear = JSValue.Global["__engineNetwork"];
-        for (int left = told.Count; left > 0 && !disposed && told.TryDequeue(out var t); left--)
+        for (int left = Math.Min(told.Count, DrainAtMost); left > 0 && !disposed && told.TryDequeue(out var t); left--)
         {
-            if (!open.ContainsKey(t.Id)) continue; // stopped by the page
+            if (!open.TryGetValue(t.Id, out var from)) continue; // stopped by the page
+            if (t.Bytes > 0 && from is Socket s && Interlocked.Add(ref s.Waiting, -t.Bytes) <= AheadBytes) try { s.Taken.Release(); } catch (SemaphoreFullException) { }
             if (t.Kind is "end" or "failed" or "closed") open.TryRemove(t.Id, out _);
             var more = JSValue.CreateArray(t.More?.Length ?? 0);
             for (int i = 0; i < (t.More?.Length ?? 0); i++) more[i] = Value(t.More![i]);
@@ -135,7 +142,7 @@ internal sealed class JscNetwork : IDisposable
                 if (status == 303 && method is not ("GET" or "HEAD") || status is 301 or 302 && method == "POST") { method = "GET"; body = null; }
                 // As browsers do: who is asked now may not see what was meant for the first server.
                 if (Uri.Compare(next, address, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) != 0)
-                    headers = [.. headers.Chunk(2).Where(h => !h[0].Equals("authorization", StringComparison.OrdinalIgnoreCase)).SelectMany(h => h)];
+                    headers = [.. headers.Chunk(2).Where(h => h[0].ToLowerInvariant() is not ("authorization" or "proxy-authorization" or "cookie" or "cookie2" or "host")).SelectMany(h => h)];
                 address = next;
             }
             using (answer)
@@ -184,9 +191,12 @@ internal sealed class JscNetwork : IDisposable
                     await sends.WaitAsync(TimeSpan.FromSeconds(3), stop).ConfigureAwait(false);
                     break;
                 }
+                if (whole.Length + got.Count > LargestMessage) throw new WebSocketException("a message of more than 64 MiB");
                 whole.Write(piece, 0, got.Count);
                 if (!got.EndOfMessage) continue;
-                Tell(new(id, "message", got.MessageType == WebSocketMessageType.Text ? System.Text.Encoding.UTF8.GetString(whole.GetBuffer(), 0, (int)whole.Length) : whole.ToArray()));
+                int bytes = (int)whole.Length + 64; Interlocked.Add(ref w.Waiting, bytes);
+                Tell(new(id, "message", got.MessageType == WebSocketMessageType.Text ? System.Text.Encoding.UTF8.GetString(whole.GetBuffer(), 0, (int)whole.Length) : whole.ToArray(), Bytes: bytes));
+                while (Interlocked.Read(ref w.Waiting) > AheadBytes) await w.Taken.WaitAsync(stop).ConfigureAwait(false);
                 whole.SetLength(0); if (whole.Capacity > 1 << 20) whole.Capacity = 0;
             }
         }

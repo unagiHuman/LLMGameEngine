@@ -430,6 +430,14 @@ public sealed class ForwardWindowPresenter : IDisposable
         presenter.DrainPresents();
     }
 
+    /// <summary>Before an app loses the screen: finish the GPU work that was submitted, show nothing more. Unlike
+    /// <see cref="DrainForPause"/> it waits for no image of the display, which gives none while the app leaves.</summary>
+    public void DiscardForPause()
+    {
+        DiscardPendingFrames();
+        presenter.DrainPresents();
+    }
+
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
@@ -590,7 +598,11 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         while (localFrames.Count != 0)
-            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain").Export()));
+        {
+            // A queued frame's copy and present were submitted with its draw: only its end is awaited, no further image is taken.
+            if (presenter.QueuesLocalFrames) CompleteQueuedFrame("discard-drain");
+            else renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain").Export()));
+        }
         renderer.PauseLocalFrames();
         if (pendingPresent)
         {
@@ -735,7 +747,7 @@ public sealed class ForwardWindowPresenter : IDisposable
             else EndPresent();
             renderer.TraceLocalFramePacing(pacing.MaxFramesInFlight, localFrameFallback);
         }
-        finally { presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true; }
+        finally { disposed = true; try { presenter.Dispose(); } finally { renderer.DisconnectGpuSharingForDisposal(); } }
         if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed,audit.DeviceDestroyed,audit.IdleResult);}
     }
 }

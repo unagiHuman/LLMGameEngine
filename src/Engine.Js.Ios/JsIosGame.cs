@@ -5,7 +5,7 @@ using Engine.Platform.Ios;
 namespace Engine.Js.Ios;
 
 /// <summary>A three.js game on an iPhone. The whole Main of an app: <c>IosGameHost.Run(args, () => new JsIosGame());</c>
-/// The app carries the game as eng/ios/pack-js-game.sh made it, in its folder "js-game".
+/// The app carries the game as eng/ios/build-js-game-package.sh made it, in its folder "js-game".
 /// Fingers arrive as pointer events (pointerType 'touch') and a tap also as click. The page gets blur before a pause and focus after it.</summary>
 public class JsIosGame : IosGame
 {
