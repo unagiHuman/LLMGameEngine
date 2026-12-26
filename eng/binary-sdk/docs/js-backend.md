@@ -440,7 +440,8 @@ if (doll.still) { const p = doll.position; model.position.set(p.x, groundHeight,
 - Without a clip for getting up it rises like a board. `rise(.5)` blends from the lying pose into whatever the mixer plays.
 - `joints: {'bone name': {hinge: [0, 130]}}` or `{cone: 40, twist: 20}` (degrees) when a joint bends wrongly. `stiff` (s, .5): how long the muscles still hold a little; `mass`; `gravity`.
 - Out of `level`: `userData.ragdoll = false`. A floor that moves or disappears wakes the body.
-- Cost of each: .003 ms while it stands, .08 ms while it falls, .005 ms when it lies (desktop CPU); 40 at the same moment: once about 30 ms. Bodies of one file share what was found.
+- Many at once: go on calling `update` for each. In the exe the first of these calls moves all falling bodies together in C#, on several threads; the numbers are the same to the last bit. In a browser each is moved in JavaScript.
+- Cost while they fall (desktop CPU, all together): 40 bodies 1.5 ms in the exe, 3.3 ms in a browser; 300 bodies 6.4 and 21 ms. Standing .003 ms each, lying .005 ms. `ground` as a function is JavaScript in the exe too; a mesh or a number is faster for a crowd.
 - Not there: bodies that push each other or things of `cannon-es` (they lie through one another), being carried by a moving floor, clothes and hair, a mirrored model (negative scale), `BatchedMesh` in the level.
 - The end place differs a little between the exe and a browser: do not decide a network game by it.
 
