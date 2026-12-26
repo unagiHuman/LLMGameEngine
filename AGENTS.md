@@ -145,6 +145,7 @@ Unityのプロフェッショナル
 - 物理Controllerの試遊・通常テスト・詳細調査のログ切替: [llmgameengine-physics-logging](.agents/skills/llmgameengine-physics-logging/SKILL.md)。Console／Lab／SDK9のログ運用に適用する。
 - Nsight Graphicsの接続・GPU負荷計測・結果照合: [llmgameengine-gpu-profiling](.agents/skills/llmgameengine-gpu-profiling/SKILL.md)。接続確認、Shader分析、同条件の速度比較を目的に応じて選ぶ。
 - ゲームの面白さの机上診断・改善仮説・試遊計画: [game-design-critique](.agents/skills/game-design-critique/SKILL.md)。人間のプレイテストの代わりにはしない。
+- Windows・Mac・ブラウザなどJITが効く環境のゲームをiPhoneに対応させる時、iPhoneで重い・熱い・落ちる時の手順とノウハウ: [llmgameengine-ios-port](.agents/skills/llmgameengine-ios-port/SKILL.md)。
 - 「TestFlightでビルドして」「TestFlightに上げて」と頼まれた時の、iPhone用のビルド・検査・送信: [llmgameengine-testflight](.agents/skills/llmgameengine-testflight/SKILL.md)。送信はユーザーがそのゲームについて頼んだ時だけ行う。
 - スキルの配置先と実装checkoutは別に確認する。別作業中のbranchを切り替えず、対応する既存worktreeを再利用する。スキル文書は全手順の実行許可を意味しない。
 

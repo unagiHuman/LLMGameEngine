@@ -1,6 +1,7 @@
 # three.js のゲームを iPhone で動かすまでの経緯
 
 数字の詳細は[進捗](engine-ios-port-progress.md)の段 6。ここには、なぜそうしたか、何が外れたかを残す。
+別のゲームを移植する時の手順と対処は[移植のスキル](../.agents/skills/llmgameengine-ios-port/SKILL.md)にまとめた。
 計測は iPhone 16 Pro Max。魚群ゲームは計測用の写し（git の対象外）で、元のゲームは変えていない。
 
 ## 1. 動かすまで
