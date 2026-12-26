@@ -19,17 +19,8 @@ $png=if($Out){$paths.GetUnresolvedProviderPathFromPSPath($Out)}else{Join-Path $G
 $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($png))
 
 # Its own product beside the game's others; built again only when what is compiled or packed into it has changed.
-$product=Join-Path ([IO.Path]::GetDirectoryName($Game)) ('.build/'+$manifest.gameName+'/js-effect');$stamp=Join-Path $Game '.cache/js-effect.stamp'
-$compiled=@(Get-ChildItem -LiteralPath $Game -File|Where-Object{$_.Extension -in '.cs','.csproj' -or $_.Name -in 'package.json','package-lock.json','sdk-path.txt','game-sdk-manifest.json'})+@(Get-ChildItem -LiteralPath $src -File -Recurse -Include '*.ts')
-$key=($compiled|Sort-Object FullName|ForEach-Object{$_.FullName+' '+(Get-FileHash -LiteralPath $_.FullName).Hash}) -join "`n"
-$key+="`n"+$sdk+' '+(Get-FileHash -LiteralPath (Join-Path $sdk 'binary-sdk.json')).Hash
-if(-not (Test-Path -LiteralPath $product) -or -not (Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp) -ne $key){
-    if(Test-Path -LiteralPath $product){Remove-Item -LiteralPath $product -Recurse -Force}
-    $log=& pwsh -NoProfile -File (Join-Path $sdk 'build-game.ps1') -Project $Game -Runtime CoreCLR -OutputDirectory $product -Dotnet $Dotnet 2>&1
-    if($LASTEXITCODE -ne 0){$log|Select-Object -Last 30|Write-Output;throw 'EFFECT_BUILD_FAILED: see the build output above.'}
-    [IO.File]::WriteAllText($stamp,$key)
-}
-Copy-Item -Path (Join-Path $src '*') -Destination (Join-Path $product 'src') -Recurse -Force
+. (Join-Path $sdk 'js-tool-product.ps1')
+$product=Update-JsToolProduct -Sdk $sdk -Game $Game -Name $manifest.gameName -Kind 'js-effect' -Dotnet $Dotnet
 # The game's own page is not shown: this product shows effects only.
 [IO.File]::WriteAllText((Join-Path $product 'src/index.html'),'<!doctype html><html><head><meta charset="utf-8"><title>effect</title><style>body{margin:0;overflow:hidden;background:#000}canvas{display:block}</style></head><body><script type="module" src="../js/engine/effect.js"></script></body></html>')
 $query='?file='+[Uri]::EscapeDataString($inside)+'&name='+[Uri]::EscapeDataString($Name)+'&burst='+$Burst+'&tone='+$Tone+'&times='+(($Times|ForEach-Object{$_.ToString($culture)}) -join ',')

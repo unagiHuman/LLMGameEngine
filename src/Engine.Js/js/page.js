@@ -136,7 +136,14 @@ export const STATES = {
 // J21b: the structural pseudo-classes as a browser matches them, for querySelector here and for the visible UI's CSS
 // (ui.js). Returns a test, a reason (string) for a known name with an argument outside the subset, or null for other names.
 // :empty: no element child and no text (comments are not kept in the tree; whitespace is text, as in Chrome).
+// The language of an element, as its nearest lang attribute says, and its direction from dir.
+export const langOf = el => { for (let e = el; e; e = e.parentElement) { const v = e.getAttribute?.('lang') ?? e.getAttribute?.('xml:lang'); if (v != null) return v.toLowerCase(); } return ''; };
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]|\ud802|\ud803|\ud83a|\ud83b/, LETTERS = /\p{L}/u;
+export const directionIn = t => { for (const c of t) if (LETTERS.test(c)) return RTL.test(c) ? 'rtl' : 'ltr'; return 'ltr'; };
+export function dirOf(el) { for (let e = el; e; e = e.parentElement) { const v = e.getAttribute?.('dir')?.toLowerCase(); if (v === 'ltr' || v === 'rtl') return v; if (v === 'auto') return directionIn(e.value ?? e.textContent ?? ''); } return 'ltr'; }
 export function structuralPseudo(name, arg) {
+  if (name === 'lang' && arg) { const l = arg.split(',').map(v => v.trim().replace(/^["']|["']$/g, '').toLowerCase()); return el => { const v = langOf(el); return l.some(q => q === '*' ? !!v : v === q || v.startsWith(q + '-')); }; }
+  if (name === 'dir' && arg) { const v = arg.trim().toLowerCase(); return el => dirOf(el) === v; }
   const siblings = el => el.parentNode?.children ?? null;
   const ofType = el => { const c = siblings(el); return c && c.filter(x => x.localName === el.localName); };
   const nth = (list, back) => {

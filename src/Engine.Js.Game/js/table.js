@@ -158,9 +158,9 @@ export function tabler({len, edges, hpb, vpb, declared, clampW, minWidth, maxCon
 
   // Lays out a table at its content origin (x, y) with the content width w; high: its content height when it has one. Returns the height, with the captions.
   function layout(b, x, y, w, high, measureOnly) {
-    const g = gridOf(b), {cols, fixed} = columnsOf(b), {sx, sy} = g, sizes = share(cols, Math.max(0, w - gaps(g))), left = []; void fixed;
+    const g = gridOf(b), {cols, fixed} = columnsOf(b), {sx, sy} = g, sizes = share(cols, Math.max(0, w - gaps(g))), left = [], back = b.s.direction === 'rtl'; void fixed;
     let at = sx; for (const v of sizes) { left.push(at); at += v + sx; }
-    const spanned = q => sum(sizes.slice(q.c, q.c + q.cs)) + sx * (q.cs - 1), rows = heights(b, g, spanned, high), top = [];
+    const spanned = q => sum(sizes.slice(q.c, q.c + q.cs)) + sx * (q.cs - 1), rows = heights(b, g, spanned, high), top = [], from = (k, wide) => back ? w - left[k] - wide : left[k]; // from right to left
     const wide = w + hpb(b), caption = (k, t) => { edges(k, wide); if (measureOnly) { const cw = declared(k, 'width', wide) ?? wide - k.m[1] - k.m[3]; return k.m[0] + (declared(k, 'height', null) ?? contentHeight(k, cw)) + k.m[2]; } layoutBlock(k, x - b.bd[3] - b.pd[3], t, wide); return k.m[0] + k.h + k.m[2]; };
     const low = k => k.s['caption-side'] === 'bottom', start = y - b.bd[0] - b.pd[0]; let above = 0; for (const k of g.captions) if (!low(k)) above += caption(k, start + above);
     at = sy; for (const r of rows) { top.push(at); at += r.h + sy; }
@@ -171,12 +171,12 @@ export function tabler({len, edges, hpb, vpb, declared, clampW, minWidth, maxCon
       const inner = [x + sx, w - 2 * sx];
       g.rows.forEach((r, k) => { set(r.b, inner[0], y0 + top[k], inner[1], rows[k].h); for (const c of r.b.children) if (!inFlow(c)) { c.staticPos = [inner[0], y0 + top[k]]; later(c); } });
       for (const q of g.groups) if (q.box) { const k = g.rows.findIndex(r => r.group === q.box), n = q.rows.length; if (n) set(q.box, inner[0], y0 + top[k], inner[1], top[k + n - 1] + rows[k + n - 1].h - top[k]); else set(q.box, inner[0], y0, inner[1], 0); }
-      g.cols.forEach((c, k) => { if (k < sizes.length) { c.x = x + left[k]; c.w = sizes[k]; } });
-      for (const c of new Set(g.cols.flatMap(c => [c.b, c.group].filter(Boolean)))) { const l = g.cols.filter(k => (k.b === c || k.group === c) && k.w != null); if (l.length) set(c, l[0].x, y0 + sy, l.at(-1).x + l.at(-1).w - l[0].x, Math.max(0, tall - 2 * sy)); }
+      g.cols.forEach((c, k) => { if (k < sizes.length) { c.x = x + from(k, sizes[k]); c.w = sizes[k]; } });
+      for (const c of new Set(g.cols.flatMap(c => [c.b, c.group].filter(Boolean)))) { const l = g.cols.filter(k => (k.b === c || k.group === c) && k.w != null); if (l.length) set(c, Math.min(l[0].x, l.at(-1).x), y0 + sy, Math.max(l[0].x + l[0].w, l.at(-1).x + l.at(-1).w) - Math.min(l[0].x, l.at(-1).x), Math.max(0, tall - 2 * sy)); }
       for (const q of g.cells) {
         const h = sum(rows.slice(q.r, q.r + q.rs).map(r => r.h)) + sy * (q.rs - 1); q.b.drop = drop(q, rows[q.r], h);
         q.b.under = [g.cols[q.c]?.group, g.cols[q.c]?.b, g.rows[q.r].group, g.rows[q.r].b].filter(Boolean);
-        layoutBlock(q.b, x + left[q.c], y0 + top[q.r], q.w, q.w, h);
+        layoutBlock(q.b, x + from(q.c, q.w), y0 + top[q.r], q.w, q.w, h);
       }
       if (g.collapse) b.lines = lines(g, x, y0, [...left, w], [...top, tall]);
     }

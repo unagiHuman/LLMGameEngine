@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>languages</title>
+<style>
+body { margin: 0; overflow: hidden; background: #17324a; font-family: sans-serif; color: #fff; }
+canvas { display: block; }
+#score { position: absolute; inset-inline-start: 24px; top: 20px; padding: 8px 16px; background: rgba(0, 0, 0, .45); border-radius: 8px; font-size: 20px; }
+#menu, #options { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 380px; padding: 24px; background: rgba(10, 24, 38, .85); border-radius: 14px; }
+h1 { margin: 0 0 6px; font-size: 32px; text-align: center; }
+p { margin: 0 0 16px; font-size: 17px; line-height: 1.5; }
+button { display: block; box-sizing: border-box; width: 100%; margin-top: 10px; padding: 10px 14px; border: 0; border-radius: 8px; background: #ffd27a; color: #2b1c05; font-size: 18px; }
+#tabs { display: flex; gap: 8px; }
+#tabs button { width: 100px; white-space: nowrap; }
+#names { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+#names .now { outline: 3px solid #fff; }
+</style>
+</head>
+<body>
+<div id="score"></div>
+<div id="menu"><h1 data-text="title"></h1><p data-text="story"></p><button id="start" data-text="menu.start"></button><button id="open" data-text="menu.options"></button></div>
+<div id="options" hidden><h1 data-text="menu.options"></h1><div id="tabs"><button data-text="tab.sound"></button><button data-text="tab.picture"></button><button data-text="tab.controls"></button></div><div id="names"></div></div>
+<script type="module" src="index.js"></script>
+</body>
+</html>
