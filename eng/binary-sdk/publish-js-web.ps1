@@ -8,6 +8,7 @@
 # What only the making of a game needs stays out, by name (source maps, TypeScript, notes in .md, keys, sources of pictures, dot files);
 # the names are printed. -Include 'src/data/*.md' takes such files along. -Slim leaves out the files of three.js that no page imports
 # or names. What the pages import is followed, and what a browser would not find is told as a warning.
+# The npm packages that the game's scripts import come from node_modules/packages.json of the product (made by the build) and are in the import maps too.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$OutputDirectory,[string]$Product,[string]$Html='src/index.html',[string[]]$Include=@(),[switch]$Slim,[string]$Dotnet)
 $ErrorActionPreference='Stop'
@@ -88,8 +89,12 @@ try{
         Copy-One $file.FullName $relative
     }
     $modules=Join-Path $from 'node_modules'
+    $listFile=Join-Path $modules 'packages.json'
+    $packages=if(Test-Path -LiteralPath $listFile){Get-Content -LiteralPath $listFile -Raw | ConvertFrom-Json -AsHashtable}
+    if($packages.blocked){throw ("JS_WEB_PACKAGES: a browser cannot load what the game imports:`n  "+($packages.blocked -join "`n  "))}
     foreach($file in Get-ChildItem -LiteralPath $modules -File -Recurse){
         $relative=[IO.Path]::GetRelativePath($from,$file.FullName).Replace('\','/')
+        if($relative -eq 'node_modules/packages.json'){continue}
         # the parts of three.js a page can load
         if($relative -like 'node_modules/three/*' -and $relative -notmatch '^node_modules/three/(LICENSE|package\.json|examples/.+|build/three\.(core|module|webgpu|tsl)(\.min)?\.js)$'){continue}
         if(-not(& $public $relative)){continue}
@@ -111,6 +116,7 @@ try{
     $defaults=[ordered]@{'three'='node_modules/three/build/three.module.js';'three/webgpu'='node_modules/three/build/three.webgpu.js'
         'three/tsl'='node_modules/three/build/three.tsl.js';'three/addons'='node_modules/three/examples/jsm/Addons.js';'three/addons/'='node_modules/three/examples/jsm/'
         'three/examples/'='node_modules/three/examples/';'engine/compute'='engine/compute.js';'engine/motion'='engine/motion.js'}
+    if($packages){foreach($key in $packages.imports.Keys){if(-not $key.StartsWith('./')){$defaults[$key]=$packages.imports[$key].Substring(2)}}}
     # Follows what the pages import, as a browser does. Paths are relative to the folder.
     $exact=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach($f in [IO.Directory]::EnumerateFiles($output,'*',[IO.SearchOption]::AllDirectories)){$null=$exact.Add([IO.Path]::GetRelativePath($output,$f).Replace('\','/'))}
@@ -158,6 +164,8 @@ try{
         $map=if($given.Count){$given[0]}else{[ordered]@{}}
         if(-not $map['imports']){$map['imports']=[ordered]@{}}
         foreach($key in $defaults.Keys){if(-not @($given | Where-Object {$_['imports'] -and $_['imports'].Contains($key)}).Count){$map['imports'][$key]=$up+$defaults[$key]}}
+        # npm files that a script names by their path ('../node_modules/a/b.js') and that the build put under another name
+        if($packages){foreach($key in $packages.imports.Keys){if($key.StartsWith('./')){$map['imports'][$up+$key.Substring(2)]=$up+$packages.imports[$key].Substring(2)}}}
         $tag='<script type="importmap">'+($map | ConvertTo-Json -Depth 8 -Compress)+'</script>'
         $text=if($maps.Count){$text.Remove($maps[0].Index,$maps[0].Length).Insert($maps[0].Index,$tag)}else{$text.Insert($all[0].Index,$tag+"`n  ")}
         [IO.File]::WriteAllText($file.FullName,$text,[Text.UTF8Encoding]::new($false))

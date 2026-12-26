@@ -95,7 +95,7 @@ SOFTWARE.
         $null=$b.Append("THIRD-PARTY SOFTWARE NOTICES`n`nThis program contains the following parts. Their licenses follow the list.`n`n")
         $i=0
         foreach($part in $set.Parts){$i++;$null=$b.Append("$i. $($part[0])`n   License: $($part[1])`n   In this program: $($part[2])`n")}
-        if($set.Name -eq 'js'){$null=$b.Append("`nA game with its own node_modules folder ships those packages instead of three.js r174; their licenses are in their folders.`n")}
+        if($set.Name -eq 'js'){$null=$b.Append("`nThe npm packages a game imports are listed with their licenses in node_modules/packages.json; their license files are in their folders. A game with its own node_modules/three ships that instead of three.js r174.`n")}
         $i=0
         foreach($part in $set.Parts){
             $i++
