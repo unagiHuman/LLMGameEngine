@@ -9,7 +9,7 @@
 // Nothing has to be said about the bones: which are arms, legs, knees is found from the skeleton and its skin, whatever their names are.
 // Plain three.js, no physics engine: the same in a browser. Docs: spec/js-ragdoll-v1.md.
 import {BufferGeometry, Box3, CapsuleGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Sphere, Vector3} from 'three';
-import {PART, V as SPEED, W as SPIN, HALF, R as RADIUS, IM, ACROSS, ALONG, A as FROM, E as TO, WAS, JOINT, PAIR, TRIANGLE, TIME, CALM, STILL, GROUND, HEIGHT, GRAVITY, STIFF, BOUNDS, STEP, RagdollSolve} from './ragdoll-solve.js';
+import {PART, V as SPEED, W as SPIN, HALF, R as RADIUS, IM, ACROSS, ALONG, A as FROM, E as TO, WAS, JOINT, PAIR, TRIANGLE, OTHER, SINCE, TIME, CALM, STILL, GROUND, HEIGHT, GRAVITY, STIFF, BOUNDS, STEP, RagdollSolve} from './ragdoll-solve.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
 const number = (v, what, least = -Infinity) => typeof v === 'number' && Number.isFinite(v) && v >= least ? v : fail('RAGDOLL_NUMBER', `${what} is ${v}${typeof v === 'number' && v < least ? `, less than ${least}` : ', not a number'}`);
@@ -114,16 +114,32 @@ class Body { constructor() { Object.assign(this, {p: V(), q: Q(), v: V(), w: V()
 const _qd = Q(), _qi = Q(), _n = V(), _ra = V(), _pa = V(), _pb = V();
 
 /**
- * The game updates its ragdolls one by one; the engine moves them all at the first of these calls, on several threads, and the others only fetch their numbers.
- * That is right as long as each gets the same seconds and nothing hits it in between; where not, its step is taken back and done again. In a browser each is moved when it is its turn.
+ * Everybody of one scene. The game updates its ragdolls one by one; a round begins when one comes for the second time. Then it is written down where everybody is and how fast: against that
+ * each moves for itself in this round, so it does not matter who comes first, nor whether they are moved one by one (a browser) or all at once at the beginning, on several threads (the exe).
+ * All at once is right as long as each gets the same seconds and nothing hits it in between; where not, its step is taken back and done again.
  */
-const falling = new Set(); let round = 0;
-function advance(doll, seconds) {
-  if (doll._ready === seconds) { doll._ready = null; return; } if (doll._ready !== null) doll._undo(); falling.add(doll); const native = globalThis.__engineRagdolls;
-  if (!doll.solve.queue) { doll._prepare(seconds); doll.solve.run(doll._steps); return; }
-  if (doll._round === round) { round++; for (const d of falling) if (d._ready !== null) { d._undo(); falling.delete(d); } } // nobody asked for theirs: gone from the game
-  for (const d of falling) if (d === doll || d._round !== round && d.solve.queue && d.state === 'down' && !d.still) { d._prepare(seconds); d._round = round; if (d !== doll) d._ready = seconds; d.solve.queue(d._steps, d !== doll); } native.go();
+class Crowd {
+  constructor(top) { this.top = top; this.dolls = new Set(); this.round = 0; this.shots = []; this.widest = 0; }
+  begin(seconds) {
+    this.round++; this.shots = []; let active = 0; for (const d of this.dolls) { if (topOf(d.model) !== this.top) { if (d._ready !== null) d._undo(); this.dolls.delete(d); d._crowd = null; continue; } if (d._ready !== null) { d._undo(); d._away = true; } if (d.state === 'down') active += d.still ? 0 : 1; }
+    let lying = false; for (const d of this.dolls) if (d.state === 'down' && seen(d.model)) { this.shots.push(d._rough(seconds)); lying ||= d.still; }
+    if (this.shots.length) { this.sort(); const standing = []; for (const d of this.dolls) if (d.state !== 'down' && seen(d.model)) { const box = d._about(); if (this.any(box, null)) standing.push({doll: d, list: null, box, firm: true, near: true, round: 0}); } if (standing.length) { this.shots.push(...standing); this.sort(); } for (const s of this.shots) { s.near = this.any(s.box, s.doll); if (s.near && !s.list) s.list = s.doll._list(seconds); s.doll._seen = s; s.round = this.round; } if (lying) for (const {doll} of this.shots) if (doll.still && doll._disturbed(seconds)) doll._wake(); for (const s of this.shots) s.firm = s.doll.state !== 'down' || s.doll.still; }
+    const native = globalThis.__engineRagdolls; if (native && active) { for (const d of this.dolls) if (d.state === 'down' && !d.still && !d._away && d.solve.queue) { d._prepare(seconds); d._ready = seconds; d.solve.queue(d._steps, true); } native.go(); }
+  }
+  sort() { this.shots.sort((a, b) => a.box[0] - b.box[0]); this.widest = 0; for (const {box} of this.shots) this.widest = Math.max(this.widest, box[3] - box[0]); }
+  /** Calls each(shot) for all whose box touches this one, but not for `but`. Without each: whether there is one. */
+  any(box, but, each) {
+    const {shots} = this; let lo = 0, hi = shots.length; const from = box[0] - this.widest; while (lo < hi) { const m = lo + hi >> 1; if (shots[m].box[0] < from) lo = m + 1; else hi = m; }
+    for (; lo < shots.length && shots[lo].box[0] <= box[3]; lo++) { const s = shots[lo]; if (s.doll === but || apart(s.box, 0, box)) continue; if (!each) return true; each(s); } return false;
+  }
 }
+const crowds = new WeakMap(), topOf = o => { while (o.parent) o = o.parent; return o; }, apart = (a, i, b) => a[i] > b[3] || a[i + 3] < b[0] || a[i + 1] > b[4] || a[i + 4] < b[1] || a[i + 2] > b[5] || a[i + 5] < b[2];
+/** At each update: which crowd, and is this a new round? */
+function enter(doll, seconds) {
+  const top = topOf(doll.model); let crowd = doll._crowd; if (crowd?.top !== top) { doll._seen = null; crowd?.dolls.delete(doll); if (doll._ready !== null) doll._undo(); crowd = crowds.get(top); if (!crowd) crowds.set(top, crowd = new Crowd(top)); crowd.dolls.add(doll); doll._crowd = crowd; doll._asked = -1; }
+  doll._away = false; if (doll._asked === crowd.round) crowd.begin(seconds); doll._asked = crowd.round;
+}
+function advance(doll, seconds) { if (doll._ready === seconds) { doll._ready = null; return; } if (doll._ready !== null) doll._undo(); doll._prepare(seconds); if (doll.solve.queue) { doll.solve.queue(doll._steps, false); globalThis.__engineRagdolls.go(); } else doll.solve.run(doll._steps); }
 
 const OPTIONS = {level: null, ground: null, gravity: 9.8, mass: 70, stiff: .5, joints: null}, FALL = {velocity: null, at: null, push: null};
 
@@ -136,7 +152,7 @@ export class Ragdoll {
     const o = known(options, OPTIONS, 'Ragdoll'); this.model = model; this.skins = skinsOf(model); this.gravity = number(o.gravity, 'gravity'); this.mass = number(o.mass, 'mass', .001); this.stiff = number(o.stiff, 'stiff', 0); if (o.ground !== null && typeof o.ground !== 'function') number(o.ground, 'ground'); if (o.level === null && o.ground === null) fail('RAGDOLL_LEVEL', 'it would fall for ever: give level (the meshes to fall on) or ground (a height, or (x, z) => height)');
     const bones = [], inverses = []; for (const s of this.skins) s.skeleton.bones.forEach((b, i) => { if (b && !bones.includes(b)) { bones.push(b); inverses.push(s.skeleton.boneInverses[i]); } }); this.bones = bones; model.updateWorldMatrix(true, true);
     const key = this.skins[0].geometry, kept = plans.get(key); if (kept && !o.joints && kept.count === bones.length) this.plan = kept.plan; else { this.plan = planOf(this.skins, bones, inverses, o.joints); if (!o.joints) plans.set(key, {plan: this.plan, count: bones.length}); }
-    this.parts = this.plan.parts.map(p => { const b = new Body(); b.part = p; b.bone = bones[p.bone]; b.inner = p.bones.map(i => bones[i]); return b; }); this.near = new Near(o.level, o.ground, model); this.state = 'standing'; this.still = false; this.time = 0; this._rest = 0; this._last = this._older = null; this._seconds = 0; this._blend = 0; this._long = 0; this._bounds = new Box3(); this._ready = null; this._steps = 0; this._after = 0; this._round = -1; this.solve = null;
+    this.parts = this.plan.parts.map(p => { const b = new Body(); b.part = p; b.bone = bones[p.bone]; b.inner = p.bones.map(i => bones[i]); return b; }); this.near = new Near(o.level, o.ground, model); this.state = 'standing'; this.still = false; this.time = 0; this._rest = 0; this._last = this._older = null; this._seconds = 0; this._blend = 0; this._long = 0; this._bounds = new Box3(); this._ready = null; this._steps = 0; this._after = 0; this._crowd = null; this._asked = -1; this._away = false; this._kept = null; this._reach = 0; this._others = null; this._count = -1; this._seen = null; this._around = []; this._on = []; this.solve = null;
     this._pose = bones.map(b => ({q: b.quaternion.clone(), p: b.position.clone(), aq: b.quaternion.clone(), ap: b.position.clone()}));
   }
   /** Lying, falling or getting up: the animation does not show, or not alone. */
@@ -166,11 +182,11 @@ export class Ragdoll {
     // Whoever stands does not balance on stiff legs: the knees give way first.
     for (const j of this.joints) if (j.leg && j.hinge && j.hinge[0] > -1) { _x.copy(j.axisA).applyQuaternion(j.a.q).multiplyScalar(2.2); j.b.w.add(_x); j.a.w.sub(_x); }
     const pairs = []; for (let i = 0; i < parts.length; i++) for (let k = i + 1; k < parts.length; k++) { const a = parts[i], b = parts[k]; if (a.part.parent === k || b.part.parent === i || a.part.parent === b.part.parent && a.part.parent >= 0 && a.part.kind === b.part.kind && a.part.kind !== 'hip') continue; between(a.a, a.b, b.a, b.b, _st); const far = _pa.lerpVectors(a.a, a.b, _st[0]).distanceTo(_pb.lerpVectors(b.a, b.b, _st[1])); pairs.push(i, k, Math.min(a.r + b.r, far)); }
-    this.bones.forEach((b, i) => { const s = this._pose[i]; if (!rising) { s.aq.copy(b.quaternion); s.ap.copy(b.position); } s.q.copy(b.quaternion); s.p.copy(b.position); (s.fq ??= Q()).copy(b.quaternion); (s.fp ??= V()).copy(b.position); }); this._ready = null; this._load(pairs); this.state = 'down'; this.still = false; this.time = 0; this._rest = 0; this.near.box.makeEmpty(); this._round = -1; falling.add(this); if (push) this.hit(blow, push); return this;
+    this.bones.forEach((b, i) => { const s = this._pose[i]; if (!rising) { s.aq.copy(b.quaternion); s.ap.copy(b.position); } s.q.copy(b.quaternion); s.p.copy(b.position); (s.fq ??= Q()).copy(b.quaternion); (s.fp ??= V()).copy(b.position); }); this._ready = null; this._load(pairs); this.state = 'down'; this.still = false; this.time = 0; this._rest = 0; this.near.box.makeEmpty(); this._kept = null; this._count = -1; this._seen = null; this._around = []; this._on = []; if (push) this.hit(blow, push); return this;
   }
   /** All numbers into the solver. */
   _load(pairs) {
-    const {parts, joints} = this, make = typeof this.near.ground === 'function' ? null : globalThis.__engineRagdolls, count = pairs.length / PAIR; if (!this.solve || this.solve.pairs !== count) { this.solve = make ? make.create(parts.length, joints.length, count) : new RagdollSolve(parts.length, joints.length, count); if (typeof this.near.ground === 'function') this.solve.groundAt = this.near.ground; }
+    const {parts, joints} = this, make = typeof this.near.ground === 'function' ? null : globalThis.__engineRagdolls, count = pairs.length / PAIR; if (!this.solve || this.solve.pairs !== count) { this._others = null; this.solve = make ? make.create(parts.length, joints.length, count) : new RagdollSolve(parts.length, joints.length, count); if (typeof this.near.ground === 'function') this.solve.groundAt = this.near.ground; }
     const {B, J, P, S} = this.solve; B.fill(0); S.fill(0); P.set(pairs); parts.forEach((b, i) => { const o = i * PART; b.p.toArray(B, o); b.q.toArray(B, o + 3); b.v.toArray(B, o + SPEED); b.w.toArray(B, o + SPIN); B[o + HALF] = b.half; B[o + RADIUS] = b.r; B[o + IM] = b.im; B[o + ACROSS] = b.across; B[o + ALONG] = b.along; B[o + WAS] = 1e9; });
     joints.forEach((j, i) => { const o = i * JOINT, h = j.hinge; j.number = i; [parts.indexOf(j.a), parts.indexOf(j.b), h ? 1 : 0, j.leg ? 1 : 0, 0, ...j.ra, ...j.rb, ...j.hold, h ? h[0] : j.cone, h ? h[1] : j.twist, ...(h ? j.axisA : j.centre), ...(h ? j.axisB : j.wayB), ...j.refA, ...j.refB, ...(h ? j.axisA : j.wayA)].forEach((v, k) => J[o + k] = v); }); joints.forEach((j, i) => { J[i * JOINT + 4] = this.solve.beyond(i); });
     const g = this.near.ground; S[GROUND] = g === null ? 0 : typeof g === 'function' ? 2 : 1; S[HEIGHT] = typeof g === 'number' ? g : 0; S[GRAVITY] = this.gravity; S[STIFF] = this.stiff;
@@ -178,27 +194,53 @@ export class Ragdoll {
   /** How many steps now, and the triangles it may meet in them. */
   _prepare(seconds) {
     const all = Math.min(this._rest + seconds, .1); this._steps = Math.floor(all / STEP + 1e-6); this._after = Math.max(0, all - this._steps * STEP); this.solve.reach(this._steps, .3); const S = this.solve.S; _box.min.fromArray(S, BOUNDS); _box.max.fromArray(S, BOUNDS + 3); if (this.near.look(_wide.copy(_box))) this._triangles();
+    S[SINCE] = 0; const around = this._around = []; if (this._seen?.round === this._crowd.round && !this._seen.near) { if (this._count) { this._count = 0; this.solve.others(0); } return; } // nobody near
+    const reach = [S[BOUNDS], S[BOUNDS + 1], S[BOUNDS + 2], S[BOUNDS + 3], S[BOUNDS + 4], S[BOUNDS + 5]], span = this._steps * STEP; this._crowd.any(reach, this, shot => { if (shot.list) for (let i = 0; i < shot.list.length; i += OTHER) if (!apart(shot.list, i + 14, reach)) around.push(shot, i); });
+    if (!around.length && !this._count) return; this._count = around.length / 2; const O = this.solve.others(this._count) ?? this._others; this._others = O; for (let n = 0; n < around.length; n += 2) { const {list, doll, firm} = around[n], from = around[n + 1], o = n / 2 * OTHER; for (let k = 0; k < 13; k++) O[o + k] = list[from + k]; O[o + 13] = firm ? 1 : doll.mass / (doll.mass + this.mass); sweep(O, o, span); }
+  }
+  /** What the others see of it in this round: a box it stays in; its parts only if somebody is near. */
+  _rough(seconds) {
+    if (this.still && this._kept) return this._kept; const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; let fast = 0, r = 0;
+    for (const {a, b, v, w, half, r: own} of this.parts) { box[0] = Math.min(box[0], a.x, b.x); box[1] = Math.min(box[1], a.y, b.y); box[2] = Math.min(box[2], a.z, b.z); box[3] = Math.max(box[3], a.x, b.x); box[4] = Math.max(box[4], a.y, b.y); box[5] = Math.max(box[5], a.z, b.z); fast = Math.max(fast, Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) + half * Math.sqrt(w.x * w.x + w.y * w.y + w.z * w.z)); r = Math.max(r, own); }
+    if (!this.still) r += fast * (Math.min(seconds, .1) + STEP); for (let k = 0; k < 3; k++) { box[k] -= r; box[k + 3] += r; } const shot = {doll: this, list: null, box, firm: false, near: false, round: 0}; this._kept = this.still ? shot : null; return shot;
+  }
+  /** Where its parts are and how fast. */
+  _list(seconds) {
+    const down = this.state === 'down', list = new Float64Array(this.parts.length * OTHER), last = this._last, older = last && this._seconds > 0 ? this._older : null; if (!down && !last) this.model.updateWorldMatrix(true, true);
+    this.parts.forEach((b, i) => {
+      const o = i * OTHER; if (down) { b.a.toArray(list, o); b.b.toArray(list, o + 3); list[o + 12] = b.r; if (!this.still) { _x.subVectors(b.b, b.p); _y.crossVectors(b.w, _x); _z.copy(b.v).add(_y).toArray(list, o + 9); _z.copy(b.v).sub(_y).toArray(list, o + 6); } }
+      else { const m = last ? last[i] : b.bone.matrixWorld; _x.copy(b.part.a).applyMatrix4(m).toArray(list, o); _y.copy(b.part.b).applyMatrix4(m).toArray(list, o + 3); list[o + 12] = b.part.r * m.getMaxScaleOnAxis(); if (older) { _x.sub(_z.copy(b.part.a).applyMatrix4(older[i])).divideScalar(this._seconds); _y.sub(_z.copy(b.part.b).applyMatrix4(older[i])).divideScalar(this._seconds); if (_x.length() < 25 && _y.length() < 25) { _x.toArray(list, o + 6); _y.toArray(list, o + 9); } } }
+      sweep(list, o, Math.min(seconds, .1) + STEP);
+    }); return list;
+  }
+  /** A box it is in for sure while it stands or gets up. */
+  _about() { const m = this._last?.[0] ?? this.parts[0].bone.matrixWorld; if (!this._reach) { let far = 0; for (const b of this.parts) far = Math.max(far, _x.setFromMatrixPosition(b.bone.matrixWorld).distanceTo(_y.setFromMatrixPosition(this.parts[0].bone.matrixWorld)) + 2 * b.part.a.distanceTo(b.part.b) * b.bone.matrixWorld.getMaxScaleOnAxis()); this._reach = far * 1.5 + .3; } const e = m.elements, r = this._reach; return [e[12] - r, e[13] - r, e[14] - r, e[12] + r, e[13] + r, e[14] + r]; }
+  /** It lies still. Has what it lies on gone, or does something bump into it? */
+  _disturbed(seconds) {
+    const {shots} = this._crowd; for (const {doll, at, was} of this._on) { const list = shots.find(s => s.doll === doll)?.list; if (!list) return true; for (let k = 0; k < 6; k += 3) if (Math.hypot(list[at + k] - was[k], list[at + k + 1] - was[k + 1], list[at + k + 2] - was[k + 2]) > .03) return true; }
+    let hit = false; const mine = this._kept; this._crowd.any(mine.box, this, ({doll, list}) => { if (hit || !list || doll.still) return; for (let i = 0; i < list.length && !hit; i += OTHER) { const fast = Math.max(Math.hypot(list[i + 6], list[i + 7], list[i + 8]), Math.hypot(list[i + 9], list[i + 10], list[i + 11])); if (fast > .5 && !apart(list, i + 14, mine.box)) for (const b of this.parts) if (away(b, list, i) < Math.min(seconds, .1) * fast) { hit = true; break; } } }); return hit;
   }
   _triangles() { const {list} = this.near, T = this.solve.triangles(list.length); list.forEach((t, i) => { const o = i * TRIANGLE; t.a.toArray(T, o); t.b.toArray(T, o + 3); t.c.toArray(T, o + 6); t.n.toArray(T, o + 9); t.box.min.toArray(T, o + 12); t.box.max.toArray(T, o + 15); }); }
-  _undo() { this.solve.back(); this._ready = null; this._round = -1; }
+  _undo() { this.solve.back(); this._ready = null; }
   /** The numbers of this frame out of the solver. */
   _fetch() {
-    const {B, S} = this.solve; this._rest = this._after; this.time = S[TIME]; this.still = S[STILL] > 0; if (this.still) falling.delete(this); this._bounds.makeEmpty();
+    const {B, S} = this.solve; this._rest = this._after; this.time = S[TIME]; this.still = S[STILL] > 0; this._kept = null; this._bounds.makeEmpty();
     this.parts.forEach((b, i) => { const o = i * PART; b.p.fromArray(B, o); b.q.fromArray(B, o + 3); b.v.fromArray(B, o + SPEED); b.w.fromArray(B, o + SPIN); b.a.fromArray(B, o + FROM); b.b.fromArray(B, o + TO); this._bounds.expandByPoint(b.a).expandByPoint(b.b); }); this._bounds.expandByScalar(.15 + this.parts[0].r);
+    if (this.still) { this._on = []; for (let n = 0; n < this._around.length; n += 2) { const {doll, list} = this._around[n], at = this._around[n + 1]; if (this.parts.some(b => away(b, list, at) < .02)) this._on.push({doll, at, was: list.slice(at, at + 6)}); } this._around = []; }
   }
-  _wake() { this.still = false; this.solve.S[STILL] = 0; this.solve.S[CALM] = 0; falling.add(this); }
+  _wake() { this.still = false; this.solve.S[STILL] = 0; this.solve.S[CALM] = 0; this._kept = null; this._on = []; }
   /** A blow while it falls or lies: at a place of the world (null: all of it), so fast (m/s) the body as a whole flies off; the part that is hit much faster. */
   hit(at, push) {
     if (this.state !== 'down') return this.fall({at, push}); push = vector(push, 'push'); let struck = null; if (at) { at = vector(at, 'at'); let least = Infinity; for (const b of this.parts) { b.ends(); const d = onLine(b, at, _x).distanceTo(at) - b.r; if (d < least) { least = d; struck = b; } } }
     if (this._ready !== null) this._undo(); let left = this.mass; if (struck) { const m = Math.min(.45 * this.mass, 5 * struck.mass); left -= m; struck.v.addScaledVector(push, m / struck.mass); _ra.subVectors(at, struck.p).clampLength(0, struck.half + struck.r); _n.crossVectors(_ra, push).multiplyScalar(m * .5); _x.set(0, 1, 0).applyQuaternion(struck.q); _pa.copy(_n).multiplyScalar(struck.across).addScaledVector(_x, (struck.along - struck.across) * _x.dot(_n)); struck.w.add(_pa.clampLength(0, 25)); } for (const b of this.parts) b.v.addScaledVector(push, left / this.mass); const {B} = this.solve; this.parts.forEach((b, i) => { b.v.toArray(B, i * PART + SPEED); b.w.toArray(B, i * PART + SPIN); }); this._wake(); return this;
   }
   /** Back to the animation, within `seconds`. Put the character where the body lies first (position), and start the clip of getting up. */
-  rise(seconds = .5) { if (this.state !== 'down') return this; if (this._ready !== null) this._undo(); falling.delete(this); this.state = 'rising'; this._blend = 0; this._long = number(seconds, 'rise()', 0); return this; }
+  rise(seconds = .5) { if (this.state !== 'down') return this; if (this._ready !== null) this._undo(); this._kept = null; this._last = this._older = null; this.state = 'rising'; this._blend = 0; this._long = number(seconds, 'rise()', 0); return this; }
 
   /** After the animation of this frame. */
   update(seconds) {
     if (!(Number.isFinite(seconds) && seconds >= 0)) fail('RAGDOLL_NUMBER', `update() needs the seconds since the last frame, not ${seconds}`);
-    if (this.state === 'standing') { if (seconds === 0 && this._last) return this; const kept = this._older ?? this.parts.map(() => new Matrix4()); this._older = this._last; this._last = kept; this._seconds = seconds; this.model.updateWorldMatrix(true, true); this.parts.forEach((b, i) => kept[i].copy(b.bone.matrixWorld)); return this; }
+    enter(this, seconds); if (this.state === 'standing') { if (seconds === 0 && this._last) return this; const kept = this._older ?? this.parts.map(() => new Matrix4()); this._older = this._last; this._last = kept; this._seconds = seconds; this.model.updateWorldMatrix(true, true); this.parts.forEach((b, i) => kept[i].copy(b.bone.matrixWorld)); return this; }
     // What the animation has written since; a mixer leaves alone what does not change.
     this.bones.forEach((b, i) => { const s = this._pose[i]; if (!b.quaternion.equals(s.q)) s.aq.copy(b.quaternion); if (!b.position.equals(s.p)) s.ap.copy(b.position); });
     if (this.state === 'down') { if (this.still && this.near.look(_wide.copy(this._bounds))) { this._triangles(); this._wake(); } if (!this.still) { advance(this, seconds); this._fetch(); } } else { this._blend += seconds; if (this._blend >= this._long) return this._stand(); }
@@ -225,4 +267,8 @@ export class Ragdoll {
 }
 const _st = [0, 0], _q3 = Q(), _u = V(), _wide = new Box3(), _s = new Vector3();
 const rotationOf = (m, q) => { m.decompose(_s, q, _u); return q; };
+/** The box a part of another stays in for so long, into the table. */
+const sweep = (O, o, span) => { for (let k = 0; k < 3; k++) { const a = O[o + k], b = O[o + 3 + k], c = a + O[o + 6 + k] * span, d = b + O[o + 9 + k] * span, r = O[o + 12]; O[o + 14 + k] = Math.min(a, b, c, d) - r; O[o + 17 + k] = Math.max(a, b, c, d) + r; } };
+/** From the skin of a part to that of another's. */
+const away = (b, O, o) => { _ra.fromArray(O, o); _u.fromArray(O, o + 3); between(b.a, b.b, _ra, _u, _st); return _pa.lerpVectors(b.a, b.b, _st[0]).distanceTo(_pb.lerpVectors(_ra, _u, _st[1])) - b.r - O[o + 12]; };
 const onLine = (b, p, out) => { out.subVectors(b.b, b.a); const l = out.lengthSq(), t = l > 0 ? Math.min(1, Math.max(0, _y.subVectors(p, b.a).dot(out) / l)) : 0; return out.multiplyScalar(t).add(b.a); };

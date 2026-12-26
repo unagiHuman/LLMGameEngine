@@ -1,22 +1,24 @@
 // The numbers of js/engine/ragdoll.js: one body that falls, in flat arrays. A browser runs this file; in the exe the engine runs all falling bodies
 // at once in C#, on several threads: JsRagdollSolve.cs, made from this file by `node eng/make-ragdoll-cs.mjs`. Both give the same bits.
 // So it is written in what both languages have: numbers, arrays, methods; int and bool are said in comments; no Math function but sqrt, abs, min, max.
-//   B: the parts, J: the joints, P: pairs that may not go into each other, T: triangles near it, S: the whole (names below).
+//   B: the parts, J: the joints, P: pairs that may not go into each other, T: triangles near it, O: parts of other bodies near it, S: the whole (names below).
 const PART = 44, V = 14, W = 17, HALF = 20, R = 21, IM = 22, ACROSS = 23, ALONG = 24, A = 25, E = 28, WAS = 31, BOX = 37;              // at 0: place, 3: turn, 7: place before, 10: turn before
 const JOINT = 32, HINGE = 2, LEG = 3, SLACK = 4, RA = 5, RB = 8, HOLD = 11, LOW = 15, HIGH = 16, AXA = 17, AXB = 20, REFA = 23, REFB = 26, WAYA = 29;   // at 0, 1: its parts. A ball: LOW cone, HIGH twist, AXA centre, AXB way
-const PAIR = 3, TRIANGLE = 18, HIT = 8, HITS = 2048;
-const TIME = 0, CALM = 1, STILL = 2, GROUND = 3, HEIGHT = 4, GRAVITY = 5, STIFF = 6, BOUNDS = 7, WHOLE = 13;                              // GROUND: 0 none, 1 flat, 2 a function (JavaScript alone)
+const PAIR = 3, TRIANGLE = 18, HIT = 9, HITS = 2048, OTHER = 20;   // OTHER: its two ends, their speeds (from 6), radius (12), what part of the way out is ours (13), the box it stays in (14)
+const TIME = 0, CALM = 1, STILL = 2, GROUND = 3, HEIGHT = 4, GRAVITY = 5, STIFF = 6, BOUNDS = 7, SINCE = 13, WHOLE = 14;                              // GROUND: 0 none, 1 flat, 2 a function (JavaScript alone)
 const STEP = 1.0 / 480.0, FRICTION = 1.0;
 const toInt = v => v | 0;
 
-export {PART, V, W, HALF, R, IM, ACROSS, ALONG, A, E, WAS, JOINT, PAIR, TRIANGLE, TIME, CALM, STILL, GROUND, HEIGHT, GRAVITY, STIFF, BOUNDS, STEP};
+export {PART, V, W, HALF, R, IM, ACROSS, ALONG, A, E, WAS, JOINT, PAIR, TRIANGLE, OTHER, SINCE, TIME, CALM, STILL, GROUND, HEIGHT, GRAVITY, STIFF, BOUNDS, STEP};
 export class RagdollSolve {
   constructor(parts, joints, pairs) {
     this.parts = parts; this.joints = joints; this.pairs = pairs; this.B = new Float64Array(parts * PART); this.J = new Float64Array(joints * JOINT); this.P = new Float64Array(pairs * PAIR); this.S = new Float64Array(WHOLE); this.H = new Float64Array(HITS * HIT); this.keptB = new Float64Array(parts * PART); this.keptS = new Float64Array(WHOLE);
-    this.count = 0; this.hits = 0; this.T = new Float64Array(0); this.front = new Int32Array(0); this.keptFront = new Int32Array(0); this.near = new Int32Array(0); this.x = 0; this.y = 0; this.z = 0; this.s = 0; this.t = 0;
+    this.count = 0; this.hits = 0; this.around = 0; this.O = new Float64Array(0); this.T = new Float64Array(0); this.front = new Int32Array(0); this.keptFront = new Int32Array(0); this.near = new Int32Array(0); this.x = 0; this.y = 0; this.z = 0; this.s = 0; this.t = 0;
   }
   /** Room for other triangles: each a, b, c, normal, least and most corner. */
   triangles(count) { this.count = count; this.T = new Float64Array(count * TRIANGLE); this.front = new Int32Array(count * this.parts); this.keptFront = new Int32Array(count * this.parts); this.near = new Int32Array(count); return this.T; }
+  /** Room for the parts of others; where these are is told anew each frame. */
+  others(count) { this.around = count; if (this.O.length < count * OTHER) this.O = new Float64Array(2 * count * OTHER); return this.O; }
   keep() { this.keptB.set(this.B); this.keptS.set(this.S); this.keptFront.set(this.front); }
   back() { this.B.set(this.keptB); this.S.set(this.keptS); this.front.set(this.keptFront); }
 
@@ -116,11 +118,11 @@ export class RagdollSolve {
     else if (d3 * d6 - d5 * d4 <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { k = (d4 - d3) / (d4 - d3 + d5 - d6); s = 1.0 - k; } else { const va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2, n = 1.0 / (va + vb + vc); s = vb * n; k = vc * n; inside = true; }
     this.x = ax + ux * s + vx * k; this.y = ay + uy * s + vy * k; this.z = az + uz * s + vz * k; return inside;
   }
-  /** Out of the ground along n by `deep` at c, and no sliding as span as it is pressed hard enough. */
-  push(/*int*/ o, cx, cy, cz, nx, ny, nz, deep) {
+  /** Out of the ground (which moves by u m/s) along n by `deep` at c, and no sliding as long as it is pressed hard enough. */
+  push(/*int*/ o, cx, cy, cz, nx, ny, nz, deep, ux, uy, uz) {
     const /*double[]*/ B = this.B, H = this.H; const rx = cx - B[o], ry = cy - B[o + 1], rz = cz - B[o + 2]; this.into(o, rx, ry, rz); const lx = this.x, ly = this.y, lz = this.z;
-    if (this.hits < HITS) { const /*int*/ h = this.hits * HIT; this.hits += 1; H[h] = o; H[h + 1] = nx; H[h + 2] = ny; H[h + 3] = nz; H[h + 4] = rx; H[h + 5] = ry; H[h + 6] = rz; H[h + 7] = this.leaving(o, rx, ry, rz, nx, ny, nz); }
-    this.pull(o, rx, ry, rz, -1, 0.0, 0.0, 0.0, nx, ny, nz, deep); this.turn(o, lx, ly, lz); let wx = this.x + B[o] - B[o + 7], wy = this.y + B[o + 1] - B[o + 8], wz = this.z + B[o + 2] - B[o + 9];
+    if (this.hits < HITS) { const /*int*/ h = this.hits * HIT; this.hits += 1; H[h] = o; H[h + 1] = nx; H[h + 2] = ny; H[h + 3] = nz; H[h + 4] = rx; H[h + 5] = ry; H[h + 6] = rz; H[h + 8] = ux * nx + uy * ny + uz * nz; H[h + 7] = this.leaving(o, rx, ry, rz, nx, ny, nz) - H[h + 8]; }
+    this.pull(o, rx, ry, rz, -1, 0.0, 0.0, 0.0, nx, ny, nz, deep); this.turn(o, lx, ly, lz); let wx = this.x + B[o] - B[o + 7] - ux * STEP, wy = this.y + B[o + 1] - B[o + 8] - uy * STEP, wz = this.z + B[o + 2] - B[o + 9] - uz * STEP;
     const qx = B[o + 10], qy = B[o + 11], qz = B[o + 12], qw = B[o + 13], tx = 2.0 * (qy * lz - qz * ly), ty = 2.0 * (qz * lx - qx * lz), tz = 2.0 * (qx * ly - qy * lx); wx -= lx + qw * tx + qy * tz - qz * ty; wy -= ly + qw * ty + qz * tx - qx * tz; wz -= lz + qw * tz + qx * ty - qy * tx;
     const d = wx * nx + wy * ny + wz * nz; wx -= d * nx; wy -= d * ny; wz -= d * nz; const far = Math.sqrt(wx * wx + wy * wy + wz * wz); if (far > 1e-7) this.pull(o, rx, ry, rz, -1, 0.0, 0.0, 0.0, wx / far, wy / far, wz / far, -Math.min(far, FRICTION * deep)); this.ends(o);
   }
@@ -128,7 +130,7 @@ export class RagdollSolve {
   /*double*/ leaving(/*int*/ o, rx, ry, rz, nx, ny, nz) { const /*double[]*/ B = this.B; const wx = B[o + W], wy = B[o + W + 1], wz = B[o + W + 2]; return (wy * rz - wz * ry + B[o + V]) * nx + (wz * rx - wx * rz + B[o + V + 1]) * ny + (wx * ry - wy * rx + B[o + V + 2]) * nz; }
   /*bool*/ spot(/*int*/ o, /*int*/ t, px, py, pz) {
     const /*double[]*/ B = this.B, T = this.T; const r = B[o + R], over = (px - T[t]) * T[t + 9] + (py - T[t + 1]) * T[t + 10] + (pz - T[t + 2]) * T[t + 11]; if (over > r) return false; const /*bool*/ inside = this.nearest(t, px, py, pz); const cx = this.x, cy = this.y, cz = this.z;
-    if (inside) { if (over < -0.5) return false; this.push(o, cx, cy, cz, T[t + 9], T[t + 10], T[t + 11], r - over); return true; } if (over < 0) return false; const nx = px - cx, ny = py - cy, nz = pz - cz, d = Math.sqrt(nx * nx + ny * ny + nz * nz); if (d >= r || d < 1e-7) return false; this.push(o, cx, cy, cz, nx / d, ny / d, nz / d, r - d); return true;
+    if (inside) { if (over < -0.5) return false; this.push(o, cx, cy, cz, T[t + 9], T[t + 10], T[t + 11], r - over, 0.0, 0.0, 0.0); return true; } if (over < 0) return false; const nx = px - cx, ny = py - cy, nz = pz - cz, d = Math.sqrt(nx * nx + ny * ny + nz * nz); if (d >= r || d < 1e-7) return false; this.push(o, cx, cy, cz, nx / d, ny / d, nz / d, r - d, 0.0, 0.0, 0.0); return true;
   }
   /** A capsule on a triangle: at both ends, and where it lies over an edge. */
   touch(/*int*/ o, /*int*/ t) {
@@ -139,11 +141,17 @@ export class RagdollSolve {
     }
     if (any) this.spot(o, t, bx, by, bz);
   }
+  /** Against a part of another body: where that is `now` seconds after the frame began, as fast as it was then. The other does the same with this one. */
+  meet(/*int*/ o, /*int*/ q, now) {
+    const /*double[]*/ B = this.B, O = this.O; const ax = O[q] + O[q + 6] * now, ay = O[q + 1] + O[q + 7] * now, az = O[q + 2] + O[q + 8] * now, ex = O[q + 3] + O[q + 9] * now, ey = O[q + 4] + O[q + 10] * now, ez = O[q + 5] + O[q + 11] * now; this.between(B[o + A], B[o + A + 1], B[o + A + 2], B[o + E], B[o + E + 1], B[o + E + 2], ax, ay, az, ex, ey, ez);
+    const s = this.s, t = this.t, px = B[o + A] + (B[o + E] - B[o + A]) * s, py = B[o + A + 1] + (B[o + E + 1] - B[o + A + 1]) * s, pz = B[o + A + 2] + (B[o + E + 2] - B[o + A + 2]) * s, x = px - ax - (ex - ax) * t, y = py - ay - (ey - ay) * t, z = pz - az - (ez - az) * t, r = B[o + R], far = r + O[q + 12], d = Math.sqrt(x * x + y * y + z * z); if (d >= far || d < 1e-6) return;
+    const nx = x / d, ny = y / d, nz = z / d; this.push(o, px - nx * r, py - ny * r, pz - nz * r, nx, ny, nz, Math.min((far - d) * O[q + 13], 0.01), O[q + 6] + (O[q + 9] - O[q + 6]) * t, O[q + 7] + (O[q + 10] - O[q + 7]) * t, O[q + 8] + (O[q + 11] - O[q + 8]) * t);
+  }
   /** On the ground that is a height. */
   stand(/*int*/ o, px, py, pz) {
     const r = this.B[o + R]; const /*bool*/ round = this.S[GROUND] > 1; const y = this.groundAt(px, pz); if (!(py - (round ? 4.0 : 1.0) * r < y)) return; let nx = 0.0, ny = 1.0, nz = 0.0;
     if (round) { const x = this.groundAt(px - 0.05, pz) - this.groundAt(px + 0.05, pz), z = this.groundAt(px, pz - 0.05) - this.groundAt(px, pz + 0.05), l = Math.sqrt(x * x + 0.01 + z * z); if (l < 1e9) { nx = x / l; ny = 0.1 / l; nz = z / l; } }
-    const deep = (y - py) * ny + r; if (deep > 0) this.push(o, px - nx * r, py - ny * r, pz - nz * r, nx, ny, nz, deep);
+    const deep = (y - py) * ny + r; if (deep > 0) this.push(o, px - nx * r, py - ny * r, pz - nz * r, nx, ny, nz, deep, 0.0, 0.0, 0.0);
   }
 
   // ---- time
@@ -155,7 +163,7 @@ export class RagdollSolve {
   /** On by so many steps of 1/480 s. */
   run(/*int*/ steps) { for (let /*int*/ i = 0; i < steps && this.S[STILL] === 0; i += 8) this.some(steps - i < 8 ? steps - i : 8); }
   some(/*int*/ steps) {
-    const /*double[]*/ B = this.B, J = this.J, P = this.P, S = this.S, T = this.T, H = this.H; const /*int[]*/ near = this.near, front = this.front; const /*int*/ end = this.parts * PART; const g = S[GRAVITY] * STEP; this.reach(steps, 0.04); S[TIME] += steps * STEP;
+    const /*double[]*/ B = this.B, J = this.J, P = this.P, S = this.S, T = this.T, H = this.H, O = this.O; const /*int[]*/ near = this.near, front = this.front; const /*int*/ end = this.parts * PART; const g = S[GRAVITY] * STEP; this.reach(steps, 0.04); S[TIME] += steps * STEP;
     for (let /*int*/ step = 0; step < steps; step++) {
       for (let /*int*/ o = 0; o < end; o += PART) { B[o + V + 1] -= g; for (let /*int*/ k = 0; k < 7; k++) B[o + 7 + k] = B[o + k]; for (let /*int*/ k = 0; k < 3; k++) B[o + k] += B[o + V + k] * STEP; this.rotate(o, B[o + W] * STEP, B[o + W + 1] * STEP, B[o + W + 2] * STEP); }
       const age = S[TIME] - (steps - step) * STEP, hold = S[STIFF] > 0 ? Math.max(0.0, 1.0 - age / S[STIFF]) : 0.0, slack = Math.max(0.0, 1.0 - age / 0.6), heavy = Math.min(1.0, Math.max(0.0, age - 0.9)); this.hits = 0;
@@ -167,6 +175,7 @@ export class RagdollSolve {
       }
       for (let /*int*/ i = 0; i < this.parts; i++) {
         const /*int*/ o = i * PART; this.ends(o); let /*int*/ count = 0;
+        for (let /*int*/ n = 0; n < this.around; n++) { const /*int*/ q = n * OTHER, m = q + 14; if (O[m] > B[o + BOX + 3] || O[m + 3] < B[o + BOX] || O[m + 1] > B[o + BOX + 4] || O[m + 4] < B[o + BOX + 1] || O[m + 2] > B[o + BOX + 5] || O[m + 5] < B[o + BOX + 2]) continue; this.meet(o, q, S[SINCE] + (step + 1) * STEP); }
         for (let /*int*/ n = 0; n < this.count; n++) { const /*int*/ t = n * TRIANGLE; if (T[t + 12] > B[o + BOX + 3] || T[t + 15] < B[o + BOX] || T[t + 13] > B[o + BOX + 4] || T[t + 16] < B[o + BOX + 1] || T[t + 14] > B[o + BOX + 5] || T[t + 17] < B[o + BOX + 2]) continue; near[count] = n; count += 1; }
         for (let /*int*/ m = 0; m < count; m++) {
           const /*int*/ n = near[m], t = n * TRIANGLE, f = n * this.parts + i;   // which side it was on when it first came near: behind, it does not touch
@@ -179,14 +188,14 @@ export class RagdollSolve {
       }
       // What was pushed out of the ground does not fly up from it.
       for (let /*int*/ i = 0; i < this.hits; i++) {
-        const /*int*/ h = i * HIT, o = toInt(H[h]); const nx = H[h + 1], ny = H[h + 2], nz = H[h + 3], rx = H[h + 4], ry = H[h + 5], rz = H[h + 6], now = this.leaving(o, rx, ry, rz, nx, ny, nz), want = Math.max(0.0, H[h + 7]); if (now <= want) continue; const cx = ry * nz - rz * ny, cy = rz * nx - rx * nz, cz = rx * ny - ry * nx; this.light(o, cx, cy, cz);
+        const /*int*/ h = i * HIT, o = toInt(H[h]); const nx = H[h + 1], ny = H[h + 2], nz = H[h + 3], rx = H[h + 4], ry = H[h + 5], rz = H[h + 6], now = this.leaving(o, rx, ry, rz, nx, ny, nz) - H[h + 8], want = Math.max(0.0, H[h + 7]); if (now <= want) continue; const cx = ry * nz - rz * ny, cy = rz * nx - rx * nz, cz = rx * ny - ry * nx; this.light(o, cx, cy, cz);
         const l = (want - now) / (B[o + IM] + cx * this.x + cy * this.y + cz * this.z), m = l * B[o + IM]; B[o + V] += nx * m; B[o + V + 1] += ny * m; B[o + V + 2] += nz * m; B[o + W] += this.x * l; B[o + W + 1] += this.y * l; B[o + W + 2] += this.z * l;
       }
       const roll = 1.0 - (5.0 + 15.0 * heavy) * STEP; for (let /*int*/ i = 0; i < this.hits; i++) { const /*int*/ o = toInt(H[i * HIT]); for (let /*int*/ k = 0; k < 3; k++) B[o + W + k] *= roll; }   // what lies on the ground hardly rolls
       const stiff = Math.min(1.0, (4.0 + 20.0 * hold + 8.0 * heavy) * STEP); for (let /*int*/ i = 0; i < this.joints; i++) { const /*int*/ a = toInt(J[i * JOINT]) * PART, b = toInt(J[i * JOINT + 1]) * PART; const ia = B[a + ACROSS], ib = B[b + ACROSS], m = stiff / (1.0 / ia + 1.0 / ib); for (let /*int*/ k = 0; k < 3; k++) { const d = (B[b + W + k] - B[a + W + k]) * m; B[a + W + k] += d / ib; B[b + W + k] -= d / ia; } }   // joints are not oiled
       for (let /*int*/ o = 0; o < end; o += PART) { this.slow(o + V, 1.0 - 0.08 * STEP); this.slow(o + W, 1.0 - 0.6 * STEP); }
     }
-    let moved = 0.0; for (let /*int*/ o = 0; o < end; o += PART) { this.ends(o); for (let /*int*/ k = 0; k < 6; k += 3) { const x = B[o + A + k] - B[o + WAS + k], y = B[o + A + k + 1] - B[o + WAS + k + 1], z = B[o + A + k + 2] - B[o + WAS + k + 2]; moved = Math.max(moved, x * x + y * y + z * z); } }
+    S[SINCE] += steps * STEP; let moved = 0.0; for (let /*int*/ o = 0; o < end; o += PART) { this.ends(o); for (let /*int*/ k = 0; k < 6; k += 3) { const x = B[o + A + k] - B[o + WAS + k], y = B[o + A + k + 1] - B[o + WAS + k + 1], z = B[o + A + k + 2] - B[o + WAS + k + 2]; moved = Math.max(moved, x * x + y * y + z * z); } }
     // Still: nothing has got anywhere for half a second. How fast it is does not say so: a hand may tremble on the spot.
     if (Math.sqrt(moved) > 0.02 * (1.0 + Math.max(0.0, S[TIME] - 2.5))) { S[CALM] = 0.0; for (let /*int*/ o = 0; o < end; o += PART) for (let /*int*/ k = 0; k < 6; k++) B[o + WAS + k] = B[o + A + k]; return; }
     S[CALM] += steps * STEP; let less = 1.0 - Math.min(1.0, S[CALM] * 4.0) * 0.12; if (S[CALM] > 0.5) { S[STILL] = 1.0; less = 0.0; } for (let /*int*/ o = 0; o < end; o += PART) for (let /*int*/ k = 0; k < 6; k++) B[o + V + k] *= less;

@@ -16,13 +16,14 @@ ${out.slice(0, 5).join('\n')}
     public readonly int parts, joints, pairs;
     public readonly double[] B, J, P, S = new double[WHOLE];
     private readonly double[] H = new double[HITS * HIT], keptB, keptS = new double[WHOLE];
-    public double[] T = [];
+    public double[] T = [], O = [];
     private int[] front = [], keptFront = [], near = [];
-    private int count, hits;
+    private int count, hits, around;
     private double x, y, z, s, t;
 
     public JsRagdollSolve(int parts, int joints, int pairs) { (this.parts, this.joints, this.pairs) = (parts, joints, pairs); B = new double[parts * PART]; J = new double[joints * JOINT]; P = new double[pairs * PAIR]; keptB = new double[B.Length]; }
     public double[] triangles(int count) { this.count = count; T = new double[count * TRIANGLE]; front = new int[count * parts]; keptFront = new int[front.Length]; near = new int[count]; return T; }
+    public double[] others(int count) { around = count; if (O.Length < count * OTHER) O = new double[2 * count * OTHER]; return O; }
     public void keep() { B.CopyTo(keptB, 0); S.CopyTo(keptS, 0); front.CopyTo(keptFront, 0); }
     public void back() { keptB.CopyTo(B, 0); keptS.CopyTo(S, 0); keptFront.CopyTo(front, 0); }
 

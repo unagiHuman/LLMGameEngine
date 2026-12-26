@@ -38,6 +38,7 @@ internal sealed class JsRagdolls : IJsPageExtension
         var solve = new JsRagdollSolve(parts, joints, pairs); var o = JSValue.CreateObject();
         o["pairs"] = pairs; o["B"] = new JSTypedArray<double>(solve.B); o["J"] = new JSTypedArray<double>(solve.J); o["P"] = new JSTypedArray<double>(solve.P); o["S"] = new JSTypedArray<double>(solve.S);
         o["triangles"] = JSValue.CreateFunction("triangles", a => new JSTypedArray<double>(solve.triangles(a[0].GetValueInt32())));
+        o["others"] = JSValue.CreateFunction("others", a => { var old = solve.O; var now = solve.others(a[0].GetValueInt32()); return ReferenceEquals(old, now) ? JSValue.Undefined : new JSTypedArray<double>(now); });
         o["reach"] = JSValue.CreateFunction("reach", a => { solve.reach(a[0].GetValueInt32(), a[1].GetValueDouble()); return default; });
         o["queue"] = JSValue.CreateFunction("queue", a => { queued.Add((solve, a[0].GetValueInt32(), a[1].GetValueBool())); return default; });
         o["back"] = JSValue.CreateFunction("back", _ => { solve.back(); return default; });

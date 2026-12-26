@@ -6,20 +6,21 @@ internal sealed class JsRagdollSolve
 {
     private const int PART = 44, V = 14, W = 17, HALF = 20, R = 21, IM = 22, ACROSS = 23, ALONG = 24, A = 25, E = 28, WAS = 31, BOX = 37;              // at 0: place, 3: turn, 7: place before, 10: turn before
     private const int JOINT = 32, HINGE = 2, LEG = 3, SLACK = 4, RA = 5, RB = 8, HOLD = 11, LOW = 15, HIGH = 16, AXA = 17, AXB = 20, REFA = 23, REFB = 26, WAYA = 29;   // at 0, 1: its parts. A ball: LOW cone, HIGH twist, AXA centre, AXB way
-    private const int PAIR = 3, TRIANGLE = 18, HIT = 8, HITS = 2048;
-    private const int TIME = 0, CALM = 1, STILL = 2, GROUND = 3, HEIGHT = 4, GRAVITY = 5, STIFF = 6, BOUNDS = 7, WHOLE = 13;                              // GROUND: 0 none, 1 flat, 2 a function (JavaScript alone)
+    private const int PAIR = 3, TRIANGLE = 18, HIT = 9, HITS = 2048, OTHER = 20;   // OTHER: its two ends, their speeds (from 6), radius (12), what part of the way out is ours (13), the box it stays in (14)
+    private const int TIME = 0, CALM = 1, STILL = 2, GROUND = 3, HEIGHT = 4, GRAVITY = 5, STIFF = 6, BOUNDS = 7, SINCE = 13, WHOLE = 14;                              // GROUND: 0 none, 1 flat, 2 a function (JavaScript alone)
     private const double STEP = 1.0 / 480.0, FRICTION = 1.0;
 
     public readonly int parts, joints, pairs;
     public readonly double[] B, J, P, S = new double[WHOLE];
     private readonly double[] H = new double[HITS * HIT], keptB, keptS = new double[WHOLE];
-    public double[] T = [];
+    public double[] T = [], O = [];
     private int[] front = [], keptFront = [], near = [];
-    private int count, hits;
+    private int count, hits, around;
     private double x, y, z, s, t;
 
     public JsRagdollSolve(int parts, int joints, int pairs) { (this.parts, this.joints, this.pairs) = (parts, joints, pairs); B = new double[parts * PART]; J = new double[joints * JOINT]; P = new double[pairs * PAIR]; keptB = new double[B.Length]; }
     public double[] triangles(int count) { this.count = count; T = new double[count * TRIANGLE]; front = new int[count * parts]; keptFront = new int[front.Length]; near = new int[count]; return T; }
+    public double[] others(int count) { around = count; if (O.Length < count * OTHER) O = new double[2 * count * OTHER]; return O; }
     public void keep() { B.CopyTo(keptB, 0); S.CopyTo(keptS, 0); front.CopyTo(keptFront, 0); }
     public void back() { keptB.CopyTo(B, 0); keptS.CopyTo(S, 0); keptFront.CopyTo(front, 0); }
 
@@ -119,11 +120,11 @@ internal sealed class JsRagdollSolve
       else if (d3 * d6 - d5 * d4 <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { k = (d4 - d3) / (d4 - d3 + d5 - d6); s = 1.0 - k; } else { double va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2, n = 1.0 / (va + vb + vc); s = vb * n; k = vc * n; inside = true; }
       this.x = ax + ux * s + vx * k; this.y = ay + uy * s + vy * k; this.z = az + uz * s + vz * k; return inside;
     }
-    // Out of the ground along n by `deep` at c, and no sliding as span as it is pressed hard enough.
-    public void push(int o, double cx, double cy, double cz, double nx, double ny, double nz, double deep) {
+    // Out of the ground (which moves by u m/s) along n by `deep` at c, and no sliding as long as it is pressed hard enough.
+    public void push(int o, double cx, double cy, double cz, double nx, double ny, double nz, double deep, double ux, double uy, double uz) {
       double[] B = this.B, H = this.H; double rx = cx - B[o], ry = cy - B[o + 1], rz = cz - B[o + 2]; this.into(o, rx, ry, rz); double lx = this.x, ly = this.y, lz = this.z;
-      if (this.hits < HITS) { int h = this.hits * HIT; this.hits += 1; H[h] = o; H[h + 1] = nx; H[h + 2] = ny; H[h + 3] = nz; H[h + 4] = rx; H[h + 5] = ry; H[h + 6] = rz; H[h + 7] = this.leaving(o, rx, ry, rz, nx, ny, nz); }
-      this.pull(o, rx, ry, rz, -1, 0.0, 0.0, 0.0, nx, ny, nz, deep); this.turn(o, lx, ly, lz); double wx = this.x + B[o] - B[o + 7], wy = this.y + B[o + 1] - B[o + 8], wz = this.z + B[o + 2] - B[o + 9];
+      if (this.hits < HITS) { int h = this.hits * HIT; this.hits += 1; H[h] = o; H[h + 1] = nx; H[h + 2] = ny; H[h + 3] = nz; H[h + 4] = rx; H[h + 5] = ry; H[h + 6] = rz; H[h + 8] = ux * nx + uy * ny + uz * nz; H[h + 7] = this.leaving(o, rx, ry, rz, nx, ny, nz) - H[h + 8]; }
+      this.pull(o, rx, ry, rz, -1, 0.0, 0.0, 0.0, nx, ny, nz, deep); this.turn(o, lx, ly, lz); double wx = this.x + B[o] - B[o + 7] - ux * STEP, wy = this.y + B[o + 1] - B[o + 8] - uy * STEP, wz = this.z + B[o + 2] - B[o + 9] - uz * STEP;
       double qx = B[o + 10], qy = B[o + 11], qz = B[o + 12], qw = B[o + 13], tx = 2.0 * (qy * lz - qz * ly), ty = 2.0 * (qz * lx - qx * lz), tz = 2.0 * (qx * ly - qy * lx); wx -= lx + qw * tx + qy * tz - qz * ty; wy -= ly + qw * ty + qz * tx - qx * tz; wz -= lz + qw * tz + qx * ty - qy * tx;
       double d = wx * nx + wy * ny + wz * nz; wx -= d * nx; wy -= d * ny; wz -= d * nz; double far = Math.Sqrt(wx * wx + wy * wy + wz * wz); if (far > 1e-7) this.pull(o, rx, ry, rz, -1, 0.0, 0.0, 0.0, wx / far, wy / far, wz / far, -Math.Min(far, FRICTION * deep)); this.ends(o);
     }
@@ -131,7 +132,7 @@ internal sealed class JsRagdollSolve
     public double leaving(int o, double rx, double ry, double rz, double nx, double ny, double nz) { double[] B = this.B; double wx = B[o + W], wy = B[o + W + 1], wz = B[o + W + 2]; return (wy * rz - wz * ry + B[o + V]) * nx + (wz * rx - wx * rz + B[o + V + 1]) * ny + (wx * ry - wy * rx + B[o + V + 2]) * nz; }
     public bool spot(int o, int t, double px, double py, double pz) {
       double[] B = this.B, T = this.T; double r = B[o + R], over = (px - T[t]) * T[t + 9] + (py - T[t + 1]) * T[t + 10] + (pz - T[t + 2]) * T[t + 11]; if (over > r) return false; bool inside = this.nearest(t, px, py, pz); double cx = this.x, cy = this.y, cz = this.z;
-      if (inside) { if (over < -0.5) return false; this.push(o, cx, cy, cz, T[t + 9], T[t + 10], T[t + 11], r - over); return true; } if (over < 0) return false; double nx = px - cx, ny = py - cy, nz = pz - cz, d = Math.Sqrt(nx * nx + ny * ny + nz * nz); if (d >= r || d < 1e-7) return false; this.push(o, cx, cy, cz, nx / d, ny / d, nz / d, r - d); return true;
+      if (inside) { if (over < -0.5) return false; this.push(o, cx, cy, cz, T[t + 9], T[t + 10], T[t + 11], r - over, 0.0, 0.0, 0.0); return true; } if (over < 0) return false; double nx = px - cx, ny = py - cy, nz = pz - cz, d = Math.Sqrt(nx * nx + ny * ny + nz * nz); if (d >= r || d < 1e-7) return false; this.push(o, cx, cy, cz, nx / d, ny / d, nz / d, r - d, 0.0, 0.0, 0.0); return true;
     }
     // A capsule on a triangle: at both ends, and where it lies over an edge.
     public void touch(int o, int t) {
@@ -142,11 +143,17 @@ internal sealed class JsRagdollSolve
       }
       if (any) this.spot(o, t, bx, by, bz);
     }
+    // Against a part of another body: where that is `now` seconds after the frame began, as fast as it was then. The other does the same with this one.
+    public void meet(int o, int q, double now) {
+      double[] B = this.B, O = this.O; double ax = O[q] + O[q + 6] * now, ay = O[q + 1] + O[q + 7] * now, az = O[q + 2] + O[q + 8] * now, ex = O[q + 3] + O[q + 9] * now, ey = O[q + 4] + O[q + 10] * now, ez = O[q + 5] + O[q + 11] * now; this.between(B[o + A], B[o + A + 1], B[o + A + 2], B[o + E], B[o + E + 1], B[o + E + 2], ax, ay, az, ex, ey, ez);
+      double s = this.s, t = this.t, px = B[o + A] + (B[o + E] - B[o + A]) * s, py = B[o + A + 1] + (B[o + E + 1] - B[o + A + 1]) * s, pz = B[o + A + 2] + (B[o + E + 2] - B[o + A + 2]) * s, x = px - ax - (ex - ax) * t, y = py - ay - (ey - ay) * t, z = pz - az - (ez - az) * t, r = B[o + R], far = r + O[q + 12], d = Math.Sqrt(x * x + y * y + z * z); if (d >= far || d < 1e-6) return;
+      double nx = x / d, ny = y / d, nz = z / d; this.push(o, px - nx * r, py - ny * r, pz - nz * r, nx, ny, nz, Math.Min((far - d) * O[q + 13], 0.01), O[q + 6] + (O[q + 9] - O[q + 6]) * t, O[q + 7] + (O[q + 10] - O[q + 7]) * t, O[q + 8] + (O[q + 11] - O[q + 8]) * t);
+    }
     // On the ground that is a height.
     public void stand(int o, double px, double py, double pz) {
       double r = this.B[o + R]; bool round = this.S[GROUND] > 1; double y = this.groundAt(px, pz); if (!(py - (round ? 4.0 : 1.0) * r < y)) return; double nx = 0.0, ny = 1.0, nz = 0.0;
       if (round) { double x = this.groundAt(px - 0.05, pz) - this.groundAt(px + 0.05, pz), z = this.groundAt(px, pz - 0.05) - this.groundAt(px, pz + 0.05), l = Math.Sqrt(x * x + 0.01 + z * z); if (l < 1e9) { nx = x / l; ny = 0.1 / l; nz = z / l; } }
-      double deep = (y - py) * ny + r; if (deep > 0) this.push(o, px - nx * r, py - ny * r, pz - nz * r, nx, ny, nz, deep);
+      double deep = (y - py) * ny + r; if (deep > 0) this.push(o, px - nx * r, py - ny * r, pz - nz * r, nx, ny, nz, deep, 0.0, 0.0, 0.0);
     }
 
     // ---- time
@@ -158,7 +165,7 @@ internal sealed class JsRagdollSolve
     // On by so many steps of 1/480 s.
     public void run(int steps) { for (int i = 0; i < steps && this.S[STILL] == 0; i += 8) this.some(steps - i < 8 ? steps - i : 8); }
     public void some(int steps) {
-      double[] B = this.B, J = this.J, P = this.P, S = this.S, T = this.T, H = this.H; int[] near = this.near, front = this.front; int end = this.parts * PART; double g = S[GRAVITY] * STEP; this.reach(steps, 0.04); S[TIME] += steps * STEP;
+      double[] B = this.B, J = this.J, P = this.P, S = this.S, T = this.T, H = this.H, O = this.O; int[] near = this.near, front = this.front; int end = this.parts * PART; double g = S[GRAVITY] * STEP; this.reach(steps, 0.04); S[TIME] += steps * STEP;
       for (int step = 0; step < steps; step++) {
         for (int o = 0; o < end; o += PART) { B[o + V + 1] -= g; for (int k = 0; k < 7; k++) B[o + 7 + k] = B[o + k]; for (int k = 0; k < 3; k++) B[o + k] += B[o + V + k] * STEP; this.rotate(o, B[o + W] * STEP, B[o + W + 1] * STEP, B[o + W + 2] * STEP); }
         double age = S[TIME] - (steps - step) * STEP, hold = S[STIFF] > 0 ? Math.Max(0.0, 1.0 - age / S[STIFF]) : 0.0, slack = Math.Max(0.0, 1.0 - age / 0.6), heavy = Math.Min(1.0, Math.Max(0.0, age - 0.9)); this.hits = 0;
@@ -170,6 +177,7 @@ internal sealed class JsRagdollSolve
         }
         for (int i = 0; i < this.parts; i++) {
           int o = i * PART; this.ends(o); int count = 0;
+          for (int n = 0; n < this.around; n++) { int q = n * OTHER, m = q + 14; if (O[m] > B[o + BOX + 3] || O[m + 3] < B[o + BOX] || O[m + 1] > B[o + BOX + 4] || O[m + 4] < B[o + BOX + 1] || O[m + 2] > B[o + BOX + 5] || O[m + 5] < B[o + BOX + 2]) continue; this.meet(o, q, S[SINCE] + (step + 1) * STEP); }
           for (int n = 0; n < this.count; n++) { int t = n * TRIANGLE; if (T[t + 12] > B[o + BOX + 3] || T[t + 15] < B[o + BOX] || T[t + 13] > B[o + BOX + 4] || T[t + 16] < B[o + BOX + 1] || T[t + 14] > B[o + BOX + 5] || T[t + 17] < B[o + BOX + 2]) continue; near[count] = n; count += 1; }
           for (int m = 0; m < count; m++) {
             int n = near[m], t = n * TRIANGLE, f = n * this.parts + i;   // which side it was on when it first came near: behind, it does not touch
@@ -182,14 +190,14 @@ internal sealed class JsRagdollSolve
         }
         // What was pushed out of the ground does not fly up from it.
         for (int i = 0; i < this.hits; i++) {
-          int h = i * HIT, o = (int)(H[h]); double nx = H[h + 1], ny = H[h + 2], nz = H[h + 3], rx = H[h + 4], ry = H[h + 5], rz = H[h + 6], now = this.leaving(o, rx, ry, rz, nx, ny, nz), want = Math.Max(0.0, H[h + 7]); if (now <= want) continue; double cx = ry * nz - rz * ny, cy = rz * nx - rx * nz, cz = rx * ny - ry * nx; this.light(o, cx, cy, cz);
+          int h = i * HIT, o = (int)(H[h]); double nx = H[h + 1], ny = H[h + 2], nz = H[h + 3], rx = H[h + 4], ry = H[h + 5], rz = H[h + 6], now = this.leaving(o, rx, ry, rz, nx, ny, nz) - H[h + 8], want = Math.Max(0.0, H[h + 7]); if (now <= want) continue; double cx = ry * nz - rz * ny, cy = rz * nx - rx * nz, cz = rx * ny - ry * nx; this.light(o, cx, cy, cz);
           double l = (want - now) / (B[o + IM] + cx * this.x + cy * this.y + cz * this.z), m = l * B[o + IM]; B[o + V] += nx * m; B[o + V + 1] += ny * m; B[o + V + 2] += nz * m; B[o + W] += this.x * l; B[o + W + 1] += this.y * l; B[o + W + 2] += this.z * l;
         }
         double roll = 1.0 - (5.0 + 15.0 * heavy) * STEP; for (int i = 0; i < this.hits; i++) { int o = (int)(H[i * HIT]); for (int k = 0; k < 3; k++) B[o + W + k] *= roll; }   // what lies on the ground hardly rolls
         double stiff = Math.Min(1.0, (4.0 + 20.0 * hold + 8.0 * heavy) * STEP); for (int i = 0; i < this.joints; i++) { int a = (int)(J[i * JOINT]) * PART, b = (int)(J[i * JOINT + 1]) * PART; double ia = B[a + ACROSS], ib = B[b + ACROSS], m = stiff / (1.0 / ia + 1.0 / ib); for (int k = 0; k < 3; k++) { double d = (B[b + W + k] - B[a + W + k]) * m; B[a + W + k] += d / ib; B[b + W + k] -= d / ia; } }   // joints are not oiled
         for (int o = 0; o < end; o += PART) { this.slow(o + V, 1.0 - 0.08 * STEP); this.slow(o + W, 1.0 - 0.6 * STEP); }
       }
-      double moved = 0.0; for (int o = 0; o < end; o += PART) { this.ends(o); for (int k = 0; k < 6; k += 3) { double x = B[o + A + k] - B[o + WAS + k], y = B[o + A + k + 1] - B[o + WAS + k + 1], z = B[o + A + k + 2] - B[o + WAS + k + 2]; moved = Math.Max(moved, x * x + y * y + z * z); } }
+      S[SINCE] += steps * STEP; double moved = 0.0; for (int o = 0; o < end; o += PART) { this.ends(o); for (int k = 0; k < 6; k += 3) { double x = B[o + A + k] - B[o + WAS + k], y = B[o + A + k + 1] - B[o + WAS + k + 1], z = B[o + A + k + 2] - B[o + WAS + k + 2]; moved = Math.Max(moved, x * x + y * y + z * z); } }
       // Still: nothing has got anywhere for half a second. How fast it is does not say so: a hand may tremble on the spot.
       if (Math.Sqrt(moved) > 0.02 * (1.0 + Math.Max(0.0, S[TIME] - 2.5))) { S[CALM] = 0.0; for (int o = 0; o < end; o += PART) for (int k = 0; k < 6; k++) B[o + WAS + k] = B[o + A + k]; return; }
       S[CALM] += steps * STEP; double less = 1.0 - Math.Min(1.0, S[CALM] * 4.0) * 0.12; if (S[CALM] > 0.5) { S[STILL] = 1.0; less = 0.0; } for (int o = 0; o < end; o += PART) for (int k = 0; k < 6; k++) B[o + V + k] *= less;

@@ -441,8 +441,9 @@ if (doll.still) { const p = doll.position; model.position.set(p.x, groundHeight,
 - `joints: {'bone name': {hinge: [0, 130]}}` or `{cone: 40, twist: 20}` (degrees) when a joint bends wrongly. `stiff` (s, .5): how long the muscles still hold a little; `mass`; `gravity`.
 - Out of `level`: `userData.ragdoll = false`. A floor that moves or disappears wakes the body.
 - Many at once: go on calling `update` for each. In the exe the first of these calls moves all falling bodies together in C#, on several threads; the numbers are the same to the last bit. In a browser each is moved in JavaScript.
-- Cost while they fall (desktop CPU, all together): 40 bodies 1.5 ms in the exe, 3.3 ms in a browser; 300 bodies 6.3 and 25 ms. Standing .003 ms each, lying .005 ms. `ground` as a function is JavaScript in the exe too; a mesh or a number is faster for a crowd.
-- Not there: bodies that push each other or things of `cannon-es` (they lie through one another), being carried by a moving floor, clothes and hair, a mirrored model (negative scale), `BatchedMesh` in the level.
+- Cost while they fall (desktop CPU, all together): 40 bodies 1.5 ms in the exe, 3.6 ms in a browser; 300 bodies 7.9 and 28 ms; so close that they fall over each other: 40 bodies 2.0 and 4.3 ms, 300 bodies 8.9 and 33 ms. Standing .003 ms each, lying .005 ms. `ground` as a function is JavaScript in the exe too; a mesh or a number is faster for a crowd.
+- Bodies of one scene push each other and pile up; one that lies wakes when another falls on it or what it lies on goes. A figure that stands (its `Ragdoll` gets `update`) stops them and is not moved; walking through a body pushes it. Nothing to write for it. A figure without a `Ragdoll`, or one that is not `visible`, is not felt.
+- Not there: pushing or being pushed by things of `cannon-es`, being carried by a moving floor, clothes and hair, a mirrored model (negative scale), `BatchedMesh` in the level.
 - The end place differs a little between the exe and a browser: do not decide a network game by it.
 
 ### Looking at one effect: `engine effect`
