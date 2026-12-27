@@ -323,6 +323,28 @@ guard.onAttack = target => player.hurt(10);
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
 
+### Somebody who walks, lifts, boxes to push: `Character`
+
+`import {Character} from '../js/engine/character.js'`. Do not move a player with rays or as a `CANNON.Body` that is pushed by forces: such a player slips off lifts, shakes at walls, tips boxes over.
+
+```js
+const hero = new Character(gltf.scene, {level, physics: world});        // level: the group or the scene he walks in; physics: a world of cannon-es, if there is one
+// on keys:      hero.jump();  (hero.releaseJump() when the key comes up: a short press jumps less high)     hero.grab();  hero.letGo();
+// each frame:   move the lifts; world.step(1 / 60, seconds); copy the bodies to their meshes; then
+hero.update(seconds, {x, z, run});                                      // the way to go over the ground, length 0..1. It places and turns the model
+anim.update(seconds, hero.values);                                      // Animator: speed, x, z, grounded, up, landed, pushing, holding
+```
+
+- The level is every visible mesh in `level` as it is (terrain of any size, `InstancedMesh`), without people, skinned meshes, `userData.solid = false` and `userData.sight = false` (on a mesh or a group; `solid = true` on the mesh for a pane of glass). Nothing has to be prepared: added, removed and hidden meshes count at once.
+- What moves carries who stands on it, turns them with it, gives its speed to a jump and pushes who is in the way: lifts, turntables, rafts, doors, a mesh whose parent moves. Move them however you like, before `update`, by less than the character's radius in a frame. Between two things: event `crushed`, and he is back at the last safe place.
+- With `physics`, boxes are pushed by walking against them (the heavier the slower; `strength: 500` N moves up to a quarter as many kg), pulled after `hero.grab()`, stood on, and they fall over edges. They stay level on the floor while they are pushed. Things up to 0.45 m are kicked aside. One that comes fast hits him: `hero.addEventListener('hit', ({body, speed}) => ...)`. The mesh of a dynamic body is known by its place: copy the bodies to the meshes before `update`.
+- What boxes must not go through has to be in the physics world too: walls, the floor, and a lift that carries a box (a `KINEMATIC` body with its `velocity` set, the mesh copied from it).
+- Settings: `height`, `radius` (from the model), `walkSpeed: 3`, `runSpeed: 6`, `jumpHeight: 1.2`, `maxSlope: 45`, `stepHeight: 0.3`, `gravity: 22`, `mass: 70`, `turn: 12` (how fast he turns; 0: only by `hero.heading`), `facing: Math.PI` for a model that looks along -z, `respawnBelow`, `ignore: [mesh or body]`, `others: [...]` (one list of all Characters: they do not walk through each other).
+- `hero.position`, `velocity`, `grounded`, `on` (on something that moves), `heading`, `holding` (a body); events `jump`, `land` `{speed, fall}`, `crushed`; `hero.teleport(vector, heading)`. The way of a clip: `anim.play('Roll', {motion: true})` and `hero.update(seconds, {motion: anim.motion})`.
+- `hero.values.pushing` and `holding` choose the arms: `anim.play('Push', {part: 'upper', loop: true})`.
+- 50 people in a level of 1000 meshes take about 2 ms a frame. A browser build runs the npm `cannon-es`, whose friction is about 60 times too strong; the character takes it off the box while he pushes, so it moves as in the exe, but it stops sooner when he stops.
+- Not there: swimming, climbing, ladders, crouching, a ledge to hang on, somebody pushing another, a box pushed by a lift that is only a mesh, `BatchedMesh`. Feet on steps: `examples/js-character`. Check: `node eng/verify-js-mover.mjs`.
+
 ### Clips joined: `Animator`
 
 `import {Animator} from '../js/engine/animator.js'`. Do not write `crossFadeTo` chains or a state machine: a blow in the middle of another one jumps, feet slide between walk and run, and a blow stops the legs.

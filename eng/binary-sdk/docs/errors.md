@@ -2095,6 +2095,32 @@ The thing cannot float, or floats already.
 
 **Fix:** Pass an Object3D, or a cannon-es Body after `addShape()`, once.
 
+## Somebody who walks
+
+### CHARACTER_MODEL
+
+The first argument is not a model.
+
+**Fix:** Pass the loaded model: `new Character(gltf.scene, {level})`.
+
+### CHARACTER_LEVEL
+
+There is nothing to stand on, `level` is not made of three.js objects, or a `BatchedMesh` is in it.
+
+**Fix:** Pass the group or the scene with the floor as `level`, or a list of them. For a `BatchedMesh` that is only to be seen: `userData.solid = false`.
+
+### CHARACTER_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Use one of the names in the message; `physics` is the `CANNON.World`, not a body.
+
+### CHARACTER_INPUT
+
+`update(seconds, {x, z})` did not get numbers.
+
+**Fix:** Pass the time since the last frame in seconds, and look for `NaN` in the direction, e.g. from normalizing a vector of length 0 by hand.
+
 ## Animation of models
 
 ### ANIMATOR_TARGET
