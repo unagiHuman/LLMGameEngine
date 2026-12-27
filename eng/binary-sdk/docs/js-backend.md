@@ -312,6 +312,33 @@ guard.onAttack = target => player.hurt(10);
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
 
+### Clips joined: `Animator`
+
+`import {Animator} from '../js/engine/animator.js'`. Do not write `crossFadeTo` chains or a state machine: a blow in the middle of another one jumps, feet slide between walk and run, and a blow stops the legs.
+
+```js
+const anim = new Animator(gltf.scene, gltf.animations, {
+  move: {Idle: 0, Walk: 1.6, Run: 5},                                   // the speed at which each is seen alone
+  states: {                                                             // the first whose `when` holds; else move
+    jump: {clip: 'Jump', once: true, when: v => !v.grounded && v.up > 0},
+    fall: {clip: 'Fall', when: v => !v.grounded},
+    land: {clip: 'Land', whole: true, when: v => v.landed},             // to its end; only a state above it cuts it
+  }});
+anim.on('Punch', .25, () => hit());                                     // at this second of the clip, once a blow
+// on a key:     anim.play('Punch', {part: 'upper'});                   // the legs go on
+// each frame:   anim.update(seconds, {speed, grounded, up, landed});   // values not given stay as they were
+```
+
+- `move`: between two clips both are mixed, their feet in step, as fast as the feet do not slide at `speed` (how far they carry is read from the clips). In all directions: `{Idle: [0, 0], Walk: [0, 1.6], Back: [0, -1.4], Left: [-1.4, 0], Right: [1.4, 0]}` with
+  `update(seconds, {x, z})`, the speed to the model's side and ahead. Clip names: as in the file, without regard to capitals and to `Armature|`.
+- `states`: a clip name, or `{clip | blend, by: 'speed', when, once, whole, fade: .2, speed: 1, motion}`. `once`: stays in its last pose while `when` holds. Without any `when`: `anim.go('sit')`. `anim.state` is the name.
+- `play(name, {part, fade: .15, speed, loop, hold, weight, add, from, motion, end})` lays a clip over the states and goes back; what the clip has no track for goes on below. `part`: `'upper'`, `'lower'`, `'head'`, `'leftArm'`, `'rightArm'` (found from the
+  shape of the skeleton), a bone or its name (with all under it), a list. `hold`: the last pose stays (dying). `add`: on top of the pose (a recoil, breathing). It returns `{playing, progress, stop(fade)}`: a combo is `if (blow.progress > .6) anim.play('Punch2')`. `anim.stop()` lets all go.
+- `on(name, seconds | 'end', call)`: a hit, a step, a shell; not when the blow was cut short before. It returns what takes it back.
+- A clip that walks away from its place (as from Mixamo) stays on the spot in `move` and in loops. `play('Roll', {motion: true})`: add `anim.motion` (this frame's way) to the character's position or give it to its controller.
+- `anim.speedOf('Walk')`: the speed the clip's feet show; good values for `move`. After `update`: `Ragdoll`, `Cloth`, `Sway`, looking at things. `anim.mixer` is the `AnimationMixer`, for `Cutscene.act`. One `Animator` for each clone (`SkeletonUtils.clone`); 100 people take about 1 ms.
+- Not there: turning by a clip (only its way is taken), a part that keeps its direction while the hips lean (it moves with them), hands and feet put on things (inverse kinematics: `examples/js-character`), clips for another skeleton, an editor. Check: `node eng/verify-js-animator.mjs`.
+
 ### A cutscene: `Cutscene`
 
 `import {Cutscene} from '../js/engine/cutscene.js'`. Do not write a chain of `await` or timers: a skip in the middle would leave the door half open. Here everything that would have
