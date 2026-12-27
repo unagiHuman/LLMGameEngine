@@ -30,11 +30,13 @@ Stride 4.5 との比較から取り入れた 2 つ。
 - Mac：`verify-js-errors.mjs` が合格。知らない設定名を渡したページで `What to do: engine explain JS_WORLD_SETTING` が出た。
 - 2 回目の実行（run 52067618586）は `engine explain` の試験で失敗。知らない番号を「説明できた」と返す不具合を直した。検査が番号の頭文字を決め打ちにしていて、布・粒・海などの番号を見落としていたのも直した。
 - 3 回目の実行（run 52069718630、`2f7cca40`）で全段階が成功。`engine explain`（番号、文面、知らない番号、失敗時の案内）、Windows PowerShell 5.1 での `get.ps1` による導入、同じ窓での `engine`、壊れたファイルの拒否を確認。下書きは `sdk-20261227-063734-2f7cca4`。
-- 未確認：`get.ps1` が公開済みの Release を探してダウンロードする所（公開するまで試せない。試験は手元のファイルを渡した）、GPU での描画。
+- GPU のある Windows（RTX 4070 Laptop、Windows 11）で下書き `sdk-20261227-063734-2f7cca4` を試した：導入、self-test、ゲームの作成、保存での再読み込み、`engine release` の製品の表示、削除は成功。**`engine dev` の窓が画面に出ない不具合**が見つかった。隠して起動したプログラムの最初の `ShowWindow` を Windows が無視するため。Windows のセッションが `GameWindow` で 2 回呼ぶように直した（`e069131b`）。
+- 再読み込みの失敗時の `What to do: engine explain ...` を、`engine dev iterate` と `status` にも出すようにした（Mac で状態のファイルに入ることを確認）。
+- 未確認：`get.ps1` が公開済みの Release を探してダウンロードする所（公開するまで試せない。試験は手元のファイルを渡した）、SmartScreen の警告、.NET や PowerShell 7 が無い PC での導入。
 - C# だけのひな型の開発で出る番号（`GAME_DEV_...` など）は、説明の対象にしていない。
 
 ## 残り
 
-1. GPU のある Windows で、下書きの ZIP の `install.bat -SelfTest` を通す。
-2. ユーザーが下書き `sdk-20261227-063734-2f7cca4` を公開する。古い下書き `sdk-20261227-055611-cc5a152` は使わない。
+1. 窓の修正を入れた下書きを作り直し、Windows で `engine dev` の窓が見えることを確かめる。
+2. ユーザーが新しい下書きを公開する。それより前の下書き 2 つは使わない。
 3. 1 行での導入を公開後に試し、`README.md` の「まだ配布していません」を 1 行での導入に替える。
