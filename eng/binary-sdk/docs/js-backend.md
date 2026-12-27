@@ -119,6 +119,14 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   Choose runs that draw every material. The game uses the file by itself: a shader that is not in it is translated at that moment, as
   without the file, and a file that cannot be used is named by `JS_GAME_SHADER_PACKAGE_NOT_USED`. `--stats` shows `shaderPackage`
   (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
+- The same runs also write `pipelines.txt` beside `shaders.pkg`: the pipelines (a shader pair with its blending, depth, vertex layout and
+  target format) that they drew with. The game then makes them on several threads while the page loads, instead of one by one at the draw
+  that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not
+  in the list is made when it is drawn, as without it. `--stats` shows `pipelineList` (made, taken, waited for, failed) and
+  `pipelineCreateMs`, the time still spent at draws. To see a first start, give `--storage` a new empty folder.
+- `--gpu-markers` (or the environment variable `ENGINE_GPU_MARKERS=1`, for a game that a debugger starts) names the passes, uploads and
+  resolves of a frame, and each draw by its material's type and name, in Nsight Graphics and RenderDoc. Name a material (`material.name`) to
+  find it. It is for looking, not for timing: the names cost CPU time.
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never

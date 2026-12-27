@@ -195,6 +195,8 @@ internal sealed class JsGameArgs
     /// the SDK's tool (with it or with --dev).</summary>
     public string Packages, PackagesTools;
     public string ShaderPackage, ShaderPackageOut;
+    /// <summary>Names passes and materials for a GPU debugger. ENGINE_GPU_MARKERS=1 does the same for a game that a debugger starts.</summary>
+    public bool GpuMarkers = Environment.GetEnvironmentVariable("ENGINE_GPU_MARKERS") == "1";
     /// <summary>J28: --storage folder for localStorage, in every mode.</summary>
     public string Storage;
     public bool SelfTest, Hidden;
@@ -236,6 +238,7 @@ internal sealed class JsGameArgs
                 // The translated shaders this run used, for an iPhone app (an existing file is extended), and a run that uses only such a file.
                 case "--shader-package-out": a.ShaderPackageOut = Path.GetFullPath(Next(ref i, "--shader-package-out")); break;
                 case "--shader-package": a.ShaderPackage = Path.GetFullPath(Next(ref i, "--shader-package")); break;
+                case "--gpu-markers": a.GpuMarkers = true; break;
                 case "--present-overlap":
                     {
                         string v = Next(ref i, "--present-overlap");
@@ -343,7 +346,9 @@ internal sealed class JsGameHost : IDisposable
         // not among them is translated now. --shader-package names a file that must have them all.
         string packed = Path.Combine(root, "shaders.pkg");
         bool ownPackage = args.ShaderPackage == null && args.ShaderPackageOut == null && File.Exists(packed);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage,
+            // Beside the shaders, the pipelines of the same runs: several threads make them while the page loads.
+            PipelineList = ownPackage ? Path.Combine(root, "pipelines.txt") : null, RecordPipelines = args.ShaderPackageOut != null, GpuMarkers = args.GpuMarkers });
         if (backend.ShaderPackageSummary() is { } package && package.TryGetValue("notUsed", out object why)) Console.Error.WriteLine("warn: JS_GAME_SHADER_PACKAGE_NOT_USED " + why);
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
@@ -667,7 +672,13 @@ internal sealed class JsGameHost : IDisposable
     public int Run()
     {
         int result = args.Capture != null ? Capture() : args.SelfTest ? SelfTest() : Play();
-        if (args.ShaderPackageOut != null) Console.WriteLine($"JS_GAME_SHADER_PACKAGE {backend.WriteShaderPackage(args.ShaderPackageOut)} shaders {args.ShaderPackageOut}");
+        if (args.ShaderPackageOut != null)
+        {
+            Console.WriteLine($"JS_GAME_SHADER_PACKAGE {backend.WriteShaderPackage(args.ShaderPackageOut)} shaders {args.ShaderPackageOut}");
+            string list = Path.Combine(Path.GetDirectoryName(args.ShaderPackageOut)!, "pipelines.txt"); int count = 0;
+            present.Invoke(() => count = backend.WritePipelineList(list));
+            Console.WriteLine($"JS_GAME_PIPELINES {count} pipelines {list}");
+        }
         return result;
     }
 
@@ -1087,7 +1098,7 @@ internal sealed class JsGameHost : IDisposable
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
-            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["shaderPackage"] = backend.ShaderPackageSummary(), ["unfusedArithmetic"] = backend.UnfusedArithmetic,
+            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineList"] = backend.PipelineListSummary, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["shaderPackage"] = backend.ShaderPackageSummary(), ["unfusedArithmetic"] = backend.UnfusedArithmetic,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets, ["backendMemoryBytes"] = backend.LedgerBytes,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };

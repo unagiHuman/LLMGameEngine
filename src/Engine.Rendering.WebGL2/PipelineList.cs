@@ -41,10 +41,13 @@ unsafe sealed class PipelineList : IDisposable
     /// <param name="height">The engine output's height: part of the pipelines that draw straight into it.</param>
     public PipelineList(Gpu gpu, SpirvPackage package, string path, int height, int threadCount)
     {
-        g = gpu; this.package = package; this.height = height; string[] lines = File.ReadAllLines(path); threads = [];
+        g = gpu; this.package = package; this.height = height; threads = []; string[] lines;
+        // The list only saves time: one that cannot be read costs that time, not the game.
+        try { lines = File.ReadAllLines(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Problem = e.Message; return; }
         if (lines.Length == 0 || lines[0] != Magic) { Problem = "not a pipeline list"; return; }
         foreach (string line in lines.Skip(1))
-            if (byName.TryAdd(line, null)) { var e = new Entry { Name = line }; byName[line] = e; entries.Add(e); string p = line[..line.IndexOf('|')]; if (!programs.TryGetValue(p, out var s)) programs[p] = s = new(); s.Left++; }
+            if (line.Split('|').Length != 4) Problem ??= "a line is not a pipeline";
+            else if (byName.TryAdd(line, null)) { var e = new Entry { Name = line }; byName[line] = e; entries.Add(e); string p = line[..line.IndexOf('|')]; if (!programs.TryGetValue(p, out var s)) programs[p] = s = new(); s.Left++; }
         left = entries.Count; if (left == 0) return;
         threads = [.. Enumerable.Range(0, Math.Min(threadCount, left)).Select(i => new Thread(Work) { IsBackground = true, Name = "pipelines " + i })];
         foreach (var t in threads) t.Start();
