@@ -1,6 +1,18 @@
 # Install and uninstall
 
-The SDK reaches people outside this repository as one ZIP, `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
+One line in a Windows terminal gets the newest published SDK and starts the installer:
+
+```powershell
+powershell -c "irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1 | iex"
+```
+
+`get.ps1` downloads the ZIP and `SHA256SUMS.txt` from the repository's releases, checks the SHA-256 and runs `install.bat`
+from a temporary folder. The same line later gets a newer SDK; games keep the one they were made with. To only look, run it
+in PowerShell with an option:
+`& ([scriptblock]::Create((irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1))) -WhatIf`
+(also `-NativeAot`, `-InstallDir D:\EngineSdk`, `-Yes`, `-Id <id>` for one release).
+
+Without it: the SDK is one ZIP, `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
 `install.bat`. It runs `install.ps1` in Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
 
 ## What install.bat does

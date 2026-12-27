@@ -100,12 +100,40 @@ jobs:
               if (-not (Test-Path -LiteralPath "C:\o\$file")) { throw "Missing in the product: $file" }
           }
           if (-not (Get-ChildItem C:\o\web -Recurse -Filter index.html)) { throw 'The browser folder has no index.html.' }
+      - name: Look up error codes
+        run: |
+          $engine = 'C:\EngineSdk\bin\engine.cmd'
+          $one = & $engine explain JS_FORM_INVALID | Out-String
+          if ($LASTEXITCODE -ne 0 -or $one -notmatch 'Fix:') { throw "engine explain JS_FORM_INVALID: $one" }
+          $message = & $engine explain "JS_GAME_LOAD_FAILED: index.html Error: JS_BRAIN_SETTING: there is no 'x'" | Out-String
+          if ($LASTEXITCODE -ne 0 -or $message -notmatch 'JS_BRAIN_SETTING') { throw "engine explain <message>: $message" }
+          & $engine explain JS_NO_SUCH_CODE
+          if ($LASTEXITCODE -eq 0) { throw 'An unknown code was explained.' }
+          $failure = & $engine web C:\o\web -Project C:\g\Hello 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $failure -notmatch 'engine explain JS_WEB_OUTPUT_EXISTS') { throw "A failure did not name engine explain: $failure" }
+          exit 0
       - name: Uninstall
         run: |
           $folder = (Get-ChildItem C:\u -Directory).FullName
           cmd /c "$folder\install.bat" -Uninstall -Yes
           if ($LASTEXITCODE -ne 0) { throw "uninstall exit $LASTEXITCODE" }
           if (Test-Path C:\EngineSdk\builds) { throw 'The SDK is still there after the uninstall.' }
+      - name: Install again with the one-line installer (Windows PowerShell 5.1)
+        shell: powershell
+        env:
+          COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          $text = Invoke-RestMethod "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:COMMIT/get.ps1"
+          & ([scriptblock]::Create($text)) -Yes -From C:\d
+          if ($LASTEXITCODE -ne 0) { throw "get.ps1 exit $LASTEXITCODE" }
+          engine sdk
+          if ($LASTEXITCODE -ne 0) { throw 'engine is not usable in the same window.' }
+          New-Item -ItemType Directory C:\x | Out-Null
+          Copy-Item C:\d\SHA256SUMS.txt C:\x
+          Set-Content -LiteralPath (Join-Path C:\x (Get-Item C:\d\engine-sdk-*-windows-x64.zip).Name) -Value 'damaged'
+          $bad = & ([scriptblock]::Create($text)) -Yes -From C:\x 6>&1 | Out-String
+          if ($bad -notmatch 'ENGINE_INSTALL_DOWNLOAD_HASH') { throw "A damaged download was not refused: $bad" }
+          exit 0
 
   draft:
     needs: [package, install]

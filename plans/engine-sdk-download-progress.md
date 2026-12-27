@@ -11,12 +11,28 @@
 
 ### 確認
 
-- Mac で、workflow の YAML が読めることと、Release の説明文の生成だけを確認。
-- PowerShell の script と workflow は未実行（Mac に PowerShell が無く、libnode の Release もまだ無い）。
+- `libnode-26.15.0-pc.1` の Release を公開（ユーザーの許可のもと、Windows のセッションが実施）。Mac でも取得して SHA-512 の一致を確認。
+- 1 回目の実行（Actions の run 52065457673、`cc5a1525`）で全段階が成功：SDK の build と検査、まっさらな Windows での導入と二回目の導入、js-three のゲームの作成、CoreCLR と NativeAOT の build、`engine web`、削除。
+- 下書き `sdk-20261227-055611-cc5a152`（ZIP 449 MB）ができた。公開はしていない。GitHub の Windows には GPU が無く、描画は未確認。
 
-### 残り
+## 2026-12-27：1 行での導入と、エラー番号の説明
 
-1. ユーザーの Windows PC から libnode の package を Release に置く（command は `eng/libnode/README.md`）。
-2. `main` と `engine` へ push し、workflow を起動する。初めての実行なので、直す所が出る見込み。
-3. GPU のある Windows で、下書きの ZIP の `install.bat -SelfTest` を通す。
-4. ユーザーが下書きを公開し、`README.md` の「まだ配布していません」を導入の手順に、libnode の注意書きを「`sdk setup` が自動で取る」に替える。
+Stride 4.5 との比較から取り入れた 2 つ。
+
+- `get.ps1`：`powershell -c "irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1 | iex"`。公開済みの一番新しい SDK を取り、SHA-256 を確かめて `install.bat` を動かす。`dotnet tool` にしなかった理由：.NET を先に入れる必要があり、NuGet への登録も要る。
+- `eng/binary-sdk/docs/errors.md`：js-three のゲーム、`engine` コマンド、導入で出る 365 個の番号の意味と直し方。
+- `engine explain <番号か文面>`（`explain-error.ps1`）：上の説明を引く。無い番号は C# の API の索引（`find-api.ps1 -Code`）に聞く。
+- ゲームの起動・再読込の失敗と `engine` コマンドの失敗は、最後の行に `What to do: engine explain <番号>` を出す。
+- `eng/verify-js-errors.mjs`：対象のコードにある番号が全部説明にあるか、消えた番号が残っていないかを調べる。
+
+### 確認
+
+- Mac：`verify-js-errors.mjs` が合格。知らない設定名を渡したページで `What to do: engine explain JS_WORLD_SETTING` が出た。
+- PowerShell の script（`get.ps1`、`explain-error.ps1`、`engine explain`）は未実行。workflow に、番号を引く試験と、Windows PowerShell 5.1 での 1 行導入・壊れたファイルの拒否の試験を足した。
+- C# だけのひな型の開発で出る番号（`GAME_DEV_...` など）は、説明の対象にしていない。
+
+## 残り
+
+1. push して workflow をもう一度動かし、新しい下書きを作る。
+2. GPU のある Windows で、下書きの ZIP の `install.bat -SelfTest` を通す。
+3. ユーザーが下書きを公開し、`README.md` の「まだ配布していません」を 1 行での導入に、libnode の注意書きを「`sdk setup` が自動で取る」に替える。

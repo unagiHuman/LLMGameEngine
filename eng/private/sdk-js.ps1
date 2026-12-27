@@ -51,6 +51,8 @@ function Export-SdkJsPayload([string]$Dotnet){
     Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/compute/typescript.js'
     foreach($f in 'LICENSE.txt','ThirdPartyNoticeText.txt'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-5.7.3/$f") "notices/typescript-5.7.3/$f"}
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
+    # What an error code means and what to do (docs/errors.md; eng/verify-js-errors.mjs keeps it whole).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/explain-error.ps1') 'explain-error.ps1'
     # The npm packages a game imports, as a browser would load them (development tool, on the engine's own libnode).
     foreach($f in 'run.mjs','trace.mjs'){Copy-SdkFile (Join-Path $taskRoot "tools/packages/$f") "tools/packages/$f"}
     # One effect of a game alone, as a picture with numbers (js/engine/effect.js).
