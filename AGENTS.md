@@ -1,3 +1,5 @@
+2026-12-27：[ビルド済み SDK の配布](plans/engine-sdk-download-progress.md)。GitHub の Windows で SDK を作り、導入とゲームの build を確かめて下書きの Release に置く workflow と、libnode の自動取得を追加（未実行）。
+
 2026-12-26：[iPhone の初回の起動の短縮](plans/engine-ios-port-progress.md#更新後の初回の起動を短くするパイプラインの一覧2026-12-26mac-と-iphone-で確認)。three.js のゲームのパイプラインを、一覧から読み込みの裏で並列に作る。Windows は未確認。
 
 2026-12-25：[engine の最新を iOS の枝へ取り込み](plans/engine-ios-port-progress.md#engine-の最新の取り込み2026-12-25mac-で確認iphone-は未確認)。HTML の半透明がブラウザと同じ濃さになる。Mac で 2 本のゲームを確認。速さ、iPhone、Windows は未確認。

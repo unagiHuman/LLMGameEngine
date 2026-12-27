@@ -1,0 +1,152 @@
+name: SDK package for download
+
+# Builds the Windows SDK from the engine branch, packs it (eng/package-engine-sdk.ps1), installs the package on a second,
+# fresh machine as a user would, and leaves it in a DRAFT release. A person looks at the draft and publishes it.
+# The hosted machines have no GPU: drawing is not checked here. spec/engine-distribution-v1.md
+on:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Put the checked package into a draft release (not visible to others until published)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-release
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    outputs:
+      id: ${{ steps.pack.outputs.id }}
+      commit: ${{ steps.pack.outputs.commit }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Get the engine branch
+        # A short folder on C: (Windows' 260-character limit, and the space the build asks for).
+        run: |
+          git clone --branch engine --single-branch "https://github.com/$env:GITHUB_REPOSITORY.git" C:\e
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git -C C:\e log -1 --format='%H %s'
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free, Used
+      - name: Prepare the locked tools, packages and libnode
+        run: |
+          pwsh -NoProfile -File C:\e\eng\engine.ps1 sdk setup
+          exit $LASTEXITCODE
+      - name: Build and verify the SDK
+        run: |
+          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Destination C:\s
+          exit $LASTEXITCODE
+      - name: Pack it
+        id: pack
+        run: |
+          $record = Get-Content -LiteralPath C:\s\current.json -Raw | ConvertFrom-Json
+          & C:\e\eng\package-engine-sdk.ps1 -Sdk $record.sdk -OutputDirectory C:\p
+          "id=$($record.id)", "commit=$($record.commit)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: engine-sdk-package
+          path: |
+            C:\p\*.zip
+            C:\p\SHA256SUMS.txt
+            C:\p\package-check.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  install:
+    # What a user does with the download, on a machine that never saw the repository.
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: engine-sdk-package
+          path: C:\d
+      - name: Check the download and run install.bat
+        run: |
+          $zip = Get-Item C:\d\engine-sdk-*-windows-x64.zip
+          $line = Get-Content C:\d\SHA256SUMS.txt | Where-Object { $_.EndsWith("  $($zip.Name)") }
+          if (-not $line -or $line.Split(' ')[0] -cne (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'SHA256SUMS.txt does not match the package.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath C:\u
+          $folder = (Get-ChildItem C:\u -Directory).FullName
+          cmd /c "$folder\install.bat" -Yes
+          if ($LASTEXITCODE -ne 0) { throw "install.bat exit $LASTEXITCODE" }
+          $again = cmd /c "$folder\install.bat" -Yes | Out-String
+          if ($LASTEXITCODE -ne 0 -or $again -notmatch 'already installed') { throw "The second install.bat did not report an installed SDK.`n$again" }
+      - name: Make a js-three game and build it
+        run: |
+          $engine = 'C:\EngineSdk\bin\engine.cmd'
+          & $engine new js-three Hello C:\g\Hello
+          if ($LASTEXITCODE -ne 0) { throw "engine new exit $LASTEXITCODE" }
+          Set-Location C:\g\Hello
+          & $engine build -OutputDirectory C:\o\coreclr
+          if ($LASTEXITCODE -ne 0) { throw "engine build exit $LASTEXITCODE" }
+          & $engine build -Runtime NativeAOT -OutputDirectory C:\o\native
+          if ($LASTEXITCODE -ne 0) { throw "engine build -Runtime NativeAOT exit $LASTEXITCODE" }
+          & $engine web C:\o\web
+          if ($LASTEXITCODE -ne 0) { throw "engine web exit $LASTEXITCODE" }
+          foreach ($file in 'coreclr\Hello.exe', 'native\Hello.exe', 'native\libnode.dll', 'native\THIRD-PARTY-NOTICES.txt') {
+              if (-not (Test-Path -LiteralPath "C:\o\$file")) { throw "Missing in the product: $file" }
+          }
+          if (-not (Get-ChildItem C:\o\web -Recurse -Filter index.html)) { throw 'The browser folder has no index.html.' }
+      - name: Uninstall
+        run: |
+          $folder = (Get-ChildItem C:\u -Directory).FullName
+          cmd /c "$folder\install.bat" -Uninstall -Yes
+          if ($LASTEXITCODE -ne 0) { throw "uninstall exit $LASTEXITCODE" }
+          if (Test-Path C:\EngineSdk\builds) { throw 'The SDK is still there after the uninstall.' }
+
+  draft:
+    needs: [package, install]
+    if: inputs.draft_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: engine-sdk-package
+          path: package
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SDK_ID: ${{ needs.package.outputs.id }}
+          COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          cat > notes.md <<NOTES
+          Windows x64 用のビルド済み SDK です。開発中のため、API は変わることがあります。
+
+          ## 入れ方
+
+          1. 下の \`engine-sdk-${SDK_ID}-windows-x64.zip\` をダウンロードして、フォルダーごと展開します。
+          2. \`install.bat\` をダブルクリックします。足りない物（PowerShell 7、.NET SDK）は、確認してから入れます。
+          3. 新しいターミナルで、ゲームを作って動かします。
+
+          \`\`\`powershell
+          engine new js-three MyGame C:\games\MyGame
+          cd C:\games\MyGame
+          engine dev
+          \`\`\`
+
+          - Vulkan 1.3 に対応した GPU と、4 GB 以上の空きが必要です。
+          - 署名をしていないため、Windows が警告を出すことがあります。\`SHA256SUMS.txt\` でファイルを確かめられます。
+          - 導入、js-three のゲームの作成とビルド、ブラウザー向けの書き出し、削除は、GitHub の Windows で確認しました。その Windows には GPU がないので、描画は確認していません。
+          - 消す時は \`engine uninstall\` です。
+
+          元のコード：${COMMIT}
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md package/engine-sdk-*-windows-x64.zip package/SHA256SUMS.txt

@@ -30,7 +30,7 @@
 
 - `scene-skeletal` template と `CesiumMan.glb`、その profile `scene-skeletal-v1`（`binary-sdk.json` の files と profiles から除き、その SHA-256 を `distribution.json` に書く）。模型は CC BY 4.0 だが、texture の Cesium ロゴは Legal Mark の条件で「この模型以外の使用に権利を与えない」。作ったゲームにそのまま載せて配れないため、配布物からは除く。SDK 例 `threejs-discoverability` の `animation` だけがこの模型を読む（配布物では読めない）。
 - browser 用 profile、Wasm、SSGI・nature preset は既定の Windows SDK に元から入っていない。
-- libnode・shaderc の native は入れない（JS ゲームの初回 build が nuget.org から取る。今の build と同じ経路）。
+- shaderc の native は入れない（JS ゲームの初回 build が nuget.org から取る）。libnode は engine 独自の build なので SDK の `packages/` に入る（J27）。
 - DLSS は engine の外の別 module（NVIDIA の条件）。SDK に無い。
 
 ## 版の名前と更新記録
@@ -46,6 +46,17 @@
 | GitHub Releases | 1 file 2 GiB まで、版ごとの記録、SHA-256 を並べて置ける | 公開 repository が要る（private なら招待した人だけ） |
 | Google Drive などの共有 | すぐ渡せる | 版の管理と改ざん確認は人手、大きい file は警告画面が出る |
 | 自前の web site / object storage | URL と寿命を自分で決める | 費用と運用 |
+
+## GitHub で作る（2026-12-27）
+
+`.github/workflows/sdk-release.yml` を手で起動すると、GitHub の Windows で次を順に行う。
+
+1. `engine` の先端を短いフォルダに取得し、`sdk setup`、`publish-engine-sdk.ps1 -Destination`、`package-engine-sdk.ps1` で配布物を作る。
+2. 別の、repository を持たない Windows で、ZIP の SHA-256 を照合し、`install.bat -Yes`、二回目の導入、js-three のゲームの作成、CoreCLR と NativeAOT の build、`engine web`、削除を行う。
+3. 両方が通った時だけ、**下書き**の Release に ZIP と `SHA256SUMS.txt` を置く。下書きは他の人には見えない。公開は人が内容を見て行う。
+
+- 前提：`libnode-<version>` の Release に engine の libnode の package があること（`eng/libnode/README.md`）。中身は SHA-512 で照合する。
+- GitHub の Windows には GPU が無く、描画（自己確認）は飛ばされる。公開前に、GPU のある Windows で `install.bat -SelfTest` を一度通す。
 
 ## 署名
 

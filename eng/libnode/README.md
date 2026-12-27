@@ -25,10 +25,13 @@ that node-api-dotnet calls). The build:
 ## Where the package is
 
 - Source builds: `.tools/libnode-feed/` (not in git; `NuGet.Config` maps `Engine.LibNode.*` there). Without it, restoring
-  `src/Engine.Js` stops with `ENGINE_LIBNODE_FEED`.
+  `src/Engine.Js` stops with `ENGINE_LIBNODE_FEED`. `engine.ps1 sdk setup` (or `eng/libnode/fetch-libnode.ps1` alone) downloads it
+  from the release `libnode-<version>` of this repository and keeps it only when its SHA-512 is the one in `libnode.json`.
 - The binary SDK carries it in `packages/` (from the lock entries, like the other packages), so JS games do not download
   libnode.
-- Keep a copy of the package outside the repository: the lock files need these exact bytes.
+- Keep a copy of the package outside the repository: the lock files need these exact bytes. The release is made once per
+  version, from the PC that built it:
+  `gh release create libnode-26.15.0-pc.1 --prerelease --title "libnode 26.15.0-pc.1 (build part, not the SDK)" --notes "Used by eng/engine.ps1 sdk setup." .tools/libnode-feed/engine.libnode.win-x64.26.15.0-pc.1.nupkg`
 
 The lock files pin the package's SHA-512 (`libnode.json` `nupkg_sha512`). Packing the same DLL again gives the same bytes;
 a new build of the DLL does not, so a rebuild needs the lock files updated.
