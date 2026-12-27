@@ -326,7 +326,7 @@ guard.onAttack = target => player.hurt(10);
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
 
-### Somebody who walks, lifts, boxes to push: `Character`
+### Somebody who walks, climbs, swims, lifts, boxes to push: `Character`
 
 `import {Character} from '../js/engine/character.js'`. Do not move a player with rays or as a `CANNON.Body` that is pushed by forces: such a player slips off lifts, shakes at walls, tips boxes over.
 
@@ -334,19 +334,24 @@ guard.onAttack = target => player.hurt(10);
 const hero = new Character(gltf.scene, {level, physics: world});        // level: the group or the scene he walks in; physics: a world of cannon-es, if there is one
 // on keys:      hero.jump();  (hero.releaseJump() when the key comes up: a short press jumps less high)     hero.grab();  hero.letGo();
 // each frame:   move the lifts; world.step(1 / 60, seconds); copy the bodies to their meshes; then
-hero.update(seconds, {x, z, run});                                      // the way to go over the ground, length 0..1. It places and turns the model
-anim.update(seconds, hero.values);                                      // Animator: speed, x, z, grounded, up, landed, pushing, holding
+hero.update(seconds, {x, z, run, crouch});                              // the way to go over the ground, length 0..1. It places and turns the model
+anim.update(seconds, hero.values);                                      // Animator: speed, x, z, grounded, up, landed, pushing, holding, crouching, climbing, hanging, mounting, swimming, under
 ```
 
 - The level is every visible mesh in `level` as it is (terrain of any size, `InstancedMesh`), without people, skinned meshes, `userData.solid = false` and `userData.sight = false` (on a mesh or a group; `solid = true` on the mesh for a pane of glass). Nothing has to be prepared: added, removed and hidden meshes count at once.
 - What moves carries who stands on it, turns them with it, gives its speed to a jump and pushes who is in the way: lifts, turntables, rafts, doors, a mesh whose parent moves. Move them however you like, before `update`, by less than the character's radius in a frame. Between two things: event `crushed`, and he is back at the last safe place.
 - With `physics`, boxes are pushed by walking against them (the heavier the slower; `strength: 500` N moves up to a quarter as many kg), pulled after `hero.grab()`, stood on, and they fall over edges. They stay level on the floor while they are pushed. Things up to 0.45 m are kicked aside. One that comes fast hits him: `hero.addEventListener('hit', ({body, speed}) => ...)`. The mesh of a dynamic body is known by its place: copy the bodies to the meshes before `update`.
+- **Edges** need nothing: in the air, going towards a wall, he takes hold of its edge when he can reach it (1.2 times his height over his feet) and there is room above; on towards it or `jump()` pulls him up, sideways goes along, away or `crouch` lets go, away with `jump()` jumps off. `ledges: false`: not in this game.
+- **Ladders** and what else can be climbed: `ladder.userData.climb = true` on the mesh or the group (rungs, a net, a rock face, a terrain of its own). Going towards it he climbs, over its top he gets off, walking (not running) over the edge above it he gets on. `jump()` jumps off, `crouch` lets go. Put it 0.1 m or more in front of its wall.
+- **Crouching**: `crouch: true` while the key is down. He stays low as long as there is no room to stand up. `crouchHeight` (0.6 of the height), `crouchSpeed: 1.5`.
+- **Water**: an `Ocean` in the scene of the level is found, with its waves; any other water needs `userData.water = true` on its mesh (a plane, or a box for a pool above another room), or `water: height | (x, z) => height`. He wades more slowly, swims where it is deeper than 0.8 of his height, `crouch` dives, `jump()` held comes up faster, and he pulls himself out over an edge or walks out on a beach. Water is never stood on. `swimSpeed: 2`; how long he can hold his breath is up to the game: `hero.values.under`.
+- Their clips go before falling, for he stands on nothing there: `states: {mount: {clip: 'ClimbUp', once: true, when: v => v.mounting}, climb: {clip: 'Climb', when: v => v.climbing, speed: v => (v.up + v.speed) / 1.2}, hang: {clip: 'Hang', when: v => v.hanging}, swim: {clip: 'Swim', when: v => v.swimming}, crouch: {clip: 'CrouchWalk', when: v => v.crouching, speed: v => v.speed / 1.5}, jump: ..., fall: ...}`. `hero.doing` is `'climb'`, `'hang'`, `'mount'`, `'swim'` or null; events `climb`, `hang`, `mount` `{seconds, height}`, `swim` `{speed}` (a splash), `shore`.
 - What boxes must not go through has to be in the physics world too: walls, the floor, and a lift that carries a box (a `KINEMATIC` body with its `velocity` set, the mesh copied from it).
 - Settings: `height`, `radius` (from the model), `walkSpeed: 3`, `runSpeed: 6`, `jumpHeight: 1.2`, `maxSlope: 45`, `stepHeight: 0.3`, `gravity: 22`, `mass: 70`, `turn: 12` (how fast he turns; 0: only by `hero.heading`), `facing: Math.PI` for a model that looks along -z, `respawnBelow`, `ignore: [mesh or body]`, `others: [...]` (one list of all Characters: they do not walk through each other).
 - `hero.position`, `velocity`, `grounded`, `on` (on something that moves), `heading`, `holding` (a body); events `jump`, `land` `{speed, fall}`, `crushed`; `hero.teleport(vector, heading)`. The way of a clip: `anim.play('Roll', {motion: true})` and `hero.update(seconds, {motion: anim.motion})`.
 - `hero.values.pushing` and `holding` choose the arms: `anim.play('Push', {part: 'upper', loop: true})`.
 - 50 people in a level of 1000 meshes take about 2 ms a frame. A browser build runs the npm `cannon-es`, whose friction is about 60 times too strong; the character takes it off the box while he pushes, so it moves as in the exe, but it stops sooner when he stops.
-- Not there: swimming, climbing, ladders, crouching, a ledge to hang on, somebody pushing another, a box pushed by a lift that is only a mesh, `BatchedMesh`. Feet on steps: `examples/js-character`. Check: `node eng/verify-js-mover.mjs`.
+- Not there: hands and feet put on the rungs, going round a corner while hanging, sliding under something at a run, gliding, a current that carries a swimmer, somebody pushing another, a box pushed by a lift that is only a mesh, `BatchedMesh`. Feet on steps: `examples/js-character`. Check: `node eng/verify-js-mover.mjs`, `node eng/verify-js-climb.mjs`; samples: the pages `push` and `climb`.
 
 ### Clips joined: `Animator`
 
@@ -367,7 +372,7 @@ anim.on('Punch', .25, () => hit());                                     // at th
 
 - `move`: between two clips both are mixed, their feet in step, as fast as the feet do not slide at `speed` (how far they carry is read from the clips). In all directions: `{Idle: [0, 0], Walk: [0, 1.6], Back: [0, -1.4], Left: [-1.4, 0], Right: [1.4, 0]}` with
   `update(seconds, {x, z})`, the speed to the model's side and ahead. Clip names: as in the file, without regard to capitals and to `Armature|`.
-- `states`: a clip name, or `{clip | blend, by: 'speed', when, once, whole, fade: .2, speed: 1, motion}`. `once`: stays in its last pose while `when` holds. Without any `when`: `anim.go('sit')`. `anim.state` is the name.
+- `states`: a clip name, or `{clip | blend, by: 'speed', when, once, whole, fade: .2, speed: 1, motion}`. `speed: v => v.up / 1.2`: as fast as a value says, 0 stands still, below 0 goes back (a ladder). `once`: stays in its last pose while `when` holds. Without any `when`: `anim.go('sit')`. `anim.state` is the name.
 - `play(name, {part, fade: .15, speed, loop, hold, weight, add, from, motion, end})` lays a clip over the states and goes back; what the clip has no track for goes on below. `part`: `'upper'`, `'lower'`, `'head'`, `'leftArm'`, `'rightArm'` (found from the
   shape of the skeleton), a bone or its name (with all under it), a list. `hold`: the last pose stays (dying). `add`: on top of the pose (a recoil, breathing). It returns `{playing, progress, stop(fade)}`: a combo is `if (blow.progress > .6) anim.play('Punch2')`. `anim.stop()` lets all go.
 - `on(name, seconds | 'end', call)`: a hit, a step, a shell; not when the blow was cut short before. It returns what takes it back.

@@ -2131,7 +2131,7 @@ There is nothing to stand on, `level` is not made of three.js objects, or a `Bat
 
 A setting is unknown or its value cannot be used.
 
-**Fix:** Use one of the names in the message; `physics` is the `CANNON.World`, not a body.
+**Fix:** Use one of the names in the message; `physics` is the `CANNON.World`, not a body; `water` is a height or `(x, z) => height` (an `Ocean` is found without it).
 
 ### CHARACTER_INPUT
 
