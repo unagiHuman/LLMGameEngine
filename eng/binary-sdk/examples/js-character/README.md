@@ -34,7 +34,7 @@ Walking up a slope or steps keeps the horizontal speed.
   nobody is pushed away, and nobody can stand on a head.
 - Events: `character.addEventListener('land', e => ...)` with `e.speed` (m/s) and `e.fall` (m), `'jump'`, and `'crushed'` (between a
   mover and something else: it goes back to its last safe place).
-- Boxes that are pushed and fall belong to a physics library (`cannon-es`). The camera does not see movers.
+- Boxes that are pushed, and a level that need not be prepared: `Character` of `js/engine/character.js` (docs/js-backend.md). The camera does not see movers.
 - Building the tree takes time with the number of triangles (about 0.2 s for 10,000 and 1.7 s for 100,000). Give it simple
   shapes instead of the drawn ones: `fromGraphNode(collisionGroup)`; the group need not be in the scene.
 - `LevelOctree` is three.js' `Octree` with a margin at the top and fewer levels. With `Octree` itself, a flat top of the level can
