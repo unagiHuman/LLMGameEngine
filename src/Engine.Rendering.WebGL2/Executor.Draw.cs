@@ -488,7 +488,7 @@ unsafe sealed partial class Executor {
             vk.CmdBeginRendering(g.Cmd, &ri);
         }
         renderMotion = HasMotion(fb) && (drawMask & 1 << MotionShaders.Slot) != 0; if (renderMotion && !g.WholePasses) Use(fb.Motion);
-        inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h);
+        inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h); if (drawFb == 0) canvasDrawn = true;
         renderFlip = drawFb == 0 && DefaultColor.External;
         renderDrawMask = drawMask; renderColorFmts = formats; renderIntegers = 0;
         for (int k = 0; k < count; k++) if (((drawMask >> k) & 1) != 0 && IntegerKind((Format)(byte)(formats >> 8 * k)) != 0) renderIntegers |= 1 << k;
@@ -1028,7 +1028,11 @@ unsafe sealed partial class Executor {
     // depth and stencil sample 0, as resolve hardware does), and blits between images of one sample: a plain copy, or for
     // colour one with another size, direction or format. Others stop here by name.
     void BlitFramebuffer(int s0, int s1, int s2, int s3, int d0, int d1, int d2, int d3, int mask, int filter) {
-        var src = fbos[readFb]; var dst = fbos[drawFb];
+        if (drawFb == 0 && canvasSamples > 1) { Refused("blitFramebuffer into a canvas with antialias"); return; }
+        if (readFb == 0 && canvasSamples > 1 && (mask & 0x4000) != 0 && (mask & 0x500) != 0) { // the average of its colour, one sample of its depth
+            BlitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, 0x4000, filter); mask &= 0x500;
+        }
+        var src = (mask & 0x4000) != 0 ? ColorSource() : fbos[readFb]; var dst = fbos[drawFb];
         bool color = (mask & 0x4000) != 0, depth = (mask & 0x100) != 0, sten = (mask & 0x400) != 0;
         // GL ignores the colour bit when the read buffer or every draw buffer is NONE, and depth or stencil that either side lacks.
         if (src.ReadIndex < 0 || dst.DrawMask == 0) color = false;
@@ -1073,7 +1077,7 @@ unsafe sealed partial class Executor {
         }
         // A resolve writes all of an image on Metal: for a part, another size or a layer of a 3D image it goes to an image of its own first.
         var colorTo = color ? Attached(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]) : null;
-        bool part = !whole || ct.w != cs.w || ct.h != cs.h || colorTo?.ViewType == ImageViewType.Type3D;
+        bool part = !whole || ct.w != cs.w || ct.h != cs.h || colorTo?.ViewType == ImageViewType.Type3D || rest && TopFirst(Attached(src.Depth ?? src.Stencil));
         if (g.WholePasses && !part && inRendering && !passResolved && passGiven == 0 && renderFb == readFb && w == renderExtent.Width && h == renderExtent.Height
             && (!color || sc.view.Handle == passColors[src.ReadIndex].Handle && !UsedByPass(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)])) && (!rest || sd.view.Handle == passDepth.Handle && !UsedByPass(dst.Depth ?? dst.Stencil))) {
             passColorTo = dc.view; passColorToIndex = color ? src.ReadIndex : 0; passDepthTo = dd.view;
@@ -1117,6 +1121,7 @@ unsafe sealed partial class Executor {
         if (rest) Copy(partDepth, dst.Depth ?? dst.Stencil, (depth ? ImageAspectFlags.DepthBit : 0) | (sten ? ImageAspectFlags.StencilBit : 0));
         FullBarrier();
         void Copy(GlTexture t, Attachment a, ImageAspectFlags aspect) {
+            if (t == partDepth && TopFirst(Attached(src.Depth ?? src.Stencil))) { Turned(t, Attached(a), aspect, a, area, (int)h, 0); return; }
             var to = Attached(a); bool volume = to.ViewType == ImageViewType.Type3D;
             var region = new ImageCopy { SrcSubresource = new(aspect, 0, 0, 1), DstSubresource = new(aspect, (uint)a.Level, volume ? 0 : (uint)a.Layer, 1), SrcOffset = new Offset3D(area.Offset.X, area.Offset.Y, 0),
                 DstOffset = new Offset3D(area.Offset.X, area.Offset.Y, volume ? a.Layer : 0), Extent = new Extent3D(area.Extent.Width, area.Extent.Height, 1) };
@@ -1137,12 +1142,15 @@ unsafe sealed partial class Executor {
             if (from == to && a.Level == b.Level && a.Layer == b.Layer) throw new Exception("blitFramebuffer from an image to itself (GL: INVALID_OPERATION)");
             bool from3d = from.ViewType == ImageViewType.Type3D, to3d = to.ViewType == ImageViewType.Type3D; int fz = from3d ? a.Layer : 0, tz = to3d ? b.Layer : 0;
             var sl = new ImageSubresourceLayers(aspect, (uint)a.Level, from3d ? 0 : (uint)a.Layer, 1); var dl = new ImageSubresourceLayers(aspect, (uint)b.Level, to3d ? 0 : (uint)b.Layer, 1);
-            if (straight && from.Fmt == to.Fmt && from.External == to.External && !from.External) {
+            if (straight && from.Fmt == to.Fmt && !TopFirst(from) && !TopFirst(to)) {
                 var region = new ImageCopy { SrcSubresource = sl, DstSubresource = dl, SrcOffset = new Offset3D(area.Offset.X + ox, area.Offset.Y + oy, fz), DstOffset = new Offset3D(area.Offset.X, area.Offset.Y, tz), Extent = new Extent3D(area.Extent.Width, area.Extent.Height, 1) };
                 vk.CmdCopyImage(g.Cmd, from.Img, ImageLayout.General, to.Img, ImageLayout.General, 1, &region);
                 return;
             }
-            if (aspect != ImageAspectFlags.ColorBit) throw new Exception("blitFramebuffer of depth from or to the drawn-directly canvas is not in the Engine.WebGL2 surface");
+            if (aspect != ImageAspectFlags.ColorBit) {
+                if (ox != 0 || oy != 0 || TopFirst(to) || from.Levels != 1 || from.Layers != 1) throw new Exception("blitFramebuffer of depth into the drawn-directly canvas, or from it to another place, is not in the Engine.WebGL2 surface");
+                Turned(from, to, aspect, b, area, (int)from.H, tz); return;
+            }
             if (IntegerKind(from.Fmt) != IntegerKind(to.Fmt)) { Refused($"blitFramebuffer {from.Fmt} -> {to.Fmt}"); return; }
             int fh = (int)Math.Max(1, from.H >> a.Level), fw = (int)Math.Max(1, from.W >> a.Level), th = (int)Math.Max(1, to.H >> b.Level);
             if (straight) { s = (area.Offset.X + ox, area.Offset.Y + oy, area.Offset.X + ox + (int)area.Extent.Width, area.Offset.Y + oy + (int)area.Extent.Height); d = (area.Offset.X, area.Offset.Y, area.Offset.X + (int)area.Extent.Width, area.Offset.Y + (int)area.Extent.Height); }
@@ -1156,6 +1164,15 @@ unsafe sealed partial class Executor {
             vk.CmdBlitImage(g.Cmd, from.Img, ImageLayout.General, to.Img, ImageLayout.General, 1, &blit, linear ? Filter.Linear : Filter.Nearest);
         }
     }
+    // Depth or stencil from rows that begin at the top into rows that begin at the bottom.
+    void Turned(GlTexture from, GlTexture to, ImageAspectFlags aspect, Attachment b, Rect2D area, int height, int z) {
+        if ((Features(from.Fmt) & (FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit)) != (FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit)) throw new Exception($"blitFramebuffer of {from.Fmt} from the canvas is not offered by this GPU");
+        int x0 = area.Offset.X, y0 = area.Offset.Y, x1 = x0 + (int)area.Extent.Width, y1 = y0 + (int)area.Extent.Height;
+        var blit = new ImageBlit { SrcSubresource = new(aspect, 0, 0, 1), DstSubresource = new(aspect, (uint)b.Level, z == 0 ? (uint)b.Layer : 0, 1) };
+        blit.SrcOffsets[0] = new Offset3D(x0, height - y0, 0); blit.SrcOffsets[1] = new Offset3D(x1, height - y1, 1);
+        blit.DstOffsets[0] = new Offset3D(x0, y0, 0); blit.DstOffsets[1] = new Offset3D(x1, y1, 1);
+        vk.CmdBlitImage(g.Cmd, from.Img, ImageLayout.General, to.Img, ImageLayout.General, 1, &blit, Filter.Nearest);
+    }
     public int Resolves;
     bool UsedByPass(Attachment a) => Attached(a)?.DrawnPass == Passes;
     const int GlPackBuffer = 0x88EB;
@@ -1163,7 +1180,7 @@ unsafe sealed partial class Executor {
     /// <summary>The part of a readback the image has (bytes, rows, bytes of a whole row), null for all of it. The page's bytes for the rest stay.</summary>
     public (int x, int y, int w, int h, int row)? ReadbackPart;
     void ReadPixels(int x, int y, int w, int h, int type, int pack, int serial, int row) {
-        var fb = fbos[readFb];
+        var fb = ColorSource();
         var a = (fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]) ?? throw new Exception("readPixels without color attachment (gl.readBuffer NONE or an index with nothing attached)");
         var t = Attached(a) ?? throw new Exception("readPixels from a deleted image");
         if (t.Discarded) { NoteDiscarded(t, "readPixels reads"); Revive(t, true); }

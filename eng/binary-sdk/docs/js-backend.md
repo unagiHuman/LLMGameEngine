@@ -815,6 +815,10 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
 WebGL2 (three.js r174's use, multisampled renderbuffers, `blitFramebuffer`, stencil, line loops, multiple render targets).
+- `new THREE.WebGLRenderer({antialias: true})` smooths the edges on the canvas, as in a browser: 4 samples per pixel, averaged before the picture is shown or read.
+  three.js leaves it off when nothing is said; a raw `getContext('webgl2')` has it on. It costs little where the page draws straight to the canvas (1080p, desktop GPU:
+  0.1 to 0.4 ms, and 58 MB of GPU memory), and does nothing for what is drawn into a render target first (`EffectComposer`: give its target `samples: 4`, and leave
+  `antialias` off). `blitFramebuffer` into such a canvas is an error in WebGL2 and does nothing. Edge pixels may differ a little from Chrome's.
 - Stencil needs `new THREE.WebGLRenderer({stencil: true})` for the canvas or `stencilBuffer: true` on a target, as in a browser.
 - Not built in raw WebGL2: queries and transform feedback (the methods are absent). Named once under `unsupported`: a clear of an integer target
   under a partial color mask (it writes every channel). Silently different: `checkFramebufferStatus` does not look at formats that cannot be drawn

@@ -432,6 +432,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.STENCIL: { // what, which faces (GL), three values
                     int what = w[i++], face = w[i++], a = w[i++], b = w[i++], c = w[i++];
                     if (what == 3) { canvasStencil = a != 0; break; }
+                    if (what == 4) { SetCanvasSamples(a); break; }
                     for (int k = 0; k < 2; k++) {
                         if (face == (k == 0 ? 0x405 : 0x404)) continue;
                         var s = stencil[k];
@@ -487,13 +488,51 @@ unsafe sealed partial class Executor : IDisposable {
         w = Math.Max(1, w); h = Math.Max(1, h);
         if (w == Width && h == Height) return;
         EndRendering();
-        Destroy(DefaultColor); Destroy(DefaultDepth);
+        Destroy(DefaultColor);
         Width = w; Height = h;
         DefaultColor = output.Handle != 0 && w == outputW && h == outputH ? WrapOutput() : NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)w, (uint)h, 1, 1);
-        DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, 0x0DE1, (uint)w, (uint)h, 1, 1, clearDepthTo: 1);
-        rbs[-1] = DefaultColor; rbs[-2] = DefaultDepth;
+        DrawnCanvas();
         CanvasResizes++;
     }
+    // getContext's antialias: the page draws into images of several samples, and DefaultColor gets their average before anything
+    // reads it (the end of the frame, readPixels, copyTexImage2D, blitFramebuffer), as a browser's drawing buffer does.
+    int canvasSamples = 1; GlTexture sampledColor; bool canvasDrawn; readonly Fbo canvasRead = new();
+    public int CanvasSamples => canvasSamples;
+    void SetCanvasSamples(int samples) {
+        samples = samples <= 1 ? 1 : SampleCount(DeviceDepthFormat(Format.D24UnormS8Uint), SampleCount(Format.R8G8B8A8Unorm, samples));
+        if (samples == canvasSamples) return;
+        EndRendering(); canvasSamples = samples; DrawnCanvas();
+    }
+    // The images the default framebuffer draws into, emptied: its size, samples or direction (rows from the top while Direct) changed.
+    void DrawnCanvas() {
+        Destroy(DefaultDepth); if (sampledColor != null) Destroy(sampledColor);
+        DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, 0x0DE1, (uint)Width, (uint)Height, 1, 1, clearDepthTo: 1, samples: canvasSamples);
+        sampledColor = canvasSamples > 1 ? NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1, samples: canvasSamples) : null;
+        rbs[-1] = sampledColor ?? DefaultColor; rbs[-2] = DefaultDepth; rbs[-3] = DefaultColor; canvasDrawn = true;
+    }
+    void AverageCanvas() {
+        if (canvasSamples == 1 || !canvasDrawn) return;
+        canvasDrawn = false;
+        if (sampledColor.Discarded) { EndRendering(); return; } // given up (invalidateFramebuffer): undefined, the last picture stays
+        if (g.WholePasses && inRendering && renderFb == 0 && !passResolved && passGiven == 0 && renderDrawMask == 1) {
+            passColorTo = DefaultColor.View; passColorToIndex = 0; EndRendering(); return; // at the end of the pass that drew it
+        }
+        EndRendering(); if (needBarrier) FullBarrier();
+        Mark("canvas average");
+        var c = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sampledColor.View, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
+            ResolveMode = ResolveModeFlags.AverageBit, ResolveImageView = DefaultColor.View, ResolveImageLayout = ImageLayout.General };
+        var ri = new RenderingInfo { SType = StructureType.RenderingInfo, RenderArea = new Rect2D(default, new Extent2D((uint)Width, (uint)Height)), LayerCount = 1, ColorAttachmentCount = 1, PColorAttachments = &c };
+        vk.CmdBeginRendering(g.Cmd, &ri); vk.CmdEndRendering(g.Cmd);
+        FullBarrier();
+    }
+    // The framebuffer gl.readPixels and the copies read colour from.
+    Fbo ColorSource() {
+        if (readFb != 0 || canvasSamples == 1) return fbos[readFb];
+        AverageCanvas(); canvasRead.Colors[0] ??= new Attachment { Rb = true, Id = -3 }; canvasRead.ReadIndex = fbos[0].ReadIndex;
+        return canvasRead;
+    }
+    // Rows from the top, as the engine output has them.
+    bool TopFirst(GlTexture t) => DefaultColor.External && (t.External || t == DefaultDepth || t == sampledColor);
     public int CanvasResizes;
 
     // ---------------- whole-frame mode: the default framebuffer is the engine output ----------------
@@ -514,10 +553,13 @@ unsafe sealed partial class Executor : IDisposable {
         EndRendering();
         if (image.Handle != output.Handle || w != outputW || h != outputH) {
             output = image; outputW = w; outputH = h;
+            bool direct = DefaultColor.External;
             if (DefaultColor.External) { Destroy(DefaultColor); DefaultColor = Width == w && Height == h ? WrapOutput() : NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1); }
             else if (Width == w && Height == h) { Destroy(DefaultColor); DefaultColor = WrapOutput(); }
-            rbs[-1] = DefaultColor;
+            if (canvasSamples == 1) rbs[-1] = DefaultColor; else if (direct != DefaultColor.External) DrawnCanvas();
+            rbs[-3] = DefaultColor;
         }
+        if (DefaultColor.External) canvasDrawn = true; // what the overlay left on the output goes
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
         var toGeneral = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = layout, NewLayout = ImageLayout.General, Image = image, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
@@ -528,6 +570,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
     // End of a whole-frame engine frame: leave the output in ColorAttachmentOptimal for the overlay and publication.
     public void EndOutput() {
+        AverageCanvas();
         if (CanvasScaler != null && Width <= outputW && Height <= outputH && (Width < outputW || Height < outputH)) {
             EndRendering(); FullBarrier(); Mark("canvas upscale");
             CanvasScaler.Record(DefaultColor.View, Width, Height, output, outputW, outputH);
@@ -547,6 +590,7 @@ unsafe sealed partial class Executor : IDisposable {
     // End of the engine frame: copy the canvas into the engine output (row 0 of the canvas is the GL bottom row,
     // row 0 of the output is the top), leaving the output in ColorAttachmentOptimal for the overlay and publication.
     public void CopyCanvasTo(Image output, uint ow, uint oh, ImageLayout outputLayout = ImageLayout.ColorAttachmentOptimal) {
+        AverageCanvas();
         EndRendering(); FullBarrier(); Mark("canvas copy");
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
         var toDst = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = outputLayout, NewLayout = ImageLayout.TransferDstOptimal, Image = output, SubresourceRange = range,
@@ -959,7 +1003,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
     // gl.copyTexSubImage2D/3D: what the read framebuffer shows, into a level of the texture (three.js copyFramebufferToTexture, copyTextureToTexture).
     void CopyFromFramebuffer(GlTexture t, int level, int dx, int dy, int layer, int x, int y, int w, int h) {
-        var fb = fbos[readFb]; var a = fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]; var from = Attached(a);
+        var fb = ColorSource(); var a = fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]; var from = Attached(a);
         if (t.Discarded) Revive(t, true);
         if (from is { Discarded: true }) { NoteDiscarded(from, "copyTexSubImage reads"); Revive(from, true); }
         if (from == null || from.Img.Handle == 0 || from.Samples > 1 || t.Img.Handle == 0 || t.Depth || BlockBytes(t.Fmt) != 0) { Refused("copyTexSubImage without a colour image of one sample to read, or into a texture that takes none"); return; }

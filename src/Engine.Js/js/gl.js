@@ -154,7 +154,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (k >= limits.MAX_COLOR_ATTACHMENTS && k < 32) throw Error('WEBGL2_COLOR_ATTACHMENT_LIMIT: COLOR_ATTACHMENT' + k + ' (MAX_COLOR_ATTACHMENTS is ' + limits.MAX_COLOR_ATTACHMENTS + ')');
     return att;
   }
-  let unpackFlipY = false, unpackPremultiply = false, canvasStencil = false;
+  let unpackFlipY = false, unpackPremultiply = false, canvasStencil = false, canvasAntialias = false;
   const refused = new Set();
   // What WebGL reports as an error and does not do: named once, and the page goes on.
   function refuse(what) { if (!refused.has(what)) { refused.add(what); console.warn('WEBGL2_COMMAND_REFUSED: ' + what + ' (WebGL2: an error, the command does nothing)'); } }
@@ -164,7 +164,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   // inline-cached loads (a ~750-property literal spread from GL is a dictionary, and a Proxy in front made each load a trap).
   const api = {
     ...GL,
-    getContextAttributes: () => ({alpha: true, depth: true, stencil: canvasStencil, antialias: false, premultipliedAlpha: true,
+    getContextAttributes: () => ({alpha: true, depth: true, stencil: canvasStencil, antialias: canvasAntialias, premultipliedAlpha: true,
       preserveDrawingBuffer: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false, desynchronized: false}),
     isContextLost: () => false,
     getError: () => 0,
@@ -175,6 +175,9 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (k === GL.SCISSOR_BOX) return scissor.slice();
       if (k === GL.DRAW_FRAMEBUFFER_BINDING) return drawFramebuffer;
       if (k === GL.READ_FRAMEBUFFER_BINDING) return readFramebuffer;
+      if (k === GL.SAMPLES || k === GL.SAMPLE_BUFFERS) { // of what is drawn into
+        const n = drawFramebuffer ? drawFramebuffer.attached?.values().next().value?.samples || 0 : canvasAntialias ? 4 : 0; return k === GL.SAMPLES ? n : n ? 1 : 0;
+      }
       if (store.has(k)) return store.get(k);
       if (!params.has(k)) { unknown.add('getParameter:' + k); return 0; }
       return params.get(k);
@@ -589,6 +592,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       asked = true; canvasStencil = !!attributes?.stencil;
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.scissor(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       if (canvasStencil) wN(OP.STENCIL, 3, 0, 1, 0, 0);
+      canvasAntialias = attributes?.antialias !== undefined ? !!attributes.antialias : true; // three.js says false when the page says nothing
+      if (canvasAntialias) wN(OP.STENCIL, 4, 0, 4, 0, 0);
     }
     return gl;
   };
