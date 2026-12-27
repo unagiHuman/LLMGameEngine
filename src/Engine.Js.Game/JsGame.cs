@@ -106,6 +106,9 @@ public sealed class JsGameContext
 /// <item>(none): play.</item>
 /// <item><c>--capture out.png [--frames 60] [--size WxH]</c>: hidden window, fixed time steps, then the window image as a PNG
 /// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
+/// <item><c>--capture out.png --frames B --capture-from A</c>: one run, the window image of every frame from A to B - 1 as
+/// out-000123.png and so on (and out.png.json): a film of a recorded run, 60 images a second. ENGINE_JS_AUDIO_PCM has its sound
+/// from frame 0.</item>
 /// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
 /// <item><c>--storage folder</c>: where the page's localStorage and the driver's compiled pipelines are saved. Without it, play and --dev use the game's own
@@ -170,6 +173,7 @@ public sealed class JsGameException(string message) : Exception(message);
 
 internal sealed class JsGameArgs
 {
+    public int CaptureFrom = -1;
     public string Capture, Stats, Dev, Query = "";
     /// <summary>J23: --input-replay file.json (with --capture or --self-test): input through the window's own handlers.</summary>
     public string InputReplay;
@@ -203,6 +207,7 @@ internal sealed class JsGameArgs
             switch (args[i])
             {
                 case "--capture": a.Capture = Path.GetFullPath(Next(ref i, "--capture")); break;
+                case "--capture-from": a.CaptureFrom = int.Parse(Next(ref i, "--capture-from"), CultureInfo.InvariantCulture); break;
                 case "--self-test": a.SelfTest = true; break;
                 case "--stats": a.Stats = Path.GetFullPath(Next(ref i, "--stats")); break;
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
@@ -247,10 +252,13 @@ internal sealed class JsGameArgs
                 case var x when (x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length)
                     || (x.StartsWith("--physics-", StringComparison.Ordinal) && x.Length > "--physics-".Length):   // J24: Engine.Js.Physics
                     a.Extension[x[2..]] = Next(ref i, x); break;
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --storage, --offload-*, --physics-*)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --capture-from, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --storage, --offload-*, --physics-*)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
+        if (a.CaptureFrom != -1 && (a.Capture == null || !a.Capture.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            || a.CaptureFrom < 0 || a.CaptureFrom >= (a.Frames >= 0 ? a.Frames : 60)))
+            throw new ArgumentException("JS_GAME_ARGUMENT: --capture-from needs --capture out.png and 0 <= from < --frames");
         return a;
     }
 }
@@ -691,7 +699,7 @@ internal sealed class JsGameHost : IDisposable
         return (launchMainMs + tickThread.LastMs + after, wait, bytes);
     }
 
-    private void Step(int frame, double timeMs, double alpha, bool tick)
+    private void Step(int frame, double timeMs, double alpha, bool tick, string png = null)
     {
         if (tick && options.Step != null) ApplyTick();
         else if (tick && options.Tick is { } t) { t(context); context.Tick++; }
@@ -707,7 +715,7 @@ internal sealed class JsGameHost : IDisposable
         lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
         // What the page drew goes to the GPU also when its HTML fails: later frames build on it.
         try { UpdateUi(); } catch when (dev != null) { Submit(f, false); throw; }
-        Submit(f, false);
+        if (png == null) Submit(f, false); else SubmitImage(f, png);
         if (gpuStatistics != null && f != null) { CollectPageGpu(); pageGpu.Enqueue((f, gpuFrom != long.MaxValue)); }
         js.RunEventLoop();
         context.Frame++;
@@ -736,16 +744,54 @@ internal sealed class JsGameHost : IDisposable
             while (input.TryDequeue(out var a)) Guard(a);
             Guard(js.RunMicrotasks); // J23: the promise jobs the input events queued, before the frame (as in a browser)
             TakeFullscreenAnswers(); TellFullscreen(); // the size stays in fixed steps
-            Step(i, i * 1000.0 / 60, 1, true); // Submit pumps the window's messages
+            // Submit pumps the window's messages
+            Step(i, i * 1000.0 / 60, 1, true, args.CaptureFrom >= 0 && i >= args.CaptureFrom ? SequencePath(i) : null);
             // Fixed steps: the page's sound renders here, 1/60 s a frame (no device; ENGINE_JS_AUDIO_PCM gets it).
             audio?.Step(1 / 60.0);
         }
         return frames;
     }
 
+    private string SequencePath(int frame) => args.Capture[..^4] + "-" + frame.ToString("D6", CultureInfo.InvariantCulture) + ".png";
+
+    // --capture-from: the window image of this frame, in order with the fixed steps; the PNG is written by a worker (at most
+    // four at a time, so a long run keeps only a few images in memory).
+    private void SubmitImage(WebGl2CommandFrame frame, string png)
+    {
+        if (MainThreadWindow && window.IsOpen) window.PumpEvents();
+        var scene = current;
+        var (rgba, width, height) = present.Invoke(() =>
+        {
+            presenter.EndPresent();
+            backend.Enqueue(frame);
+            presenter.Present(scene, captureDiagnostic: true);
+            return (presenter.CaptureDiagnosticRgba(), (int)presenter.OutputExtent.Width, (int)presenter.OutputExtent.Height);
+        });
+        if (images.Count == 4) { images.Peek().GetAwaiter().GetResult(); images.Dequeue(); }
+        images.Enqueue(Task.Run(() => File.WriteAllBytes(png, Png.Encode(rgba, width, height))));
+    }
+
+    private readonly Queue<Task> images = new();
+
+    private int CaptureSequence(int frames)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(args.Capture)!);
+        Deterministic(frames);
+        while (images.Count > 0) images.Dequeue().GetAwaiter().GetResult();
+        EndPresent();
+        PrintLogs(js);
+        var extra = new Dictionary<string, object> { ["mode"] = "capture-sequence", ["frames"] = frames, ["from"] = args.CaptureFrom, ["images"] = frames - args.CaptureFrom };
+        if (replay != null) extra["inputReplay"] = replay.ToString();
+        bool extOk = FinishExtensions(extra);
+        File.WriteAllText(args.Capture + ".json", Summary(extra));
+        Console.WriteLine("JS_GAME_CAPTURE_SEQUENCE " + SequencePath(args.CaptureFrom) + " .. " + SequencePath(frames - 1));
+        return ErrorCount() == 0 && extOk ? 0 : 1;
+    }
+
     private int Capture()
     {
         int frames = args.Frames >= 0 ? args.Frames : 60;
+        if (args.CaptureFrom >= 0) return CaptureSequence(frames);
         Deterministic(frames);
         // A page with visible HTML: the window image of one more frame. Else the canvas (readPixels), as before.
         if (uiLayer != null) CaptureWindow(args.Capture, frames, frames * 1000.0 / 60);

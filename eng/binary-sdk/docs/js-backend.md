@@ -73,6 +73,8 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `fullscreenchange`. Esc leaves it (with the pointer lock) and does not reach the page. Ask `document.documentElement` for the whole page: any other
   element is alone in the window, as in a browser. macOS, iOS and `--present-path separatedevice`: `document.fullscreenEnabled` is false and a request
   is refused with `JS_FULLSCREEN_UNSUPPORTED`; hide the button there.
+- `--capture out.png --frames B --capture-from A`: one run, every frame from A to B - 1 as `out-000123.png` (60 images a second,
+  for a film); `ENGINE_JS_AUDIO_PCM` has the sound from frame 0.
 - `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
   gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
