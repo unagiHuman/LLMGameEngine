@@ -1,0 +1,2250 @@
+# Error codes
+
+What the codes of three.js games (`js-three`, `js-ecs`) and of the `engine` command mean, and what to do. Look one up without
+opening this file:
+
+```powershell
+engine explain JS_FORM_INVALID        # or paste the whole message in quotes
+& "$sdk/explain-error.ps1" JS_FORM_INVALID
+```
+
+A page has a link for each code: `errors.md#js_form_invalid`. Codes of the C# API are answered by the same command from the API
+index (`find-api.ps1 -Code`). A code marked "in the engine" below is not a mistake in the game.
+
+## Installing
+
+### ENGINE_INSTALL_NOT_X64
+
+The PC is not Windows x64.
+
+**Fix:** Use a Windows x64 PC; there is no ARM64 package.
+
+### ENGINE_INSTALL_DISK_SPACE
+
+Less than about 4 GB is free on the drive.
+
+**Fix:** Free some space, or install to another drive: `install.bat -InstallDir D:\EngineSdk`.
+
+### ENGINE_INSTALL_DIR_NOT_WRITABLE
+
+The install folder cannot be created.
+
+**Fix:** Name a folder you can write: `-InstallDir %LOCALAPPDATA%\EngineSdk`.
+
+### ENGINE_INSTALL_PATH_TOO_LONG
+
+The SDK's files would pass Windows' 260-character limit there.
+
+**Fix:** Use a short folder such as `C:\EngineSdk`.
+
+### ENGINE_INSTALL_PACKAGE_MISSING
+
+`engine-sdk-*.zip` or `distribution.json` is not beside install.bat.
+
+**Fix:** Unpack the whole download into one folder and run install.bat there.
+
+### ENGINE_INSTALL_PACKAGE_HASH
+
+The inner zip differs from the one the installer was made with, usually a damaged download.
+
+**Fix:** Download the package again.
+
+### ENGINE_INSTALL_EXTRACT_FAILED
+
+Unpacking stopped.
+
+**Fix:** Check the free space, close programs that hold files in the install folder, and run install.bat again.
+
+### ENGINE_INSTALL_PWSH_MISSING
+
+PowerShell 7 is not installed; the SDK's scripts run in it.
+
+**Fix:** Say yes when install.bat offers it, or install it from https://aka.ms/powershell and run install.bat again.
+
+### ENGINE_INSTALL_PWSH_OLD
+
+PowerShell 7 is older than 7.5.
+
+**Fix:** Update it (`winget upgrade Microsoft.PowerShell`) and run install.bat again.
+
+### ENGINE_INSTALL_PWSH_FAILED
+
+PowerShell 7 is still not found after winget ran.
+
+**Fix:** Open a new window and run install.bat again, or install it from https://aka.ms/powershell.
+
+### ENGINE_INSTALL_DOTNET_MISSING
+
+.NET SDK 10.0.403 is not found. The SDK accepts only this version.
+
+**Fix:** Say yes when install.bat offers it, or install that exact version yourself.
+
+### ENGINE_INSTALL_DOTNET_FAILED
+
+Microsoft's dotnet-install did not finish.
+
+**Fix:** Check the connection and run install.bat again, or install .NET SDK 10.0.403 yourself.
+
+### ENGINE_INSTALL_OFFLINE
+
+dot.net cannot be reached.
+
+**Fix:** Connect to the internet, or install .NET SDK 10.0.403 by hand first.
+
+### ENGINE_INSTALL_MSVC_MISSING
+
+The Visual Studio C++ tools are not found. Only `engine release` (NativeAOT) needs them.
+
+**Fix:** `install.bat -NativeAot`, or add "Desktop development with C++" in the Visual Studio Installer. Ignore it while developing.
+
+### ENGINE_INSTALL_MSVC_FAILED
+
+The C++ tools are still not found after winget ran.
+
+**Fix:** Open the Visual Studio Installer and add "Desktop development with C++".
+
+### ENGINE_INSTALL_VULKAN_MISSING
+
+Windows has no Vulkan loader, so games cannot draw.
+
+**Fix:** Install the current graphics driver from NVIDIA, AMD or Intel, then `install.bat -SelfTest`.
+
+### ENGINE_INSTALL_VULKAN_NO_DEVICE
+
+The Vulkan loader found no GPU. A remote desktop session may hide it.
+
+**Fix:** Update the graphics driver, or try on the PC itself.
+
+### ENGINE_INSTALL_VULKAN_OLD
+
+No GPU offers Vulkan 1.3.
+
+**Fix:** Update the graphics driver. A GPU too old for Vulkan 1.3 cannot run JS games.
+
+### ENGINE_INSTALL_NUGET_OFFLINE
+
+nuget.org cannot be reached; the first build of a JS game takes shaderc from there.
+
+**Fix:** Connect, or allow https://api.nuget.org in the proxy, then `install.bat -SelfTest`.
+
+### ENGINE_INSTALL_SELFTEST_SKIPPED
+
+A prerequisite is missing, so the test game was not made.
+
+**Fix:** Fix what the lines above name, then `install.bat -SelfTest`.
+
+### ENGINE_INSTALL_SELFTEST_FAILED
+
+The test game failed at the step the message names.
+
+**Fix:** Read the end of the log it names. At `run` it is usually the graphics driver, at `build` the connection.
+
+### ENGINE_INSTALL_NO_RELEASE
+
+get.ps1 found no published SDK.
+
+**Fix:** Look at https://github.com/unagiHuman/LLMGameEngine/releases, or build the SDK from source (README).
+
+### ENGINE_INSTALL_DOWNLOAD_FAILED
+
+get.ps1 could not download the package.
+
+**Fix:** Check the connection and run it again, or download the zip from the releases page.
+
+### ENGINE_INSTALL_DOWNLOAD_HASH
+
+The download differs from the release's SHA256SUMS.txt. Nothing was run.
+
+**Fix:** Run it again. If it repeats, a proxy may be changing the file.
+
+## The engine command
+
+### ENGINE_NOT_INSTALLED
+
+The record of the installed SDK (`current.json`) is missing.
+
+**Fix:** Run install.bat from the downloaded package.
+
+### ENGINE_SDK_MISSING
+
+The SDK's folder was moved or deleted.
+
+**Fix:** Run install.bat again.
+
+### ENGINE_GAME_PATH_LONG
+
+The game's folder is so deep that builds would pass Windows' 260-character limit.
+
+**Fix:** Use a short folder such as `C:\games\MyGame`.
+
+### ENGINE_RELEASE_BUILD_FAILED
+
+The native product did not build.
+
+**Fix:** Read the log it names. "Platform linker" means the Visual Studio C++ tools: `install.bat -NativeAot`.
+
+### ENGINE_RELEASE_SELF_TEST_FAILED
+
+The product was built and failed `--self-test`. `deliverables\product` is unchanged.
+
+**Fix:** Fix the error printed above; `engine check -Gpu` shows it faster.
+
+### ENGINE_RELEASE_STATS_FAILED
+
+The product stopped during its 10-second run. `deliverables\product` is unchanged.
+
+**Fix:** Run the product from the folder named, and read its last lines.
+
+### SDK_PATH_EMPTY
+
+A path argument is empty.
+
+**Fix:** Pass a path; in scripts, check that the variable is set.
+
+### SDK_PATH_FILESYSTEM
+
+A path is not on a disk (for example a registry path).
+
+**Fix:** Pass a file system path.
+
+### SDK_COMPONENT_MISSING
+
+A shared part of the SDK (native build libraries) is not in `components`.
+
+**Fix:** Run install.bat again.
+
+### SDK_COMPONENT_HASH
+
+A shared part of the SDK was changed or damaged.
+
+**Fix:** Delete the folder named and run install.bat again.
+
+### SDK_COMPONENT_LINK
+
+A shared part of the SDK is a symbolic link or junction.
+
+**Fix:** Keep the SDK in a real folder; install it again.
+
+### SDK_COMPONENT_PIN
+
+`binary-sdk.json` names a part wrongly.
+
+**Fix:** Install the SDK again.
+
+### SDK_BINARY_MANIFEST_HASH
+
+`binary-sdk.json` was changed after the SDK was made. SDK files are not edited in place.
+
+**Fix:** Install the SDK again.
+
+### SDK_BROWSER_REQUIRED
+
+A C# browser (Wasm) build was asked for; this SDK has no browser parts.
+
+**Fix:** For a three.js game use `engine web <folder>`, which does not need them.
+
+## Building and checking
+
+### GAME_CHECK_BINDING
+
+The game belongs to another SDK than the one that ran the check.
+
+**Fix:** Run `engine check` with the SDK the game names in `game-sdk-manifest.json`.
+
+### GAME_CHECK_OUTPUT_EXISTS
+
+The check's output folder exists already.
+
+**Fix:** Name a new folder, or leave the option out.
+
+### GAME_CHECK_TIMEOUT
+
+A stage did not end in time.
+
+**Fix:** Read that stage's log; a page that never finishes loading is the usual cause.
+
+### GAME_CHECK_GPU_UNSUPPORTED
+
+This template has no GPU check of its own.
+
+**Fix:** Run the check without `-Gpu`.
+
+### GAME_PRODUCT_LOCK_CHANGED
+
+A package lock file changed while the game was building.
+
+**Fix:** Build again and do not change packages meanwhile.
+
+### GAME_PRODUCT_SOURCE_CHANGED
+
+A game file changed while the game was building.
+
+**Fix:** Build again; stop editors or tools that write into the game's folder.
+
+### GAME_PRODUCT_SOURCE_LINK
+
+The game's folder contains a symbolic link or junction.
+
+**Fix:** Replace it with real files.
+
+### GAME_DEV_LOCK_RUNTIME
+
+A plain `dotnet build` wrote a lock file without the win-x64 part.
+
+**Fix:** Delete `packages.binary-coreclr.lock.json` and `obj/`, then start again. Use `engine build`, not `dotnet build`.
+
+### JS_COMPUTE_FAILED
+
+A `.compute.ts` file did not convert.
+
+**Fix:** Fix the lines printed above it.
+
+### JS_PACKAGES_FAILED
+
+An npm package the page imports cannot be used.
+
+**Fix:** See the JS_PACKAGE_ lines printed above it.
+
+### JS_SHADER_PACKAGE_FAILED
+
+The run that collects shaders did not pass the self-test.
+
+**Fix:** Fix the error above; try the page with that query in `engine dev`.
+
+### JS_TOOL_BUILD_FAILED
+
+The product for the tool (effect, languages) did not build.
+
+**Fix:** Fix the build output above.
+
+## Development session
+
+### JS_DEV_RUNNING
+
+A session already runs for this game.
+
+**Fix:** Use `engine dev iterate`, `status`, `update` or `stop`.
+
+### JS_DEV_NOT_RUNNING
+
+There is no session.
+
+**Fix:** `engine dev` starts one.
+
+### JS_DEV_BUILD_FAILED
+
+The game did not build.
+
+**Fix:** Fix the build output above and start again.
+
+### JS_DEV_START_FAILED
+
+The game exited before its page loaded.
+
+**Fix:** Fix the errors printed above.
+
+### JS_DEV_START_TIMEOUT
+
+The page did not load within 120 seconds.
+
+**Fix:** Read the log it names; look for an `await` at the top of a module that never ends.
+
+### JS_DEV_STATUS_UNREADABLE
+
+The session's status file could not be read.
+
+**Fix:** Try again; if it repeats, `engine dev stop` and start.
+
+### JS_DEV_CAPTURE_FAILED
+
+The session could not write the picture.
+
+**Fix:** Read the reason in the message.
+
+### JS_DEV_CAPTURE_TIMEOUT
+
+The session did not answer within 30 seconds; the page is probably in an endless loop.
+
+**Fix:** Look for a loop without an end in the last edit; `engine dev stop` and start.
+
+### JS_DEV_STOP_KILLED
+
+The window did not close within 15 seconds and was ended.
+
+**Fix:** Nothing is needed once. If it repeats, look for a long loop in the page.
+
+### JS_DEV_COMMAND
+
+JS games do not have this dev command.
+
+**Fix:** Use `start`, `iterate`, `status`, `update`, `stop` or `offload`.
+
+### JS_GAME_RELOAD_FAILED
+
+The saved page did not load. The previous page keeps running.
+
+**Fix:** Fix the file and line in the message and save again.
+
+### JS_GAME_DEV_HTML
+
+The page is outside `src/`, which the reload watches.
+
+**Fix:** Move the page under `src/`.
+
+### JS_GAME_DEV_SOURCE_MISSING
+
+The game's source folder is not where the session expects it.
+
+**Fix:** Start the session from the game's folder.
+
+### JS_GAME_DEV_BUNDLE
+
+`--dev` was combined with a bundled page.
+
+**Fix:** Use one of them.
+
+## Starting a game and its page
+
+### JS_GAME_ARGUMENT
+
+A command-line argument of the game is unknown or has a wrong value.
+
+**Fix:** Correct it as the message says.
+
+### JS_GAME_HTML_MISSING
+
+The page file is not there.
+
+**Fix:** Check `src/index.html`, and large and small letters in the name.
+
+### JS_GAME_LOAD_FAILED
+
+The page did not load. The lines below it give the script error.
+
+**Fix:** Fix the first error with a file and line.
+
+### JS_GAME_NO_ENTRY
+
+The page has no `<script>` to run.
+
+**Fix:** Add `<script type="module" src="./index.js"></script>`.
+
+### JS_GAME_NO_WEBGL2_CANVAS
+
+A picture was asked for and the page has drawn no WebGL2 canvas.
+
+**Fix:** Create the `WebGLRenderer` while the page loads, and render at least once.
+
+### JS_GAME_FAILED
+
+A script error stopped the game.
+
+**Fix:** Fix the error in the message; `engine dev` also shows the file and line.
+
+### JS_GAME_FRAME_FAILED
+
+An error was thrown while a frame was running.
+
+**Fix:** Fix the error in the message.
+
+### JS_GAME_EVENT_FAILED
+
+An error was thrown while the page handled an event.
+
+**Fix:** Fix the error in the message.
+
+### JS_GAME_CLOSE
+
+An error happened while the game was closing.
+
+**Fix:** Usually harmless; look at `beforeunload` and `pagehide` handlers.
+
+### JS_GAME_SHADERS_MISSING
+
+The product lacks the engine's fixed shaders.
+
+**Fix:** Copy the whole product folder, not only the exe.
+
+### JS_GAME_SETUP_ONLY
+
+C# set a page global after the game started.
+
+**Fix:** Set it in `JsGameOptions.Setup`.
+
+### JS_GAME_PRESENT_PATH_FALLBACK
+
+The faster way to show frames is not available here; the usual one is used.
+
+**Fix:** Nothing is needed.
+
+### JS_GAME_SHADER_PACKAGE_NOT_USED
+
+The shaders stored in the product were not used, so they are translated at the start (slower).
+
+**Fix:** Build the product again on this SDK.
+
+### JS_SCRIPT_LOAD_FAILED
+
+A script of the page did not load.
+
+**Fix:** Check the path (large and small letters count) and the error after it.
+
+### JS_MODULE_LOAD_FAILED
+
+A module did not load.
+
+**Fix:** Fix the file and line in the message.
+
+### JS_MODULE_LOAD_TIMEOUT
+
+A module did not finish loading.
+
+**Fix:** Look for an `await` at the top of a module that never ends.
+
+### JS_LIBNODE_MISMATCH
+
+Another libnode.dll is already loaded in the process.
+
+**Fix:** Remove the other copy, or the plug-in that brings it.
+
+## Recorded input (`--input-replay`)
+
+### JS_GAME_INPUT_REPLAY_MISSING
+
+The recording file is not there.
+
+**Fix:** Check the path.
+
+### JS_GAME_INPUT_REPLAY_VERSION
+
+The file does not say `version: 1`.
+
+**Fix:** Write `"version": 1`.
+
+### JS_GAME_INPUT_REPLAY_MODE
+
+The option was used without `--capture` or `--self-test`.
+
+**Fix:** Add one of them.
+
+### JS_GAME_INPUT_REPLAY_TYPE
+
+An event has an unknown type.
+
+**Fix:** Use one of the types in the message.
+
+### JS_GAME_INPUT_REPLAY_FIELD
+
+An event lacks a field.
+
+**Fix:** Add the field named.
+
+### JS_GAME_INPUT_REPLAY_ORDER
+
+The events are not in the order of their frames.
+
+**Fix:** Sort them by `frame`.
+
+### JS_GAME_INPUT_REPLAY_LIMIT
+
+There are more than 4096 events.
+
+**Fix:** Shorten the recording; drop most `pointerMove` events.
+
+## HTML, CSS and text
+
+### JS_UI_CSS_UNSUPPORTED
+
+A CSS property or value is not drawn by the engine. The rest of the rule works.
+
+**Fix:** Use a supported one (docs/js-backend.md), or draw it another way.
+
+### JS_UI_CSS_LOAD_FAILED
+
+A style sheet did not load. Only files beside the page are read.
+
+**Fix:** Copy it into `src` and link it with a relative path.
+
+### JS_UI_SELECTOR_UNSUPPORTED
+
+A selector is not known, so its whole rule is not applied.
+
+**Fix:** Use a class instead.
+
+### JS_UI_ELEMENT_UNSUPPORTED
+
+An element is not drawn.
+
+**Fix:** Use a supported element, a picture or a canvas.
+
+### JS_UI_LINK_UNSUPPORTED
+
+A link to another page is not opened; only `#id` links work.
+
+**Fix:** Handle the click in a script.
+
+### JS_UI_SCROLL_UNSUPPORTED
+
+The page is higher than the window, and the page itself does not scroll here.
+
+**Fix:** Put the content into an element with `overflow: auto`.
+
+### JS_UI_QUAD_LIMIT
+
+The HTML has more boxes and letters than can be drawn in one frame.
+
+**Fix:** Show less at once; draw long lists in parts.
+
+### JS_DOCUMENT_WRITE_UNSUPPORTED
+
+`document.write()` has no place here.
+
+**Fix:** Use `createElement` and `append`.
+
+### JS_FORM_INVALID
+
+A form was not submitted because a field is not valid. The engine draws no message; the field gets the focus.
+
+**Fix:** Show your own message (`reportValidity`, `:invalid`), or set `novalidate`.
+
+### JS_FORM_SUBMIT_UNSUPPORTED
+
+A form was submitted without `preventDefault()`. A browser would load a page; here nothing happens.
+
+**Fix:** Call `event.preventDefault()` in the `submit` handler and read the fields there.
+
+### JS_PROMPT_UNSUPPORTED
+
+`prompt()` answers null here.
+
+**Fix:** Use an `<input>` in a `<dialog>`.
+
+### JS_MESSAGE_BOX
+
+`alert()` or `confirm()` was called where no box can be shown (a capture or a test); confirm answers false.
+
+**Fix:** Use a `<dialog>` in the page.
+
+### JS_TEXT_INPUT_UNSUPPORTED
+
+Text fields take no text from this window; that is built for Windows only.
+
+**Fix:** Offer a choice instead of typing on this platform.
+
+### JS_POINTER_LOCK_UNSUPPORTED
+
+This window cannot lock the pointer.
+
+**Fix:** Check `pointerlockerror` and offer another way to look around.
+
+### JS_FULLSCREEN_UNSUPPORTED
+
+This window does not go fullscreen.
+
+**Fix:** Check `document.fullscreenEnabled` before showing the button.
+
+### JS_FONT_FALLBACK
+
+The PC has none of the fonts in the list; a sans-serif font is used.
+
+**Fix:** Put a font file into `src` and use `@font-face`.
+
+### JS_FONT_FACE_INVALID
+
+An `@font-face` lacks `font-family` or `src`.
+
+**Fix:** Add both.
+
+### JS_FONT_INVALID
+
+A font file is damaged or is not a font.
+
+**Fix:** Use a TTF, OTF, WOFF or WOFF2 file that opens elsewhere.
+
+### JS_FONT_SOURCE_UNSUPPORTED
+
+No source of the font can be read.
+
+**Fix:** Give `url()` of a TTF, OTF, WOFF or WOFF2 file.
+
+### JS_FONT_UNSUPPORTED
+
+The font uses something the engine does not draw; the engine's font is used.
+
+**Fix:** Try another file of the font (a static TTF).
+
+### JS_FONT_MISSING
+
+macOS has no font of that name.
+
+**Fix:** Put a font file into `src` and use `@font-face`.
+
+## Pictures, sound and video
+
+### JS_IMAGE_LOAD_FAILED
+
+A picture did not load.
+
+**Fix:** Check the path (large and small letters count) and that the file opens elsewhere.
+
+### JS_SVG_TEXTURE_SIZE
+
+An SVG without a size is used as a texture. It works here, but a browser uploads nothing.
+
+**Fix:** Give the `<svg>` a `width` and a `height`.
+
+### JS_MEDIA_LOAD_FAILED
+
+A sound or video did not load.
+
+**Fix:** Check the path and the format.
+
+### JS_MEDIA_DECODE_FAILED
+
+A sound or video could not be decoded.
+
+**Fix:** Convert it (for example to H.264 and AAC in MP4).
+
+### JS_MEDIA_PARTLY
+
+A part of the file (picture or sound) cannot be played; the rest plays.
+
+**Fix:** Convert that part to H.264 or AAC.
+
+### JS_MEDIA_PITCH
+
+`preservesPitch` has no effect: the pitch follows `playbackRate`.
+
+**Fix:** Keep `playbackRate` at 1, or accept it.
+
+## Network and stored data
+
+### JS_FETCH_NETWORK
+
+A request did not reach the server.
+
+**Fix:** Check the address and the connection; catch the error in the game.
+
+### JS_FETCH_NOT_FOUND
+
+A file of the game is not there.
+
+**Fix:** Check the path; large and small letters count.
+
+### JS_NETWORK_BROWSER
+
+The request works here, but a browser would refuse it.
+
+**Fix:** Fix it on the server (CORS) before a browser build.
+
+### JS_NETWORK_CERTIFICATES
+
+The system's certificates could not be read; `https` may fail.
+
+**Fix:** Check Windows' certificate store.
+
+### JS_EVENT_SOURCE
+
+The server's answer is not an event stream.
+
+**Fix:** It must answer 200 with `text/event-stream`.
+
+### JS_XHR_SYNC
+
+A synchronous XMLHttpRequest is not supported.
+
+**Fix:** Use `fetch`, or leave out the third argument of `open`.
+
+### JS_XHR_RESPONSE_TYPE
+
+This `responseType` is not supported.
+
+**Fix:** Use `text`, `json`, `arraybuffer` or `blob`.
+
+### JS_URL_HOST_UNSUPPORTED
+
+A host name has letters outside ASCII (iPhone).
+
+**Fix:** Write it in its `xn--` form.
+
+### JS_STORAGE_ID_INVALID
+
+`StorageId` is not a usable folder name.
+
+**Fix:** Use 1 to 100 letters without `<>:"/\|?*`, not ending in a space or a dot.
+
+### JS_STORAGE_IN_USE
+
+Another copy of the game is running; this one reads the saved values and does not save.
+
+**Fix:** Close the other copy.
+
+### JS_STORAGE_CORRUPT
+
+The saved localStorage file is damaged. The damaged file is kept beside it.
+
+**Fix:** Nothing is needed; the message says what was recovered.
+
+### JS_STORAGE_READ_FAILED
+
+localStorage could not be read. It works, but is not saved.
+
+**Fix:** Check that the folder can be written.
+
+### JS_STORAGE_WRITE_FAILED
+
+localStorage could not be written. The next change tries again.
+
+**Fix:** Check the free space and other programs that hold the file.
+
+### JS_STORAGE_VERSION
+
+localStorage was written by a newer engine and is not saved now.
+
+**Fix:** Run the newer build of the game.
+
+## npm packages
+
+### JS_PACKAGE_MISSING
+
+The page imports something that is not in `node_modules`, or a file that is not there.
+
+**Fix:** `npm install <name>` in the game's folder, or correct the path.
+
+### JS_PACKAGE_NODE_ONLY
+
+The package uses a part of Node.js, which browsers and iPhones do not have.
+
+**Fix:** Use a package made for browsers.
+
+### JS_PACKAGE_NOT_SCRIPT
+
+The import names a file that is not JavaScript or JSON.
+
+**Fix:** Link style sheets with `<link>`; load other files with `fetch`.
+
+### JS_PACKAGE_NO_ENTRY
+
+The package names no file for a page.
+
+**Fix:** Import a file of it by its path, or use another package.
+
+### JS_PACKAGE_REQUIRE
+
+The package calls `require` for something a page does not have.
+
+**Fix:** Use its ES module build, or another package.
+
+### JS_PACKAGE_WORKER
+
+A worker imports a package by name. That works here, but not in a browser.
+
+**Fix:** Import a relative path in the worker.
+
+### JS_PACKAGE_TOOLS
+
+The exe was started without the SDK's package tool.
+
+**Fix:** Use `engine build` or `engine dev`.
+
+### JS_BUILTIN_UNSUPPORTED
+
+A part of Node.js was asked for on the iPhone, which has none.
+
+**Fix:** Use what browsers have.
+
+## Browser build (`engine web`)
+
+### JS_WEB_TEMPLATE
+
+The game is not a JS game.
+
+**Fix:** `engine web` takes js-three games.
+
+### JS_WEB_OUTPUT_EXISTS
+
+The folder exists already.
+
+**Fix:** Name a new folder.
+
+### JS_WEB_BUILD_FAILED
+
+The game did not build.
+
+**Fix:** Fix the build output above.
+
+### JS_WEB_HTML_MISSING
+
+The page is not in the product.
+
+**Fix:** Check `-Html`, for example `src/index.html`.
+
+### JS_WEB_HTML_OUTSIDE
+
+`-Html` names a page outside `src`.
+
+**Fix:** Name a page in `src`.
+
+### JS_WEB_NO_SCRIPT
+
+The page has no `<script>`.
+
+**Fix:** Name the page of the game with `-Html`.
+
+### JS_WEB_FILE_MISSING
+
+The page loads a file that is not in the folder, or whose name differs in large and small letters.
+
+**Fix:** Correct the name; if the file was left out on purpose, take it along with `-Include`.
+
+### JS_WEB_IMPORT
+
+A script imports a name a browser cannot find.
+
+**Fix:** Add it to the page's import map as the message shows.
+
+### JS_WEB_IMPORT_MAP
+
+The page's import map is not JSON.
+
+**Fix:** Look for a comma too many or a comment in it.
+
+### JS_WEB_PACKAGES
+
+A browser cannot load a package the game imports.
+
+**Fix:** See the lines below it.
+
+### JS_WEB_ENGINE_ONLY
+
+The page imports `engine/physics`, which a browser does not have.
+
+**Fix:** Use a physics package from npm for the browser.
+
+### JS_WEB_EXTERNAL
+
+The page loads a file from another server; the game stops when that one does.
+
+**Fix:** Put the file into `src`.
+
+### JS_WEB_PUBLIC_FOLDER
+
+Files in `public` are in no build.
+
+**Fix:** Move them into `src`.
+
+### JS_WEB_PRODUCT_OLD
+
+The game changed after the product was built.
+
+**Fix:** Build it again, or leave `-Product` out.
+
+### JS_WEB_PRODUCT_OTHER
+
+`-Product` is the product of another game.
+
+**Fix:** Name this game's product.
+
+### JS_WEB_PRODUCT_RECEIPT
+
+`-Product` is not a folder that `engine build` made.
+
+**Fix:** Name such a folder, or leave the option out.
+
+## WebGL2 and shaders
+
+### WEBGL2_COMMAND_REFUSED
+
+A WebGL2 call is an error there too, and does nothing.
+
+**Fix:** Correct the call as the message says; the browser's console shows the same error.
+
+### WEBGL2_BLOCK_WITHOUT_BUFFER
+
+A shader reads a uniform block to which no large enough buffer is bound, so nothing is drawn.
+
+**Fix:** Bind a buffer of its size before the draw.
+
+### WEBGL2_BUFFER_BINDING_POINT
+
+`bindBufferBase` or `bindBufferRange` got a wrong target or index.
+
+**Fix:** Use an index in the range of the message.
+
+### WEBGL2_COLOR_ATTACHMENT_LIMIT
+
+A framebuffer has more colour textures than the limit.
+
+**Fix:** Use fewer, or pack values together.
+
+### WEBGL2_DRAW_BUFFERS_INVALID
+
+`drawBuffers` got a value that is not allowed at that place.
+
+**Fix:** Entry n is `NONE` or `COLOR_ATTACHMENTn`; the canvas takes `[BACK]` or `[NONE]`.
+
+### WEBGL2_DRAW_BUFFERS_LIMIT
+
+`drawBuffers` got too many entries.
+
+**Fix:** Use fewer textures.
+
+### WEBGL2_DRAW_BUFFER_OUTPUT_TYPE
+
+The shader writes whole numbers where the texture holds fractions, or the other way.
+
+**Fix:** Make the output's type fit the texture's format.
+
+### WEBGL2_DRAW_BUFFER_WITHOUT_OUTPUT
+
+The render target has a texture that the shader does not write, so nothing is drawn.
+
+**Fix:** Write every output (`layout(location = n) out`), or draw this object into another target.
+
+### WEBGL2_DISCARDED_TARGET_READ
+
+A render target is read after its contents were given up.
+
+**Fix:** Draw it before reading, or remove `invalidateFramebuffer`. Harmless when the value is not used.
+
+### WEBGL2_READ_BUFFER_INVALID
+
+`readBuffer` got a value that is not allowed.
+
+**Fix:** Use an attachment the framebuffer has.
+
+### WEBGL2_UNIFORM_LENGTH
+
+A uniform got the wrong number of values and was not set.
+
+**Fix:** Pass a whole number of vectors or matrices.
+
+### WEBGL2_PROGRAM_LIMIT
+
+65535 shader programs were made.
+
+**Fix:** Look for a material that is made in every frame; keep and reuse it.
+
+### WEBGL2_SHADER_PACKAGE_MISSING
+
+The file with the stored shaders is not there (iPhone).
+
+**Fix:** Build the app again with its shader package.
+
+### WEBGL2_SHADER_PACKAGE_REFUSED
+
+The file with the stored shaders is damaged, or it changed while the game runs.
+
+**Fix:** Start the game again; if it repeats, build again.
+
+### WEBGL2_SHADER_PACKAGE_REQUIRED
+
+An iPhone cannot translate shaders.
+
+**Fix:** Make the package on a Mac and set `WebGl2BackendOptions.ShaderPackage`.
+
+### WEBGL2_SHADER_NOT_PACKAGED
+
+The app (iPhone) needs a shader that was not seen when its package was made.
+
+**Fix:** Run the game on the Mac through the scene that uses it, make the package again and build.
+
+### WEBGL2_UPSCALE
+
+The upscaler or its sharpness is not valid.
+
+**Fix:** The sharpness is 0 to 1.
+
+### WEBGL2_UPSCALE_WHOLE_FRAME
+
+Upscaling was asked for without `DrawsWholeFrame`.
+
+**Fix:** Set `DrawsWholeFrame`, when the page really draws every pixel in each frame.
+
+## Motion vectors and upscaling (`engine/motion`)
+
+### JS_MOTION_TARGET
+
+`motionOf` got an unsuitable target.
+
+**Fix:** Pass a RenderTarget with one texture and `samples: 0`.
+
+### JS_UPSCALE_CAMERA
+
+`upscalerOf` works with a PerspectiveCamera only.
+
+**Fix:** Use one, or leave the upscaler out.
+
+### JS_UPSCALE_DEPTH
+
+The renderer uses a logarithmic depth buffer.
+
+**Fix:** Turn `logarithmicDepthBuffer` off.
+
+### JS_UPSCALE_TARGET
+
+The target lacks what the upscaler reads.
+
+**Fix:** Pass a RenderTarget with `HalfFloatType` and a `depthTexture`.
+
+### ENGINE_MOTION_PROGRAM
+
+A shader writes no motion, so its objects may smear when upscaled.
+
+**Fix:** Follow the reason in the message; usually a hand-written vertex shader.
+
+### ENGINE_UPSCALE_TARGETS
+
+Colour, depth and motion have different sizes, or the output is unsuitable.
+
+**Fix:** Give the three one size, no larger than an RGBA16F output.
+
+### JS_RESOLUTION_RANGE
+
+The least and most resolution are not in order.
+
+**Fix:** 0 < least <= most.
+
+### JS_SCREEN_RESOLUTION_IGNORED
+
+The resolution was lowered, but the page draws as many pixels as before.
+
+**Fix:** In the `resize` handler call `renderer.setPixelRatio(devicePixelRatio)` and `renderer.setSize(innerWidth, innerHeight)`.
+
+## GPU compute (`.compute.ts`)
+
+### JS_COMPUTE_CONVERT
+
+TypeScript in a kernel file is wrong or cannot run on the GPU.
+
+**Fix:** Fix the line in the message; kernels use numbers and typed arrays only.
+
+### JS_COMPUTE_OUTPUT_EXISTS
+
+A hand-written file stands where the build writes its own.
+
+**Fix:** Delete or rename it.
+
+### JS_COMPUTE_TOOLS
+
+The exe was started without the SDK's compute tool.
+
+**Fix:** Use `engine build` or `engine dev`.
+
+### JS_COMPUTE_KERNEL
+
+`run` did not get a kernel.
+
+**Fix:** Pass `kernels.<name>` imported from a `.compute.js` file.
+
+### JS_COMPUTE_RENDERER
+
+The renderer is not ready.
+
+**Fix:** `await renderer.init()` before `computeOf(renderer)`.
+
+### JS_COMPUTE_UNAVAILABLE
+
+The browser has no WebGPU.
+
+**Fix:** Do the work in JavaScript there, or say that the game needs WebGPU.
+
+### JS_COMPUTE_BUFFER
+
+A buffer was made from something that cannot be on the GPU.
+
+**Fix:** Pass a typed array of 4-byte numbers with at least one element.
+
+### JS_COMPUTE_BUFFERS
+
+A kernel got an array it does not have.
+
+**Fix:** Use the names in the message.
+
+### JS_COMPUTE_PARAMS
+
+A kernel lacks a number.
+
+**Fix:** Pass the parameter named.
+
+### JS_COMPUTE_COUNT
+
+One run has too many elements.
+
+**Fix:** Split it, with a parameter such as `first`.
+
+### JS_COMPUTE_SHARE
+
+`share()` was used with a WebGLRenderer.
+
+**Fix:** Use `WebGPURenderer`, or `THREE.GLBufferAttribute` as the message shows.
+
+### JS_COMPUTE_DISPOSED
+
+A kernel was used after `dispose()`.
+
+**Fix:** Dispose only when the last run is done.
+
+### JS_COMPUTE_GLSL
+
+The converted kernel did not compile on the GPU.
+
+**Fix:** Simplify the kernel around the line named.
+
+### JS_COMPUTE_WGSL
+
+The converted kernel did not compile in the browser.
+
+**Fix:** Simplify the kernel around the line shown.
+
+### JS_COMPUTE_LOST
+
+The browser took the GPU away.
+
+**Fix:** Load the page again; give each run less work if it repeats.
+
+## Physics (`cannon-es`)
+
+### JS_PHYSICS_NOT_ENABLED
+
+The game's program does not turn the engine's physics on.
+
+**Fix:** SDK games have it; in your own host call `JsPhysics.Enable()`.
+
+### JS_PHYSICS_ARGUMENT
+
+`--physics-threads` is outside 1 to 64.
+
+**Fix:** Pass a number in that range.
+
+### JS_PHYSICS_BODY_ALLOW_SLEEP
+
+`body.allowSleep = false` keeps everything it touches awake (slower).
+
+**Fix:** Use it for few bodies only.
+
+### JS_PHYSICS_VARIABLE_STEP
+
+`world.step` got a varying time; it is split into fixed steps.
+
+**Fix:** Use `world.fixedStep()`.
+
+### JS_PHYSICS_JOINT_BODY
+
+A joint holds a plane or a mesh, or a body that is not in the world.
+
+**Fix:** Add both bodies first and use a box, sphere, cylinder or convex shape.
+
+### JS_PHYSICS_JOINT_WORLD
+
+A constraint belongs to another world.
+
+**Fix:** Add it to the world of its bodies.
+
+### JS_PHYSICS_UNSUPPORTED_DYNAMIC_MESH
+
+A Trimesh or Heightfield moves. Meshes are fixed here.
+
+**Fix:** Use boxes, spheres or a ConvexPolyhedron for moving things.
+
+### JS_PHYSICS_UNSUPPORTED_MESH_TRIGGER
+
+A mesh is a trigger.
+
+**Fix:** Use a box or a sphere as the trigger.
+
+### JS_PHYSICS_UNSUPPORTED_MATERIAL_COUNT
+
+One world has too many materials.
+
+**Fix:** Share materials between bodies.
+
+### SOFT_CONVEX_FACE
+
+A ConvexPolyhedron got no faces or vertices of the right kind.
+
+**Fix:** Pass `{vertices: Vec3[], faces: number[][]}`.
+
+### SOFT_MESH_VERTEX_COUNT
+
+The rows of a Heightfield have different lengths.
+
+**Fix:** Give every row the same number of heights.
+
+### SOFT_MESH_TRIANGLE_COUNT
+
+A Trimesh has no triangles, too many, or an incomplete one.
+
+**Fix:** Give three indices for each; split a large mesh.
+
+## Moving work to C# (`engine dev offload`)
+
+### JS_OFFLOAD_COMMAND
+
+The offload command is unknown.
+
+**Fix:** `offload scan`, `add`, `remove` or `check`.
+
+### JS_OFFLOAD_SPEC
+
+The method is not named as it must be.
+
+**Fix:** `offload add ts/school.ts:School.step`.
+
+### JS_OFFLOAD_NODE
+
+Node.js is not found.
+
+**Fix:** Install it, or pass `-Node <node.exe>`.
+
+### JS_OFFLOAD_TYPESCRIPT
+
+The game has no TypeScript package; nothing is downloaded.
+
+**Fix:** `npm install --save-dev typescript` in the game's folder.
+
+### JS_OFFLOAD_TSCONFIG
+
+`tsconfig.json` cannot be read.
+
+**Fix:** Fix the error in the message.
+
+### JS_OFFLOAD_TSC
+
+The JavaScript files are older than their TypeScript.
+
+**Fix:** Run `tsc`, then the command again.
+
+### JS_OFFLOAD_REFUSED
+
+The method cannot be converted; the message says why.
+
+**Fix:** Change that part of the method, or leave it in JavaScript.
+
+### JS_OFFLOAD_TYPE
+
+A value is not of the type TypeScript names.
+
+**Fix:** Correct the type or the value.
+
+### JS_OFFLOAD_RANGE
+
+A converted loop runs too often.
+
+**Fix:** Look at the loop's end value.
+
+### JS_OFFLOAD_JSON
+
+`offload/offload.json` is not of the expected form.
+
+**Fix:** Restore it from version control, or add the methods again.
+
+### JS_OFFLOAD_NOT_BUILT
+
+The build has no C# for the method; it runs as JavaScript.
+
+**Fix:** Build the game.
+
+### JS_OFFLOAD_STALE
+
+The source changed after the conversion; the method runs as JavaScript.
+
+**Fix:** Add it again with the command in the message.
+
+### JS_OFFLOAD_MISSING
+
+The converted class or method is not on the page; it runs as JavaScript.
+
+**Fix:** Check that the module still exports the class.
+
+### JS_OFFLOAD_BUILD_FAILED
+
+The game did not build.
+
+**Fix:** Fix the build output above.
+
+### JS_OFFLOAD_CHECK_NOT_RUN
+
+The page ended before the comparison was made.
+
+**Fix:** Fix the page's error above; the page must call the method.
+
+### JS_OFFLOAD_SCAN_FAILED
+
+The page ended before the times were taken.
+
+**Fix:** Fix the page's error above.
+
+### JS_OFFLOAD_ARGUMENT
+
+`--offload-mode` is neither on nor off.
+
+**Fix:** Pass `on` or `off`.
+
+## Many copies, large worlds and hidden things
+
+### JS_INSTANCED_LOD_LEVELS
+
+An InstancedLod has no levels, or more than 8.
+
+**Fix:** Give 1 to 8.
+
+### JS_INSTANCED_LOD_LEVEL
+
+A level lacks its geometry or material.
+
+**Fix:** Give both.
+
+### JS_INSTANCED_LOD_PIXELS
+
+The `pixels` of the levels do not go down.
+
+**Fix:** Give each level a smaller number than the one before; the last may be 0.
+
+### JS_INSTANCED_LOD_SHADOW
+
+`shadowLevel` names a level that is not there.
+
+**Fix:** Levels count from 0.
+
+### JS_INSTANCED_LOD_COUNT
+
+The number of copies is not a whole number above 0.
+
+**Fix:** Pass the greatest number you will need.
+
+### JS_INSTANCED_LOD_INDEX
+
+A copy outside the number of copies was named.
+
+**Fix:** Use 0 to count - 1.
+
+### JS_INSTANCED_LOD_COLORS
+
+A colour was set and there are no colours.
+
+**Fix:** Make it with `{colors: true}`.
+
+### JS_INSTANCED_LOD_ATTRIBUTE
+
+An attribute got the wrong number of values for one copy.
+
+**Fix:** Give the number in the message.
+
+### JS_STILL_MATRIX_WRITTEN
+
+An object's matrix was written by hand and would be overwritten.
+
+**Fix:** Set `matrixAutoUpdate = false` on it.
+
+### JS_OCCLUSION_SCENE
+
+Occlusion did not get the scene.
+
+**Fix:** Pass the `THREE.Scene` that is rendered.
+
+### JS_OCCLUSION_TWICE
+
+The scene has an Occlusion already.
+
+**Fix:** Keep one for each scene.
+
+### JS_OCCLUSION_OBJECT
+
+Something that is no mesh was given.
+
+**Fix:** Pass a Mesh, an InstancedMesh or an object with `{geometry}`.
+
+### JS_OCCLUSION_SEE_THROUGH
+
+A see-through material cannot hide what is behind it.
+
+**Fix:** Give `{geometry}` of the part that does.
+
+### JS_WORLD_SCENE
+
+World did not get the scene.
+
+**Fix:** Pass the scene, or a Group in it.
+
+### JS_WORLD_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Use a name and a value as the message says.
+
+### JS_WORLD_LOADER
+
+`open` did not get a loader.
+
+**Fix:** `world.open(folder, new GLTFLoader())`.
+
+### JS_WORLD_OPEN
+
+`world.json` is missing or is not from `engine split`.
+
+**Fix:** Make the folder with `engine split town.glb src\town` and check the path.
+
+### JS_WORLD_BUILD
+
+Your `build` or `far` function threw an error for a square.
+
+**Fix:** Fix the error in the message; the square is tried again.
+
+### JS_WORLD_SLOW_BUILD
+
+Making a square held up the picture.
+
+**Fix:** Put `await` between its parts, or use a Worker.
+
+### JS_SPLIT_NODE
+
+Node.js 22 or later is not found.
+
+**Fix:** Install it, or pass `-Node <node.exe>`.
+
+### JS_SPLIT_FILE
+
+The file is missing or is not glTF 2.
+
+**Fix:** Export it as glTF 2 (`.glb`).
+
+### JS_SPLIT_FOLDER
+
+The folder holds something else.
+
+**Fix:** Name a new folder.
+
+### JS_SPLIT_SIZE
+
+The size of a square is not above 0.
+
+**Fix:** Pass metres, for example `-Size 64`.
+
+### JS_SPLIT_FAR
+
+`-Far` is below 0.
+
+**Fix:** Pass 0 or more.
+
+### JS_SPLIT_OPTION
+
+An option is unknown.
+
+**Fix:** Use those in the message.
+
+### JS_SPLIT_DRACO
+
+The compressed meshes in the file cannot be read.
+
+**Fix:** Export the file again, or without Draco.
+
+### JS_SPLIT_THREE
+
+The file is compressed and three.js is not found.
+
+**Fix:** Pass `--three <node_modules/three>`.
+
+## Ways, enemies and squads
+
+### JS_NAV_SETTING
+
+A NavMesh or Crowd setting is unknown.
+
+**Fix:** Use a name from the message.
+
+### JS_NAV_AGENT
+
+An agent's setting is unknown.
+
+**Fix:** Use a name from the message.
+
+### JS_NAV_CELL
+
+The cells are too large to tell slopes from steps.
+
+**Fix:** Make `cell` no larger than the message says.
+
+### JS_NAV_SIZE
+
+An object covers too many cells.
+
+**Fix:** Use a larger `cell`, or leave far ground out.
+
+### JS_NAV_OBJECT
+
+A SkinnedMesh or BatchedMesh cannot be ground or wall.
+
+**Fix:** Set `userData.navigation = false`, or give a simple Mesh.
+
+### JS_NAV_TARGET
+
+`follow` needs an object with a position.
+
+**Fix:** Pass an Object3D.
+
+### JS_BRAIN_CROWD
+
+Brains needs a Crowd.
+
+**Fix:** `new Brains(level, new Crowd(nav))`.
+
+### JS_BRAIN_LEVEL
+
+The level is not an Object3D.
+
+**Fix:** Pass the Group that holds walls and floor.
+
+### JS_BRAIN_AGENT
+
+`add` needs an agent of the crowd.
+
+**Fix:** `brains.add(crowd.add(position), {...})`.
+
+### JS_BRAIN_SETTING
+
+A setting is unknown.
+
+**Fix:** Use a name from the message.
+
+### JS_BRAIN_STATE
+
+There is no such state.
+
+**Fix:** Use a name from the message, or add it to `states`.
+
+### JS_BRAIN_TARGET
+
+`follow` needs an object with a position.
+
+**Fix:** Pass an Object3D.
+
+### JS_BRAIN_SQUAD
+
+`squad` needs what `brains.add` returned.
+
+**Fix:** `brains.squad([a, b])`.
+
+### JS_BRAIN_SAVE
+
+The saved brains do not fit the present ones.
+
+**Fix:** Add the same brains in the same order before loading.
+
+## Effects (`engine effect`, `engine bake`)
+
+### EFFECT_FILE
+
+The file is not under the game's `src`.
+
+**Fix:** Name a file in `src`.
+
+### EFFECT_EXPORT
+
+The module has no export of that name.
+
+**Fix:** Use one from the message, or add `export default`.
+
+### EFFECT_KIND
+
+The export is not an effect.
+
+**Fix:** Give options of Particles, an Object3D, `{object, update}`, a list, or a function that gives these.
+
+### EFFECT_EMPTY
+
+The effect gives nothing to draw.
+
+**Fix:** Return at least one object.
+
+### EFFECT_LOAD
+
+A file of the effect did not load within 20 seconds.
+
+**Fix:** Check the paths in the message.
+
+### EFFECT_TIMES
+
+The moments are not in order, or are later than 120 seconds.
+
+**Fix:** Pass them as `0.25,1,2`.
+
+### EFFECT_BOX
+
+The part to look at is not four numbers.
+
+**Fix:** `left,bottom,right,top` in metres.
+
+### EFFECT_UNSEEN
+
+Nothing is seen at these moments within 12 m of the middle.
+
+**Fix:** Choose other moments, or build the effect around the origin.
+
+### EFFECT_FAILED
+
+The effect did not run.
+
+**Fix:** Fix the error above.
+
+### EFFECT_BAKE
+
+The file to write does not end in `.json`.
+
+**Fix:** For example `src\fire.json`.
+
+### EFFECT_BAKE_NODE
+
+Node.js 22 or later is not found.
+
+**Fix:** Install it, or pass `-Node <node.exe>`.
+
+## Languages
+
+### LANGUAGE_TEXTS
+
+The texts are not in the expected form.
+
+**Fix:** `{en: {start: 'Start'}, ja: {start: '...'}}`.
+
+### LANGUAGE_CODE
+
+A language's code is wrong.
+
+**Fix:** Use codes such as `en`, `ja`, `pt-BR`, `zh-Hans`.
+
+### LANGUAGE_MISSING
+
+A text is missing in this language; another language's is shown.
+
+**Fix:** Add the text for that key.
+
+### LANGUAGE_NUMBER
+
+The text has forms for numbers and got no number.
+
+**Fix:** `t('key', {n: 3})`.
+
+### LANGUAGE_VALUE
+
+The text has a `{place}` and got no value for it.
+
+**Fix:** Pass it: `t('key', {name: ...})`.
+
+### LANGUAGE_FIT
+
+A text does not fit its element in this language.
+
+**Fix:** Shorten it, or let the element grow or wrap.
+
+### LANGUAGE_NONE
+
+The game did not start, or its page makes no Language.
+
+**Fix:** Fix the page, or import `../js/engine/language.js`.
+
+### LANGUAGE_FAILED
+
+The game did not run to its end in one language.
+
+**Fix:** Fix the errors printed above it.
+
+### LANGUAGE_UNKNOWN
+
+The game does not have the language asked for.
+
+**Fix:** Use one from the message.
+
+## Rooms (playing together)
+
+### ROOM_NO_SERVER
+
+The room server did not answer.
+
+**Fix:** Start it (docs/js-backend.md), and check the address and the firewall.
+
+### ROOM_FULL
+
+The room has as many players as the server allows.
+
+**Fix:** Join another room, or raise the server's limit.
+
+### ROOM_REFUSED
+
+The server refused the player.
+
+**Fix:** Read the message; catch the error and tell the player.
+
+### ROOM_NO_NETWORK
+
+This platform has no WebSocket.
+
+**Fix:** The game cannot play together here; offer to play alone.
+
+### ROOM_NAME
+
+The room's name is not a text of 1 to 64 letters.
+
+**Fix:** Pass such a name.
+
+### ROOM_KEY
+
+The thing's name is not a text of 1 to 64 letters.
+
+**Fix:** Pass such a name.
+
+### ROOM_MESSAGE
+
+`undefined` was sent.
+
+**Fix:** Send a value; `null` is allowed.
+
+### ROOM_TOO_LARGE
+
+A message is too long.
+
+**Fix:** Send what changed, not everything.
+
+### ROOM_RATE
+
+`rate` is outside 1 to 60.
+
+**Fix:** Pass how often a second it is sent.
+
+### ROOM_THINGS
+
+One player hosts more than 100 things.
+
+**Fix:** Combine small things into one.
+
+### ROOM_SHARE_OBJECT
+
+What is shared is not an Object3D.
+
+**Fix:** Pass an Object3D or null.
+
+### ROOM_SHARE_DATA
+
+What goes with the shared object is not a function.
+
+**Fix:** Pass a function that gives the values.
+
+### ROOM_SHARE_NAN
+
+The shared object's place is NaN; nothing is sent.
+
+**Fix:** Find the calculation that gives NaN (often a division by 0).
+
+### ROOM_NO_ONASK
+
+A player asked the referee and `room.onAsk` is not set.
+
+**Fix:** Set it for every player; anyone can become the referee.
+
+### ROOM_SERVER_OLD
+
+The room server is from an older SDK.
+
+**Fix:** Take `rooms.mjs` of this SDK.
+
+## Saved games (`Save`)
+
+### SAVE_NAME
+
+The save has no name.
+
+**Fix:** `new Save('my-game')`.
+
+### SAVE_VERSION
+
+The version is not a whole number from 1.
+
+**Fix:** Pass such a number.
+
+### SAVE_KEEP
+
+`keep` got no name, or one that is kept already.
+
+**Fix:** Give each kept thing its own name.
+
+### SAVE_SLOT
+
+The slot is not a text.
+
+**Fix:** Pass a text, for example `'1'`.
+
+### SAVE_FULL
+
+There is no more room to save.
+
+**Fix:** Save less, or delete old slots.
+
+### SAVE_CLOSED
+
+The storage does not take the save.
+
+**Fix:** Look at the reason in the message; a browser's private window may refuse it.
+
+### SAVE_DAMAGED
+
+The save cannot be read.
+
+**Fix:** Offer another slot; `problem` holds the code.
+
+### SAVE_NEWER
+
+The save was made by a newer version of the game.
+
+**Fix:** Update the game.
+
+### SAVE_UPGRADE
+
+The save is of an older version and could not be brought up to date.
+
+**Fix:** Add `upgrade[version]`, or fix the error in it.
+
+### SAVE_READ
+
+What was read does not fit the game; the game is as before.
+
+**Fix:** Fix the error in the message.
+
+### SAVE_NEW
+
+A thing appeared inside a kept one after `keep()`, so reading could not make it again.
+
+**Fix:** Keep it under a name of its own, or keep the group with `{make: data => ..., drop: thing => ...}`.
+
+### SAVE_MAKE
+
+Your `make` function gave a promise or no object.
+
+**Fix:** Load what it needs before `read()`, and return the object.
+
+### SAVE_MADE
+
+What your `make` function gave lacks a part that the saved thing had, or has another kind of thing there.
+
+**Fix:** Let `make` give the thing with that part.
+
+### SAVE_FUNCTION
+
+A function cannot be saved.
+
+**Fix:** Keep the value it depends on instead.
+
+### SAVE_PRIVATE
+
+The class has `#fields`, which only it can see.
+
+**Fix:** Give it `toJSON()` and a static `fromJSON(data)`.
+
+### SAVE_CLASS
+
+The thing lives in WebAssembly.
+
+**Fix:** Keep its values with a function that gives them and one that sets them.
+
+### SAVE_LARGE
+
+What is kept goes too deep, or holds too many things.
+
+**Fix:** Keep the state of the game, not the whole scene.
+
+### SAVE_GONE
+
+A part that was saved is not in the game now, is of another kind, or a kept thing points to one that is not in the save.
+
+**Fix:** Build the game as it was before `read()`, and keep the thing pointed to as well.
+
+### SAVE_PARENT
+
+A kept object is in another group than at `keep()`, and that one is not kept.
+
+**Fix:** Keep the group, or put the object back before saving.
+
+## iPhone
+
+### JS_WORKER_UNSUPPORTED
+
+iPhone apps have no Worker.
+
+**Fix:** Do the work on the page in small parts, or in C#.
+
+### JS_BUNDLE_WORKER
+
+The page makes a Worker, which iPhone apps do not have.
+
+**Fix:** As above; check `typeof Worker` first.
+
+### JS_BUNDLE_WEBASSEMBLY
+
+The page uses WebAssembly, which iPhone apps do not have.
+
+**Fix:** Use a JavaScript version of the library.
+
+### JS_BUNDLE_MISSING
+
+The app has no bundled page.
+
+**Fix:** Make the bundle before building the app.
+
+### JS_BUNDLE_ARGUMENTS
+
+The bundler lacks `--root` or `--out`.
+
+**Fix:** Pass both.
+
+### JS_BUNDLE_BUILTIN
+
+A module imports a `node:` module.
+
+**Fix:** Use what browsers have.
+
+### JS_BUNDLE_RESOLVE
+
+An import cannot be found.
+
+**Fix:** Correct the path in the message.
+
+### JS_BUNDLE_EXPORT_MISSING
+
+A module imports a name the other one does not export.
+
+**Fix:** Correct the name.
+
+### JS_BUNDLE_SYNTAX
+
+A file has a syntax error.
+
+**Fix:** Fix the line in the message.
+
+### JS_BUNDLE_CONST_WRITE
+
+A script writes to a `const` or an import. A browser throws a TypeError there.
+
+**Fix:** Use `let`, or do not write to it.
+
+### JS_BUNDLE_PARSER
+
+This Node.js does not have the parser the bundler uses.
+
+**Fix:** Use a current Node.js.
+
+### JS_IMPORT_NOT_BUNDLED
+
+`import()` named a module that is not in the bundle.
+
+**Fix:** Import it with a literal path, or name it with `--module`.
+
+### JS_EVALUATE_FAILED
+
+The page's script threw an error.
+
+**Fix:** Fix the error in the message.
+
+### JS_JSC_PLATFORM
+
+JavaScriptCore is part of macOS and iOS only.
+
+**Fix:** Use the usual host on Windows.
+
+### JS_SCREEN_PAUSE_SLOW
+
+The GPU needed long to finish when the app was paused.
+
+**Fix:** Give each frame less GPU work.
+
+### JS_SCREEN_SCALE
+
+The layer's scale changed while the game runs.
+
+**Fix:** Set it before the game starts.
+
+## In the engine
+
+### JS_AUDIO_HOLD
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_CLOTH_ARGUMENTS
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_FRACTURE_ARGUMENTS
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_RAGDOLL_ARGUMENTS
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_INSTANCED_LOD_ARGUMENTS
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_FONT_SINK_REFERENCES
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_HOST_THREAD
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_IMPORT_HELPER_MISSING
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_PHYSICS_BODY_UNKNOWN
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_PHYSICS_COMMAND
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_PHYSICS_CONVEX_DATA
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_PHYSICS_CONVEX_UNKNOWN
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_PHYSICS_MESH_DATA
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_PHYSICS_MESH_UNKNOWN
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_RING_END
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_SCOPE_OPEN
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_SCREEN_CLOSE
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_SCREEN_EXTENSION
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_SCREEN_LAST_FRAME
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_TOOL_FAILED
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_TOOL_MISSING
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_TOOL_TIMEOUT
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_UI_ITEM
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_UI_KEPT
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_WEAK_REFERENCE
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### JS_WORKER_SHUTDOWN_FAILED
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### WEBGL2_BACKEND_ATTACH_FAILED
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### WEBGL2_BACKEND_NOT_ATTACHED
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### WEBGL2_PIPELINES_NOT_RECORDED
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### WEBGL2_READBACK_NOT_READY
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
+### WEBGL2_SPIRV_CACHE_REJECTED
+
+A stored shader did not fit and was translated again.
+
+**Fix:** Nothing is needed.

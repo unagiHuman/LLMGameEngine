@@ -5,7 +5,14 @@ engine on Vulkan. C# users can take `game-three` (three.js spelled in C#, [below
 
 ## Install
 
-Unpack the distribution package and run `install.bat`. It checks the PC, offers to install what is missing
+In a Windows terminal:
+
+~~~powershell
+powershell -c "irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1 | iex"
+~~~
+
+It downloads the newest published SDK, checks its SHA-256 and runs `install.bat`. You can also unpack the distribution
+package yourself and run `install.bat`. It checks the PC, offers to install what is missing
 (PowerShell 7, .NET SDK 10.0.403; Visual Studio C++ tools only for native products), checks the GPU's Vulkan driver,
 unpacks the SDK to `C:\EngineSdk` and adds the `engine` command. `install.bat -WhatIf` only checks. See
 [Install and uninstall](docs/distribution.md).
@@ -44,6 +51,8 @@ engine check -Gpu                      # build, run --self-test and a capture
 
 `--self-test` fails on a load error, an uncaught exception, `console.error` or no draw, and prints
 `JS_GAME_SELF_TEST PASS` otherwise. More: [JS backend](docs/js-backend.md).
+
+An error has a code. `engine explain <code>` says what it means and what to do ([all codes](docs/errors.md)).
 
 ## Product
 
@@ -105,6 +114,7 @@ The `engine` verbs call the SDK's scripts, which can be run directly from PowerS
 | `engine dev iterate -Capture shot.png` | `& "$sdk/dev-game.ps1" iterate -Capture shot.png -Project .` |
 | `engine check -Gpu` | `& "$sdk/check-game.ps1" -Project . -Gpu` |
 | `engine build -Runtime NativeAOT` | `& "$sdk/build-game.ps1" -Project . -Runtime NativeAOT` |
+| `engine explain JS_FORM_INVALID` | `& "$sdk/explain-error.ps1" JS_FORM_INVALID` |
 | `engine web C:\games\MyGame-web` | `& "$sdk/publish-js-web.ps1" -Project . -OutputDirectory C:\games\MyGame-web` |
 | `engine release` | `& "$sdk/release-game.ps1" -Project . -Deliver deliverables` |
 

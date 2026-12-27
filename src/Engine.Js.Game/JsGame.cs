@@ -163,8 +163,19 @@ public static class JsGame
             // A JS error's stack is read from its JS value, which is gone once the page is disposed (J23): its message only.
             Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message
                 : e is Microsoft.JavaScript.NodeApi.JSException ? "JS_GAME_FAILED: " + e.Message : e.ToString());
+            Hint(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>One line after a failure: how to look its code up (docs/errors.md in the SDK). A page that did not load has its
+    /// own code in the text (JS_BRAIN_SETTING), which says more than the game's.</summary>
+    internal static void Hint(string message)
+    {
+        string code = null;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(message, "(?<![A-Z0-9_])(?:JS|SAVE|ROOM|LANGUAGE|EFFECT|SOFT|WEBGL2)(?:_[A-Z0-9]+)+(?=: )"))
+            if (code == null || (code.StartsWith("JS_GAME_", StringComparison.Ordinal) && !m.Value.StartsWith("JS_GAME_", StringComparison.Ordinal))) code = m.Value;
+        if (code != null) Console.Error.WriteLine("What to do: engine explain " + code);
     }
 }
 
@@ -1017,6 +1028,7 @@ internal sealed class JsGameHost : IDisposable
         {
             string message = dev.SourcePaths(failure);
             Console.Error.WriteLine($"JS_GAME_RELOAD_FAILED (the previous page keeps running): {message}");
+            JsGame.Hint(message);
             dev.Report(false, generation, ms, message, changed);
             return;
         }

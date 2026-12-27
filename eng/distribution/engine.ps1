@@ -10,6 +10,7 @@
 #   engine effect <file> [...]               view-effect.ps1: one effect of a js-three game alone, as a picture with numbers
 #   engine languages [...]                   view-languages.ps1: a js-three game in each of its languages, with the texts that do not fit
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
+#   engine explain <code or message>        explain-error.ps1: what an error code means and what to do
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
 $ErrorActionPreference = 'Stop'
@@ -29,6 +30,7 @@ engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fl
 engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
 engine languages                        the game in each of its languages: a picture, and the texts that do not fit (-Click '#options')
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
+engine explain JS_FORM_INVALID          what an error code means and what to do (or the whole message in quotes)
 engine sdk                              print the SDK folder
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
 engine uninstall                        remove the SDK
@@ -63,7 +65,12 @@ for ($i = 0; $i -lt $rest.Count; $i++) {
 function Set-Default([string]$Name, $Value) { if (-not $named.ContainsKey($Name)) { $named[$Name] = $Value } }
 function Invoke-Sdk([string]$Script) {
     if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) { Set-Default 'Dotnet' $record.dotnet }
-    & (Join-Path $sdk $Script) @positional @named
+    try { & (Join-Path $sdk $Script) @positional @named }
+    catch {
+        [Console]::Error.WriteLine(($_ | Out-String).TrimEnd())
+        if ("$_" -cmatch '(?<![A-Z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![A-Za-z0-9_])') { [Console]::Error.WriteLine("What to do: engine explain $($Matches[0])") }
+        exit 1
+    }
     exit $LASTEXITCODE
 }
 
@@ -147,6 +154,11 @@ switch ($verb) {
         }
         if (-not $named.ContainsKey('OutputDirectory')) { Set-Default 'Deliver' 'deliverables' }
         Invoke-Sdk 'release-game.ps1'
+    }
+    'explain' {
+        if (-not $rest.Count) { Write-Host 'Usage: engine explain <code or message>   e.g. engine explain JS_FORM_INVALID' -ForegroundColor Red; exit 2 }
+        & (Join-Path $sdk 'explain-error.ps1') ($rest -join ' ')
+        exit $LASTEXITCODE
     }
     'sdk' { Write-Output $sdk; exit 0 }
     'doctor' { & (Join-Path $PSScriptRoot 'install.ps1') -Check -InstallDir $root; exit $LASTEXITCODE }
