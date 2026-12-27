@@ -484,6 +484,34 @@ mixer.update(seconds); for (const c of [flag, cloth, cape, hair, rope]) c.update
 - Cost (desktop CPU, while they move): the page of the samples, 10 things with 8,700 points together, 5.4 ms a frame in the exe and 13 ms in a browser; with 60 more flags (34,000 points) 12 and 40 ms. The points decide: 500 to 1,000 are enough for a flag or a cape.
 - Not there: cloth against cloth or against itself, tearing, cloth that pushes things or is felt by `cannon-es`, `InstancedMesh` as cloth, morph targets, `WebGPURenderer`. It differs a little between the exe and a browser.
 
+### Things that break: `Breakable`
+
+Any mesh or group falls to pieces where it is hit. The pieces have the shape of the thing, inside faces too; they tumble, pile up and lie still. No physics world, no model made in pieces:
+
+```js
+import {Breakable} from '../js/engine/fracture.js';
+
+const crate = new Breakable(crateMesh, {level: ground, like: 'wood'});        // when the mesh stands in the scene; level: what the pieces fall on
+const wall = new Breakable(wallMesh, {level: ground, pieces: 100});
+const pane = new Breakable(paneMesh, {level: ground, like: 'glass'});         // also a PlaneGeometry
+
+const hit = raycaster.intersectObjects(scene.children)[0];
+Breakable.of(hit?.object)?.break({at: hit.point, push: ray.direction.clone().multiplyScalar(6), reach: .5});
+
+// each frame, whole or broken:
+for (const b of [crate, wall, pane]) b.update(seconds);
+```
+
+- `break({at, push, reach})`: `at` where it is hit, `push` which way and how fast (m/s) the pieces there fly; farther ones less. Without `reach` all of it comes apart; with it only what is that near (m), and what then hangs on nothing. A second `break` hits what is left. `break()` alone: it falls to pieces where it stands.
+- `like`: `'stone'` (lumps), `'wood'` (long pieces along the longest side), `'glass'` (cracks round the blow, finest there), or `{pieces, long, round, fixed}`; without it `userData.surface`, as for `Impacts`. `pieces` 2 to 200.
+- `level`: meshes or groups, which may move and then push the pieces; and/or `ground`: a height, or `(x, z) => height`. `Breakable`s in one scene feel each other's pieces, but a thing that is still whole is not in their way unless it is in `level`.
+- `fixed`: what holds the rest: `'bottom'`, `'edges'` (a pane in its frame) or `place => true | false` (world). `inside`: the material of the cut faces (else that of the thing, its picture going on at the same size). `thick` (m) for shapes that are a skin without a thickness: a plane, a lathe, an open cylinder (else 2 % of the size, 3 cm at most).
+- `onland({point, speed})` for sound and dust; `stays: 8` (s) and the pieces vanish; `mend()` whole again; `broken`, `still`, `pieces` (`{position, held}`); `dispose()`.
+- Make the `Breakable` while loading, not when it is hit: then the cutting is done (a box 1 to 5 ms, 6,000 triangles 25 ms, 38,000 triangles 170 ms) and the shaders are ready. Things of one geometry and size share their pieces. Glass is cut once more at the blow (about 7 ms).
+- A broken thing is one draw call per material. Pieces that lie still cost next to nothing. 285 pieces at once: 2 to 4 ms a frame while they fall; 1,000 pieces: 6 ms in the exe, 9 ms in JavaScript, 10 to 25 ms in the frames in which 40 crates break together. In the exe C# moves them; the numbers are the same to the last bit.
+- The same blow gives the same pieces each time (`seed` for others). `Impacts` adds the dust and the splinters.
+- Not there: pieces that break again into smaller ones, pieces that push a `cannon-es` body, a `Ragdoll`, a `Cloth` or a person, skinned or instanced meshes, morph targets, bending metal, a wall that falls because too little holds it, `WebGPURenderer`. Pieces just knocked out of a hole pass what stays for a quarter of a second, so that they do not jam in it.
+
 ### Looking at one effect: `engine effect`
 
 Keep each effect in a file of its own (its textures and films are waited for) and look at it alone while making it, not only inside the game:

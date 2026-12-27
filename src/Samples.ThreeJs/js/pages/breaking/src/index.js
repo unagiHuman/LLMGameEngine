@@ -1,0 +1,47 @@
+// fracture.js in a yard: crates that are shot, a brick wall with holes in it, a pane of glass, a vase that falls off its shelf, a stone pillar that is hit at its foot.
+//   ?at=1.5: that moment, in steps of 1/60 s (the same picture each time). ?view=crates|wall|glass|vase|pillar. ?live=1: goes on, and a click breaks what is under it. ?crowd=40: so many crates, for the time it takes. ?mend=3: all whole again then. ?js=1: not in C#, also in the exe.
+import * as THREE from 'three';
+import {Breakable} from '../js/engine/fracture.js';
+import {Impacts} from '../js/engine/impact.js';
+
+const query = new URLSearchParams(location.search), renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true}); renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 200); scene.background = new THREE.Color(0xb4c6cf); scene.fog = new THREE.Fog(0xb4c6cf, 25, 80);
+const sun = new THREE.DirectionalLight(0xfff0dc, 3); sun.position.set(-5, 9, 7); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.normalBias = .02; Object.assign(sun.shadow.camera, {left: -11, right: 11, top: 8, bottom: -8}); scene.add(sun, new THREE.HemisphereLight(0xc0d8f0, 0x807060, 1.4));
+if (query.has('js')) globalThis.__engineFractures = undefined;
+
+/** A small picture, from a function of 0..1, 0..1 that gives how bright it is or a colour. */
+function picture(n, color) { const data = new Uint8Array(4 * n * n), c = new THREE.Color(); for (let i = 0; i < n * n; i++) { color((i % n + .5) / n, (Math.floor(i / n) + .5) / n, c); c.convertLinearToSRGB(); data.set([255 * c.r, 255 * c.g, 255 * c.b, 255], 4 * i); } const t = new THREE.DataTexture(data, n, n); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t; }
+const grain = (u, v) => .5 + .5 * Math.sin(40 * u + 3 * Math.sin(5 * v + 9 * u) + 60 * u * u);
+const planks = picture(128, (u, v, c) => { const p = v * 5, edge = Math.min(p % 1, 1 - p % 1); c.setHex(0x9a6b3c).multiplyScalar((.8 + .25 * grain(v * 1.7, u) + .1 * Math.sin(Math.floor(p) * 7)) * (edge < .05 ? .4 : 1)); });
+const bricks = picture(256, (u, v, c) => { const row = Math.floor(v * 8), x = u * 4 + (row % 2) / 2, y = v * 8, joint = Math.min(x % 1, 1 - x % 1) < .03 || Math.min(y % 1, 1 - y % 1) < .06; if (joint) c.setHex(0xb8b0a4); else c.setHex(0xa04a34).multiplyScalar(.8 + .35 * Math.abs(Math.sin(Math.floor(x) * 12.9 + row * 78.2))); });
+const mat = (color, more) => new THREE.MeshStandardMaterial({color, roughness: .85, ...more}), stone = mat(0x8f978c), wood = mat(0xffffff, {map: planks}), brick = mat(0xffffff, {map: bricks}), glass = new THREE.MeshPhysicalMaterial({color: 0xcfe8e8, roughness: .05, metalness: 0, transparent: true, opacity: .35, side: THREE.DoubleSide}), clay = mat(0x2f6f9a, {roughness: .35}), raw = mat(0xb87a5a), pale = mat(0xd8d2c4), rock = mat(0xb9b2a2);
+const level = new THREE.Group(); scene.add(level); const add = (g, m, x, y, z, parent = scene) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o; }, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+add(box(60, 1, 40), stone, 0, -.5, 0, level);
+
+const all = [], breaks = []; const keep = (name, thing, at, blow) => { all.push({name, thing}); if (blow) breaks.push({at, thing, blow}); return thing; };
+// Three crates: the two below are shot one after the other.
+const crate = box(.9, .9, .9); keep('crate', new Breakable(add(crate, wood, -7.4, .45, 0), {level, like: 'wood', inside: raw}), .3, {at: [-7.4, .5, .45], push: [1, 1.5, -6]}); keep('crate', new Breakable(add(crate, wood, -6.2, .45, .2), {level, like: 'wood', inside: raw, seed: 2}), .7, {at: [-6.4, .4, .65], push: [2.5, 1, -5]}); keep('crate', new Breakable(add(crate, wood, -6.8, .45, -1.4), {level, like: 'wood', inside: raw}));
+// A wall that stands on: two holes.
+const face = box(3.6, 2.4, .22); for (let i = 0, {position: p, normal: n, uv} = face.attributes; i < p.count; i++) uv.setXY(i, (Math.abs(n.getX(i)) > .5 ? p.getZ(i) : p.getX(i)) / 1.1, (Math.abs(n.getY(i)) > .5 ? p.getZ(i) : p.getY(i)) / 1.1);
+const wall = keep('wall', new Breakable(add(face, brick, -2.6, 1.2, -.6), {level, pieces: 110}), .5, {at: [-3.2, 1.5, -.49], push: [0, 0, -7], reach: .45}); breaks.push({at: 1, thing: wall, blow: {at: [-1.9, .8, -.49], push: [0, 1, -6], reach: .5}});
+// Glass in a frame.
+for (const [w, h, x, y] of [[.08, 2.1, .72, 1.05], [.08, 2.1, 2.28, 1.05], [1.64, .08, 1.5, 2.06], [1.64, .08, 1.5, .04]]) add(box(w, h, .1), pale, x, y, 0, level); keep('glass', new Breakable(add(new THREE.PlaneGeometry(1.48, 1.94), glass, 1.5, 1.05, 0), {level, like: 'glass', thick: .008}), .4, {at: [1.3, 1.25, 0], push: [.3, 0, -5], reach: .62});
+// A vase, a skin of LatheGeometry without any thickness; it has been pushed off its shelf.
+add(box(1, .06, .5), pale, 3.9, 1.5, -.35, level); add(box(.06, 1.5, .4), pale, 3.9, .74, -.35, level); const vase = add(new THREE.LatheGeometry([[0, 0], [.12, 0], [.2, .14], [.2, .28], [.09, .42], [.08, .5], [.13, .56]].map(p => new THREE.Vector2(...p)), 40), clay, 3.9, 1.53, .1); clay.side = THREE.DoubleSide; const fall = keep('vase', new Breakable(vase, {level, thick: .012, pieces: 30, inside: raw}));
+// A pillar, hit at its foot.
+keep('pillar', new Breakable(add(new THREE.CylinderGeometry(.32, .36, 2.6, 20), rock, 6.3, 1.3, -.2), {level, pieces: 40}), .6, {at: [6, .5, .1], push: [3.5, .5, -2.5]}); keep('ring', new Breakable(add(new THREE.TorusKnotGeometry(.32, .11, 120, 14), mat(0x9a5a78), 7.9, .75, .6), {level}), .9, {at: [7.9, .9, .8], push: [.5, 2, -3]});
+const crowd = Number(query.get('crowd') ?? 0); for (let i = 0; i < crowd; i++) keep('crowd', new Breakable(add(crate, wood, (i % 10 - 4.5) * 1.5, .45, -4 - Math.floor(i / 10) * 1.5), {level, like: 'wood', inside: raw, seed: i % 3}), .5, {push: [1, 2, 2]});
+const dust = new Impacts({ground: 0}); scene.add(dust); const kindOf = {crate: 'wood', crowd: 'wood', glass: 'glass'};
+
+let t = 0, spent = 0, frames = 0; const times = [], mend = Number(query.get('mend') ?? Infinity);
+function step(dt) {
+  t += dt; if (!fall.broken) { const s = Math.max(0, t - .5); vase.position.y = 1.53 - 4.9 * s * s; vase.rotation.z = -1.6 * s; vase.position.x = 3.9 + .5 * s; }
+  const at = performance.now(); for (const {thing} of all) thing.update(dt); if (!fall.broken && vase.position.y < .02) fall.break({at: vase.position, push: [0, .8, 0]}); for (const b of breaks) if (t >= b.at && t - dt < b.at) b.thing.break(b.blow); if (t >= mend && t - dt < mend) for (const {thing} of all) thing.mend(); const ms = performance.now() - at; spent += ms; frames++; times.push(ms);
+  for (const b of breaks) if (b.blow.at && t >= b.at && t - dt < b.at) { const kind = kindOf[all.find(a => a.thing === b.thing).name] ?? 'stone'; if (kind in (dust.kinds ?? {stone: 1, wood: 1})) dust.strike({point: new THREE.Vector3(...b.blow.at), normal: new THREE.Vector3(0, 0, 1)}, kind, {power: 2, mark: false}); } dust.update(dt, camera);
+}
+const steps = Math.round(60 * Number(query.get('at') ?? 1.3)); const views = {crates: [-5, 1.9, 4.2, -6.7, .5, 0], wall: [-.9, 1.9, 4.6, -2.6, 1, -.6], glass: [2.6, 1.7, 3.2, 1.5, .9, -.2], vase: [4.9, 1.2, 2.1, 4, .35, 0], pillar: [8, 2.2, 4.4, 6.8, .7, -.4]}, look = () => { const v = views[query.get('view')] ?? [.2, 4.2, 14.5, .2, .9, 0]; camera.position.set(...v.slice(0, 3)); camera.lookAt(...v.slice(3)); }; look(); renderer.compile(scene, camera); renderer.render(scene, camera); for (let i = 0; i < steps; i++) step(1 / 60);
+globalThis.__at = when => { while (t < when - 1e-6) step(1 / 60); look(); renderer.render(scene, camera); return renderer.domElement.toDataURL(); };
+if (query.has('live')) { const ray = new THREE.Raycaster(); addEventListener('pointerdown', e => { ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera); const hit = ray.intersectObjects(scene.children)[0], thing = hit && Breakable.of(hit.object); if (thing) { thing.break({at: hit.point, push: ray.ray.direction.clone().multiplyScalar(6), reach: .5}); dust.strike(hit); } }); }
+// All numbers in one: the same in C# and in JavaScript.
+const sum = () => { let h = 2166136261; for (const {thing} of all) for (const p of thing.pieces) for (const byte of new Uint8Array(Float64Array.from(p.position).buffer)) h = Math.imul(h ^ byte, 16777619); return (h >>> 0).toString(16); };
+let drawn = 0; renderer.setAnimationLoop(() => { if (query.has('live')) step(1 / 60); look(); renderer.render(scene, camera); if (++drawn === 5) { const sorted = times.slice().sort((a, b) => a - b), pieces = all.flatMap(({thing}) => thing.pieces); console.log(`BREAKING sum ${sum()} pieces ${pieces.length} held ${pieces.filter(p => p.held).length} still ${all.filter(({thing}) => thing.still).length}/${all.length} ms mean ${(spent / frames).toFixed(2)} last 30: ${times.slice(-30).sort((a, b) => a - b)[15]?.toFixed(2)} worst ${sorted.at(-1).toFixed(1)} ${sorted.at(-2).toFixed(1)} calls ${renderer.info.render.calls}`); globalThis.__done = true; } });
