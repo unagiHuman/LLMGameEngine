@@ -7,6 +7,7 @@
 //   new Particles({film: await loadFilm('./boom.json'), size: 3, life: 1.5})                                            // or many small ones, each playing it over its life
 //
 // Plain three.js: the same in a browser. Docs: spec/js-effect-film-v1.md.
+import {Heat} from './distort.js';
 import {AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, OneFactor, OneMinusSrcAlphaFactor, RedFormat, ShaderMaterial, Sphere, TextureLoader, UniformsLib, UniformsUtils, Vector3} from 'three';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
@@ -92,7 +93,7 @@ void main() {
   gl_FragColor = vec4(gl_FragColor.rgb + dim * hides * here, (burns * (1. - .6 * haze) + hides) * here);
 }`;
 
-const DEFAULTS = {height: null, power: 1, layers: null, speed: 1, start: 0, smoke: null, colors: null, brightness: 1, opacity: 1, lit: true}, _p = new Vector3();
+const DEFAULTS = {height: null, power: 1, layers: null, speed: 1, start: 0, smoke: null, colors: null, brightness: 1, opacity: 1, lit: true, heat: false}, _p = new Vector3();
 
 export class Film extends Mesh {
   /** @param film what loadFilm gives. height: metres from the foot to the top of the picture (the flames of a fire reach about two thirds of it); a larger one moves more slowly, as large fires do. */
@@ -105,6 +106,7 @@ export class Film extends Mesh {
     const defines = {}, lit = o.lit && film.kind !== 'fire', colors = {...FLAMES, ...o.colors}; if (film.kind !== 'fire') defines.SMOKY = 1; if (lit) defines.LIT = 1;
     this.material = new ShaderMaterial({defines, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: true, lights: lit, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, uniforms: {...(lit ? UniformsUtils.clone(UniformsLib.lights) : {}), ...UniformsUtils.clone(UniformsLib.fog),
       map: {value: film.map}, reel: {value: [film.columns, film.rows, film.count, film.loop ? 1 : 0]}, moment: {value: 0}, power: {value: 1}, foot: {value: film.foot}, size: {value: [wide, this.height]}, edge: {value: new Color(colors.edge)}, body: {value: new Color(colors.body)}, core: {value: new Color(colors.core)}, smoke: {value: new Color(o.smoke ?? (film.kind === 'explosion' ? '#6d6660' : '#b4b4b4'))}, brightness: {value: number(o.brightness, 'brightness', 0)}, opacity: {value: number(o.opacity, 'opacity', 0, 1)}}});
+    if (o.heat !== false && !film.loop) fail('FILM_SETTING', 'heat is for a fire'); if (o.heat) { const h = this.height; this.add(this.heat = new Heat({width: wide * .8, height: h * 1.35, strength: .011 * h * (o.heat === true ? 1 : number(o.heat, 'heat', 0)), scale: .085 * h, speed: 1})); this.heat.position.y = h * .12; }
     this._show();
   }
   /** Seconds it lasts at this size; one round of a fire. */
@@ -113,8 +115,8 @@ export class Film extends Mesh {
   _show() { const {count, loop} = this.film, u = this.material.uniforms, n = this.time * this.film.fps * this._pace(); u.moment.value = loop ? n % count : Math.min(n, count - 1); u.power.value = Math.min(1.2, Math.max(0, number(this.power, 'power'))); return n; }
   /** From the start; an explosion is seen once and goes. at: a Vector3 in the coordinates of its parent. */
   play(at) { if (at) this.position.copy(at); this.time = 0; this.playing = this.visible = true; this._show(); return this; }
-  update(seconds) { if (!this.playing) return; this.time += number(seconds, 'update: seconds', 0); if (this._show() >= this.film.count && !this.film.loop) this.playing = this.visible = false; }
+  update(seconds) { if (this.heat) { this.heat.power = Math.min(1.2, this.power); this.heat.update(seconds); } if (!this.playing) return; this.time += number(seconds, 'update: seconds', 0); if (this._show() >= this.film.count && !this.film.loop) this.playing = this.visible = false; }
   raycast() { }
   /** Not the picture: other films may show it. For that: film.map.dispose(). */
-  dispose() { this.geometry.dispose(); this.material.dispose(); }
+  dispose() { this.heat?.dispose(); this.geometry.dispose(); this.material.dispose(); }
 }

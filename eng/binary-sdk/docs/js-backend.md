@@ -357,8 +357,8 @@ sparks.burst(40, hitPoint, {direction: normal});      // at a place of the world
 for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
 ```
 
-- `looks`: `fire smoke sparks embers dust rain snow splash ripple`, plain options to spread and change; `scale: 2` makes a look twice as large.
-  Looks with `rate: 0` (`sparks`, `dust`, `splash`, `ripple`) wait for `burst()`.
+- `looks`: `fire smoke sparks embers dust rain snow splash ripple heat shock`, plain options to spread and change; `scale: 2` makes a look twice as large.
+  Looks with `rate: 0` (`sparks`, `dust`, `splash`, `ripple`, `shock`) wait for `burst()`.
 - Options: `rate` (per second), `life`, `speed`, `spin` (one number, or `[from, to]` by chance), `from` (`'point'`, `{sphere} {ball} {disc} {ring}`
   with a radius, `{box: [x, y, z]}`, `{mesh}` also a moving or skinned one, or a function filling a Vector3), `direction` (`'out'`: away from the middle, or the
   normal of the mesh), `spread` (radians), `gravity` (9.8 pulls down), `rise`, `wind`, `drag`, `turbulence`, `vary` (0..1, sizes),
@@ -395,6 +395,33 @@ fire.update(seconds); boom.update(seconds);          // each frame
 - A fire gives no light by itself: add a `PointLight` whose intensity flickers a little, and `looks.embers` or `looks.sparks` for sparks. Those, rain, dust and leaves are what `Particles` alone does well.
 - Memory on the GPU: a fire about 9 MB, an explosion or smoke about 27 MB; files 0.7 to 2 MB.
 
+### Hot air, shock waves, shields: `Heat`, `DistortionMaterial`
+
+What is behind is seen bent. The engine's helper copies the picture so far just before the first of them is drawn; there is no pass, render target or order to set up, and it works the same on the canvas and through `EffectComposer`.
+
+```js
+import {Heat, DistortionMaterial} from '../js/engine/distort.js';
+
+const heat = new Heat({width: 1.2, height: 2.5}); fire.add(heat);                        // hot air over a fire, an engine, sand
+const shield = new THREE.Mesh(new THREE.SphereGeometry(1.5, 48, 24), new DistortionMaterial({rim: '#3a9cff'})); scene.add(shield);
+shield.material.hit(shield, point);                                                      // rings from where it was hit (world)
+const pool = new THREE.Mesh(circle, new DistortionMaterial({strength: .09, scale: .3, flow: [1, 0, 0], color: '#7fb8c4'}));
+hero.traverse(o => { if (o.isMesh) o.material = unseen; });                              // unseen = new DistortionMaterial({strength: .02, scale: .2, lens: .08}): invisible, but not quite
+
+// each frame:
+heat.update(seconds); shield.material.update(seconds); pool.material.update(seconds); unseen.update(seconds);
+```
+
+- With the effects: `new Impacts({distort: true})` (explosions), `new Film(await loadFilm('./campfire.json'), {height: 1.9, heat: true})` (a baked fire; goes with its `power`).
+- `Particles` with `distort` paint nothing and bend what is behind (`distort: .1`: by a tenth of their size; `opacity` is how much): `looks.shock` for a wave of your own (`waves.burst(1, place)`),
+  `looks.heat` for hot air that stays behind something that flies. `shape: 'dot'` bends like a drop, `map` is taken as a normal map. `lit`, `glow`, `brightness` do nothing then.
+- `Heat`: `width`, `height`, `strength` (m, .02), `scale` (size of the streaks, .16), `speed`; `heat.power` 0..1. In nature it is hardly seen in front of a plain wall: there have to be lines or edges behind it.
+- `DistortionMaterial`: `strength` (m), `scale` (m, size of the waves), `speed`, `flow`, `lens` (as glass bends, m; below 0 the other way), `color` (a tint), `opacity`, `rim` (a colour at the edge), `rimWidth`, `ring` (how far the rings of `hit` run, m), `side`.
+  Any mesh: skinned, instanced, with morph targets. It takes no light and casts the shadow of its mesh: `castShadow = false` for an invisible one.
+- Cost at 1080p: about 1 ms of the GPU for a fire, a shield, a pool, a wave and an invisible person together (four copies), and 8 MB; hot air alone too little to tell. Those that only bend share one; each `DistortionMaterial` needs its own, so that it is seen through the next. Give the parts of one body the same material: they share.
+- What stands before it is at times drawn in at its edge, as a thin seam: for `Particles` give `depth` (a depth texture), then not. Transparent things that are drawn after it (a higher `renderOrder` than 900 for `Heat` and particles) are not bent.
+- Not there: two bends that add up where `Heat` and waves overlap (the nearer one is seen), blurring, water with waves, foam and reflections (`Water` of three.js), `WebGPURenderer`.
+
 ### Sword trails, bullets, hits, marks, a shaking camera: `Trail`, `Impacts`, `Shake`
 
 ```js
@@ -427,7 +454,8 @@ slash.update(seconds); tail.update(seconds); impacts.update(seconds, camera);
 - A stop at the moment of a hit: `if (hit) stop = .06; stop -= seconds; world.update(stop > 0 ? seconds * .05 : seconds)`, and give the effects the full `seconds`.
 - Everything is in the scene from the start, so the first hit does not wait for shaders. `lights: 0` without the flash light (one `PointLight` is always there; more: several flashes at once). `reset()` for a new game, `dispose()`.
 - Cost: a `strike` looks through the triangles of the mesh that was hit, as a ray does: 1.3 ms for 100,000 triangles (the ray itself 3 ms), 0.4 ms for 10,000. Each `Trail` is one draw call.
-- Not there: a picture bent by heat or a shock wave, marks across a mesh with `BatchedMesh` (a flat one instead), marks that bend with the skin at a joint, `WebGPURenderer`.
+- `distort: true` (or how strongly, 1): the wave of `explosion` and `energy` bends the picture. For your own kinds put `{...looks.shock, count: 1, scale: .5}` into `particles`.
+- Not there: marks across a mesh with `BatchedMesh` (a flat one instead), marks that bend with the skin at a joint, `WebGPURenderer`.
 
 ### A body that falls: `Ragdoll`
 
