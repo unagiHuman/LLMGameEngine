@@ -7,6 +7,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {Animator} from '../js/engine/animator.js';
 import {Character} from '../js/engine/character.js';
+import {Limbs} from '../js/engine/limbs.js';
 
 const query = new URLSearchParams(location.search), renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true}); renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, .1, 200); scene.background = new THREE.Color(0xb6cad6); scene.fog = new THREE.Fog(0xb6cad6, 30, 80);
@@ -40,7 +41,8 @@ function person(name, x, z, facing, act, y = 0) {
   if (name === 'over') model.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color?.set(0xd2452f); } });
   const hero = new Character(model, {level, physics: world, others: all}); all.push(hero);
   const anim = new Animator(model, [...animations, shove, haul], {move: {Idle: 0, Walk: 1.6, Run: 5}, states: {jump: {clip: 'Jump', once: true, when: v => !v.grounded && v.up > 0}, fall: {clip: 'Fall', when: v => !v.grounded}, land: {clip: 'Land', whole: true, when: v => v.landed}}});
-  return people[name] = {name, model, hero, anim, act, arms: null, clip: ''};
+  const limbs = query.get('limbs') === '0' ? null : new Limbs(hero); // hands on the boxes, feet on the ground
+  return people[name] = {name, model, hero, anim, limbs, act, arms: null, clip: ''};
 }
 const right = Math.PI / 2;
 person('lift', -6.8, -3.4, .3, () => ({}), .2); person('table', -2.9, -3.5, .8, () => ({}), .16); person('table2', -1, -3.2, -.6, () => ({}), .16);
@@ -57,7 +59,7 @@ function step(dt) {
   t += dt; carrier.velocity.y = (rise(t) - carrier.position.y) / dt; world.step(dt); lift.position.copy(carrier.position); table.rotation.y = t * .7; raft.position.x = 4 + 2 * Math.sin(t * 1.1);
   for (const {body, mesh} of crates) { mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); }
   const at = performance.now(); for (const p of all) { const q = Object.values(people).find(q => q.hero === p); p.update(dt, q.act(t, q)); } spent += performance.now() - at; frames++;
-  for (const p of Object.values(people)) { const v = p.hero.values, clip = v.holding ? 'haul' : v.pushing ? 'shove' : ''; if (clip !== p.clip) { p.arms?.stop(.2); p.arms = clip ? p.anim.play(clip, {part: 'upper', loop: true, fade: .2}) : null; p.clip = clip; } p.anim.update(dt, v); }
+  for (const p of Object.values(people)) { const v = p.hero.values, clip = v.holding ? 'haul' : v.pushing ? 'shove' : ''; if (clip !== p.clip) { p.arms?.stop(.2); p.arms = clip ? p.anim.play(clip, {part: 'upper', loop: true, fade: .2}) : null; p.clip = clip; } p.anim.update(dt, v); p.limbs?.update(dt); }
 }
 for (let i = 0, n = Math.round(60 * Number(query.get('at') ?? 3)); i < n; i++) step(1 / 60);
 const views = {lift: [-7.5, 1.4, -3.5], table: [-2, .9, -3.5], raft: [4, 1, -3.5], push: null, pull: null, two: null, over: null}, name = query.get('view');

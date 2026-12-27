@@ -351,7 +351,8 @@ anim.update(seconds, hero.values);                                      // Anima
 - `hero.position`, `velocity`, `grounded`, `on` (on something that moves), `heading`, `holding` (a body); events `jump`, `land` `{speed, fall}`, `crushed`; `hero.teleport(vector, heading)`. The way of a clip: `anim.play('Roll', {motion: true})` and `hero.update(seconds, {motion: anim.motion})`.
 - `hero.values.pushing` and `holding` choose the arms: `anim.play('Push', {part: 'upper', loop: true})`.
 - 50 people in a level of 1000 meshes take about 2 ms a frame. A browser build runs the npm `cannon-es`, whose friction is about 60 times too strong; the character takes it off the box while he pushes, so it moves as in the exe, but it stops sooner when he stops.
-- Not there: hands and feet put on the rungs, going round a corner while hanging, sliding under something at a run, gliding, a current that carries a swimmer, somebody pushing another, a box pushed by a lift that is only a mesh, `BatchedMesh`. Feet on steps: `examples/js-character`. Check: `node eng/verify-js-mover.mjs`, `node eng/verify-js-climb.mjs`; samples: the pages `push` and `climb`.
+- Hands on the rungs, the edge and the box, feet on steps and slopes: [`Limbs`](#hands-and-feet-on-things-limbs), two lines more.
+- Not there: going round a corner while hanging, sliding under something at a run, gliding, a current that carries a swimmer, somebody pushing another, a box pushed by a lift that is only a mesh, `BatchedMesh`. Check: `node eng/verify-js-mover.mjs`, `node eng/verify-js-climb.mjs`; samples: the pages `push` and `climb`.
 
 ### Clips joined: `Animator`
 
@@ -378,7 +379,27 @@ anim.on('Punch', .25, () => hit());                                     // at th
 - `on(name, seconds | 'end', call)`: a hit, a step, a shell; not when the blow was cut short before. It returns what takes it back.
 - A clip that walks away from its place (as from Mixamo) stays on the spot in `move` and in loops. `play('Roll', {motion: true})`: add `anim.motion` (this frame's way) to the character's position or give it to its controller.
 - `anim.speedOf('Walk')`: the speed the clip's feet show; good values for `move`. After `update`: `Ragdoll`, `Cloth`, `Sway`, looking at things. `anim.mixer` is the `AnimationMixer`, for `Cutscene.act`. One `Animator` for each clone (`SkeletonUtils.clone`); 100 people take about 1 ms.
-- Not there: turning by a clip (only its way is taken), a part that keeps its direction while the hips lean (it moves with them), hands and feet put on things (inverse kinematics: `examples/js-character`), clips for another skeleton, an editor. Check: `node eng/verify-js-animator.mjs`.
+- Not there: turning by a clip (only its way is taken), a part that keeps its direction while the hips lean (it moves with them), clips for another skeleton, an editor. Hands and feet put on things: `Limbs`, below. Check: `node eng/verify-js-animator.mjs`.
+
+### Hands and feet on things: `Limbs`
+
+`import {Limbs} from '../js/engine/limbs.js'`. Do not bend arms and legs with `CCDIKSolver` or by hand: it needs targets, limits and bones added to the model, and says nothing of where the ground is.
+
+```js
+const limbs = new Limbs(hero);                          // hero: a Character. Make it before the first clip plays
+// each frame:   hero.update(seconds, input);   anim.update(seconds, hero.values);   limbs.update(seconds);
+
+limbs.hold('leftHand', lantern);                        // an Object3D (it may move), a Vector3 of the world, or () => Vector3
+limbs.letGo('leftHand');                                // back to the clip
+```
+
+- With a `Character` there is nothing to tell. Walking and standing: soles on steps, slopes and lifts, the hips lower where one foot stands lower. Climbing: hands and feet from rung to rung, or over the rock. Hanging and pulling up: hands on the edge. Pushing and after `grab()`: hands on the box, bent knees for a low one, feet not in it. In the air and in water: the clips. How he moves does not change.
+- Any clip does, also one that climbs in the air or none at all for climbing; one that fits looks better, for back and head stay as the clip has them.
+- Without a `Character` (a crowd, somebody led by a path): `new Limbs(gltf.scene, {level})` and `limbs.update(seconds, {grounded})` after the model was moved. `level` is read as by `Character`. Feet only; hands by `hold`.
+- `hold(name, target, {fade: .15, turn})`: `'leftHand'`, `'rightHand'`, `'leftFoot'`, `'rightFoot'`; it is the wrist or the ankle that comes to the target, so put the target a hand's length before a handle. `turn: true` takes the rotation of the thing as well. Out of reach the arm is stretched towards it. A thing carried in two hands: give it two empty `Object3D`s as handles and hold both.
+- `feet: false`, `hands: false`: those stay with the clips. Arms and legs are found from the shape of the skeleton; where that fails (four legs, a tail): `bones: {leftHand: 'Hand_L', leftFoot: 'Foot_L'}`.
+- After it: `Ragdoll`, `Cloth`, `Sway`, a sword in the hand that is not a child of its bone. 100 people on uneven ground take about 2 ms a frame.
+- Not there: fingers, a back that bends to reach further, hands on walls and rails he only walks past (`hold`), the four legs of animals together with the back. The example `js-character` has its own older feet. Check: `node eng/verify-js-limbs.mjs`; samples: the pages `limbs`, `climb`, `push`.
 
 ### A cutscene: `Cutscene`
 

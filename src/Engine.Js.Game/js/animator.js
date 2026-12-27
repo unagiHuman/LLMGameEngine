@@ -19,7 +19,7 @@ const SAMPLES = 48, FINE = SAMPLES * 4, _m = new Matrix4(), _v = new Vector3(), 
 const target = name => { try { return PropertyBinding.parseTrackName(name); } catch { return {nodeName: '', propertyName: ''}; } };
 
 // ---- What a model is made of: which bones are legs, arms, the head. Found from where they are, not from their names. ----
-class Figure {
+export class Figure {
   constructor(root) {
     root.updateWorldMatrix(true, true); this.root = root; const inverse = new Matrix4().copy(root.matrixWorld).invert();
     this.bones = []; root.traverse(o => { if (o.isBone) this.bones.push(o); });
