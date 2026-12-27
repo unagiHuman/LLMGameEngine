@@ -420,7 +420,28 @@ heat.update(seconds); shield.material.update(seconds); pool.material.update(seco
   Any mesh: skinned, instanced, with morph targets. It takes no light and casts the shadow of its mesh: `castShadow = false` for an invisible one.
 - Cost at 1080p: about 1 ms of the GPU for a fire, a shield, a pool, a wave and an invisible person together (four copies), and 8 MB; hot air alone too little to tell. Those that only bend share one; each `DistortionMaterial` needs its own, so that it is seen through the next. Give the parts of one body the same material: they share.
 - What stands before it is at times drawn in at its edge, as a thin seam: for `Particles` give `depth` (a depth texture), then not. Transparent things that are drawn after it (a higher `renderOrder` than 900 for `Heat` and particles) are not bent.
-- Not there: two bends that add up where `Heat` and waves overlap (the nearer one is seen), blurring, water with waves, foam and reflections (`Water` of three.js), `WebGPURenderer`.
+- Not there: two bends that add up where `Heat` and waves overlap (the nearer one is seen), blurring, `WebGPURenderer`. The sea and lakes: `Ocean`, below.
+
+
+### The sea, a lake, and things that float
+
+```js
+import {Ocean} from '../js/engine/ocean.js';
+const sea = new Ocean({wind: 6, ground: terrain}); scene.add(sea);   // to the horizon; sea.position.y is the level
+sea.float(boat);          // an Object3D rides on the waves; x, z and rotation.y stay yours
+sea.float(crateBody);     // a cannon-es Body swims or sinks by its mass
+// each frame, before world.step(...) and renderer.render(...):
+sea.update(seconds);
+```
+
+- `wind` (m/s) makes the waves: 2 a lake, 6 a fresh day, 12 a storm with white crests; `direction: [x, z]` where it blows to, `waves: 1.5` higher, `seed`. `sea.wind = 10` later: they are other waves at once. `size: [80, 60]` is a lake or a pool (it has an end and lower waves).
+- `ground`: a Mesh, a Group, a list, a height or `(x, z) => height` (within `groundSize`, 400 m, around the water): waves become lower towards the shore. It is read once; `setGround(...)` when it has changed. Without it waves run through the beach.
+- `color` of deep water, `clarity` in metres, `foam`, `ripples` 0..1 and more. The light is that of the scene (directional, hemisphere, ambient) and its fog. Foam and colour come from what is really under the water, so posts, rocks and hulls need nothing.
+- `mirror: true` draws the scene once more, half as wide and high, for the reflection; `mirror: false` takes only the sky and what is around once (`refresh()` takes it again). Either way the depth of what is under water is drawn once more.
+- `float(boat, {draft: .3, length, width, lean: 1, lid})`: `draft` is how deep it lies; `lid` is a mesh you make that closes an open hull at its edge, so that no water is seen inside. `float(body, {drag: 1})`: water weighs 1000 kg/m3, so a crate of 1 m3 with 500 kg swims half under. A thing lighter than a fifth of water lies a fifth deep. `release(thing)`.
+- `sea.heightAt(x, z)` is where the water is now, the same waves as in the picture (`-Infinity` beside a lake); with a `Vector3` as third argument also how fast it moves. `sea.depthAt(x, z)`: at rest, below 0 is land. `sea.waveHeight`. A `Raycaster` finds the water.
+- When the camera goes under, everything is seen through the water, with light on the ground; `sea.under` tells you (for a muffled sound). Splashes: `new Particles({...looks.splash})`.
+- Not there: breakers that roll over, wakes behind boats, waves that go round an island, spray, water that flows (rivers); the shadows of things on the surface; the sun's light under water does not know shadows. A river: `DistortionMaterial`. What is transparent (glass, smoke) is not seen through the water unless it is drawn before it (`renderOrder` below -1). One water is not seen in the mirror of another. Check: `node eng/verify-js-ocean.mjs`.
 
 ### Sword trails, bullets, hits, marks, a shaking camera: `Trail`, `Impacts`, `Shake`
 
