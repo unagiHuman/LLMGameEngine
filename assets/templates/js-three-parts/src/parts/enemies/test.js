@@ -6,5 +6,5 @@ export default ({part, events, check}) => {
   const saved = part.save();
   part.load({...saved, balls: saved.balls.slice(0, 1)});
   check(part.count === 1, 'load() puts back what save() gave');
-  part.load(saved);
+  part.load({...saved, balls: [[2, 2, 2.6]]}); // near enough to arrive in time, whatever the random places were
 };

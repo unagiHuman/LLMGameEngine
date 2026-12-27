@@ -8,7 +8,7 @@ param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','s
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop,
-      [switch]$BeforeAfter,[string[]]$Pixel,[switch]$Verify)
+      [switch]$BeforeAfter,[string[]]$Pixel,[switch]$Verify,[string]$Part,[string]$Query)
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
 if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
@@ -27,10 +27,11 @@ if((Test-Path -LiteralPath $jsManifestPath) -and ((Get-Content -LiteralPath $jsM
         exit $LASTEXITCODE
     }
     if($Command -cnotin 'start','iterate','status','update','stop'){throw "JS_DEV_COMMAND: JS games support start, iterate [-Capture file.png], status, update, stop and offload (got $Command)."}
-    $jsArgs=@{Command=$Command;Game=$jsGame}; if($Capture){$jsArgs.Capture=$Capture}; if($Dotnet){$jsArgs.Dotnet=$Dotnet}
+    $jsArgs=@{Command=$Command;Game=$jsGame}; if($Capture){$jsArgs.Capture=$Capture}; if($Dotnet){$jsArgs.Dotnet=$Dotnet}; if($Part){$jsArgs.Part=$Part}; if($Query){$jsArgs.Query=$Query}
     & (Join-Path $PSScriptRoot 'dev-js.ps1') @jsArgs
     exit $(if($?){0}else{1})
 }
+if($Part -or $Query){throw 'JS_DEV_QUERY: -Part and -Query are for JS games (js-three, js-three-parts).'}
 if($Command -eq 'inspect'){
     if($Capture -or ($Pixel -join ',') -cnotmatch '\A[0-9]{1,6},[0-9]{1,6}(;[0-9]{1,6},[0-9]{1,6}){0,7}\z'){
         throw "THREE_INSPECT_PIXEL: inspect -Pixel 'x,y[;x,y...]' [-View name] (1–8 points)."

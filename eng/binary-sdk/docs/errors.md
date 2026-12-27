@@ -373,6 +373,18 @@ The window did not close within 15 seconds and was ended.
 
 **Fix:** Nothing is needed once. If it repeats, look for a long loop in the page.
 
+### JS_DEV_PART
+
+`engine dev -Part` names a part that `src/parts.json` does not have, or the game has no parts.
+
+**Fix:** Use one of the names in the message.
+
+### JS_DEV_QUERY
+
+`-Part` or `-Query` was given where it does nothing, or the query has spaces or quotation marks.
+
+**Fix:** `engine dev -Part enemies`, or `engine dev -Query "?level=3"`; write a space as `%20`.
+
 ### JS_DEV_COMMAND
 
 JS games do not have this dev command.
@@ -1704,6 +1716,12 @@ A part writes to `window` or `globalThis`, where others meet it by chance.
 A part uses `Math.random`, so a recorded game cannot be repeated.
 
 **Fix:** Use the `random()` that `create()` gets.
+
+### PARTS_TIME
+
+A part reads the real time (`performance.now`, `Date.now`, `THREE.Clock`), so checks and replays differ from run to run.
+
+**Fix:** Add up the `seconds` that `update(seconds)` gets.
 
 ### PARTS_OUTSIDE
 

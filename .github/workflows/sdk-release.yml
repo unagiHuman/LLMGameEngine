@@ -116,6 +116,23 @@ jobs:
           & $engine web C:\o\parts-web
           if ($LASTEXITCODE -ne 0) { throw "engine web exit $LASTEXITCODE" }
           git init -q -b main; git add .; git -c user.name=t -c user.email=t@example.com commit -q -m start
+          Copy-Item -Recurse C:\g\a\Parts C:\g\a\Parts-b
+          $ErrorActionPreference = 'Continue'
+          foreach ($bad in @('-Part', 'shop', 'JS_DEV_PART'), @('-Query', '?a b', 'JS_DEV_QUERY')) {
+              $out = & $engine dev $bad[0] $bad[1] 2>&1 | Out-String
+              if ($LASTEXITCODE -eq 0 -or $out -notmatch $bad[2]) { throw "engine dev $($bad[0]) $($bad[1]): $out" }
+          }
+          # No GPU here: the window cannot open, but both copies are built, each into its own folder.
+          foreach ($copy in 'Parts', 'Parts-b') {
+              Set-Location "C:\g\a\$copy"
+              & $engine dev -Part enemies 2>&1 | Out-String | Write-Host
+              & $engine dev stop | Out-Null
+          }
+          $ErrorActionPreference = 'Stop'
+          foreach ($copy in 'Parts', 'Parts-b') {
+              if (-not (Test-Path -LiteralPath "C:\g\a\.build\$copy\js-dev\Parts.dll")) { throw "No development product of $copy" }
+          }
+          Set-Location C:\g\a\Parts
           Add-Content src\parts\enemies\data.js 'export const MORE = 1;'
           & $engine parts enemies -Base main
           if ($LASTEXITCODE -ne 0) { throw 'A change inside the part was refused.' }
