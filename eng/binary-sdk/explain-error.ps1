@@ -17,7 +17,7 @@ if($known.Count){
 }
 $code=$codes[0]
 try{$api=@(& (Join-Path $PSScriptRoot 'find-api.ps1') -Code $code)}catch{$api=@()}
-if($api.Count){Write-Output $api;exit 0}
+if($api.Count -and -not "$($api[0])".StartsWith('API_FIND_EMPTY')){Write-Output $api;exit 0}
 Write-Host "$code has no explanation; its message says what is wrong." -ForegroundColor Yellow
 $words=$code.Split('_')
 for($n=$words.Count-1;$n -ge 2;$n--){
