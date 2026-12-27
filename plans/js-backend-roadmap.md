@@ -265,6 +265,8 @@
 - **2026-12-27 pipeline の先行作成と GPU の名前**：`shader-package.json` の実行が `shaders.pkg` の隣に `pipelines.txt` も書き、Windows / macOS の製品が読み込み中に最大 4 スレッドで先に作る（iPhone で使っていた `PipelineList`）。焚き火のゲーム、保存なしの初回起動：描画の途中で作る時間が CoreCLR 582 / 576 → 0 / 0 ms、NativeAOT 570 → 0 ms（18 本を 0.2〜0.3 秒で作成、待ち 0）。計測開始後のフレーム間隔に差は無い。起動全体の短縮と macOS は未測定。変更前・一覧あり・なし・壊れた一覧・名前付きの絵は全画素一致。`--gpu-markers`（`ENGINE_GPU_MARKERS=1`）で pass と材質の名前を出し、Nsight Graphics の capture で確認（RenderDoc は未確認）。
 - **2026-12-27 計算用 pipeline の先行作成**：`pipelines.txt` に GPU compute（`src/*.compute.ts` と `ENGINE_compute`）の pipeline も入れ、描画用と同じく読み込み中に別スレッドで作る。
   それまでは最初の dispatch で 1 個ずつ作り、ジャングルのゲームの初回起動で約 1.2 秒かかっていた。既存のゲームは NativeAOT の製品を作り直すだけで効く。測定値は統合 commit に記す。
+- **2026-12-28 裏でのリンクと、部品に分けた pipeline**：`KHR_parallel_shader_compile` を出し、`linkProgram` から GLSL の変換・反映・頂点側と画素側の pipeline の部品（`VK_EXT_graphics_pipeline_library`）を別スレッドで作る。描画時は結合だけ（約 0.01 ms）で、最適化した版が後で替わる。`compileAsync` は本当に用意ができてから終わる。必須の shader package（iPhone）、一覧 `pipelines.txt` にあるプログラム、拡張の無い GPU は今までの経路。
+  ジャングル、一覧なし、driver が知らない exe 名の初回：操作できるまで 9.9〜12.5 秒 → engine だけで 5.9 秒、ゲームが `compileAsync` を少しずつ呼ぶと 4.0〜4.7 秒。描画時の生成 6.6〜8.6 秒 → 1 ms。絵は 3 場面で全画素一致、WebGL2 のページ 49 件合格。macOS・iPhone・他社 GPU・Vulkan の検証層は未確認。
 
 ### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）
 - **J17a 済**（2026-12-18）：原因は WebGL2 の層が新しい深度を 0 で始めていた事（WebGL は 1.0）。`engine` の `4b0d30cc` に統合・push、SDK `20261218-090750-4b0d30c` を公開（`artifacts/js-envlight/report.md`）。

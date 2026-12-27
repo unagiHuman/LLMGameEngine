@@ -139,9 +139,11 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Ledger owner of every native allocation made by this backend.</summary>
     public Guid Owner { get; } = Guid.NewGuid();
     /// <summary>Notes from linking (game thread).</summary>
-    public HashSet<string> LinkNotes { get; } = [];
+    public HashSet<string> LinkNotes { get { CollectLinks(); return linkNotes; } }
+    private readonly HashSet<string> linkNotes = [];
     /// <summary>Per-program compile log (game thread).</summary>
-    public List<object> ProgramLog { get; } = [];
+    public List<object> ProgramLog { get { CollectLinks(); return programLog; } }
+    private readonly List<object> programLog = [];
     /// <summary>The rule in use: <see cref="WebGl2BackendOptions.UnfusedArithmetic"/>, resolved for this system.</summary>
     public bool UnfusedArithmetic { get; }
     public int ShadersCompiled => compiler.Compiled;
@@ -224,13 +226,13 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         {
             gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
             if (request.DebugLabels) gpu.Labels = GpuLabels.For(gpu);
-            deviceKey = renderer.RecorderDeviceKey;
+            deviceKey = renderer.RecorderDeviceKey; listHeight = renderer.RecorderOutputHeight;
             // Half of the processors, and one for the page. The graphics system's own compiler does most of it, in its own process.
             if (compiler.Package != null && File.Exists(listPath)) prepared = new(gpu, compiler.Package, listPath, outputHeight > 0 ? outputHeight : renderer.RecorderOutputHeight, Math.Clamp(Environment.ProcessorCount - 2, 1, 4));
             var lim = gpu.Props.Limits;
             info = Json(new()
             {
-                ["device"] = gpu.DeviceName, ["motion"] = SupportsMotion(gpu),
+                ["device"] = gpu.DeviceName, ["motion"] = SupportsMotion(gpu), ["parallelLink"] = LinksInBackground,
                 ["driver"] = gpu.Driver,
                 // J23: the compressed texture families the device samples (WEBGL_compressed_texture_s3tc, ..._s3tc_srgb,
                 // EXT_texture_compression_bptc, ..._rgtc, WEBGL_compressed_texture_astc), comma separated.
@@ -268,7 +270,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Game thread, at linkProgram: compile and reflect (no GPU). Returns the program description for the JS gl.</summary>
     public string Link(int id, string vertexSource, string fragmentSource)
     {
-        var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, LinkNotes, ProgramLog);
+        var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, linkNotes, programLog);
         if (request.DebugLabels && SpirvPackage.Material(vertexSource) is { Length: > 0 } material) p.Material = material;
         (linking ?? programs)[id] = p;
         return Executor.ProgramInfo(p);
@@ -277,16 +279,67 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Game thread, at linkProgram of a compute program (ENGINE_compute).</summary>
     public string LinkCompute(int id, string source)
     {
-        var p = Executor.LinkCompute(compiler, id, source, LinkNotes, ProgramLog);
+        var p = Executor.LinkCompute(compiler, id, source, linkNotes, programLog);
         (linking ?? programs)[id] = p;
         return Executor.ProgramInfo(p);
     }
+
+    /// <summary>KHR_parallel_shader_compile: programs are translated and their pipelines prepared on other threads
+    /// (<see cref="BeginLink"/>). Not with a required shader package: there is nothing to translate, and the app has the list of its pipelines.</summary>
+    public bool LinksInBackground => compiler.Translates;
+    private sealed class LinkJob { public GlProgram Program; public Once Work; public string Info; public readonly HashSet<string> Notes = []; public readonly List<object> Log = []; }
+    private readonly Dictionary<int, LinkJob> jobs = []; private int tickets; // game thread
+    private readonly BackgroundWork threads = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 8));
+    private readonly ConcurrentDictionary<GlProgram, bool> unused = new(); // prepared, and not yet the render thread's
+    /// <summary>Game thread, at linkProgram: begins it on another thread and returns its ticket. fragmentSource null: a compute program.</summary>
+    public int BeginLink(int id, string vertexSource, string fragmentSource)
+    {
+        var job = new LinkJob(); var map = linking ?? programs; int ticket = ++tickets;
+        job.Work = new(() =>
+        {
+            var p = fragmentSource == null ? Executor.LinkCompute(compiler, id, vertexSource, job.Notes, job.Log)
+                : Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, job.Notes, job.Log);
+            if (fragmentSource != null && request.DebugLabels && SpirvPackage.Material(vertexSource) is { Length: > 0 } material) p.Material = material;
+            if (p.Ok)
+            {
+                // The pipelines of the app's own list are being made already.
+                p.Parts = new(gpu, p, threads, outputHeight > 0 ? outputHeight : listHeight, !(prepared?.Has(p.PackageName) ?? false));
+                unused[p] = true; p.Parts.Begin();
+            }
+            job.Info = Executor.ProgramInfo(p); job.Program = p; map[id] = p;
+        });
+        jobs[ticket] = job; threads.Add(0, job.Work.Run); return ticket;
+    }
+    /// <summary>Game thread: whether the program is linked and can be drawn with without waiting (COMPLETION_STATUS_KHR). True too when it failed.</summary>
+    public bool LinkReady(int ticket)
+    {
+        var job = jobs[ticket]; if (!job.Work.Done) return false;
+        return job.Program?.Parts is not { } parts || parts.Ready && (prepared?.Ready(job.Program.PackageName ?? "") ?? true);
+    }
+    /// <summary>Game thread: the program's description for the JS gl; waits for the link (not for its pipelines). Once per ticket.</summary>
+    public string EndLink(int ticket)
+    {
+        jobs.Remove(ticket, out var job);
+        try { job.Work.Run(); return job.Info; }
+        finally { linkNotes.UnionWith(job.Notes); programLog.AddRange(job.Log); }
+    }
+    // Notes of the links nobody asked about yet.
+    private void CollectLinks()
+    {
+        foreach (var job in jobs.Values) if (job.Work.Done) { linkNotes.UnionWith(job.Notes); programLog.AddRange(job.Log); job.Notes.Clear(); job.Log.Clear(); }
+    }
+    private void DropUnused(IEnumerable<GlProgram> gone) { foreach (var p in gone.ToArray()) if (unused.TryRemove(p, out _)) { p.Parts.Dispose(); if (p.ComputePipe.Handle != 0) DestroyCompute(p); Executor.DestroyProgramObjects(gpu, p); } }
+    private unsafe void DestroyCompute(GlProgram p) => gpu.vk.DestroyPipeline(gpu.Device, p.ComputePipe, null);
+    private int listHeight;
+    /// <summary>The pipelines made in parts so far, or null where the graphics system cannot.</summary>
+    public string PipelinePartsSummary => gpu is not { PipelineLibraries: true } x ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{x.PartsMade} parts, {x.PartsLinked} pipelines from them, {x.PartsOptimized} optimized, {x.PartsWaited} waited for ({x.PartsWaitedMs:F0} ms)");
 
     /// <summary>Game thread, before a program's first draw into a target with motion (ENGINE_motion): "" or why it cannot write motion.</summary>
     public string LinkMotion(int id, string vertexSource, string fragmentSource)
     {
         var p = (linking ?? programs)[id];
-        p.Motion = Executor.LinkMotion(compiler, p, vertexSource, fragmentSource, LinkNotes, ProgramLog, glslDirectory, out var why);
+        p.Motion = Executor.LinkMotion(compiler, p, vertexSource, fragmentSource, linkNotes, programLog, glslDirectory, out var why);
         return p.Motion != null ? "" : why;
     }
 
@@ -319,7 +372,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// the other one drew while it loaded (a readPixels in its module).</summary>
     public void AbandonContext()
     {
-        linking = null; trial = false;
+        var never = linking; linking = null; trial = false; if (never != null) DropUnused(never.Values);
         if (previous is not { } kept) return;
         if (executor != null) retired.Enqueue(executor);
         (executor, programs) = kept; previous = null;
@@ -349,8 +402,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         while (retired.TryDequeue(out var done)) gpu.Later(done.Dispose);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        if (executor == null) { var own = programs; executor = new Executor(gpu, id => own[id], initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)own).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null }; }
-        executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
+        if (executor == null) { var own = programs; executor = new Executor(gpu, id => { var p = own[id]; unused.TryRemove(p, out _); return p; }, initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)own).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null }; }
+        executor.TakeOptimized(); executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {
@@ -396,10 +449,11 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     internal override void Detach(ForwardRenderer renderer)
     {
         if (Detached) return;
-        prepared?.Dispose();
+        prepared?.Dispose(); threads.Dispose();
         while (retired.TryDequeue(out var done)) done.Dispose();
         previous?.Executor?.Dispose(); previous = null;
         executor?.Dispose();
+        if (gpu != null) DropUnused(unused.Keys);
         gpu?.Dispose();
         executor = null;
         Detached = true;

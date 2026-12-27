@@ -126,9 +126,9 @@ public sealed unsafe partial class ForwardRenderer
         else if(_pipelineStatsRequested)_pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,false,false);
         // An attached frame recorder (opt-in) adds its features here. Without one nothing below changes.
         PhysicalDeviceVulkan13Features recorder13 = default; PhysicalDeviceVulkan14Features recorder14 = default; PhysicalDeviceDepthClipControlFeaturesEXT recorderClip = default;
-        PhysicalDeviceVertexAttributeDivisorFeaturesKHR recorderDivisor = default; PhysicalDeviceIndexTypeUint8FeaturesKHR recorderUint8 = default;
+        PhysicalDeviceVertexAttributeDivisorFeaturesKHR recorderDivisor = default; PhysicalDeviceIndexTypeUint8FeaturesKHR recorderUint8 = default; PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT recorderLibrary = default;
         string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
-            extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, &recorderDivisor, &recorderUint8, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+            extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, &recorderDivisor, &recorderUint8, &recorderLibrary, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
         // J7: the renderer-device window presenter needs the swapchain and its present fence (maintenance1).
         var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
         string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];
@@ -138,7 +138,7 @@ public sealed unsafe partial class ForwardRenderer
         nint[] recorderNames = recorderExtensions.Select(name => Marshal.StringToHGlobalAnsi(name)).ToArray();
         long deviceStart = InitializationStart();
         try {
-        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[16];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;foreach(var recorderName in recorderNames)names[extensionCount++]=(byte*)recorderName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[5+recorderNames.Length];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;foreach(var recorderName in recorderNames)names[extensionCount++]=(byte*)recorderName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
         } finally { foreach (var recorderName in recorderNames) Marshal.FreeHGlobal(recorderName); }
         InitializationEnd("vulkan-device", deviceStart);
         Created();

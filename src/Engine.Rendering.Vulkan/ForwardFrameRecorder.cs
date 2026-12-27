@@ -77,6 +77,8 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>Instance divisors above 1 and 8-bit indices: taken where the device has them, never required.</summary>
     internal bool RecorderDivisors { get; private set; }
     internal bool RecorderUint8Indices { get; private set; }
+    /// <summary>VK_EXT_graphics_pipeline_library with fast linking and independent stages.</summary>
+    internal bool RecorderPipelineLibraries { get; private set; }
     internal uint RecorderQueueFamily => DeviceInfo.QueueFamily;
     internal PipelineCache RecorderPipelineCache => _driverPipelineCache;
     internal object RecorderPipelineCacheAccess => _driverPipelineCacheAccess;
@@ -144,7 +146,7 @@ public sealed unsafe partial class ForwardRenderer
     private string[] FrameRecorderDeviceFeatures(uint deviceApi, ISet<string> extensions,
         PhysicalDeviceVulkan13Features* f13, PhysicalDeviceVulkan14Features* f14, PhysicalDeviceDepthClipControlFeaturesEXT* clip,
         PhysicalDeviceVertexAttributeDivisorFeaturesKHR* divisor, PhysicalDeviceIndexTypeUint8FeaturesKHR* uint8,
-        ref DeviceCreateInfo create, string deviceName)
+        PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT* library, ref DeviceCreateInfo create, string deviceName)
     {
         var request = _frameRecorder!.DeviceRequest;
         var missing = new List<string>();
@@ -161,6 +163,9 @@ public sealed unsafe partial class ForwardRenderer
         string? uint8Ext = core14 ? null : extensions.Contains("VK_KHR_index_type_uint8") ? "VK_KHR_index_type_uint8" : extensions.Contains("VK_EXT_index_type_uint8") ? "VK_EXT_index_type_uint8" : null;
         var qDivisor = new PhysicalDeviceVertexAttributeDivisorFeaturesKHR { SType = (StructureType)1000190002, PNext = q13.PNext }; if (divisorExt != null) q13.PNext = &qDivisor;
         var qUint8 = new PhysicalDeviceIndexTypeUint8FeaturesKHR { SType = (StructureType)1000265000, PNext = q13.PNext }; if (uint8Ext != null) q13.PNext = &qUint8;
+        // Optional: only saves time (the shaders of a pipeline are prepared before the state of its first draw is known).
+        bool libraryExt = extensions.Contains("VK_KHR_pipeline_library") && extensions.Contains("VK_EXT_graphics_pipeline_library");
+        var qLibrary = new PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT { SType = StructureType.PhysicalDeviceGraphicsPipelineLibraryFeaturesExt, PNext = q13.PNext }; if (libraryExt) q13.PNext = &qLibrary;
         var features2 = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &q13 };
         if (deviceApi >= Vk.MakeVersion(1, 3, 0)) _vk.GetPhysicalDeviceFeatures2(_physical, &features2);
         if (deviceApi < Vk.MakeVersion(1, 3, 0)) missing.Add("Vulkan 1.3 (device " + VersionText(deviceApi) + ")");
@@ -186,6 +191,13 @@ public sealed unsafe partial class ForwardRenderer
             RecorderDivisors = core14 ? q14.VertexAttributeInstanceRateDivisor : divisorExt != null && qDivisor.VertexAttributeInstanceRateDivisor;
             RecorderUint8Indices = core14 ? q14.IndexTypeUint8 : uint8Ext != null && qUint8.IndexTypeUint8;
         }
+        if (libraryExt && qLibrary.GraphicsPipelineLibrary)
+        {
+            var how = new PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT { SType = StructureType.PhysicalDeviceGraphicsPipelineLibraryPropertiesExt };
+            var properties2 = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &how }; _vk.GetPhysicalDeviceProperties2(_physical, &properties2);
+            RecorderPipelineLibraries = how.GraphicsPipelineLibraryFastLinking && how.GraphicsPipelineLibraryIndependentInterpolationDecoration;
+        }
+        *library = new PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT { SType = StructureType.PhysicalDeviceGraphicsPipelineLibraryFeaturesExt, GraphicsPipelineLibrary = true };
         *f13 = new PhysicalDeviceVulkan13Features { SType = StructureType.PhysicalDeviceVulkan13Features, DynamicRendering = request.Vulkan13DynamicRendering };
         *f14 = new PhysicalDeviceVulkan14Features { SType = StructureType.PhysicalDeviceVulkan14Features, PushDescriptor = _recorderPushDescriptorCore,
             VertexAttributeInstanceRateDivisor = core14 && RecorderDivisors, IndexTypeUint8 = core14 && RecorderUint8Indices };
@@ -194,6 +206,7 @@ public sealed unsafe partial class ForwardRenderer
         *clip = new PhysicalDeviceDepthClipControlFeaturesEXT { SType = StructureType.PhysicalDeviceDepthClipControlFeaturesExt, DepthClipControl = request.DepthClipControl };
         void* next = create.PNext;
         if (request.DepthClipControl) { clip->PNext = next; next = clip; }
+        if (RecorderPipelineLibraries) { names.Add("VK_KHR_pipeline_library"); names.Add("VK_EXT_graphics_pipeline_library"); library->PNext = next; next = library; }
         if (!core14 && RecorderDivisors) { names.Add(divisorExt!); divisor->PNext = next; next = divisor; }
         if (!core14 && RecorderUint8Indices) { names.Add(uint8Ext!); uint8->PNext = next; next = uint8; }
         if (core14 && (_recorderPushDescriptorCore || RecorderDivisors || RecorderUint8Indices)) { f14->PNext = next; next = f14; }

@@ -238,13 +238,14 @@ unsafe sealed partial class Executor {
         int motion = p.Motion?.Serial ?? 0;
         foreach (var (key, pipe) in pipelines) { // Dictionary allows removal while it is enumerated
             if (key.Program != p.Serial && (motion == 0 || key.Program != motion)) continue;
-            pipelines.Remove(key); if (boundPipeline.Handle == pipe.Handle) boundPipeline = default;
+            pipelines.Remove(key); drawnState.Remove(pipe.Handle); if (boundPipeline.Handle == pipe.Handle) boundPipeline = default;
             var gone = pipe; g.Later(() => vk.DestroyPipeline(g.Device, gone, null));
         }
         g.Later(() => DestroyProgram(p));
     }
     void DestroyProgram(GlProgram p) {
         if (p.Motion is { MotionReady: true } motion) DestroyProgram(motion);
+        p.Parts?.Dispose();
         if (p.ComputePipe.Handle != 0) vk.DestroyPipeline(g.Device, p.ComputePipe, null);
         DestroyProgramObjects(g, p);
     }
@@ -681,11 +682,13 @@ unsafe sealed partial class Executor {
         if (g.Marking) Mark($"dispatch p{p.Id} {x}x{y}x{z}");
         g.Uniforms.Reserve(UniformNeed(p));
         if (p.Epoch != g.Generation) { p.VsDirty = true; p.Epoch = g.Generation; }
-        if (p.ComputePipe.Handle == 0) {
+        if (p.Parts?.Compute is { } made) made.Run();
+        if (p.ComputePipe.Handle == 0 || !p.ComputeUsed) {
+            p.ComputeUsed = true;
             // The app's own list of pipelines, as in GetPipeline.
             string name = p.PackageName != null ? PipelineList.ComputeName(p.PackageName) : null;
             if (name != null) PipelineNames?.Add(name);
-            if (name != null && Prepared != null) p.ComputePipe = Prepared.Take(name, 0);
+            if (p.ComputePipe.Handle == 0 && name != null && Prepared != null) p.ComputePipe = Prepared.Take(name, 0);
             if (p.ComputePipe.Handle == 0) p.ComputePipe = MakeComputePipeline(g, p, true);
             PipelinesCreated++;
         }
@@ -795,6 +798,7 @@ unsafe sealed partial class Executor {
         if (name != null) PipelineNames?.Add(name);
         if (name != null && Prepared != null) pipe = Prepared.Take(name, key.FlipHeight);
         bool flipped = pipe.Handle != 0 && key.FlipHeight != 0;
+        if (pipe.Handle == 0 && !renderMotion && p.Parts is { Libraries: true }) { pipe = LinkParts(p, key, layouts[layout], state); flipped = key.FlipHeight != 0; }
         if (pipe.Handle == 0) pipe = MakePipeline(g, p, layouts[layout], state, p.MotionOf == null ? key.FlipHeight : 0, renderExtent, out flipped, renderMotion, true);
         if (flipped) FlippedPipelines++;
         pipelines[key] = pipe; PipelinesCreated++;
@@ -803,7 +807,7 @@ unsafe sealed partial class Executor {
     /// <summary>The pipelines made before they are needed; the names of those needed, in order, for a list of them.</summary>
     public PipelineList Prepared; public List<string> PipelineNames;
     /// <summary>Any thread. flip: the height of the engine output for the stage that draws straight into it, else 0; counted: the render thread's own time.</summary>
-    internal static Pipeline MakePipeline(Gpu g, GlProgram p, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false, int only = -1) {
+    internal static Pipeline MakePipeline(Gpu g, GlProgram p, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false, int only = -1, ProgramParts parts = null) {
         flipped = false; var depth = (Format)s.DepthFmt; var (bs, at, ds0) = inputs;
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
         stages[0] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = p.Vs, PName = (byte*)Main };
@@ -854,7 +858,82 @@ unsafe sealed partial class Executor {
                 SType = StructureType.GraphicsPipelineCreateInfo, PNext = &rinfo, StageCount = 2, PStages = stages, PVertexInputState = &vi, PInputAssemblyState = &ia,
                 PViewportState = &vp, PRasterizationState = &rs, PMultisampleState = &msaa, PDepthStencilState = &ds, PColorBlendState = &cb, PDynamicState = &dy, Layout = p.Layout
             };
+            if (parts != null) return Linked(g, parts, &ci, flip);
             return g.CreatePipeline(&ci, counted);
+        }
+    }
+
+    // ---------------- pipelines in parts (ProgramParts) ----------------
+    // The state that the shaders' parts must not depend on is set at the draw: what the pipeline was made for, by its handle.
+    readonly Dictionary<ulong, PipeState> drawnState = new();
+    readonly System.Collections.Concurrent.ConcurrentQueue<(GlProgram Program, PipeKey Key, Pipeline Was, Pipeline Now)> optimized = new();
+    static readonly DynamicState[] PartStates = [ DynamicState.Viewport, DynamicState.Scissor, DynamicState.DepthBias, DynamicState.BlendConstants, DynamicState.StencilCompareMask, DynamicState.StencilWriteMask, DynamicState.StencilReference,
+        DynamicState.CullMode, DynamicState.FrontFace, DynamicState.DepthBiasEnable, DynamicState.DepthTestEnable, DynamicState.DepthWriteEnable, DynamicState.DepthCompareOp, DynamicState.StencilTestEnable, DynamicState.StencilOp ];
+    void SetDrawnState(CommandBuffer cmd, in PipeState s) {
+        vk.CmdSetCullMode(cmd, Culled(s)); vk.CmdSetFrontFace(cmd, s.FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise); vk.CmdSetDepthBiasEnable(cmd, s.PolyOffset);
+        vk.CmdSetDepthTestEnable(cmd, s.DepthTest); vk.CmdSetDepthWriteEnable(cmd, s.DepthTest && s.DepthMask); vk.CmdSetDepthCompareOp(cmd, (CompareOp)(s.DepthFunc - 0x200));
+        vk.CmdSetStencilTestEnable(cmd, s.Stencil != 0);
+        var a = StencilState(s.Stencil); var b = StencilState(s.Stencil >> 12);
+        vk.CmdSetStencilOp(cmd, StencilFaceFlags.FaceFrontBit, a.FailOp, a.PassOp, a.DepthFailOp, a.CompareOp); vk.CmdSetStencilOp(cmd, StencilFaceFlags.FaceBackBit, b.FailOp, b.PassOp, b.DepthFailOp, b.CompareOp);
+    }
+    static CullModeFlags Culled(in PipeState s) => !s.Cull ? CullModeFlags.None : s.CullMode == 0x404 ? CullModeFlags.FrontBit : s.CullMode == 0x405 ? CullModeFlags.BackBit : CullModeFlags.FrontAndBack;
+    const PipelineCreateFlags PartFlags = PipelineCreateFlags.CreateLibraryBitKhr | PipelineCreateFlags.CreateRetainLinkTimeOptimizationInfoBitExt;
+    /// <summary>Any thread: the vertex or the fragment stage, compiled for every state it can be drawn with.</summary>
+    internal static Pipeline MakePart(Gpu g, GlProgram p, bool vertex, int flip) {
+        float flipHeight = flip; var flipEntry = new SpecializationMapEntry(7, 0, 4); var flipSpec = new SpecializationInfo(1, &flipEntry, 4, &flipHeight);
+        var stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = vertex ? ShaderStageFlags.VertexBit : ShaderStageFlags.FragmentBit, Module = vertex ? p.Vs : flip != 0 ? p.FsFlip : p.Fs, PName = (byte*)Main, PSpecializationInfo = flip != 0 ? &flipSpec : null };
+        var clip = new PipelineViewportDepthClipControlCreateInfoEXT { SType = StructureType.PipelineViewportDepthClipControlCreateInfoExt, NegativeOneToOne = true };
+        var vp = new PipelineViewportStateCreateInfo { SType = StructureType.PipelineViewportStateCreateInfo, ViewportCount = 1, ScissorCount = 1, PNext = g.ClipControl ? &clip : null };
+        var rs = new PipelineRasterizationStateCreateInfo { SType = StructureType.PipelineRasterizationStateCreateInfo, PolygonMode = PolygonMode.Fill, LineWidth = 1 };
+        var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo };
+        var rendering = new PipelineRenderingCreateInfo { SType = StructureType.PipelineRenderingCreateInfo };
+        var library = new GraphicsPipelineLibraryCreateInfoEXT { SType = StructureType.GraphicsPipelineLibraryCreateInfoExt, PNext = &rendering, Flags = vertex ? GraphicsPipelineLibraryFlagsEXT.PreRasterizationShadersBitExt : GraphicsPipelineLibraryFlagsEXT.FragmentShaderBitExt };
+        fixed (DynamicState* states = PartStates) {
+            var dy = new PipelineDynamicStateCreateInfo { SType = StructureType.PipelineDynamicStateCreateInfo, DynamicStateCount = (uint)PartStates.Length, PDynamicStates = states };
+            var ci = new GraphicsPipelineCreateInfo { SType = StructureType.GraphicsPipelineCreateInfo, PNext = &library, Flags = PartFlags, StageCount = 1, PStages = &stage, PDynamicState = &dy, Layout = p.Layout };
+            if (vertex) { ci.PViewportState = &vp; ci.PRasterizationState = &rs; } else ci.PDepthStencilState = &ds;
+            Interlocked.Increment(ref g.PartsMade);
+            return g.CreatePipeline(&ci, false);
+        }
+    }
+    // Render thread. The vertex input and the output of the whole description, and the two shader parts.
+    static Pipeline Linked(Gpu g, ProgramParts parts, GraphicsPipelineCreateInfo* whole, int flip) {
+        var (vertex, fragment) = parts.Take(flip);
+        fixed (DynamicState* states = PartStates) {
+            var dy = new PipelineDynamicStateCreateInfo { SType = StructureType.PipelineDynamicStateCreateInfo, DynamicStateCount = (uint)PartStates.Length, PDynamicStates = states };
+            var library = new GraphicsPipelineLibraryCreateInfoEXT { SType = StructureType.GraphicsPipelineLibraryCreateInfoExt, Flags = GraphicsPipelineLibraryFlagsEXT.VertexInputInterfaceBitExt };
+            var ci = new GraphicsPipelineCreateInfo { SType = StructureType.GraphicsPipelineCreateInfo, PNext = &library, Flags = PartFlags, PVertexInputState = whole->PVertexInputState, PInputAssemblyState = whole->PInputAssemblyState, PDynamicState = &dy };
+            var input = g.CreatePipeline(&ci); parts.Keep(input);
+            library.Flags = GraphicsPipelineLibraryFlagsEXT.FragmentOutputInterfaceBitExt; library.PNext = whole->PNext;
+            ci = new GraphicsPipelineCreateInfo { SType = StructureType.GraphicsPipelineCreateInfo, PNext = &library, Flags = PartFlags, PMultisampleState = whole->PMultisampleState, PColorBlendState = whole->PColorBlendState, PDynamicState = &dy };
+            var output = g.CreatePipeline(&ci); parts.Keep(output);
+            var made = LinkAll(g, whole->Layout, input, vertex, fragment, output, false);
+            linkedFrom = (whole->Layout, input, vertex, fragment, output);
+            return made;
+        }
+    }
+    [ThreadStatic] static (PipelineLayout Layout, Pipeline Input, Pipeline Vertex, Pipeline Fragment, Pipeline Output) linkedFrom;
+    static Pipeline LinkAll(Gpu g, PipelineLayout layout, Pipeline input, Pipeline vertex, Pipeline fragment, Pipeline output, bool optimize) {
+        var four = stackalloc Pipeline[] { input, vertex, fragment, output };
+        var from = new PipelineLibraryCreateInfoKHR { SType = StructureType.PipelineLibraryCreateInfoKhr, LibraryCount = 4, PLibraries = four };
+        var ci = new GraphicsPipelineCreateInfo { SType = StructureType.GraphicsPipelineCreateInfo, PNext = &from, Layout = layout, Flags = optimize ? PipelineCreateFlags.CreateLinkTimeOptimizationBitExt : 0 };
+        return g.CreatePipeline(&ci, !optimize);
+    }
+    Pipeline LinkParts(GlProgram p, PipeKey key, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState state) {
+        var pipe = MakePipeline(g, p, inputs, state, key.FlipHeight, default, out _, parts: p.Parts);
+        var (layout, input, vertex, fragment, output) = linkedFrom;
+        drawnState[pipe.Handle] = state; g.PartsLinked++;
+        var gpu = g; var ready = optimized;
+        p.Parts.Optimize(() => LinkAll(gpu, layout, input, vertex, fragment, output, true), now => ready.Enqueue((p, key, pipe, now)));
+        return pipe;
+    }
+    /// <summary>Render thread, at the start of a frame: the optimized pipelines take the place of those put together at the draw.</summary>
+    public void TakeOptimized() {
+        while (optimized.TryDequeue(out var o)) {
+            if (!pipelines.TryGetValue(o.Key, out var was) || was.Handle != o.Was.Handle) continue; // the program is gone: its parts destroy it
+            o.Program.Parts.GiveUp(o.Now); pipelines[o.Key] = o.Now; g.PartsOptimized++;
+            drawnState.Remove(was.Handle, out var state); drawnState[o.Now.Handle] = state;
+            g.Later(() => vk.DestroyPipeline(g.Device, was, null));
         }
     }
     void Draw(int mode, int first, int count, int type, bool indexed, int instances) {
@@ -877,7 +956,7 @@ unsafe sealed partial class Executor {
         if (p != page) PrepareMotion(page, p);
         var pipe = GetPipeline(p, layout, mode);
         var cmd = g.Cmd;
-        if (pipe.Handle != boundPipeline.Handle) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe); boundPipeline = pipe; }
+        if (pipe.Handle != boundPipeline.Handle) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe); boundPipeline = pipe; if (drawnState.Count > 0 && drawnState.TryGetValue(pipe.Handle, out var drawn)) SetDrawnState(cmd, drawn); }
         if (Breakdown != null) Lap(2);
         // The engine output is top row first: GL's y-up default framebuffer is drawn with a negative-height viewport.
         var viewport = renderFlip ? new Viewport(vx, renderExtent.Height - vy, vw, -vh, 0, 1) : new Viewport(vx, vy, vw, vh, 0, 1);
