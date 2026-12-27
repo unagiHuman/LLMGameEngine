@@ -90,7 +90,7 @@ export class Near {
     for (const s of this.sources) { s.updateWorldMatrix(true, false); this._go(s); } return true;
   }
   _go(o) {
-    if (o === this.model || o.userData.ragdoll === false || SOFT.has(o)) return; if (!o.visible) { this.moved.push([o, null]); return; } if (o.isMesh && !o.isSkinnedMesh && o.userData.sight !== false && !this.but?.has(o) && o.geometry.attributes.position) { if (o.isBatchedMesh) fail('RAGDOLL_LEVEL', 'a BatchedMesh cannot be fallen on; give plain meshes or an InstancedMesh, or userData.ragdoll = false to leave it out'); const g = o.geometry; g.boundingBox ?? g.computeBoundingBox(); o.updateWorldMatrix(false, false); this.moved.push([o, o.matrixWorld.clone()]); if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); this._take(g, _m.premultiply(o.matrixWorld)); } else this._take(g, _m.copy(o.matrixWorld)); }
+    if (o === this.model || o.userData.ragdoll === false || SOFT.has(o)) return; if (!o.visible) { this.moved.push([o, null]); return; } if (o.isMesh && !o.isSkinnedMesh && o.userData.sight !== false && !this.but?.has(o) && o.geometry.attributes.position) { if (o.isBatchedMesh) fail('RAGDOLL_LEVEL', 'a BatchedMesh cannot be fallen on; give plain meshes or an InstancedMesh, or userData.ragdoll = false to leave it out'); const g = o.geometry; g.boundingBox ?? g.computeBoundingBox(); o.updateWorldMatrix(false, false); this.moved.push([o, o.matrixWorld.clone()]); this._of = o; if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); this._take(g, _m.premultiply(o.matrixWorld)); } else this._take(g, _m.copy(o.matrixWorld)); }
     for (const c of o.children) this._go(c);
   }
   _take(g, m) {
@@ -98,7 +98,7 @@ export class Near {
     const parts = piecesOf(g); _local.copy(this.box).applyMatrix4(_m2.copy(m).invert()); for (let n = 0; n < parts.length; n++) { const i0 = n * PIECE; if (i0 >= to || i0 + PIECE <= from || !parts[n].intersectsBox(_local)) continue; for (let i = Math.max(i0, from); i < i0 + PIECE && i + 2 < to; i += 3) {
       for (let k = 0; k < 3; k++) { const n = index ? index.getX(i + k) : i + k, x = at.getX(n), y = at.getY(n), z = at.getZ(n), o = 3 * (flip ? 2 - k : k); p[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; p[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; p[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
       if (Math.max(p[0], p[3], p[6]) < min.x || Math.min(p[0], p[3], p[6]) > max.x || Math.max(p[1], p[4], p[7]) < min.y || Math.min(p[1], p[4], p[7]) > max.y || Math.max(p[2], p[5], p[8]) < min.z || Math.min(p[2], p[5], p[8]) > max.z) continue;
-      const a = V().set(p[0], p[1], p[2]), b = V().set(p[3], p[4], p[5]), c = V().set(p[6], p[7], p[8]), n = V().subVectors(b, a).cross(_x.subVectors(c, a)), l = n.length(); if (l < 1e-12) continue; this.list.push({a, b, c, n: n.divideScalar(l), box: new Box3().setFromPoints([a, b, c])});
+      const a = V().set(p[0], p[1], p[2]), b = V().set(p[3], p[4], p[5]), c = V().set(p[6], p[7], p[8]), n = V().subVectors(b, a).cross(_x.subVectors(c, a)), l = n.length(); if (l < 1e-12) continue; this.list.push({a, b, c, of: this._of, n: n.divideScalar(l), box: new Box3().setFromPoints([a, b, c])});
     } }
   }
 }
