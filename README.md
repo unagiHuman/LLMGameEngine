@@ -49,8 +49,8 @@ pwsh -File eng/engine.ps1 sdk build    # 最後の行に SDK の場所が出ま�
 ```
 
 > [!IMPORTANT]
-> JavaScript の実行に使う `libnode` は、リポジトリに入っていません。
-> `ENGINE_LIBNODE_FEED` と出て止まったら、[libnode の作り方](eng/libnode/README.md)に沿って先に用意してください。
+> JavaScript の実行に使う `libnode` は、リポジトリに入っていません。`sdk setup` が GitHub から自動で取ります。
+> `ENGINE_LIBNODE_FEED` と出て止まったら、[libnode の用意](eng/libnode/README.md)を見てください。
 
 ### 2. ゲームを作って動かす
 
