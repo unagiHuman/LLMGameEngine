@@ -4,6 +4,7 @@
 //   each frame, after the game has moved its lifts and after world.step():  hero.update(seconds, {x, z, run});
 //   hero.jump();   hero.grab();   anim.update(seconds, hero.values);
 // Nothing is to be told about lifts, turntables and doors: a mesh of the level that moves carries and pushes who is there.
+// Nor about edges and water: in the air he takes hold of an edge he goes towards and pulls himself up, in deep water he swims. ladder.userData.climb = true: he climbs it.
 // Walker is the walking alone, without a model, on an Octree of three.js (examples/js-character).
 import {Box3, EventDispatcher, Matrix4, Quaternion, Triangle, Vector3} from 'three';
 import {Capsule} from 'three/addons/math/Capsule.js';
@@ -349,6 +350,7 @@ function meet({start, end, radius}, {feet, settings}) {
 
 // Where an upright capsule touches a triangle: the nearest point, the direction from it, how deep, and how level the triangle
 // is (face, 0..1). null: apart. (Octree.triangleCapsuleIntersect gives a point on the axis, and the first edge it finds.)
+const _line = new Box3(), _a = new Vector3(), _d = new Vector3(), _e1 = new Vector3(), _e2 = new Vector3(), _n = new Vector3(), _s = new Vector3();
 const face = new Vector3(), on = new Vector3(), at = new Vector3(), side = new Vector3(), toEdge = new Vector3();
 function touch({start, end, radius}, triangle) {
   const mover = triangle.mover ?? null;
@@ -439,23 +441,25 @@ class Thing {
 }
 
 class Ground {
-  constructor(level, physics) { this.level = level; this.physics = physics; this.things = new Map(); this.movers = []; this.turn = new Set(); this.list = []; this.ignored = new Set(); this.round = 0; }
+  constructor(level, physics) { this.level = level; this.physics = physics; this.things = new Map(); this.movers = []; this.turn = new Set(); this.list = []; this.ignored = new Set(); this.round = 0; this.climbs = 0; this.waters = []; this.sea = null; }
   /** Once a frame, with the first character that comes a second time: what is there, and what has moved. */
   look(who) {
-    if (this.turn.size && !this.turn.has(who)) { this.turn.add(who); return; } this.turn.clear(); this.turn.add(who); this.round++; let changed = false;
+    if (this.turn.size && !this.turn.has(who)) { this.turn.add(who); return; } this.turn.clear(); this.turn.add(who); this.round++; this.climbs = 0; this.waters.length = 0; let changed = false, climb = null;
     const see = (key, i, shape, matrix, body) => {
-      let of = this.things.get(key); if (!of) this.things.set(key, of = {round: 0, list: []}); of.round = this.round; let t = of.list[i]; if (!t || t.shape !== shape) { if (t?.moves) this.movers = this.movers.filter(m => m !== t); t = of.list[i] = new Thing(shape, matrix, body); changed = true; if (body) { t.moves = true; this.movers.push(t); } return t; }
-      if (t.to(matrix)) this.movers.push(t); return t;
+      let of = this.things.get(key); if (!of) this.things.set(key, of = {round: 0, list: []}); of.round = this.round; let t = of.list[i]; if (!t || t.shape !== shape) { if (t?.moves) this.movers = this.movers.filter(m => m !== t); t = of.list[i] = new Thing(shape, matrix, body); t.climb = climb; changed = true; if (body) { t.moves = true; this.movers.push(t); } return t; }
+      t.climb = climb; if (t.to(matrix)) this.movers.push(t); return t;
     };
-    const go = (o, seen) => {
+    const go = (o, seen, way) => {
+      if (o.visible && (o.isOcean || o.userData.water)) { this.waters.push(o); o.updateWorldMatrix(false, false); return; } if (o.userData.climb !== undefined) way = o.userData.climb ? o : null; climb = way; if (way) this.climbs++;
       if (!o.visible || people.has(o) || this.ignored.has(o) || o.userData.solid === false) return; seen = o.userData.sight ?? seen; o.updateWorldMatrix(false, false);
       if (o.isMesh && !o.isSkinnedMesh && (seen !== false || o.userData.solid === true) && o.geometry.attributes.position && !this._pictured(o)) {
         if (o.isBatchedMesh) fail('CHARACTER_LEVEL', `'${o.name}': a BatchedMesh cannot be walked on. Give plain meshes or an InstancedMesh, or set userData.solid = false`); const shape = shapeOf(o.geometry);
-        if (!o.isInstancedMesh) see(o, 0, shape, o.matrixWorld, null); else { const stamp = `${o.instanceMatrix.version},${o.count}`, of = this.things.get(o); if (of && of.stamp === stamp && of.at.equals(o.matrixWorld) && of.list[0]?.shape === shape) of.round = this.round; else { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); see(o, i, shape, _m.premultiply(o.matrixWorld), null); } const now = this.things.get(o); if (now) { if (now.list.length > o.count) { now.list.length = o.count; changed = true; } now.stamp = stamp; now.at = o.matrixWorld.clone(); } } }
+        if (!o.isInstancedMesh) see(o, 0, shape, o.matrixWorld, null); else { const stamp = `${o.instanceMatrix.version},${o.count}`, of = this.things.get(o); if (of && of.stamp === stamp && of.at.equals(o.matrixWorld) && of.list[0]?.shape === shape && of.list[0].climb === climb) of.round = this.round; else { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); see(o, i, shape, _m.premultiply(o.matrixWorld), null); } const now = this.things.get(o); if (now) { if (now.list.length > o.count) { now.list.length = o.count; changed = true; } now.stamp = stamp; now.at = o.matrixWorld.clone(); } } }
       }
-      for (const c of o.children) go(c, seen);
+      for (const c of o.children) go(c, seen, way);
     };
-    for (const s of this.level) { s.parent?.updateWorldMatrix(true, false); go(s); }
+    for (const s of this.level) { s.parent?.updateWorldMatrix(true, false); let way = null; for (let o = s.parent; o && !way; o = o.parent) if (o.userData.climb !== undefined) { way = o.userData.climb ? o : null; break; } go(s, undefined, way); }
+    climb = null; if (this.round % 30 === 1 && this.level.length) { let top = this.level[0]; while (top.parent) top = top.parent; this.sea = null; top.traverse(o => { if (o.isOcean) this.sea ??= o; }); } if (this.sea?.visible && this.sea.parent && !this.waters.includes(this.sea)) this.waters.push(this.sea); // a sea beside the level
     if (this.physics) for (const b of this.physics.bodies) {
       if (b.collisionResponse === false || b.isTrigger || !b.shapes.length || this.ignored.has(b)) continue; const shape = solidOf(b), dynamic = b.type === 1 && b.mass > 0; _m.compose(_p.copy(b.position), _q.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w), one); const t = see(b, 0, shape, _m, dynamic ? b : null);
       if (dynamic) { const s = shape.box.getSize(_r); t.small = Math.max(s.x, s.y, s.z) <= .45; }
@@ -476,10 +480,36 @@ class Ground {
       const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (Math.abs(d) < 1e-9) return; const u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d, v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d, w = 1 - u - v, h = u * a.y + v * b.y + w * c.y; if (u >= -1e-6 && v >= -1e-6 && w >= -1e-6 && h > y - .15 && h < y + .1) { found = b.sub(a).cross(c.sub(a)).normalize(); if (found.y < 0) found.negate(); } }); }
     return found;
   }
+  /** The first thing between two points: {t, y (of its surface), up (0..1, how level it is), thing}, or null. Bodies that can be moved do not count. */
+  ray(from, to, skip = null) {
+    let best = null; _line.makeEmpty().expandByPoint(from).expandByPoint(to).expandByScalar(1e-4);
+    for (const t of this._around(_line)) {
+      if (t.body || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue; const at = t.shape.at; _a.copy(from).applyMatrix4(t.inverse); _d.copy(to).applyMatrix4(t.inverse).sub(_a);
+      t.shape.find(_box.makeEmpty().expandByPoint(_a).expandByPoint(_p.copy(_a).add(_d)).expandByScalar(1e-4), n => {
+        const o = n * 9; _e1.fromArray(at, o + 3).sub(_r.fromArray(at, o)); _e2.fromArray(at, o + 6).sub(_r); _n.crossVectors(_d, _e2); const det = _e1.dot(_n); if (Math.abs(det) < 1e-12) return; _s.copy(_a).sub(_r); const u = _s.dot(_n) / det; if (u < -1e-6 || u > 1 + 1e-6) return; _s.cross(_e1); const v = _d.dot(_s) / det, k = _e2.dot(_s) / det; if (v < -1e-6 || u + v > 1 + 1e-6 || k < 0 || k > 1 || k >= (best?.t ?? 2)) return;
+        for (let c = 0; c < 3; c++) _corners[c].fromArray(at, o + c * 3).applyMatrix4(t.matrix); const [a, b, c] = _corners; b.sub(a).cross(c.sub(a)).normalize(); best = {t: k, y: from.y + (to.y - from.y) * k, up: (t.flip ? -1 : 1) * b.y, thing: t};
+      });
+    }
+    return best;
+  }
+  /** How high the water stands over a place, -Infinity: there is none. y: of the feet. */
+  water(x, z, y) {
+    let high = -Infinity;
+    for (const w of this.waters) {
+      if (w.isOcean) { if (w.depthAt(x, z) > 0) high = Math.max(high, w.heightAt(x, z)); continue; }
+      if (!w.isMesh) { w.updateWorldMatrix(true, true); _box.setFromObject(w); } else { w.geometry.boundingBox ?? w.geometry.computeBoundingBox(); _box.copy(w.geometry.boundingBox).applyMatrix4(w.matrixWorld); }
+      if (x < _box.min.x || x > _box.max.x || z < _box.min.z || z > _box.max.z) continue; if (_box.max.y - _box.min.y > .05 && y < _box.min.y - .3) continue; high = Math.max(high, _box.max.y); // a flat one has no bottom but the floor, a box ends below
+    }
+    return high;
+  }
+  /** The things that may touch a box: looked for once in a frame round the character that asks. */
+  _around(box) {
+    const w = this.who; if (!w) return this.list; if (w._seenAt === this.round && w._wide.containsBox(box)) return w._some; w._seenAt = this.round; w._wide.copy(box).expandByScalar(1.5); w._some.length = 0; for (const t of this.list) if (t.box.intersectsBox(w._wide)) w._some.push(t); return w._some;
+  }
   /** As Octree has it: the triangles near a capsule, here from the store of the character that asks. */
   getCapsuleTriangles(capsule, out) {
     const {who} = this, near = who._reach.makeEmpty().expandByPoint(capsule.start).expandByPoint(capsule.end).expandByScalar(capsule.radius); who._small.length = 0;
-    for (const t of this.list) {
+    for (const t of this._around(near)) {
       if (!t.box.intersectsBox(near)) continue; const e = t.matrix.elements, at = t.shape.at, to = t.small ? who._small : out;
       t.shape.find(_box.copy(near).applyMatrix4(t.inverse), n => {
         const tri = who._pool[who._used] ??= new Triangle(), o = n * 9; for (let k = 0; k < 3; k++) { const x = at[o + k * 3], y = at[o + k * 3 + 1], z = at[o + k * 3 + 2]; (k === 0 ? tri.a : (k === 1) !== t.flip ? tri.b : tri.c).set(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]); }
@@ -490,7 +520,7 @@ class Ground {
   }
 }
 
-const OPTIONS = {level: null, physics: null, others: null, ignore: [], mass: 70, strength: 500, turn: 12, facing: 0, ...defaults, height: null, radius: null, respawnBelow: null};
+const OPTIONS = {level: null, physics: null, others: null, ignore: [], mass: 70, strength: 500, turn: 12, facing: 0, ledges: true, water: null, climbSpeed: 1.6, swimSpeed: 2, crouchSpeed: 1.5, crouchHeight: null, ...defaults, height: null, radius: null, respawnBelow: null};
 const bodySpeed = (b, at, out) => { const w = b.angularVelocity, x = at.x - b.position.x, y = at.y - b.position.y, z = at.z - b.position.z; return out.set(b.velocity.x + w.y * z - w.z * y, b.velocity.y + w.z * x - w.x * z, b.velocity.z + w.x * y - w.y * x); };
 
 /**
@@ -501,36 +531,41 @@ export class Character extends Walker {
   constructor(object, options = {}) {
     if (!object?.isObject3D) fail('CHARACTER_MODEL', 'needs the model, e.g. gltf.scene'); if (options === null || typeof options !== 'object') fail('CHARACTER_SETTING', 'needs an object with settings'); for (const k in options) if (!(k in OPTIONS)) fail('CHARACTER_SETTING', `there is no '${k}'. There are: ${Object.keys(OPTIONS).join(', ')}`);
     const o = {...OPTIONS, ...options}, level = o.level === null ? [] : [o.level].flat(); for (const s of level) if (!s?.isObject3D) fail('CHARACTER_LEVEL', 'level needs an Object3D (a mesh, a group, the scene) or a list of them'); if (!level.length && !o.physics) fail('CHARACTER_LEVEL', 'nothing to stand on: give {level: group}, or {physics: world}'); if (o.physics && !Array.isArray(o.physics.bodies)) fail('CHARACTER_SETTING', 'physics needs a World of cannon-es');
-    for (const k in OPTIONS) if ((k in defaults || typeof OPTIONS[k] === 'number') && !Number.isFinite(o[k]) && !(o[k] === null && OPTIONS[k] === null)) fail('CHARACTER_SETTING', `${k} is a number, not ${o[k]}`);
-    object.updateWorldMatrix(true, true); const box = new Box3().setFromObject(object, true), at = object.getWorldPosition(new Vector3()), tall = box.isEmpty() ? 0 : box.max.y - box.min.y;
-    o.height ??= tall > .1 ? tall : defaults.height; o.radius ??= o.height * .2; if (o.height < 2 * o.radius) o.radius = o.height / 2; if (o.others !== null && !Array.isArray(o.others)) fail('CHARACTER_SETTING', 'others is a list of Characters');
+    if (typeof o.ledges !== 'boolean') fail('CHARACTER_SETTING', 'ledges is true or false'); if (o.water !== null && typeof o.water !== 'number' && typeof o.water !== 'function') fail('CHARACTER_SETTING', 'water is a height, or (x, z) => height. An Ocean and meshes with userData.water = true are found without it');
+    for (const k in OPTIONS) if (k !== 'water' && (k in defaults || k === 'crouchHeight' || typeof OPTIONS[k] === 'number') && !Number.isFinite(o[k]) && !(o[k] === null && OPTIONS[k] === null)) fail('CHARACTER_SETTING', `${k} is a number, not ${o[k]}`);
+    object.updateWorldMatrix(true, false); object.updateMatrixWorld(true); /* with the skins, which updateWorldMatrix leaves out */ const box = new Box3().setFromObject(object, true), at = object.getWorldPosition(new Vector3()), tall = box.isEmpty() ? 0 : box.max.y - box.min.y;
+    o.height ??= tall > .1 ? tall : defaults.height; o.radius ??= o.height * .2; if (o.height < 2 * o.radius) o.radius = o.height / 2; o.crouchHeight = Math.min(o.height, Math.max(2 * o.radius, o.crouchHeight ?? o.height * .6)); if (o.others !== null && !Array.isArray(o.others)) fail('CHARACTER_SETTING', 'others is a list of Characters');
     const below = tall && at.y - box.min.y > .2 * o.height ? at.y - box.min.y : 0; // a model whose origin is its middle
     const key = level.length === 1 ? level[0] : level.length ? null : o.physics; let ground = key && grounds.get(key)?.find(g => g.physics === o.physics); if (!ground) { ground = new Ground(level, o.physics); if (key) grounds.set(key, [...grounds.get(key) ?? [], ground]); }
     super(ground, at.clone().setY(at.y - below), {...o}); people.add(object); for (const x of [o.ignore].flat()) ground.ignored.add(x); this.object = object; this.below = below; this.heading = 2 * Math.atan2(object.quaternion.y, object.quaternion.w) - o.facing;
-    this._pool = []; this._used = 0; this._small = []; this._reach = new Box3(); this._hold = null; this._clock = 0; this._press = -1; this._pushed = new WeakMap(); this._hits = new WeakMap(); this.values = {speed: 0, x: 0, z: 0, grounded: false, up: 0, landed: false, pushing: false, holding: false}; if (o.others) this.others = o.others;
+    this._pool = []; this._used = 0; this._small = []; this._reach = new Box3(); this._wide = new Box3(); this._some = []; this._seenAt = -1; this._hold = null; this._clock = 0; this._press = -1; this._pushed = new WeakMap(); this._hits = new WeakMap(); this._tall = o.height; this._mode = null; this._free = 0; this._down = false; this._wet = 0; this.crouching = false; this.values = {speed: 0, x: 0, z: 0, grounded: false, up: 0, landed: false, pushing: false, holding: false, crouching: false, climbing: false, hanging: false, mounting: false, swimming: false, under: false}; if (o.others) this.others = o.others;
     ground.turn.delete(this); ground.look(this); ground.turn.delete(this); this._stand(); this.settings.respawnBelow = o.respawnBelow ?? Math.min(ground.lowest, at.y) - 20;
     this.addEventListener('land', ({fall}) => { if (fall > .3) this.values.landed = true; });
   }
   get on() { return this.grounded && !!this.ride?.moves; }
   get holding() { return this._hold?.body ?? null; }
+  /** What he does instead of walking: 'climb', 'hang', 'mount' (up over an edge), 'swim', or null. */
+  get doing() { return this._mode?.kind ?? null; }
 
   collect(p, move) { this.world.who = this; this._used = 0; super.collect(p, move); }
 
   /** seconds; {x, z}: the way to go over the ground, length 0..1; run; motion: this frame's way instead (anim.motion). */
   update(seconds, input = {}) {
-    const {x = 0, z = 0, run = false, motion = null} = input ?? {}; if (!Number.isFinite(seconds) || seconds < 0) fail('CHARACTER_INPUT', `update(seconds, {x, z}): seconds is ${seconds}`); if (!Number.isFinite(x) || !Number.isFinite(z)) fail('CHARACTER_INPUT', `update(seconds, {x, z}): x is ${x}, z is ${z}`);
+    const {x = 0, z = 0, run = false, crouch = false, motion = null} = input ?? {}; if (!Number.isFinite(seconds) || seconds < 0) fail('CHARACTER_INPUT', `update(seconds, {x, z}): seconds is ${seconds}`); if (!Number.isFinite(x) || !Number.isFinite(z)) fail('CHARACTER_INPUT', `update(seconds, {x, z}): x is ${x}, z is ${z}`);
     this.world.look(this); this.movers = this.world.movers; this.values.landed = false; const s = this.settings, h = this._hold, away = motion && seconds > 0 && (motion.x || motion.z) ? {x: motion.x / seconds / s.walkSpeed, z: motion.z / seconds / s.walkSpeed} : null; this._exact = !!away;
     if (h && !this.world.physics.bodies.includes(h.body)) this.letGo();
-    if (away) { const l = Math.hypot(away.x, away.z), w = s.walkSpeed; if (l > 1) s.walkSpeed = w * l; try { super.update(seconds, {x: l > 1 ? away.x / l : away.x, z: l > 1 ? away.z / l : away.z}); } finally { s.walkSpeed = w; } } else if (this._hold) { const w = s.walkSpeed; s.walkSpeed = w * .55; try { super.update(seconds, {x, z}); } finally { s.walkSpeed = w; } } else super.update(seconds, {x, z, run});
+    this.world.who = this; this._down = !!crouch; this._crouch(); const s_ = this._pace();
+    if (away) { const l = Math.hypot(away.x, away.z), w = s.walkSpeed; if (l > 1) s.walkSpeed = w * l; try { super.update(seconds, {x: l > 1 ? away.x / l : away.x, z: l > 1 ? away.z / l : away.z}); } finally { s.walkSpeed = w; } } else if (this._hold || s_ !== 1) { const w = s.walkSpeed, f = s.runSpeed; s.walkSpeed = this._hold ? w * .55 : this.crouching ? s.crouchSpeed * s_ : w * s_; s.runSpeed = f * s_; try { super.update(seconds, {x, z, run: run && !this._hold && !this.crouching}); } finally { s.walkSpeed = w; s.runSpeed = f; } } else super.update(seconds, {x, z, run});
     const v = this.velocity, flat = this.grounded ? v : _r.set(v.x - this.drift.x, v.y, v.z - this.drift.z), speed = Math.hypot(flat.x, flat.z), wish = Math.hypot(x, z); this.heading += this.turned;
-    if (!this._hold && s.turn > 0 && (wish > .05 || away) && speed > .15) { const d = Math.atan2(x || away?.x || 0, z || away?.z || 0) - this.heading; this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-s.turn * seconds)); }
-    const sin = Math.sin(this.heading), cos = Math.cos(this.heading); Object.assign(this.values, {speed: speed < .02 ? 0 : speed, x: flat.x * cos - flat.z * sin, z: flat.x * sin + flat.z * cos, grounded: this.grounded, up: this.grounded ? 0 : v.y, pushing: this._clock < this._press, holding: !!this._hold});
+    const m = this._mode; if (m?.n) { const d = Math.atan2(-m.n.x, -m.n.z) - this.heading; this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-14 * seconds)); }
+    else if (!this._hold && s.turn > 0 && (wish > .05 || away) && speed > .15) { const d = Math.atan2(x || away?.x || 0, z || away?.z || 0) - this.heading; this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-s.turn * seconds)); }
+    const sin = Math.sin(this.heading), cos = Math.cos(this.heading); Object.assign(this.values, {speed: speed < .02 ? 0 : speed, x: flat.x * cos - flat.z * sin, z: flat.x * sin + flat.z * cos, grounded: this.grounded, up: this.grounded ? 0 : v.y, pushing: this._clock < this._press, holding: !!this._hold, crouching: this.crouching, climbing: m?.kind === 'climb', hanging: m?.kind === 'hang', mounting: m?.kind === 'mount', swimming: m?.kind === 'swim', under: m?.kind === 'swim' && this._wet > this._tall * 1.1});
     this._draw(); return this;
   }
   /** On the floor at once, if there is one under the feet. */
   _stand() { this.collect(this.feet, 0); const y = this.support(this.feet); if (typeof y === 'number') { this.feet.y = this.peak = y; this.previous.copy(this.feet); this.position.copy(this.feet); this.grounded = true; } }
   _draw() { const o = this.object; o.position.copy(this.position); o.position.y += this.below; if (o.parent) { o.parent.updateWorldMatrix(true, false); o.parent.worldToLocal(o.position); } o.rotation.set(0, this.heading + this.settings.facing, 0); }
-  teleport(position, heading) { super.teleport(position); this._hold = null; if (heading !== undefined) this.heading = heading; if (this.object) { this._stand(); this._draw(); } }
+  teleport(position, heading) { super.teleport(position); this._hold = null; this._mode = null; if (this.crouching) { this.settings.height = this._tall; this.crouching = false; } if (heading !== undefined) this.heading = heading; if (this.object) { this._stand(); this._draw(); } }
 
   /** Takes hold of what stands in front and can be moved: it is pulled and pushed then, slowly. Returns its body, or null. */
   grab(reach = .5) {
@@ -556,6 +591,130 @@ export class Character extends Walker {
     const I = b.invInertia, was = list.get(b); if (was) { was.steps = 5; return; } list.set(b, {steps: 5, inertia: [I.x, I.y, I.z]}); if (axis !== 0) I.x = 0; if (axis !== 1) I.y = 0; if (axis !== 2) I.z = 0; b.updateInertiaWorld?.(true);
   }
   letGo() { this._hold = null; return this; }
+
+  // ---- Low, up, along an edge and through water. Each kind of going has its own step instead of Walker's. ----
+
+  /** Low while it is wished, and as long as there is no room to stand up. */
+  _crouch() {
+    const s = this.settings, want = this._down && !this._mode && !this._hold; if (want === this.crouching) return; if (want) { this.crouching = true; s.height = s.crouchHeight; return; }
+    s.height = this._tall; this.collect(this.feet, .05); if (this.blocked(this.feet, this.feet.y + .02)) s.height = s.crouchHeight; else this.crouching = false;
+  }
+  /** Part of the usual speed: slower while crouching and in water to the hips. 1: as usual. */
+  _pace() { const deep = this.grounded ? this._wet / this._tall : 0, wade = deep > .25 ? Math.max(.4, 1 - 1.1 * (deep - .25)) : 1; return this.crouching ? Math.min(wade, .999) : wade; }
+  _depth() { const p = this.feet, w = this.settings.water; let high = this.world.waters.length ? this.world.water(p.x, p.z, p.y) : -Infinity; if (w !== null) { const h = typeof w === 'number' ? w : w(p.x, p.z); if (Number.isFinite(h)) high = Math.max(high, h); } return this._wet = Math.max(0, high - p.y); }
+
+  _enter(kind, more, event) {
+    this._hold = null; this._mode = {kind, ...more}; this.velocity.set(0, 0, 0); this.drift.set(0, 0, 0); this.ground.set(0, 0, 0); this.grounded = this.rising = false; this.ride = null; this.sinceJump = this.sinceGround = Infinity; this.peak = this.feet.y; if (this.crouching && kind !== 'mount') { this.crouching = false; this.settings.height = this._tall; }
+    if (event) this.events.push({type: kind, ...event});
+  }
+  /** Off it, with a speed besides that of what he held on to. */
+  _off(x = 0, y = 0, z = 0) { const t = this._mode?.thing; this._mode = null; this.velocity.set(x, y, z); if (t) { this.speedOf(t, this.feet, speed); this.velocity.add(speed); this.drift.copy(speed).setY(0); } this.grounded = false; this.peak = this.feet.y; this._free = this._clock + .35; this.sinceJump = this.sinceGround = Infinity; }
+  _land() { this._mode = null; this.velocity.set(0, 0, 0); this._stand(); this._free = this._clock + .1; if (!this.grounded) this._off(); this.safeTime = 0; }
+
+  follow(seconds) {
+    super.follow(seconds); const m = this._mode, seen = m?.thing && this.seen.get(m.thing); if (!seen?.moved) return;
+    for (const v of [this.feet, this.previous, m.from, m.to]) v?.applyMatrix4(seen.move); if (m.edge !== undefined) m.edge = _p.set(this.feet.x, m.edge, this.feet.z).applyMatrix4(seen.move).y; const e = seen.move.elements; if (m.n) m.n.transformDirection(seen.move).setY(0).normalize(); this.turned = Math.atan2(e[8], e[10]);
+  }
+
+  step(x, z, run) {
+    this.world.who = this; const m = this._mode, s = this.settings, wet = this.world.waters.length || s.water !== null ? this._depth() : this._wet = 0;
+    if (m) { this._clock += STEP; const y = this.feet.y; this['_' + m.kind](x, z, run); if (this._mode && m.kind !== 'swim') { this.velocity.subVectors(this.feet, this.previous).divideScalar(STEP); } if (this.feet.y < s.respawnBelow) this.teleport(this.safe[0]); return; }
+    if (wet > this._tall * .8) { const {x: vx, y: vy, z: vz} = this.velocity, down = this.grounded ? 0 : -vy; this._enter('swim', {}, {speed: Math.max(0, down)}); this.velocity.set(vx, vy, vz); return this._swim(x, z, run); }
+    const was = this.grounded, places = this.safe; super.step(x, z, run); if (this.safe === places || was || this.grounded) this._seek(x, z, run, was);
+  }
+
+  /** The nearest steep face within reach, as {n: the level way from it to him, gap, face, thing}; only what can be climbed, or anything that stands. */
+  _face(p, more, climb, y = p.y, low = null) {
+    this.place(p, y); const c = this.capsule; if (low !== null) c.start.y = c.end.y = low; c.radius += more; let best = null;
+    for (const t of this.near) { const m = t.mover; if (!m || m.body || (climb && !m.climb)) continue; const f = touch(c, t); if (!f || Math.abs(f.normal.y) > .6 || (best && f.depth < best.depth - 1e-4)) continue; t.getNormal(face); f.straight = Math.abs(face.dot(f.normal)); if (!best || f.depth > best.depth + 1e-4 || f.straight > best.straight) { f.wall = face.clone().multiplyScalar(face.dot(f.normal) < 0 ? -1 : 1); best = f; } } // the front of a rung, not its top
+    if (!best) return null; const flat = Math.hypot(best.normal.x, best.normal.z), n = new Vector3(best.normal.x / flat, 0, best.normal.z / flat); return {n, gap: (c.radius - best.depth) * flat - this.settings.radius, face: best.straight, wall: Math.abs(best.wall.y) < .8 ? best.wall.setY(0).normalize() : n, thing: best.mover};
+  }
+  /** Whether he fits with his feet at y. skip: something that can be climbed does not count. */
+  _fits(p, y, skip = false) { this.place(p, y); return !this.near.some(t => !(skip && t.mover?.climb) && touch(this.capsule, t)?.depth > TOUCH) && !this.beside.some(o => meet(this.capsule, o)?.depth > TOUCH); }
+
+  /** An edge ahead (against n) between two heights over the feet, with a place to stand behind it: {y, to, low, thing}. */
+  _edge(p, n, low, high) {
+    const g = this.world, r = this.settings.radius, slope = this.walkable(), from = new Vector3(), to = new Vector3();
+    for (const d of [.06, .16, .3, .5]) {
+      from.set(p.x - n.x * (r + d), p.y + high, p.z - n.z * (r + d)); to.copy(from).setY(p.y + low); const top = g.ray(from, to); if (!top || top.up < slope) continue;
+      const y = top.y; from.set(p.x, y + .1, p.z); to.y = y + .1; if (g.ray(from, to, this._mode?.climb ?? null)) continue; // a wall that goes on up
+      const s = this.settings, was = s.height; for (const tall of [this._tall, s.crouchHeight]) { s.height = tall; for (const e of [.12, .3, .5, .75]) {
+        to.set(p.x - n.x * (r + d + e), y + .35, p.z - n.z * (r + d + e)); from.copy(to).setY(y - .35); const floor = g.ray(to, from); if (!floor || floor.up < slope) continue; to.y = floor.y; this.collect(to, .1); if (!this._fits(to, to.y + .02)) continue; // behind a ladder that stands out over the floor
+        this.collect(p, .1); const rise = Math.max(y, to.y) + .02, mid = _u.set(p.x, 0, p.z); let clear = true; s.height = s.crouchHeight; this.collect(mid.setY(rise), .1); clear = this._fits(mid, rise, true); s.height = was; if (clear) return {y, to: to.clone(), low: tall !== this._tall, thing: top.thing};
+      } } s.height = was;
+    }
+    return null;
+  }
+  /** Up over the edge (or down over it, on to a ladder: then with `then`). */
+  _go(edge, n, then = null) {
+    const high = edge.to.y - this.feet.y, seconds = Math.min(1.1, .3 + Math.abs(high) * .35); this._enter('mount', {n: n.clone(), from: this.feet.clone(), to: edge.to.clone(), low: edge.low, thing: edge.thing, time: 0, seconds, then}, {seconds, height: high}); return true;
+  }
+  _mount() {
+    const m = this._mode, k = Math.min(1, (m.time += STEP) / m.seconds), ease = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }, up = m.to.y >= m.from.y, a = up ? ease(k / .7) : ease((k - .3) / .7), b = up ? ease((k - .45) / .55) : ease(k / .6);
+    this.feet.set(m.from.x + (m.to.x - m.from.x) * b, m.from.y + (m.to.y - m.from.y) * a, m.from.z + (m.to.z - m.from.z) * b); if (k < 1) return;
+    if (m.then) { this._enter('climb', m.then); return; } if (m.low) { this.crouching = true; this.settings.height = this.settings.crouchHeight; } this._land();
+  }
+
+  /** After a step on foot or in the air: is there something to take hold of? */
+  _seek(x, z, run, was) {
+    const l = Math.hypot(x, z), g = this.world, s = this.settings; if (l < .3 || this._clock < this._free || this._hold || this._exact) return; const wx = x / l, wz = z / l, p = this.feet;
+    if (g.climbs) {
+      this.collect(p, .1); let f = this._face(p, .1, true);
+      if (f && -(f.n.x * wx + f.n.z * wz) > .6 && f.face > .85) {
+        const all = this._whole(f.thing); if (this.grounded && all.min.y < p.y - 1 && all.max.y < p.y + this._tall * 1.25) { if (this._over(f)) return; }
+        else { this._enter('climb', {n: f.n, thing: f.thing, climb: f.thing.climb}, {}); return; }
+      }
+      if (was && !this.grounded && !run && this.velocity.y <= 0) { // walked off, with a ladder below the edge
+        const q = p.clone(); q.y -= this._tall * .92; this.collect(q, .5); f = this._face(q, .5, true); if (f) { q.y += Math.min(s.radius, Math.max(0, this._whole(f.thing).max.y - p.y)); this.collect(q, .5); f = this._face(q, .5, true); } if (f && f.n.x * wx + f.n.z * wz > .5) { q.addScaledVector(f.n, .02 - f.gap); if (this._fits(q, q.y, true)) { this._go({to: q, thing: f.thing}, f.n, {n: f.n, thing: f.thing, climb: f.thing.climb}); return; } }
+      }
+    }
+    if (!s.ledges || this.grounded || this.crouching || this.velocity.y > 2.5) return; this._catch(wx, wz, .3);
+  }
+  _catch(wx, wz, low) {
+    const p = this.feet, h = this._tall; this.collect(p, .1); const f = this._face(p, .12, false); if (!f || -(f.n.x * wx + f.n.z * wz) < .5) return false; const e = this._edge(p, f.n, h * low, h * 1.2); if (!e) return false;
+    const hang = p.clone().addScaledVector(f.n, .02 - f.gap).setY(e.y - h * 1.15); this.collect(hang, .1); if (e.y - p.y < h * .8 || !this._fits(hang, hang.y)) return this._go(e, f.n); this._enter('hang', {n: f.n, thing: e.thing, edge: e.y, to: hang, push: 0, away: 0}, {}); return true;
+  }
+  _whole(thing) { const box = new Box3(); for (const t of this.world.list) if (t.climb === thing.climb) box.union(t.box); return box; }
+  /** At the upper end of a ladder that stands out over the floor: round it and on to its other side. */
+  _over(f) {
+    const r = this.settings.radius, q = new Vector3(), y = this.feet.y - this._tall * .92;
+    for (let d = 2 * r; d < 2 * r + 1; d += .1) { q.set(this.feet.x - f.n.x * d, y, this.feet.z - f.n.z * d); this.collect(q, .3); const b = this._face(q, .3, true); if (!b || b.n.dot(f.n) > -.8) continue; q.addScaledVector(b.n, .02 - b.gap); if (this._fits(q, y, true)) return this._go({to: q, thing: b.thing}, b.n, {n: b.n, thing: b.thing, climb: b.thing.climb}); }
+    return false;
+  }
+
+  _climb(x, z, run) {
+    const m = this._mode, s = this.settings, n = m.n, p = this.feet, h = this._tall, l = Math.max(1, Math.hypot(x, z)), into = -(x * n.x + z * n.z) / l, side = (x * n.z - z * n.x) / l, v = s.climbSpeed * (run ? 1.6 : 1) * STEP;
+    if (this.sinceJump < 1) { this._off(n.x * s.walkSpeed, Math.sqrt(s.gravity * s.jumpHeight), n.z * s.walkSpeed); this.events.push({type: 'jump'}); return; } if (this._down) { this._off(); return; }
+    let up = Math.abs(into) > Math.max(.3, Math.abs(side) * .5) ? into * v : 0, along = Math.abs(side) > .3 ? side * v * .7 : 0; const q = new Vector3();
+    if (up < 0) { const floor = this.world.ray(q.set(p.x, p.y + .3, p.z), _u.set(p.x, p.y + up - .02, p.z).clone()); if (floor && floor.up >= this.walkable()) { p.y = floor.y; this._land(); return; } }
+    const at = (dy, ds) => {
+      q.set(p.x + n.z * ds, p.y + dy, p.z - n.x * ds); this.collect(q, .3); const f = this._face(q, .3, true); if (!f || f.n.dot(n) < .8 || f.face < (ds ? .9 : .6)) return null; q.addScaledVector(f.n, .02 - f.gap); if (!this._fits(q, q.y, true)) return null;
+      return this._face(q, .3, true, q.y, q.y + h * .95) || dy < 0 ? f : null; // hands need something, too
+    };
+    let f = null; for (const [a, b] of [[up, along], [up, 0], [0, along], [0, 0]]) { if ((f = at(a, b))) break; if (up > 0 && a > 0 && b === 0) { const e = this._edge(p, n, -.1, h * 1.05); if (e) { this._go(e, n); return; } } }
+    if (!f) { this.collect(p, .3); f = this._face(p, .35, true); if (!f || (up < 0 && !this._face(p, .3, true, p.y, p.y + h * .9))) { this._off(); return; } if (up < 0) { p.y += up; } return; }
+    p.copy(q); m.thing = f.thing; m.climb = f.thing.climb; m.n.lerp(f.wall, .3).setY(0).normalize();
+  }
+
+  _hang(x, z) {
+    const m = this._mode, s = this.settings, n = m.n, p = this.feet, h = this._tall, into = -(x * n.x + z * n.z), side = x * n.z - z * n.x; if (this._down) { this._off(); return; }
+    const jump = this.sinceJump < 1; this.sinceJump = Infinity; if (jump && into < -.3) { this._off(n.x * s.walkSpeed * 1.3, Math.sqrt(2 * s.gravity * s.jumpHeight * .7), n.z * s.walkSpeed * 1.3); this.events.push({type: 'jump'}); return; }
+    m.to.y = m.edge - h * 1.15; p.lerp(m.to, .3); m.push = into > .5 ? m.push + STEP : 0; m.away = into < -.5 ? m.away + STEP : 0; if (m.away > .2) { this._off(); return; }
+    if (jump || m.push > .3) { const e = this._edge(m.to, n, h * .9, h * 1.3); if (e) { this._go(e, n); return; } m.push = 0; }
+    if (Math.abs(side) > .3 || !m.thing.shape) { const q = m.to.clone(); q.x += n.z * side * STEP * .8; q.z -= n.x * side * STEP * .8; this.collect(q, .2); const f = this._face(q, .2, false); if (f && f.n.dot(n) > .9 && f.face > .9) { q.addScaledVector(f.n, .02 - f.gap); const e = this._edge(q, f.n, h * 1.05, h * 1.25); const hand = _u.set(q.x - f.n.x * (s.radius + .1) + n.z * Math.sign(side) * .2, e?.y + .1, q.z - f.n.z * (s.radius + .1) - n.x * Math.sign(side) * .2).clone(); if (e && this._fits(q, q.y) && this.world.ray(hand, hand.clone().setY(e.y - .1))) { p.add(_p.subVectors(q, m.to)); m.to.copy(q); m.edge = e.y; m.n.copy(f.n); m.thing = e.thing; } } return; }
+    if ((m.look = (m.look ?? 0) + 1) % 12 === 0) { const r = s.radius, a = new Vector3(m.to.x - n.x * (r + .1), m.edge + .1, m.to.z - n.z * (r + .1)), b = a.clone().setY(m.edge - .15); if (!this.world.ray(a, b) && !this.world.ray(a.addScaledVector(n, -.2), b.addScaledVector(n, -.2))) this._off(); } // the edge has gone
+  }
+
+  _swim(x, z, run) {
+    const s = this.settings, v = this.velocity, p = this.feet, h = this._tall, l = Math.max(1, Math.hypot(x, z)), fast = s.swimSpeed * (run ? 1.6 : 1), over = this._wet - h * .8, k = 1 - Math.exp(-4 * STEP);
+    v.x += (x / l * fast - v.x) * k; v.z += (z / l * fast - v.z) * k; const near = over < .15, jump = this.sinceJump < 1; this.sinceJump = Infinity;
+    if (jump && near) { this._off(v.x, Math.sqrt(2 * s.gravity * .45), v.z); this._free = 0; this.events.push({type: 'jump'}); super.step(x, z, run); return; }
+    if (this._down) v.y += (-fast * .8 - v.y) * k; else if (v.y < -1 && over < 2) v.y *= Math.exp(-5 * STEP); else { const want = over > .4 ? (this.held ? fast : 1) : over * 5; v.y += (want - v.y) * (1 - Math.exp(-9 * STEP)); }
+    const g = s.gravity, most = s.maxFallSpeed, events = this.events.length, {x: vx, y: vy, z: vz} = v, parts = Math.ceil(v.length() * STEP / (s.radius / 2)) || 1; this.left = 1; s.gravity = 0; s.maxFallSpeed = 1e3; try { for (let i = 0; i < parts && !this.grounded; i++) this.fly(STEP / parts); } finally { s.gravity = g; s.maxFallSpeed = most; }
+    const wet = this._depth(); if (this.grounded) { this.events.length = events; if (wet < h * .74) { this._mode = null; this.events.push({type: 'shore'}); return; } this.grounded = false; this.ride = null; v.set(vx, Math.max(0, vy), vz); }
+    if (wet < h * .5) { this._off(v.x, v.y, v.z); return; } this.peak = p.y; // out of the water: it ends here
+    if (s.ledges && Math.hypot(x, z) > .3 && near && this._clock > this._free) { const w = Math.hypot(x, z); this._catch(x / w, z / w, .75); }
+  }
 
   /** What Walker calls in each step, before it moves: give way to and push what has a weight. */
   meetBodies() {

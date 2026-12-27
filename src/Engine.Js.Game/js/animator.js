@@ -124,7 +124,7 @@ const PLAY = {part: undefined, fade: .15, speed: 1, loop: false, hold: false, we
 export class Animator {
   /**
    * object: the model; clips: its animations. move: {clip: speed it is made for} or {clip: [x, z]}, the state when no other is wanted.
-   * states: {name: 'clip' | {clip | blend, by, when, once, whole, fade, speed, motion, smooth}}: the first whose `when(values)` holds is played.
+   * states: {name: 'clip' | {clip | blend, by, when, once, whole, fade, speed, motion, smooth}}: the first whose `when(values)` holds is played. speed: a number, or values => number (0 stands still, below 0 goes back).
    */
   constructor(object, clips, options = {}) {
     if (!object?.isObject3D) fail('ANIMATOR_TARGET', 'needs the model, e.g. gltf.scene'); if (!Array.isArray(clips) || !clips.length) fail('ANIMATOR_CLIP', 'needs the clips of the model, e.g. gltf.animations: there are none');
@@ -209,7 +209,7 @@ export class Animator {
   _value(name, state) { const v = this.values[name]; if (!Number.isFinite(v)) fail('ANIMATOR_VALUE', `update(seconds, {${name}}) is needed for '${state}': ${name} is ${v}`); return v; }
 
   _enter(s) {
-    const p = new Play(this, s.name, {fade: this._stack.some(q => !q.layer) ? s.fade : 0, speed: s.speed, loop: !s.once, hold: true, motion: s.motion, weight: 1, add: false}); p.state = s; p.length = s.clip ? s.clip.duration : 0; p.round = 0;
+    const p = new Play(this, s.name, {fade: this._stack.some(q => !q.layer) ? s.fade : 0, speed: typeof s.speed === 'function' ? 1 : s.speed, loop: !s.once, hold: true, motion: s.motion, weight: 1, add: false}); p.state = s; p.length = s.clip ? s.clip.duration : 0; p.round = 0;
     if (s.clip) { const travel = travels(s.clip, this.object, this._figure.height); if (s.motion && !travel) fail('ANIMATOR_MOTION', `motion: the clip '${s.clip.name}' stays on the spot`); p.voices = [{clip: s.clip, share: 1, voice: this._voice(s.clip, travel ? s.once ? s.motion ? 'once' : 'plain' : 'loop' : 'plain')}]; }
     else { p.voices = s.list.map((e, i) => ({clip: e.clip, share: 0, entry: e, voice: this._voice(e.clip, 'loop'), i})); p.at = null; }
     let n = this._stack.findIndex(q => q.layer); if (n < 0) n = this._stack.length; this._stack.splice(n, 0, p); this._now = p; this.state = s.name;
@@ -224,6 +224,7 @@ export class Animator {
   }
 
   _advance(p, dt) {
+    if (p.state && p === this._now && typeof p.state.speed === 'function') { p.speed = p.state.speed(this.values); if (!Number.isFinite(p.speed)) fail('ANIMATOR_VALUE', `the speed of '${p.state.name}' gave ${p.speed}`); if (p.time < 0 && !p.loop) p.time = 0; }
     const s = p.state, fires = (p._out === null || p._last) && !p._over && (p.layer || p === this._now), before = p.time; p._leads = fires;
     if (s?.list) {
       const want = s.by.map(name => this._value(name, s.name)); p.shares ??= new Array(s.list.length).fill(0);
