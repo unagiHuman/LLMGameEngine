@@ -188,6 +188,8 @@ internal sealed class JsGameArgs
     public string Capture, Stats, Dev, Query = "";
     /// <summary>J23: --input-replay file.json (with --capture or --self-test): input through the window's own handlers.</summary>
     public string InputReplay;
+    /// <summary>--seed N|off: what Math.random gives (0: the browser's, different in each run). In the fixed steps of --capture and --self-test it is 1.</summary>
+    public uint? Seed;
     /// <summary>GPU kernels in TypeScript (JsCompute): --compute-convert &lt;game&gt; converts them into this product and exits;
     /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
     public string ComputeConvert, ComputeTools;
@@ -231,6 +233,12 @@ internal sealed class JsGameArgs
                 case "--packages": a.Packages = Path.GetFullPath(Next(ref i, "--packages")); break;
                 case "--packages-tools": a.PackagesTools = Path.GetFullPath(Next(ref i, "--packages-tools")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
+                case "--seed":
+                    {
+                        string v = Next(ref i, "--seed"); uint n = 0;
+                        if (v != "off" && (!uint.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n == 0)) throw new ArgumentException("JS_GAME_ARGUMENT: --seed 1 to 4294967295, or off (got " + v + ")");
+                        a.Seed = n; break;
+                    }
                 case "--storage": a.Storage = Path.GetFullPath(Next(ref i, "--storage")); break;
                 case "--hidden": a.Hidden = true; break;
                 // macOS: the page on JavaScriptCore from a bundle.mjs file, as on iPhone (JsWebGl2Host.Bundle).
@@ -266,7 +274,7 @@ internal sealed class JsGameArgs
                 case var x when (x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length)
                     || (x.StartsWith("--physics-", StringComparison.Ordinal) && x.Length > "--physics-".Length):   // J24: Engine.Js.Physics
                     a.Extension[x[2..]] = Next(ref i, x); break;
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --capture-from, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --storage, --offload-*, --physics-*)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --capture-from, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --seed, --query, --storage, --offload-*, --physics-*)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
@@ -546,7 +554,7 @@ internal sealed class JsGameHost : IDisposable
         string config = JsonSerializer.Serialize(new JsGameConfig
         {
             Html = page, Url = new Uri(html).AbsoluteUri + args.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = dpr, RealTime = !args.Deterministic,
-            Ui = options.HtmlUi,
+            Ui = options.HtmlUi, Seed = args.Seed ?? (args.Deterministic ? 1u : 0u),
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
         var next = firstHost ?? NewHost(gen); firstHost = null;
@@ -1141,6 +1149,7 @@ internal sealed class JsGameConfig
     public double DevicePixelRatio { get; set; }
     public bool RealTime { get; set; }
     public bool Ui { get; set; }
+    public uint Seed { get; set; }
 }
 
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNamingPolicy = System.Text.Json.Serialization.JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]

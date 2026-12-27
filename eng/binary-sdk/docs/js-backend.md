@@ -30,7 +30,9 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
 - Product command line: none (play) · `--capture out.png [--frames N] [--size WxH]` (hidden window, fixed time steps
   t = frame × 1000/60, writes out.png and out.png.json; the window image with the visible HTML when the page shows any,
   else the canvas) · `--query "?a=1"` (`location.search`) · `--self-test [--frames 120]` (fails on a load error, an
-  uncaught exception, `console.error` or no draw; prints `JS_GAME_SELF_TEST PASS`) · `--stats out.json [--seconds 10]` ·
+  uncaught exception, `console.error` or no draw; prints `JS_GAME_SELF_TEST PASS`) · `--seed N|off` (`Math.random`: in `--capture`,
+  `--self-test` and with `--input-replay` it gives the same numbers in each run, those of seed 1; another number gives another run, `off` the browser's.
+  `performance.now()`, `Date` and so `THREE.Clock` stay the real time: move things by the time that `requestAnimationFrame` gives) · `--stats out.json [--seconds 10]` ·
   `--present-path rendererdevice|dxgiflip`.
 - The window's client size is the engine output (`WindowOutputSize.FollowClient`); `innerWidth`/`innerHeight` are the
   client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96 (the window is per-monitor DPI aware; its
@@ -142,7 +144,8 @@ product's `src/` and the page loads again in a new Node runtime beside the runni
 stay. On success the new page replaces the old one (GL objects and state of the old page are dropped). A syntax error or
 an exception while loading keeps the old page drawing and prints `JS_GAME_RELOAD_FAILED` with the file and line
 (`dev-game.ps1 status` / `iterate` show it too). Page state is not carried over: the new page starts from its module code.
-C# changes need `dev-game.ps1 update` (rebuild and restart). Typical save-to-picture time for the template: about 0.25 s.
+C# changes need `dev-game.ps1 update` (rebuild and restart). `-Query "?level=3"` on `start` or `update` sets `location.search`. `localStorage` of the
+session is in the game's own `.cache/js-dev-storage`, so copies of a game do not write into each other's saves. Typical save-to-picture time for the template: about 0.25 s.
 
 ## GPU compute in TypeScript (`src/*.compute.ts`)
 

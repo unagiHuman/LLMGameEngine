@@ -1,7 +1,7 @@
 # A game made by several agents: `js-three-parts`
 
 ```powershell
-engine new js-three-parts MyGame C:\games\a\MyGame
+engine new js-three-parts MyGame C:\games\MyGame
 ```
 
 The template is a small game (run from the red balls) cut into parts. Each part has one folder, one owner and one test, and knows the
@@ -38,7 +38,9 @@ export function create({scene, camera, renderer, random, events, uses}) {
 ```
 
 - `uses` holds the parts named in `uses` of `parts.json`; they are updated earlier in the frame. News arrive together, after all parts were updated.
-- `random()` gives the same numbers in each run. Do not use `Math.random`: a recorded game could not be repeated.
+- `random()` gives a part its own numbers: others each time the game is played, the same in each `--capture` and `--self-test`. With `Math.random` one
+  part's change would move the luck of all others. Move things by the `seconds` of `update`, not by `THREE.Clock` or `performance.now()`: checks run
+  faster or slower than the real time.
 - A part imports its own files, `src/look.js`, `js/engine/...` and packages. It does not import another part, nor write to `window`.
 - Return an object written out (`return {...}`), so that it can be compared with the contract.
 
@@ -57,6 +59,7 @@ export default ({part, uses, events, scene, camera, renderer, check}) => {
 ```powershell
 engine parts                          # the borders of the whole game
 engine parts enemies -Base main       # and that nothing but src/parts/enemies was changed since main
+engine dev -Part enemies              # that part alone in a window; engine dev update -Part hud: another one
 engine build -OutputDirectory C:\o\MyGame
 C:\o\MyGame\MyGame.exe --self-test --query "?part=enemies"            # PARTS_TESTED enemies checks=4 wrong=0
 C:\o\MyGame\MyGame.exe --capture enemies.png --query "?part=enemies"  # look at it
@@ -72,9 +75,8 @@ A maker who lacks something asks for it, with the reason, and does not reach aro
 
 ## Several copies of the game on one PC
 
-Give each agent its own clone or git worktree under a folder of its own and at the same depth: `C:\games\a\MyGame`, `C:\games\b\MyGame`.
-Side by side (`C:\games\MyGame-a`) they would share one `.build` folder, and `engine dev` of one deletes the product of the other. The depth
-counts because the game finds the SDK by a relative path. Run GPU work (`--capture`, `--self-test`, `--stats`) one at a time.
+Give each agent its own clone or git worktree at the same depth: `C:\games\MyGame-a`, `C:\games\MyGame-b`. Each has its own window, products
+(`.build\<folder>` beside it) and development saves. The depth counts because the game finds the SDK by a relative path. Run GPU work (`--capture`, `--self-test`, `--stats`) one at a time.
 
 What `engine parts` cannot see: two parts that change the same thing of the scene (its fog, the camera), a number of the contract that means
 something else, and whether the game is any good. Run the whole game after each merge, and play it.

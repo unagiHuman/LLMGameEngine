@@ -30,6 +30,9 @@ const broken = [
   ['tells what it did not declare', 'PARTS_EVENT', g => edit(g, E, "events.tell('hit'", "events.tell('bang'")],
   ['listens for what nobody tells', 'PARTS_EVENT', g => edit(g, 'src/parts/player/index.js', "events.on('hit'", "events.on('hurt'")],
   ['Math.random', 'PARTS_RANDOM', g => edit(g, E, '2 * random()', '2 * Math.random()')],
+  ['performance.now', 'PARTS_TIME', g => edit(g, E, 'let next', 'const t = performance.now(); let next')],
+  ['THREE.Clock', 'PARTS_TIME', g => edit(g, E, 'let next', 'const c = new THREE.Clock(); let next')],
+  ['Clock by its name', 'PARTS_TIME', g => edit(g, E, 'import {colors', "import {Clock} from 'three';\nimport {colors")],
   ['writes a global', 'PARTS_GLOBAL', g => edit(g, E, 'let next', 'window.enemies = balls; let next')],
   ['writes into a global', 'PARTS_GLOBAL', g => edit(g, E, 'let next', 'globalThis.game.score += 1; let next')],
   ['a circle', 'PARTS_TABLE', g => edit(g, 'src/parts.json', '"player": {"uses": ["world"]}', '"player": {"uses": ["world", "enemies"]}')],
@@ -70,7 +73,7 @@ const mods = {
 };
 const table = {b: {uses: ['a'], tells: ['done']}, a: {}}, g = await startParts(mods, {table: {parts: table}, part: null});
 g.update(1); assert.deepEqual(log.splice(0), ['a', 'b2', 'told', 'done 2']); assert.deepEqual(g.save(), {a: 2}); g.load({a: 9}); g.update(1); assert.deepEqual(log.splice(0), ['a', 'b18', 'told', 'done 10']); g.dispose(); assert.deepEqual(log.splice(0), ['-b', '-a']);
-const numbers = async seed => { let n; await startParts({a: mods.a, c: {create: ({uses}) => { n = uses.a.n; return {}; }}}, {table: {parts: {a: {}, c: {uses: ['a']}}}, part: null, seed}); return n; }; assert.equal(await numbers(1), await numbers(1)); assert.notEqual(await numbers(1), await numbers(2));
+const numbers = async seed => { let n; await startParts({a: mods.a, c: {create: ({uses}) => { n = uses.a.n; return {}; }}}, {table: {parts: {a: {}, c: {uses: ['a']}}}, part: null, seed}); return n; }; assert.equal(await numbers(1), await numbers(1)); assert.notEqual(await numbers(1), await numbers(2)); assert.notEqual(await numbers(), await numbers());
 await refuse('PARTS_USES', {a: mods.a, c: {create: ({uses}) => { uses.a; return {}; }}}, {a: {}, c: {}});
 for (const bad of [a => a.save(), a => a.update, a => a.z, a => { a.x = 5; }]) await refuse('PARTS_USES', {a: mods.a, c: {create: ({uses}) => { bad(uses.a); return {}; }}}, {a: {}, c: {uses: ['a']}});
 await refuse('PARTS_EVENT', {a: {create: ({events}) => { events.on('x', () => {}); return {}; }}}, {a: {}}); await refuse('PARTS_EVENT', {a: {create: ({events}) => { events.tell('x'); return {}; }}, b: nothing}, {a: {}, b: {tells: ['x']}});

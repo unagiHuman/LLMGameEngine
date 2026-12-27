@@ -147,7 +147,7 @@ public sealed class JsScreenGame : IDisposable
         string config = JsonSerializer.Serialize(new JsGameConfig
         {
             Html = File.ReadAllText(html), Url = new Uri(html).AbsoluteUri + options.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = Ratio,
-            RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi,
+            RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi, Seed = options.FixedSteps ? 1u : 0u,
         }, JsGameJson.Default.JsGameConfig);
         js = new JsWebGl2Host(backend, Submit, null, ringParts: 2, partBytes: 2 << 20) { LoadTimeout = TimeSpan.FromMinutes(5) };
         audio = new Audio.WebAudioHost(options.FixedSteps); storage = new JsStorage(options.FixedSteps ? null : options.StorageFolder); sessionStorage = new JsStorage(null);

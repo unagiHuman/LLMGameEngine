@@ -1,4 +1,4 @@
-2026-12-27：[部品に分けたゲームのひな型と境目の検査](spec/js-parts-v1.md)。複数の agent で 1 本を作るための `js-three-parts` と `engine parts` を追加（[設計](plans/multi-agent-game-workflow-design.md)の段 A）。Mac で確認、Windows の SDK では未確認。
+2026-12-27：[部品に分けたゲームのひな型と境目の検査](spec/js-parts-v1.md)。複数の agent で 1 本を作るための `js-three-parts` と `engine parts` を追加（[設計](plans/multi-agent-game-workflow-design.md)の段 A、Mac と Windows で確認）。段 B として、同じゲームの写しでの `engine dev` の衝突、検査での `Math.random`、`engine dev -Part` を直した（Windows では未確認）。
 
 2026-12-27：[ビルド済み SDK の配布](plans/engine-sdk-download-progress.md)。GitHub の Windows で SDK を作り、導入とゲームの build を確かめて下書きの Release に置く workflow が動作。1 行での導入とエラー番号の説明（`engine explain`）を追加（GPU での描画と、公開後のダウンロードは未確認）。
 

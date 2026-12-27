@@ -75,6 +75,7 @@ export function checkParts(game, {part = null, base = null, ts}) {
         const c = contracts[name]; if (!c || !uses.has(name) || c.has(member)) return;
         const inTest = path.basename(f) === 'test.js' && OWN.includes(member); if (!inTest) say('PARTS_CONTRACT', file, `${name}.${member} is not in contracts/${name}.d.ts. It has ${[...c.keys()].join(', ') || 'nothing for others'}`, node);
       };
+      const time = node => say('PARTS_TIME', file, `${node.getText()} is the real time; in --capture, --self-test and a replay the game runs faster or slower than that. Add up the seconds that update() gets`, node);
       const members = (pattern, name) => { for (const e of pattern.elements) if (!e.dotDotDotToken) reach(name, (e.propertyName ?? e.name).text, e); };
       const pull = pattern => { for (const e of pattern.elements) { const from = (e.propertyName ?? e.name).text; useName(from, e); if (e.name.kind === K.Identifier) known.set(e.name.text, from); else if (e.name.kind === K.ObjectBindingPattern) members(e.name, from); } };
       walk(tree, node => { // names first: they may be used above their line, in functions
@@ -95,10 +96,12 @@ export function checkParts(game, {part = null, base = null, ts}) {
         if (node.kind === K.PropertyAccessExpression) {
           const on = node.expression, member = node.name.text;
           if (on.kind === K.Identifier && on.text === 'Math' && member === 'random') say('PARTS_RANDOM', file, 'Math.random gives other numbers in each run, so a recorded game cannot be repeated. Use the random() that create() gets', node);
+          if (path.basename(f) !== 'test.js' && on.kind === K.Identifier && (on.text === 'performance' || on.text === 'Date') && member === 'now' || on.getText() === 'THREE' && member === 'Clock') time(node);
           if (isUses(on)) useName(member, node);
           else if (on.kind === K.PropertyAccessExpression && isUses(on.expression)) reach(on.name.text, member, node);
           else if (on.kind === K.Identifier && known.has(on.text)) reach(known.get(on.text), member, node);
         }
+        if (node.kind === K.ImportSpecifier && (node.propertyName ?? node.name).text === 'Clock' && node.parent.parent.parent.moduleSpecifier.text === 'three') time(node);
         if (node.kind === K.VariableDeclaration && node.name.kind === K.ObjectBindingPattern && node.initializer) {
           const i = node.initializer;
           if (i.kind === K.PropertyAccessExpression && isUses(i.expression)) members(node.name, i.name.text); else if (i.kind === K.Identifier && known.has(i.text)) members(node.name, known.get(i.text));
