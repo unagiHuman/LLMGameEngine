@@ -440,7 +440,7 @@ class Thing {
   refresh() { }
 }
 
-class Ground {
+export class Ground {
   constructor(level, physics) { this.level = level; this.physics = physics; this.things = new Map(); this.movers = []; this.turn = new Set(); this.list = []; this.ignored = new Set(); this.round = 0; this.climbs = 0; this.waters = []; this.sea = null; }
   /** Once a frame, with the first character that comes a second time: what is there, and what has moved. */
   look(who) {
@@ -480,14 +480,14 @@ class Ground {
       const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (Math.abs(d) < 1e-9) return; const u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d, v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d, w = 1 - u - v, h = u * a.y + v * b.y + w * c.y; if (u >= -1e-6 && v >= -1e-6 && w >= -1e-6 && h > y - .15 && h < y + .1) { found = b.sub(a).cross(c.sub(a)).normalize(); if (found.y < 0) found.negate(); } }); }
     return found;
   }
-  /** The first thing between two points: {t, y (of its surface), up (0..1, how level it is), thing}, or null. Bodies that can be moved do not count. */
-  ray(from, to, skip = null) {
+  /** The first thing between two points: {t, y (of its surface), up (0..1, how level it is), n (its normal), thing}, or null. Bodies that can be moved count only with `bodies`, small ones never. */
+  ray(from, to, skip = null, bodies = false) {
     let best = null; _line.makeEmpty().expandByPoint(from).expandByPoint(to).expandByScalar(1e-4);
     for (const t of this._around(_line)) {
-      if (t.body || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue; const at = t.shape.at; _a.copy(from).applyMatrix4(t.inverse); _d.copy(to).applyMatrix4(t.inverse).sub(_a);
+      if ((t.body && (!bodies || t.small)) || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue; const at = t.shape.at; _a.copy(from).applyMatrix4(t.inverse); _d.copy(to).applyMatrix4(t.inverse).sub(_a);
       t.shape.find(_box.makeEmpty().expandByPoint(_a).expandByPoint(_p.copy(_a).add(_d)).expandByScalar(1e-4), n => {
         const o = n * 9; _e1.fromArray(at, o + 3).sub(_r.fromArray(at, o)); _e2.fromArray(at, o + 6).sub(_r); _n.crossVectors(_d, _e2); const det = _e1.dot(_n); if (Math.abs(det) < 1e-12) return; _s.copy(_a).sub(_r); const u = _s.dot(_n) / det; if (u < -1e-6 || u > 1 + 1e-6) return; _s.cross(_e1); const v = _d.dot(_s) / det, k = _e2.dot(_s) / det; if (v < -1e-6 || u + v > 1 + 1e-6 || k < 0 || k > 1 || k >= (best?.t ?? 2)) return;
-        for (let c = 0; c < 3; c++) _corners[c].fromArray(at, o + c * 3).applyMatrix4(t.matrix); const [a, b, c] = _corners; b.sub(a).cross(c.sub(a)).normalize(); best = {t: k, y: from.y + (to.y - from.y) * k, up: (t.flip ? -1 : 1) * b.y, thing: t};
+        for (let c = 0; c < 3; c++) _corners[c].fromArray(at, o + c * 3).applyMatrix4(t.matrix); const [a, b, c] = _corners; b.sub(a).cross(c.sub(a)).normalize(); best = {t: k, y: from.y + (to.y - from.y) * k, up: (t.flip ? -1 : 1) * b.y, n: b.clone().multiplyScalar(t.flip ? -1 : 1), thing: t};
       });
     }
     return best;

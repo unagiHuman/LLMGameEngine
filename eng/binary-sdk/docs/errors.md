@@ -2141,6 +2141,36 @@ A setting is unknown or its value cannot be used.
 
 ## Animation of models
 
+### LIMBS_MODEL
+
+No bones, no arms and legs that can be told apart, or a bone that does not exist.
+
+**Fix:** Pass the `Character` or the loaded model (`gltf.scene`); for an unusual skeleton name the ends: `bones: {leftHand: 'Hand_L', leftFoot: 'Foot_L'}`. The message lists the bones.
+
+### LIMBS_LEVEL
+
+`level` is not something to stand on.
+
+**Fix:** Pass a group, a mesh, the scene, or a list of them. With a `Character` leave it out.
+
+### LIMBS_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message; times are in seconds, and `turn: true` needs an `Object3D`.
+
+### LIMBS_NAME
+
+There is no such limb, or it was not found in this skeleton.
+
+**Fix:** Use `'leftHand'`, `'rightHand'`, `'leftFoot'` or `'rightFoot'`; where the message says that it was not found, give its bone in `bones`.
+
+### LIMBS_TARGET
+
+`hold()` did not get a place.
+
+**Fix:** Pass an `Object3D`, a `Vector3` of the world, or a function that returns one of them each frame; to end it call `letGo()`.
+
 ### ANIMATOR_TARGET
 
 The first argument is not a model.

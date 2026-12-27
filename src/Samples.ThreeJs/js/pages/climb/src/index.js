@@ -6,6 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {Animator} from '../js/engine/animator.js';
 import {Character} from '../js/engine/character.js';
+import {Limbs} from '../js/engine/limbs.js';
 import {Ocean} from '../js/engine/ocean.js';
 
 const query = new URLSearchParams(location.search), renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true}); renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(renderer.domElement);
@@ -45,7 +46,8 @@ function person(name, x, y, z, facing, act, color) {
     swim: {clip: 'Swim', when: v => v.swimming && (v.speed > .5 || v.under), fade: .35}, tread: {clip: 'Tread', when: v => v.swimming, fade: .35},
     creep: {clip: 'Creep', when: v => v.crouching && v.speed > .1, speed: v => v.speed / 1.5}, crouch: {clip: 'Crouch', when: v => v.crouching},
     jump: {clip: 'Jump', once: true, when: v => !v.grounded && v.up > 0}, fall: {clip: 'Fall', when: v => !v.grounded}, land: {clip: 'Land', whole: true, when: v => v.landed}}});
-  return people[name] = {name, model, hero, anim, act, did: new Set()};
+  const limbs = query.get('limbs') === '0' ? null : new Limbs(hero); // hands on the rungs and edges, feet on the ground
+  return people[name] = {name, model, hero, anim, limbs, act, did: new Set()};
 }
 const once = (p, key, call) => { if (!p.did.has(key)) { p.did.add(key); call(); } }, back = Math.PI;
 person('ladder', -9, 0, -4.6, back, (t, p) => ({z: t > .3 && p.model.position.z > -7 ? -1 : 0}));
@@ -57,15 +59,15 @@ person('dive', .9, 0, -1, 0, t => ({z: t < 2.2 ? 1 : 0, x: t > 2.2 && t < 5 ? 1 
 person('beach', 11, -1.9, 9, back, (t, p) => ({z: p.model.position.z > -8 ? -1 : 0}), 0xd2452f);
 
 const keys = new Set(); if (query.has('live')) { const {beach} = people; addEventListener('keydown', e => { if (e.repeat) return; keys.add(e.code); if (e.code === 'Space') beach.hero.jump(); }); addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') beach.hero.releaseJump(); }); beach.act = () => { const on = (...k) => k.some(c => keys.has(c)) ? 1 : 0; return {x: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), z: on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp'), run: !!on('ShiftLeft', 'ShiftRight'), crouch: !!on('KeyC')}; }; }
-let t = 0, spent = 0, frames = 0;
+let t = 0, reached = 0, spent = 0, frames = 0;
 function step(dt) {
   t += dt; sea.update(dt); const at = performance.now(); for (const p of Object.values(people)) p.hero.update(dt, p.act(t, p)); spent += performance.now() - at; frames++;
-  for (const p of Object.values(people)) p.anim.update(dt, p.hero.values);
+  for (const p of Object.values(people)) { p.anim.update(dt, p.hero.values); const from = performance.now(); p.limbs?.update(dt); reached += performance.now() - from; }
 }
 for (let i = 0, n = Math.round(60 * Number(query.get('at') ?? 3)); i < n; i++) step(1 / 60);
 const name = query.get('view'), views = {ladder: [2.6, 1.2, 4.2], rock: [2.8, 1, 4.6], edge: [2.8, 1, 4.6], side: [4, .2, .9], low: [.7, .1, 4.2], swim: [2.2, 1.7, 4], dive: [2.6, .3, 4], beach: [-3.4, 1.3, 3.6]};
 function look() { if (views[name]) { const p = (people[name] ?? people.ladder).model.position, [x, y, z] = views[name]; camera.position.set(p.x + x, p.y + .9 + y, p.z + z); camera.lookAt(p.x, p.y + .9, p.z); } else { camera.position.set(1.5, 8.2, 21); camera.lookAt(.9, -.3, -2.5); } }
 globalThis.__at = when => { while (t < when - 1e-6) step(1 / 60); look(); renderer.render(scene, camera); return renderer.domElement.toDataURL(); };
 const f = v => v.toFixed(3), sum = () => { let h = 2166136261; for (const {position: p, heading} of all) for (const v of [p.x, p.y, p.z, heading]) h = Math.imul(h ^ Math.round(v * 1e3), 16777619); return (h >>> 0).toString(16); };
-function say() { console.log(`CLIMB at ${t.toFixed(2)} sum ${sum()} ms ${(spent / frames).toFixed(2)} GL error ${renderer.getContext().getError()}`); if (query.has('check')) console.log(`CLIMB ${Object.values(people).map(p => `${p.name} ${p.hero.doing ?? (p.hero.crouching ? 'low' : p.hero.grounded ? 'foot' : 'air')} ${p.hero.position.toArray().map(f).join(' ')}`).join(' | ')}`); }
+function say() { console.log(`CLIMB at ${t.toFixed(2)} sum ${sum()} ms ${(spent / frames).toFixed(2)} limbs ${(reached / frames).toFixed(2)} GL error ${renderer.getContext().getError()}`); if (query.has('check')) console.log(`CLIMB ${Object.values(people).map(p => `${p.name} ${p.hero.doing ?? (p.hero.crouching ? 'low' : p.hero.grounded ? 'foot' : 'air')} ${p.hero.position.toArray().map(f).join(' ')}`).join(' | ')}`); }
 let drawn = 0; renderer.setAnimationLoop(() => { if (query.has('live')) step(1 / 60); look(); renderer.render(scene, camera); if (++drawn === 5) { say(); globalThis.__done = true; } });
