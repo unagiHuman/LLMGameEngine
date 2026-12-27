@@ -6,23 +6,29 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const places = ['src/Engine.Js', 'src/Engine.Js.Game', 'src/Engine.Js.Physics', 'src/Engine.Js.Offload', 'src/Engine.Rendering.WebGL2',
-  'tools/packages', 'tools/world', 'tools/compute', 'tools/offload', 'eng/distribution', 'get.ps1',
+const places = ['src/Engine.Js', 'src/Engine.Js.Game', 'src/Engine.Js.Physics', 'src/Engine.Js.Offload', 'src/Engine.Js.Ecs', 'src/Engine.Js.Ecs.Fast', 'src/Engine.Rendering.WebGL2',
+  'tools/packages', 'tools/world', 'tools/compute', 'tools/offload', 'tools/ts2cs', 'eng/distribution', 'get.ps1',
   ...['js-tool-product', 'dev-js', 'dev-offload', 'publish-js-web', 'view-effect', 'view-languages', 'bake-effect', 'split-world', 'sdk-path',
     'sdk-components'].map(n => `eng/binary-sdk/${n}.ps1`)];
 // Not errors: results, progress, names of settings and of WebGL's or the engine's own constants.
-const not = new Set(`JS_AUDIO_PCM ENGINE_JS_AUDIO_PCM ENGINE_SDK_HOME ENGINE_INSTALL_SIMULATE ENGINE_INSTALL_EXIT ENGINE_INSTALL_ ENGINE_PHYSICS
+const not = new Set(`SOFT_GROUND SOFT_DEPTH SPH_SYSTEM ERR_TLS JS_AUDIO_PCM ENGINE_JS_AUDIO_PCM ENGINE_SDK_HOME ENGINE_INSTALL_SIMULATE ENGINE_INSTALL_EXIT ENGINE_INSTALL_ ENGINE_PHYSICS
   EFFECT_GPU EFFECT_HINT EFFECT_LOOK EFFECT_PICTURE JS_BUNDLE JS_COMPUTE JS_COMPUTE_GENERATED JS_DEV_CAPTURE JS_DEV_STARTED JS_DEV_STATUS
   JS_DEV_STOPPED JS_GAME JS_GAME_CAPTURE JS_GAME_CAPTURE_SEQUENCE JS_GAME_RELOADED JS_GAME_SAVE_TO_FRAME JS_GAME_SELF_TEST JS_GAME_SHADER_PACKAGE
   JS_GAME_STATS JS_OFFLOAD JS_OFFLOAD_CHECK JS_OFFLOAD_CONVERTED JS_OFFLOAD_CONVERTIBLE JS_OFFLOAD_OK JS_OFFLOAD_ON JS_OFFLOAD_REMOVED
   JS_OFFLOAD_SCAN JS_OFFLOAD_VERIFY JS_PACKAGE JS_SPLIT_DONE JS_SPLIT_NOTE JS_WEB_LEFT_OUT JS_WEB_SITE LANGUAGE_CHECK LANGUAGE_DONE LANGUAGE_IS
   LANGUAGE_PICTURE LANGUAGE_RESULT LANGUAGE_TABLE`.split(/\s+/));
 const found = new Map();
+const families = /^(ECS_BRIDGE|TS2CS)_/, add = (code, file) => { if (!not.has(code) && !families.test(code) && !found.has(code)) found.set(code, path.relative(root, file)); };
 const read = file => {
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    if (/^\s*(\/\/|#|\*)/.test(line)) continue;
+    if ((file.endsWith('.ps1') ? /^\s*#/ : /^\s*(\/\/|\*)/).test(line)) continue;
     for (const [code] of line.matchAll(/(?<![A-Z0-9_.])(?:JS|ENGINE|EFFECT|LANGUAGE|ROOM|SAVE|WEBGL2|SOFT|SDK)(?:_[A-Z0-9]+)+(?![A-Za-z0-9_])/g))
       if (!not.has(code) && !found.has(code)) found.set(code, path.relative(root, file));
+    // Whatever its first word: fail('CLOTH_PIN', ...), `OCEAN_X: ...`. What cannon-es.js hands to unsupported() gets its family's name.
+    if (/\.m?js$/.test(file)) for (const [, code] of line.matchAll(/(?:\bfail\(|\bcode: ?|\bno\(|\btell\(|\? |: |, |\|\| )['"`]([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?=['"`]\s*,\s*['"`$h]|: )/g))
+      add(code, file);
+    for (const [, code] of line.matchAll(/[('"`]([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+): /g)) add(code, file);
+    for (const [, family] of line.matchAll(/(JS_[A-Z]+_UNSUPPORTED|ECS_BRIDGE|TS2CS)_/g)) add(family, file);
   }
 };
 const walk = p => {

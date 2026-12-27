@@ -693,6 +693,18 @@ An SVG without a size is used as a texture. It works here, but a browser uploads
 
 **Fix:** Give the `<svg>` a `width` and a `height`.
 
+### JS_AUDIO_UNSUPPORTED
+
+`JS_AUDIO_UNSUPPORTED_<name>`: a node or method of Web Audio that the engine does not have.
+
+**Fix:** Use another node, or play the finished sound from a file.
+
+### JS_MEDIA_UNSUPPORTED
+
+`JS_MEDIA_UNSUPPORTED_<name>`: a part of `<audio>` or `<video>` that the engine does not have.
+
+**Fix:** Check for it before use, and do without it here.
+
 ### JS_MEDIA_LOAD_FAILED
 
 A sound or video did not load.
@@ -1125,6 +1137,12 @@ A hand-written file stands where the build writes its own.
 
 **Fix:** Delete or rename it.
 
+### TS2CS
+
+`TS2CS_<name>`: a construct of TypeScript that cannot be converted (kernels and `offload`). The message gives the file and line.
+
+**Fix:** Write it with numbers, typed arrays and plain loops, or leave that method in JavaScript.
+
 ### JS_COMPUTE_TOOLS
 
 The exe was started without the SDK's compute tool.
@@ -1240,6 +1258,12 @@ A joint holds a plane or a mesh, or a body that is not in the world.
 A constraint belongs to another world.
 
 **Fix:** Add it to the world of its bodies.
+
+### JS_PHYSICS_UNSUPPORTED
+
+`JS_PHYSICS_UNSUPPORTED_<name>`: a part of cannon-es that the engine's physics does not have. It stops where it is used instead of behaving differently.
+
+**Fix:** Follow the message; [js-backend.md](js-backend.md#physics-cannon-es-on-softstep-j24) lists what differs.
 
 ### JS_PHYSICS_UNSUPPORTED_DYNAMIC_MESH
 
@@ -1699,6 +1723,384 @@ Node.js 22 or later is not found.
 
 **Fix:** Install it, or pass `-Node <node.exe>`.
 
+## Parts of a scene: cloth, ropes, ragdolls, breaking things
+
+### CLOTH_MESH
+
+Cloth did not get a plain Mesh, or the mesh is cloth already or has morph targets.
+
+**Fix:** Give the mesh inside the model: `model.getObjectByName('cape')`.
+
+### CLOTH_AGAINST
+
+What the cloth lies on cannot be used.
+
+**Fix:** Pass an Object3D or a list of them; no BatchedMesh.
+
+### CLOTH_BODY
+
+No shape was found for a character, so the cloth goes through it.
+
+**Fix:** See the reason in the message; use a model with a usual skeleton, or give plain meshes in `against`.
+
+### CLOTH_PIN
+
+`pin` names no place of this mesh.
+
+**Fix:** `'top'`, `'bottom'`, `'left'`, `'right'`, `'corners'`, a list of vertices, or a function of the place.
+
+### CLOTH_SIDE
+
+The cloth is seen from one side only.
+
+**Fix:** `material.side = THREE.DoubleSide`.
+
+### CLOTH_SIZE
+
+The mesh has too many points, or too few triangles to bend.
+
+**Fix:** Some thousand points are plenty: `new PlaneGeometry(width, height, 24, 16)`.
+
+### CLOTH_SETTING
+
+A setting is unknown.
+
+**Fix:** Use a name from the message.
+
+### CLOTH_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says; `update()` takes the seconds since the last frame.
+
+### CLOTH_VECTOR
+
+A place or direction is of the wrong form.
+
+**Fix:** `[x, y, z]` or a Vector3.
+
+### ROPE_END
+
+The rope's ends or its length do not fit together.
+
+**Fix:** Give `from`, and `to` or `length`; `carry` only for a rope with a free end.
+
+### SWAY_MODEL
+
+Sway did not get a model with bones.
+
+**Fix:** Pass `gltf.scene`.
+
+### SWAY_BONES
+
+No bone was found to sway.
+
+**Fix:** Name them from the message's list: `bones: ['...']`.
+
+### RAGDOLL_MODEL
+
+The model has no SkinnedMesh, or is mirrored.
+
+**Fix:** Pass `gltf.scene`, without a negative scale.
+
+### RAGDOLL_LEVEL
+
+There is nothing to fall on, or it cannot be used.
+
+**Fix:** Give `level` (meshes) or `ground` (a height or a function).
+
+### RAGDOLL_JOINT
+
+`joints` names a bone that is no joint.
+
+**Fix:** Use a name from the message.
+
+### RAGDOLL_SETTING
+
+A setting is unknown or lacks another one.
+
+**Fix:** Follow the message.
+
+### RAGDOLL_NUMBER
+
+A setting is not a number, or too small.
+
+**Fix:** Pass a number as the message says.
+
+### RAGDOLL_VECTOR
+
+A place or direction is of the wrong form.
+
+**Fix:** `[x, y, z]` or a Vector3.
+
+### FRACTURE_MESH
+
+The object has no plain Mesh, or its points are not numbers.
+
+**Fix:** Give a Mesh or a group of them; look for NaN in the geometry.
+
+### FRACTURE_KIND
+
+`like` names an unknown material.
+
+**Fix:** Use one from the message.
+
+### FRACTURE_LEVEL
+
+The pieces have nothing to fall on.
+
+**Fix:** Give `level` (meshes) or `ground` (a height or a function).
+
+### FRACTURE_SETTING
+
+A setting is unknown or lacks another one.
+
+**Fix:** Follow the message.
+
+### FRACTURE_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### FRACTURE_VECTOR
+
+A place or direction is of the wrong form.
+
+**Fix:** `[x, y, z]` or a Vector3.
+
+## Particles, films, impacts, trails, distortion and sea
+
+### PARTICLES_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Use a name or a value from the message.
+
+### PARTICLES_FROM
+
+`from` has the wrong form.
+
+**Fix:** `'point'`, `{sphere: r}`, `{ball: r}`, `{disc: r}`, `{ring: r}`, `{box: [x, y, z]}`, `{mesh}` or a function.
+
+### PARTICLES_CURVE
+
+A list over the life of a particle is empty, or its times do not go up.
+
+**Fix:** Give at least one value and rising times.
+
+### PARTICLES_GRAVITY
+
+`gravity` as a number pulls down when it is above 0.
+
+**Fix:** Use `9.8`; for what floats up use `rise`.
+
+### PARTICLES_MOST
+
+More particles were asked for at once than `max`; the rest is left out.
+
+**Fix:** Raise `max`, or make fewer or shorter-lived ones.
+
+### PARTICLES_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### PARTICLES_VECTOR
+
+A place or direction is of the wrong form.
+
+**Fix:** `[x, y, z]` or a Vector3.
+
+### FILM_FILE
+
+The film is missing, or was not made by `engine bake`.
+
+**Fix:** Check the path, and pass what `await loadFilm(url)` gives.
+
+### FILM_SETTING
+
+A setting is unknown or does not suit this film.
+
+**Fix:** Follow the message.
+
+### FILM_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### IMPACT_HIT
+
+The place of the hit is of the wrong form.
+
+**Fix:** Pass one hit, `raycaster.intersectObject(level)[0]`, or `{point, normal}`.
+
+### IMPACT_KIND
+
+There is no such kind of impact.
+
+**Fix:** Use one from the message.
+
+### IMPACT_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message.
+
+### IMPACT_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says; `update()` takes the seconds since the last frame.
+
+### IMPACT_VECTOR
+
+A place or direction is of the wrong form, or has no length.
+
+**Fix:** `[x, y, z]` or a Vector3.
+
+### SHAKE_CAMERA
+
+Shake did not get a camera it can move.
+
+**Fix:** `new Shake(camera)`, with `matrixAutoUpdate` left on.
+
+### TRAIL_TARGET
+
+Trail did not get the object that moves.
+
+**Fix:** `new Trail(object3D, {...})`.
+
+### DISTORT_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message.
+
+### DISTORT_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### OCEAN_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message; `direction` is `[x, z]`.
+
+### OCEAN_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### OCEAN_GROUND
+
+`ground` has no mesh or is of the wrong form.
+
+**Fix:** A Mesh, a Group, a list of them, a number or `(x, z) => height`.
+
+### OCEAN_FLOAT
+
+The thing cannot float, or floats already.
+
+**Fix:** Pass an Object3D, or a cannon-es Body after `addShape()`, once.
+
+## Cutscenes
+
+### CUTSCENE_CAMERA
+
+The camera is missing, or is changed like another object.
+
+**Fix:** `new Cutscene(camera)`; move it with shots.
+
+### CUTSCENE_TARGET
+
+The first argument is not what the call changes.
+
+**Fix:** Pass the object itself; `along()` and `act()` need an Object3D.
+
+### CUTSCENE_VALUE
+
+The target has no such value, or it cannot go to what was given.
+
+**Fix:** Give the same kind of value; use `set()` for what does not change bit by bit, and `call()` for functions.
+
+### CUTSCENE_PLACE
+
+A place is of the wrong form.
+
+**Fix:** `[x, y, z]`, a Vector3, an Object3D or a function that gives one; a path needs two or more.
+
+### CUTSCENE_TIME
+
+The time is of the wrong form.
+
+**Fix:** A number of seconds, `'<'`, `'+=1'` or a label.
+
+### CUTSCENE_LABEL
+
+There is no such label yet, or the name cannot be one.
+
+**Fix:** Add the label before it is used.
+
+### CUTSCENE_EASE
+
+There is no such ease.
+
+**Fix:** Use one from the message.
+
+### CUTSCENE_CLIP
+
+`act()` did not find the animation.
+
+**Fix:** Pass an AnimationClip or the name of one in the model.
+
+### CUTSCENE_SOUND
+
+A sound is of the wrong kind, or not loaded yet.
+
+**Fix:** Load it before the scene, or give a `duration`.
+
+### CUTSCENE_TEXT
+
+`say()` got no text.
+
+**Fix:** Pass a text.
+
+### CUTSCENE_CALL
+
+`call()` got no function.
+
+**Fix:** `call(() => door.open())`.
+
+### CUTSCENE_SETTING
+
+A setting is unknown or lacks another one.
+
+**Fix:** Follow the message.
+
+### CUTSCENE_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### CUTSCENE_PLAYING
+
+The scene was changed while it plays.
+
+**Fix:** Build it before `play()`; `skip()` ends it.
+
+### CUTSCENE_UPDATE
+
+The scene plays, but nothing moves it.
+
+**Fix:** Call `update(seconds)` in each frame.
+
 ## Languages
 
 ### LANGUAGE_TEXTS
@@ -1841,6 +2243,12 @@ A player asked the referee and `room.onAsk` is not set.
 
 **Fix:** Set it for every player; anyone can become the referee.
 
+### ROOM_NOT_UPDATED
+
+Messages wait and nobody reads them; the older half is gone.
+
+**Fix:** Call `room.update()` in each frame.
+
 ### ROOM_SERVER_OLD
 
 The room server is from an older SDK.
@@ -1963,6 +2371,14 @@ A kept object is in another group than at `keep()`, and that one is not kept.
 
 **Fix:** Keep the group, or put the object back before saving.
 
+## Many objects in C# (`js-ecs`)
+
+### ECS_BRIDGE
+
+`ECS_BRIDGE_<name>`: the page and the C# simulation do not agree, for example in a name, a number of things or a field.
+
+**Fix:** Follow the message, and compare the page's call with the C# declaration ([ecs-fast.md](ecs-fast.md)).
+
 ## iPhone
 
 ### JS_WORKER_UNSUPPORTED
@@ -2062,6 +2478,12 @@ The layer's scale changed while the game runs.
 **Fix:** Set it before the game starts.
 
 ## In the engine
+
+### CANVAS_UPSCALE_SHADER_MISSING
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
 
 ### JS_AUDIO_HOLD
 

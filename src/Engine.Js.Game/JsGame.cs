@@ -173,7 +173,7 @@ public static class JsGame
     internal static void Hint(string message)
     {
         string code = null;
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(message, "(?<![A-Z0-9_])(?:JS|SAVE|ROOM|LANGUAGE|EFFECT|SOFT|WEBGL2)(?:_[A-Z0-9]+)+(?=: )"))
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(message, "(?<![A-Z0-9_])(?!ERR_)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=: )"))
             if (code == null || (code.StartsWith("JS_GAME_", StringComparison.Ordinal) && !m.Value.StartsWith("JS_GAME_", StringComparison.Ordinal))) code = m.Value;
         if (code != null) Console.Error.WriteLine("What to do: engine explain " + code);
     }

@@ -20,7 +20,7 @@
 Stride 4.5 との比較から取り入れた 2 つ。
 
 - `get.ps1`：`powershell -c "irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1 | iex"`。公開済みの一番新しい SDK を取り、SHA-256 を確かめて `install.bat` を動かす。`dotnet tool` にしなかった理由：.NET を先に入れる必要があり、NuGet への登録も要る。
-- `eng/binary-sdk/docs/errors.md`：js-three のゲーム、`engine` コマンド、導入で出る 365 個の番号の意味と直し方。
+- `eng/binary-sdk/docs/errors.md`：js-three のゲーム、`engine` コマンド、導入で出る 434 個の番号の意味と直し方。
 - `engine explain <番号か文面>`（`explain-error.ps1`）：上の説明を引く。無い番号は C# の API の索引（`find-api.ps1 -Code`）に聞く。
 - ゲームの起動・再読込の失敗と `engine` コマンドの失敗は、最後の行に `What to do: engine explain <番号>` を出す。
 - `eng/verify-js-errors.mjs`：対象のコードにある番号が全部説明にあるか、消えた番号が残っていないかを調べる。
@@ -28,6 +28,7 @@ Stride 4.5 との比較から取り入れた 2 つ。
 ### 確認
 
 - Mac：`verify-js-errors.mjs` が合格。知らない設定名を渡したページで `What to do: engine explain JS_WORLD_SETTING` が出た。
+- 2 回目の実行（run 52067618586）は `engine explain` の試験で失敗。知らない番号を「説明できた」と返す不具合を直した。検査が番号の頭文字を決め打ちにしていて、布・粒・海などの番号を見落としていたのも直した。
 - PowerShell の script（`get.ps1`、`explain-error.ps1`、`engine explain`）は未実行。workflow に、番号を引く試験と、Windows PowerShell 5.1 での 1 行導入・壊れたファイルの拒否の試験を足した。
 - C# だけのひな型の開発で出る番号（`GAME_DEV_...` など）は、説明の対象にしていない。
 

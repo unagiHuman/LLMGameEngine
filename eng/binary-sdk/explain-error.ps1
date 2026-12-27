@@ -10,7 +10,10 @@ foreach($part in [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'docs/errors.md
 }
 $codes=@([regex]::Matches(($Text -join ' ').ToUpperInvariant(),'(?<![A-Z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![A-Z0-9_])')|ForEach-Object Value|Select-Object -Unique)
 if(-not $codes.Count){Write-Host "No code in '$($Text -join ' ')'. A code looks like JS_FORM_INVALID." -ForegroundColor Red;exit 1}
-$known=@($codes|Where-Object{$pages.Contains($_)})
+# JS_PHYSICS_UNSUPPORTED_EULER_ORDER has the section of its family.
+$known=@($codes|ForEach-Object{
+    if($pages.Contains($_)){$_}elseif($_ -cmatch '^(JS_[A-Z]+_UNSUPPORTED|ECS_BRIDGE|TS2CS)_' -and $pages.Contains($Matches[1])){$Matches[1]}
+}|Select-Object -Unique)
 if($known.Count){
     foreach($code in $known){Write-Output $pages[$code];Write-Output ''}
     exit 0

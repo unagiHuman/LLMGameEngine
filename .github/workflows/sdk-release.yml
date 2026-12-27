@@ -107,6 +107,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $one -notmatch 'Fix:') { throw "engine explain JS_FORM_INVALID: $one" }
           $message = & $engine explain "JS_GAME_LOAD_FAILED: index.html Error: JS_BRAIN_SETTING: there is no 'x'" | Out-String
           if ($LASTEXITCODE -ne 0 -or $message -notmatch 'JS_BRAIN_SETTING') { throw "engine explain <message>: $message" }
+          $family = & $engine explain JS_PHYSICS_UNSUPPORTED_EULER_ORDER | Out-String
+          if ($LASTEXITCODE -ne 0 -or $family -notmatch 'cannon-es') { throw "engine explain of a family: $family" }
           & $engine explain JS_NO_SUCH_CODE
           if ($LASTEXITCODE -eq 0) { throw 'An unknown code was explained.' }
           $failure = & $engine web C:\o\web -Project C:\g\Hello 2>&1 | Out-String
