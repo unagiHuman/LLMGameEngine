@@ -55,6 +55,10 @@ unsafe sealed class Gpu {
     // Optional per-section GPU timestamps (WebGl2BackendOptions.PassTimestamps; off by default, nothing recorded then).
     // Mark(label) writes a bottom-of-pipe timestamp: the section it opens lasts until the next mark or the end of the frame.
     public bool Timing, DrawTiming;
+    /// <summary>WebGl2BackendOptions.GpuMarkers: the same labels as names in a GPU debugger. Null: off, or the system has none.</summary>
+    public GpuLabels Labels;
+    /// <summary>Somebody reads the labels: only then are they put together.</summary>
+    public bool Marking => Timing || Labels != null;
     public const int MaxMarks = 1024;
     readonly List<string>[] marks = { new(), new(), new() };
     public readonly List<KeyValuePair<string, double>>[] SlotSections = { new(), new(), new() };
@@ -91,6 +95,7 @@ unsafe sealed class Gpu {
         marks[slot].Clear();
     }
     public void Mark(string label) {
+        if (Labels != null && Slot >= 0) Labels.Section(Cmd, label);
         if (!Timing || Slot < 0) return;
         var m = marks[Slot];
         if (m.Count >= MaxMarks) return;
@@ -98,6 +103,7 @@ unsafe sealed class Gpu {
         m.Add(label);
     }
     public void EndSlot() {
+        Labels?.EndFrame(Cmd);
         vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
         queried[Slot] = true;
         Slot = -1; Cmd = Frame = default;
@@ -214,6 +220,9 @@ unsafe sealed class Gpu {
         var cache = Renderer.RecorderPipelineCache;
         if (counted) UsesDriverCache = cache.Handle != 0;
         if (cache.Handle == 0) Check(vk.CreateGraphicsPipelines(Device, default, 1, ci, null, &pipe));
+        // Vulkan synchronizes a pipeline cache itself; the engine's lock is for reading its size and data, which happens after the
+        // other threads have ended (Detach). With the lock they would work one after the other, and the render thread would wait.
+        else if (!counted) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
         else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
         if (counted) PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;

@@ -462,7 +462,7 @@ unsafe sealed partial class Executor {
             if (first == Format.Undefined) first = c.fmt;
         }
         if (samples == 0) { samples = 1; w = h = 0; }
-        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{samples} {(drawMask != 0 ? first : "-")}{(count > 1 ? "x" + System.Numerics.BitOperations.PopCount((uint)drawMask) : "")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
+        if (g.Marking) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{samples} {(drawMask != 0 ? first : "-")}{(count > 1 ? "x" + System.Numerics.BitOperations.PopCount((uint)drawMask) : "")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
         Passes++;
         if (g.WholePasses) {
             // Begun in ReplayPass, when it is known how the pass starts and ends.
@@ -577,9 +577,9 @@ unsafe sealed partial class Executor {
             if (StartsCleared(atts, n, rect.Rect)) return;
             passEmpty = false;
         }
-        if (g.Timing) Mark("clear " + (aspect != 0 && n > 1 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
+        if (g.Marking) Mark("clear " + (aspect != 0 && n > 1 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
         vk.CmdClearAttachments(g.Cmd, n, atts, 1, &rect);
-        if (g.Timing) Mark(passLabel + " draws");
+        if (g.Marking) Mark(passLabel + " draws");
         // MoltenVK does not restore all draw state after a clear inside a pass (seen as wrong shadow edges): the next draw starts a new pass.
         if (g.WholePasses) EndRendering();
     }
@@ -631,7 +631,7 @@ unsafe sealed partial class Executor {
         vk.CmdPushConstants(cmd, maskedClear.Layout, ShaderStageFlags.FragmentBit, 0, 16, &color);
         vk.CmdDraw(cmd, 3, 1, 0, 0);
         boundPipeline = default; ForgetCommandState();
-        if (g.Timing) Mark(passLabel + " draws");
+        if (g.Marking) Mark(passLabel + " draws");
     }
     void DisposeMaskedClear() {
         foreach (var p in maskedClears.Values) vk.DestroyPipeline(g.Device, p, null);
@@ -674,7 +674,7 @@ unsafe sealed partial class Executor {
         EndRendering();
         foreach (var b in p.Storage) if (b.Written) KeepForMotion(buffers.GetValueOrDefault(storagePoints[b.Point].id));
         if (needBarrier) FullBarrier();
-        if (g.Timing) Mark($"dispatch p{p.Id} {x}x{y}x{z}");
+        if (g.Marking) Mark($"dispatch p{p.Id} {x}x{y}x{z}");
         g.Uniforms.Reserve(UniformNeed(p));
         if (p.Epoch != g.Generation) { p.VsDirty = true; p.Epoch = g.Generation; }
         if (p.ComputePipe.Handle == 0) {
@@ -852,6 +852,7 @@ unsafe sealed partial class Executor {
         // WebGL2: every draw buffer that is written needs an output of its type in the fragment shader; the draw is an error otherwise.
         if (colorMask != 0 && ((renderMotion ? renderDrawMask & ~(1 << MotionShaders.Slot) : renderDrawMask) & (~p.FsOutputs | p.FsNotFloat ^ renderIntegers)) != 0) { RejectOutputs(p); return; }
         if (g.DrawTiming) Mark($"draw n{count}x{instances} m{mode}");
+        g.Labels?.Point(g.Cmd, $"{p.Material ?? "program " + p.Id} n{count}x{instances}");
         passEmpty = false;
         var page = p; if (MotionProgram(p) is { } doubled) p = AtItsPoints(doubled);
         int layout = VertexLayout(p);
@@ -1100,7 +1101,7 @@ unsafe sealed partial class Executor {
             }
         }
         if (needBarrier) FullBarrier();
-        if (g.Timing) Mark($"resolve {w}x{h} {(color ? sc.fmt.ToString() : "")}{(rest ? " depth " + sd.fmt : "")}");
+        if (g.Marking) Mark($"resolve {w}x{h} {(color ? sc.fmt.ToString() : "")}{(rest ? " depth " + sd.fmt : "")}");
         // An empty dynamic-rendering instance whose attachments resolve at its end.
         var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sc.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
             ResolveMode = IntegerKind(sc.fmt) != 0 ? ResolveModeFlags.SampleZeroBit : ResolveModeFlags.AverageBit, ResolveImageView = dc.view, ResolveImageLayout = ImageLayout.General };

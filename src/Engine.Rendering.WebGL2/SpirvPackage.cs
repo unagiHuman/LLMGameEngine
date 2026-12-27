@@ -20,7 +20,8 @@ internal sealed class SpirvPackage
 
     /// <summary>Contraction (unfused arithmetic) is part of the rules: a package made with the other setting is refused.</summary>
     private static byte[] Rules(bool unfused) => SHA256.HashData(Encoding.UTF8.GetBytes(SpirvDiskCache.RulesVersion + (unfused ? "" : ", but arithmetic may be fused")));
-    private static string Key(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    /// <summary>What a shader is called in every package.</summary>
+    public static string Key(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     public SpirvPackage(string path, bool unfused)
     {
@@ -56,11 +57,16 @@ internal sealed class SpirvPackage
             if ((n = RandomAccess.Read(file, to, at)) == 0) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REFUSED: " + Path + ": the file became shorter while the game runs");
     }
 
+    /// <summary>three.js writes the material's type and name into each shader; "" without them.</summary>
+    public static string Material(string text)
+    {
+        string Define(string what) => text.Split('\n').FirstOrDefault(l => l.StartsWith("#define " + what + " ", StringComparison.Ordinal))?[(what.Length + 9)..].Trim();
+        return string.Join(' ', new[] { Define("SHADER_TYPE"), Define("SHADER_NAME") }.Where(s => !string.IsNullOrEmpty(s)));
+    }
+
     public static ShaderError Missing(string text, bool vertex, string path)
     {
-        // three.js writes the material's type and name into each shader.
-        string Define(string what) => text.Split('\n').FirstOrDefault(l => l.StartsWith("#define " + what + " ", StringComparison.Ordinal))?[(what.Length + 9)..].Trim();
-        string name = string.Join(' ', new[] { Define("SHADER_TYPE"), Define("SHADER_NAME") }.Where(s => !string.IsNullOrEmpty(s)));
+        string name = Material(text);
         return new($"{(vertex ? "vertex" : "fragment")}: WEBGL2_SHADER_NOT_PACKAGED {(name.Length == 0 ? "(unnamed shader)" : name)} {Key(text)[..16]} is not in {path}. "
             + "This app cannot translate GLSL: run the game on the Mac through the scenes that use this material with --shader-package-out, and pack the app again.");
     }

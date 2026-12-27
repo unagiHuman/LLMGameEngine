@@ -36,7 +36,7 @@ public abstract class ForwardFrameRecorder
 /// <summary>Vulkan features requested only by an attached recorder. Extensions: further device extensions it needs
 /// (each must be offered by the device, else FRAME_RECORDER_DEVICE_UNSUPPORTED).</summary>
 internal sealed record ForwardRecorderDeviceRequest(string Name, bool Vulkan13DynamicRendering, bool PushDescriptor, bool DepthClipControl,
-    IReadOnlyList<string>? Extensions = null);
+    IReadOnlyList<string>? Extensions = null, bool DebugLabels = false);
 
 /// <summary>The engine output of the frame being recorded. Slot -1: a synchronous GPU1 frame.</summary>
 internal readonly record struct ForwardRecorderFrame(CommandBuffer Command, int Slot, Image Output, uint Width, uint Height, Format Format, ImageLayout OutputLayout);
@@ -81,6 +81,7 @@ public sealed unsafe partial class ForwardRenderer
     internal PipelineCache RecorderPipelineCache => _driverPipelineCache;
     internal object RecorderPipelineCacheAccess => _driverPipelineCacheAccess;
     internal string RecorderDeviceKey => _memoryDeviceKey;
+    internal int RecorderOutputHeight => (int)_renderHeight;
     internal int RecorderOwnerThread => _ownerThread;
 
     /// <summary>Records the attached recorder into the current window frame (no-op without a recorder).</summary>
@@ -116,6 +117,17 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FRAME_RECORDER_PRESENTATION_REQUIRED", $"{recorder.DeviceRequest.Name}: a GPU-presentation renderer is required.");
         if (donor is not null)
             throw new RenderContractException("FRAME_RECORDER_DEVELOPMENT_DEVICE_UNSUPPORTED", $"{recorder.DeviceRequest.Name}: a borrowed development device is not supported.");
+    }
+
+    /// <summary>VK_EXT_debug_utils for a recorder that names its passes, where the system has it.</summary>
+    private string[] RecorderInstanceExtensions()
+    {
+        if (_frameRecorder?.DeviceRequest.DebugLabels != true) return [];
+        uint count = 0; if (_vk.EnumerateInstanceExtensionProperties((byte*)null, &count, null) != Result.Success) return [];
+        var all = new ExtensionProperties[count];
+        fixed (ExtensionProperties* p = all) if (_vk.EnumerateInstanceExtensionProperties((byte*)null, &count, p) != Result.Success) return [];
+        foreach (var e in all) if (System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)e.ExtensionName) == "VK_EXT_debug_utils") return ["VK_EXT_debug_utils"];
+        return [];
     }
 
     /// <summary>Instance API version: unchanged (1.2 cap) without a recorder.</summary>

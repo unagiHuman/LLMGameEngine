@@ -36,6 +36,7 @@ public sealed unsafe partial class ForwardRenderer
             var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
             // J7: WindowPresentPath.RendererDevice creates the window surface and swapchain on this instance and device.
             string[] surfaceExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentInstanceExtensions() : [];
+            surfaceExtensions = [.. surfaceExtensions, .. RecorderInstanceExtensions()];
             nint[] surfaceNames = surfaceExtensions.Select(n => Marshal.StringToHGlobalAnsi(n)).ToArray();
             long instanceStart = InitializationStart();
             try
