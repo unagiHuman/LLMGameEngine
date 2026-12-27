@@ -241,6 +241,7 @@ export class NavMesh {
     }
     return found;
   }
+  _tiles(p, reach) { const s = TILE * this.cell, out = []; for (let x = Math.floor((p.x - reach) / s); x <= Math.floor((p.x + reach) / s); x++) for (let z = Math.floor((p.z - reach) / s); z <= Math.floor((p.z + reach) / s); z++) { const t = this.tiles.get(keyOf(x, z)); if (t) out.push(t); } return out; }
   /** The nearest place to stand on, at most `reach` m away, or null. */
   nearest(point, reach = 2) { const n = this._near(point, reach); return n && new Vector3(n.x, n.y, n.z); }
 
