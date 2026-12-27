@@ -99,7 +99,11 @@ public sealed unsafe partial class GameWindow : IDisposable
         else if (perMonitorDpi) PixelScale = dpi / 96.0;
         UpdateSize();
         shown = options.Visible;
-        if (shown) WindowNative.Show(window, 5);
+        if (shown)
+        {   // The process's first ShowWindow follows its launcher's STARTUPINFO: `engine dev` starts the game hidden (no console window), so the first call
+            // would leave this window hidden too. The second one shows it.
+            WindowNative.Show(window, 5); WindowNative.Show(window, 5);
+        }
     }
     public nint Handle { get { Own(); return window; } }
     public bool IsOpen => window != 0;
