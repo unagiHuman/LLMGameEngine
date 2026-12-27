@@ -98,6 +98,7 @@ player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 | HTML panels | Buttons, sliders, text from a CSS subset are drawn over the canvas. [Visible HTML](docs/js-backend.md#visible-html-panels-info-text-controls) |
 | GPU compute | Write `src/swarm.compute.ts` (TypeScript functions) and import `./swarm.compute.js`: the build and `engine dev` turn it into GPU kernels, on the engine and in a browser with WebGPU. [Guide](tools/compute/README.md), example `examples/js-compute` |
 | Browser version | `engine web C:\games\MyGame-web`: a static folder (itch.io, any web server). [Browser build](docs/js-backend.md#browser-build) |
+| Several agents at once | `engine new js-three-parts MyGame C:\games\a\MyGame`: a game cut into parts, each with its folder, contract, stand-in and test; `engine parts` finds broken borders. [Made by several agents](docs/js-parts.md) |
 | Many objects | `engine new js-ecs-fast MyCrowd C:\games\MyCrowd`: a C# ECS moves tens of thousands of entities; the page draws them. [ECS fast path](docs/ecs-fast.md) |
 
 three.js is r174 (the SDK's copy); a game with its own `node_modules/three` uses that instead. The first build of a JS

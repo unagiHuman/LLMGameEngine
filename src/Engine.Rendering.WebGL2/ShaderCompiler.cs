@@ -16,6 +16,9 @@ unsafe sealed class ShaderCompiler : IDisposable {
     public readonly string PackageNote; public int PackageHits, PackageMisses; public int PackageCount => package?.Count ?? 0;
     readonly Dictionary<string, uint[]> cache = new(); readonly Dictionary<uint[], string> names = new(); // by reference
     public SpirvPackage Package => package;
+    /// <summary>Shaders translated here get their package name too: this run writes a package and the list of its pipelines.</summary>
+    public bool NamesAll;
+    uint[] Keep(string key, uint[] words) { if (NamesAll) names[words] = SpirvPackage.Key(key); return cache[key] = words; }
     /// <summary>What a shader from <see cref="Compile"/> is called in the package, null when it did not come from there.</summary>
     public string PackageName(uint[] words) => names.GetValueOrDefault(words);
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
@@ -94,7 +97,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
             if (!packageOptional) throw SpirvPackage.Missing(key, vertex, package.Path);
             PackageMisses++;
         }
-        if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
+        if (disk?.TryRead(key) is { } stored) { Keep(key, stored); ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
         WaitForTranslator();
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
@@ -113,7 +116,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
             ZeroInitialized += rules.ZeroInitialized; NoContraction += rules.NoContraction;
             ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
             TotalMs += ms; Compiled++;
-            cache[key] = words;
+            Keep(key, words);
             disk?.Write(key, words);
             return words;
         } finally { sc.ResultRelease(r); }

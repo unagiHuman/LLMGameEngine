@@ -100,6 +100,29 @@ jobs:
               if (-not (Test-Path -LiteralPath "C:\o\$file")) { throw "Missing in the product: $file" }
           }
           if (-not (Get-ChildItem C:\o\web -Recurse -Filter index.html)) { throw 'The browser folder has no index.html.' }
+      - name: Make a js-three-parts game, build it and break a border
+        run: |
+          $engine = 'C:\EngineSdk\bin\engine.cmd'
+          & $engine new js-three-parts Parts C:\g\a\Parts
+          if ($LASTEXITCODE -ne 0) { throw "engine new js-three-parts exit $LASTEXITCODE" }
+          Set-Location C:\g\a\Parts
+          & $engine parts
+          if ($LASTEXITCODE -ne 0) { throw "engine parts exit $LASTEXITCODE" }
+          & $engine build -OutputDirectory C:\o\parts
+          if ($LASTEXITCODE -ne 0) { throw "engine build exit $LASTEXITCODE" }
+          foreach ($file in 'src\parts.json', 'src\parts\enemies\test.js', 'js\engine\parts.js') {
+              if (-not (Test-Path -LiteralPath "C:\o\parts\$file")) { throw "Missing in the product: $file" }
+          }
+          & $engine web C:\o\parts-web
+          if ($LASTEXITCODE -ne 0) { throw "engine web exit $LASTEXITCODE" }
+          git init -q -b main; git add .; git -c user.name=t -c user.email=t@example.com commit -q -m start
+          Add-Content src\parts\enemies\data.js 'export const MORE = 1;'
+          & $engine parts enemies -Base main
+          if ($LASTEXITCODE -ne 0) { throw 'A change inside the part was refused.' }
+          Add-Content src\look.js '// x'
+          $out = & $engine parts enemies -Base main | Out-String
+          if ($LASTEXITCODE -eq 0 -or $out -notmatch 'PARTS_OUTSIDE: src/look.js') { throw "A change outside the part was not found: $out" }
+          exit 0
       - name: Look up error codes
         run: |
           $engine = 'C:\EngineSdk\bin\engine.cmd'

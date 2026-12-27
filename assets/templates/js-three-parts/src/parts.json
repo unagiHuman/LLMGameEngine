@@ -1,0 +1,9 @@
+{
+  "frameMs": 16.6,
+  "parts": {
+    "world": {"uses": []},
+    "player": {"uses": ["world"]},
+    "enemies": {"uses": ["world", "player"], "tells": ["hit"]},
+    "hud": {"uses": ["player"]}
+  }
+}

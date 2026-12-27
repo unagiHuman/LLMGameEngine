@@ -333,7 +333,7 @@ try {
                 $shaderArguments=@('--self-test','--frames',$frames,'--shader-package-out',(Join-Path $output 'shaders.pkg'));if($run.query){$shaderArguments+=@('--query',[string]$run.query)}
                 $shaderLines=@(& (Join-Path $output ($gameName+'.exe')) @shaderArguments 2>&1 | ForEach-Object {[string]$_});$shaderExit=$LASTEXITCODE
                 if($shaderExit -ne 0){$shaderLines | Select-Object -Last 20 | Write-Output;throw ('JS_SHADER_PACKAGE_FAILED: the run with query "'+$run.query+'" did not pass its self-test (exit '+$shaderExit+'); see the lines above.')}
-                $shaderLines | Where-Object {$_ -match '^JS_GAME_SHADER_PACKAGE '} | Write-Output
+                $shaderLines | Where-Object {$_ -match '^JS_GAME_(SHADER_PACKAGE|PIPELINES) '} | Write-Output
             }
             Write-BuildTiming 'js-shader-package'
         }

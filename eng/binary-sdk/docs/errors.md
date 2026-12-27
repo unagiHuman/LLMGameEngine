@@ -1655,6 +1655,92 @@ The saved brains do not fit the present ones.
 
 **Fix:** Add the same brains in the same order before loading.
 
+## A game made of parts (`js-three-parts`)
+
+### PARTS_TABLE
+
+`src/parts.json`, the folders in `src/parts` and the imports in `src/index.js` do not agree, or the parts use each other in a circle.
+
+**Fix:** Follow the message. A circle is cut with an event: the part that is used tells, the other listens.
+
+### PARTS_FILE
+
+A file that every part has is missing or has a syntax error.
+
+**Fix:** Each part has `index.js`, `fake.js`, `test.js` and `contracts/<part>.d.ts`.
+
+### PARTS_IMPORT
+
+A part reads a file of another part, or one that is not for parts.
+
+**Fix:** Take what the other offers from `uses`. Free are the own folder, `src/look.js`, `src/assets`, `js/engine` and packages.
+
+### PARTS_USES
+
+A part uses another one it did not declare, or something that is not offered.
+
+**Fix:** Ask the designer to add it to `uses` in `src/parts.json`, or to the contract.
+
+### PARTS_CONTRACT
+
+What `create()` returns, or what others take from it, is not what `contracts/<part>.d.ts` says.
+
+**Fix:** Give what is promised and keep the rest inside. If the contract lacks something, ask the designer.
+
+### PARTS_EVENT
+
+An event is told or heard that nobody declared.
+
+**Fix:** Its teller names it in `tells` in `src/parts.json`; check the spelling.
+
+### PARTS_GLOBAL
+
+A part writes to `window` or `globalThis`, where others meet it by chance.
+
+**Fix:** Offer it in the contract, or tell an event.
+
+### PARTS_RANDOM
+
+A part uses `Math.random`, so a recorded game cannot be repeated.
+
+**Fix:** Use the `random()` that `create()` gets.
+
+### PARTS_OUTSIDE
+
+A file was changed that is not in the part.
+
+**Fix:** Undo it, and ask its owner or the designer.
+
+### PARTS_GIT
+
+git could not compare with the branch given in `-Base`.
+
+**Fix:** Check the name; fetch it first if it is on another machine.
+
+### PARTS_BASE
+
+`-Base` was given without a part.
+
+**Fix:** `engine parts enemies -Base main`.
+
+### PARTS_NODE
+
+Node.js 22 or later is not found.
+
+**Fix:** Install it, or pass `-Node <node.exe>`.
+
+### PARTS_CREATE
+
+A file of a part lacks its function, or `create()` returns no object.
+
+**Fix:** `export function create({...}) { return {...}; }`; a test is `export default ({part, check}) => ...`.
+
+### PARTS_CHECK
+
+The test of a part found something wrong, or cannot run as it is.
+
+**Fix:** Read which check it was. A test longer than 1.9 s says `export const seconds = ...` and needs more `--frames`.
+
 ## Effects (`engine effect`, `engine bake`)
 
 ### EFFECT_FILE

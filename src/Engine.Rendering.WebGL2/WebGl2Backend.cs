@@ -77,7 +77,7 @@ public sealed record WebGl2BackendOptions
     /// <summary>With <see cref="ShaderPackage"/>: a list of the game's pipelines (<see cref="WebGl2Backend.WritePipelineList"/>). They are made on
     /// several threads from the start on, while the page loads. Not there: each is made when it is first drawn with.</summary>
     public string PipelineList { get; init; }
-    /// <summary>With <see cref="PipelineList"/>: the engine output's height, which is part of the pipelines that draw straight into it. With another one they are made on demand.</summary>
+    /// <summary>With <see cref="PipelineList"/>: the engine output's height, which is part of the pipelines that draw straight into it. With another one they are made on demand. 0: the renderer's.</summary>
     public int OutputHeight { get; init; }
     /// <summary>Remember the pipelines in use for <see cref="WebGl2Backend.WritePipelineList"/>.</summary>
     public bool RecordPipelines { get; init; }
@@ -86,6 +86,9 @@ public sealed record WebGl2BackendOptions
     public bool PassTimestamps { get; init; }
     /// <summary>Diagnostics, with <see cref="PassTimestamps"/>: also a timestamp before every draw (label "draw n{count}x{instances} m{mode}").</summary>
     public bool DrawTimestamps { get; init; }
+    /// <summary>Diagnostics: names the passes, uploads and resolves of a frame, and each draw by its material, for Nsight Graphics or RenderDoc
+    /// (VK_EXT_debug_utils; nothing happens where the system does not have it: <see cref="WebGl2Backend.GpuMarkersActive"/>). No timestamps. Off by default.</summary>
+    public bool GpuMarkers { get; init; }
     /// <summary>J21 diagnostics: time the record by part (<see cref="WebGl2Backend.RecordBreakdown"/>). Off by default; two
     /// clock reads per command and a few per draw.</summary>
     public bool RecordBreakdown { get; init; }
@@ -199,7 +202,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
         compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage, options.ShaderPackageOptional);
         listPath = options.PipelineList; outputHeight = options.OutputHeight; used = options.RecordPipelines ? [] : null;
-        request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
+        request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray(), options.GpuMarkers);
+        compiler.NamesAll = options.RecordPipelines;
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
 
@@ -211,15 +215,18 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     internal override bool OwnsWholeFrame => wholeFrame;
     /// <summary>True while the WebGL default framebuffer is the engine output (whole-frame mode, canvas size == output size).</summary>
     public bool DrawsDirectly => executor?.Direct ?? false;
+    /// <summary><see cref="WebGl2BackendOptions.GpuMarkers"/> is on and the system takes the names.</summary>
+    public bool GpuMarkersActive => gpu?.Labels != null;
 
     internal override void Attach(ForwardRenderer renderer)
     {
         try
         {
             gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
+            if (request.DebugLabels) gpu.Labels = GpuLabels.For(gpu);
             deviceKey = renderer.RecorderDeviceKey;
             // Half of the processors, and one for the page. The graphics system's own compiler does most of it, in its own process.
-            if (compiler.Package != null && File.Exists(listPath)) prepared = new(gpu, compiler.Package, listPath, outputHeight, Math.Clamp(Environment.ProcessorCount - 2, 1, 4));
+            if (compiler.Package != null && File.Exists(listPath)) prepared = new(gpu, compiler.Package, listPath, outputHeight > 0 ? outputHeight : renderer.RecorderOutputHeight, Math.Clamp(Environment.ProcessorCount - 2, 1, 4));
             var lim = gpu.Props.Limits;
             info = Json(new()
             {
@@ -262,6 +269,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public string Link(int id, string vertexSource, string fragmentSource)
     {
         var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, LinkNotes, ProgramLog);
+        if (request.DebugLabels && SpirvPackage.Material(vertexSource) is { Length: > 0 } material) p.Material = material;
         (linking ?? programs)[id] = p;
         return Executor.ProgramInfo(p);
     }

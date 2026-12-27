@@ -99,6 +99,8 @@ sealed class GlProgram {
     public GlProgram Motion, MotionOf; public bool MotionReady; public List<(int stage, bool before, int to, int from, int size)> MotionUniforms = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
+    /// <summary>The material's type and name, as three.js writes them into its shaders (WebGl2BackendOptions.GpuMarkers).</summary>
+    public string Material;
     /// <summary>The names of its stages in the shader package (PipelineList), null without one.</summary>
     public string PackageName;
     /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
@@ -712,7 +714,7 @@ unsafe sealed partial class Executor : IDisposable {
     // Diagnostics (PassTimestamps): a timestamp starts a section; consecutive uploads are one section.
     string lastMark, passLabel;
     void Mark(string label) {
-        if (!g.Timing || (label == "upload" && lastMark == "upload")) return;
+        if (!g.Marking || (label == "upload" && lastMark == "upload")) return;
         lastMark = label; g.Mark(label);
     }
     ulong Stage(ReadOnlySpan<byte> data, out byte* dst) => Stage((ulong)data.Length, out dst);
@@ -1081,7 +1083,7 @@ unsafe sealed partial class Executor : IDisposable {
         if (t.Levels <= 1) return;
         if (BlockBytes(t.Fmt) != 0) { Unsupported.Add("generateMipmap of a compressed texture (INVALID_OPERATION in WebGL)"); return; }
         BeforeTransfer();
-        if (g.Timing) Mark($"mipmap {t.W}x{t.H} {t.Fmt} {t.Levels} levels");
+        if (g.Marking) Mark($"mipmap {t.W}x{t.H} {t.Fmt} {t.Levels} levels");
         int from = Math.Min(t.BaseLevel, (int)t.Levels - 1), to = Math.Min(t.MaxLevel, (int)t.Levels - 1);
         for (int k = from + 1; k <= to; k++) t.Filled |= 1UL << k;
         t.Judged = false;
