@@ -17,4 +17,4 @@
 `node eng/verify-js-impact.mjs`。画面は impacts の `?view=blade&only=blade&at=1.02`、`?view=walls&only=guns&at=1.5&day=1`、`?view=near`、`?view=wheel`、`?view=boom&only=boom&at=.65`、`&film=`（自分で作ったフィルム）。
 
 ## 対象外
-熱や衝撃波による画面のゆがみ、BatchedMesh の面に沿う跡（平らな板になる）、関節の曲がりに沿って曲がる跡、WebGPURenderer。
+BatchedMesh の面に沿う跡（平らな板になる）、関節の曲がりに沿って曲がる跡、WebGPURenderer。

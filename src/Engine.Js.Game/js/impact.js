@@ -345,7 +345,7 @@ export const kinds = {
   muzzle: {particles: [{...flash('#ffc878', .4, .05)}, {...looks.sparks, count: 5, life: [.05, .14], spread: .35, speed: [4, 11]}, cloud('#b8b4ac', 2, .35, .2)], mark: null, light: ['#ffb060', 6, .05], shake: .06},
   explosion: {particles: [{...flash('#ffe0b0', 5, .14), brightness: .8, away: .8}, {...looks.fire, rate: 0, count: 22, away: .7, glow: .15, color: ['#ffb478', '#ff7028', '#b83410', '#241008'], life: [.3, .75], from: {ball: .5}, spread: 1.7, speed: [1, 4.5], drag: 3.5, size: [.6, 1.5, 1.3, .4], opacity: [0, .75, .5, 0], facing: 'camera', shape: 'smoke', spin: [-1, 1], brightness: 1, soft: .4, sort: false}, {...looks.smoke, rate: 0, count: 20, away: .7, life: [1.4, 3.2], from: {ball: .7}, spread: 1.6, speed: [1, 3.6], drag: 2, size: [.9, 2.2, 3.2], color: ['#2c2825', '#4a4643', '#6c6864'], opacity: [0, .5, .35, 0], soft: .6}, {...looks.sparks, count: 60, speed: [6, 17], size: .04, spread: 1.4}], wave: {size: [.6, 9], life: .4, color: '#ffd0a0', brightness: .6, opacity: .5}, mark: {shape: 'scorch', size: 3.4, color: '#0d0b09', opacity: .9, max: 40}, light: ['#ffa050', 90, .45], shake: .9},
 };
-const KIND = {particles: [], mark: null, wave: null, light: null, shake: 0}, IMPACTS = {kinds: null, kind: 'stone', ground: null, shake: null, lights: 1, marks: true, film: null};
+const KIND = {particles: [], mark: null, wave: null, light: null, shake: 0}, IMPACTS = {kinds: null, kind: 'stone', ground: null, shake: null, lights: 1, marks: true, film: null, distort: false};
 
 export class Impacts extends Group {
   /** kinds: a list of names (only these are made ready), or {name: a kind of your own} beside the ready ones. kind: for things without userData.surface. */
@@ -356,6 +356,7 @@ export class Impacts extends Group {
       if (!o.film.isFilm || o.film.loop) fail('IMPACT_SETTING', 'film needs `await loadFilm(url)` of an explosion'); const k = this.kinds.explosion, tall = 6.5, long = o.film.count / o.film.fps * Math.sqrt(tall / o.film.height); // a large one moves more slowly, as Film does
       this.kinds.explosion = {...k, particles: [k.particles[0], {film: o.film, count: 1, life: long, speed: 0, size: tall, away: tall * .47, facing: 'upright', opacity: [1, 1, 1, .8, 0], lit: true, color: '#8a8480'}, k.particles.at(-1)]};
     }
+    if (o.distort) for (const [name, size] of [['explosion', 1], ['energy', .22]]) if (this.kinds[name]) this.kinds[name] = {...this.kinds[name], particles: [...this.kinds[name].particles, {...looks.shock, scale: size, life: looks.shock.life * Math.sqrt(size), distort: looks.shock.distort * (o.distort === true ? 1 : number(o.distort, 'distort', 0)), count: 1}]}; // the picture bent by the wave
     // All of it is in the scene from the first picture on, so the first blow does not wait for shaders.
     for (const [name, given] of Object.entries(this.kinds)) {
       const k = known(given, KIND, `the kind '${name}'`), set = this._sets[name] = {particles: [], mark: null, wave: null, light: k.light && {color: new Color(k.light[0]), strength: number(k.light[1], 'light', 0), life: number(k.light[2], 'light', .001)}, shake: number(k.shake, 'shake', 0)};
