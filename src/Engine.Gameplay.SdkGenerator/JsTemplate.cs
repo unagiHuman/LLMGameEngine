@@ -11,18 +11,25 @@ internal static class JsTemplate
 {
     private static readonly string[] Projects = ["Engine.Rendering.WebGL2", "Engine.Js", "Engine.Js.Ecs", "Engine.Js.Game"];
     private static readonly string[] FastProjects = [.. Projects, "Engine.Numerics.Deterministic", "Engine.Simulation.Fast", "Engine.Js.Ecs.Fast", "Engine.Physics.SoftStep", "Engine.Physics.SoftStep.Fast"];
-    private static readonly string[] Content = ["src/index.html", "src/index.js"];
+    private static readonly string[] PageContent = ["src/index.html", "src/index.js"];
+    // js-three-parts: a page made of parts that several agents make at the same time (js/engine/parts.js, check-parts.ps1).
+    private static readonly string[] PartsContent = ["GAME.md", "contracts/enemies.d.ts", "contracts/hud.d.ts", "contracts/player.d.ts",
+        "contracts/world.d.ts", "src/index.html", "src/index.js", "src/look.js",
+        "src/parts.json", "src/parts/enemies/data.js", "src/parts/enemies/fake.js", "src/parts/enemies/index.js",
+        "src/parts/enemies/test.js", "src/parts/hud/fake.js", "src/parts/hud/index.js", "src/parts/hud/test.js",
+        "src/parts/player/data.js", "src/parts/player/fake.js", "src/parts/player/index.js", "src/parts/player/test.js",
+        "src/parts/world/fake.js", "src/parts/world/index.js", "src/parts/world/test.js"];
 
     internal static void GenerateInto(TemplateDescriptor d, byte[] bytes, string template, string root, string name, string output, BinarySdkBinding? binary)
     {
         string[] sources = d.Id switch
         {
-            "js-three-v1" => ["Program.cs.template"],
+            "js-three-v1" or "js-three-parts-v1" => ["Program.cs.template"],
             "js-ecs-v1" => ["Program.cs.template", "GameWorld.cs.template"],
             "js-ecs-fast-v1" => ["Program.cs.template", "Swarm.cs.template", "Boxes.cs.template"],
             _ => throw new GameException("SDK_JS_TEMPLATE_SCHEMA"),
         };
-        string[] projects = d.Id == "js-ecs-fast-v1" ? FastProjects : Projects;
+        string[] projects = d.Id == "js-ecs-fast-v1" ? FastProjects : Projects, Content = d.Id == "js-three-parts-v1" ? PartsContent : PageContent;
         if (d.SchemaVersion != 37 || d.TargetFramework != "net10.0" || d.Runtime != "win-x64" || d.Factory != "JsGame.Run"
             || d.Serializer != "none" || d.SaveMigration != "none" || d.SourceFiles is null || !d.SourceFiles.SequenceEqual(sources)
             || d.ContentFiles is null || !d.ContentFiles.SequenceEqual(Content) || d.PublicProjects is null || !d.PublicProjects.SequenceEqual(projects)
@@ -30,7 +37,7 @@ internal static class JsTemplate
         if (binary is null) throw new GameException("SDK_JS_TEMPLATE_BINARY_ONLY", "JS templates are generated from the binary SDK (new-game.ps1): the product takes the SDK's js/engine modules, three.js and shaders.");
         foreach (string file in sources.Concat(Content).Concat(["README.md", "JsGame.csproj.template"]))
             if (!File.Exists(AssetCache.SafePath(template, file))) throw new GameException("SDK_JS_TEMPLATE_INPUT");
-        string title = d.Id switch { "js-three-v1" => "JsThreeGame", "js-ecs-fast-v1" => "JsEcsFastGame", _ => "JsEcsGame" };
+        string title = d.Id switch { "js-three-v1" => "JsThreeGame", "js-three-parts-v1" => "JsPartsGame", "js-ecs-fast-v1" => "JsEcsFastGame", _ => "JsEcsGame" };
         foreach (string source in sources)
             File.WriteAllText(AssetCache.SafePath(output, source[..^9]), File.ReadAllText(AssetCache.SafePath(template, source))
                 .Replace("Samples.JsEcs", "Generated." + name, StringComparison.Ordinal)

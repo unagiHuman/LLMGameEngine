@@ -62,6 +62,9 @@ function Export-SdkJsPayload([string]$Dotnet){
     # A fire, a smoke or an explosion computed as a fluid into the film of js/engine/film.js (Node).
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/bake-effect.ps1') 'bake-effect.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot '../../tools/effect/bake.mjs') 'tools/effect/bake.mjs'
+    # The borders between the parts of a js-three-parts game (Node, on the TypeScript of tools/compute).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/check-parts.ps1') 'check-parts.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot '../../tools/parts/parts.mjs') 'tools/parts/parts.mjs'
     # One large glTF file into the squares of js/engine/world.js (Node).
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/split-world.ps1') 'split-world.ps1'
     foreach($f in 'split.mjs','images.mjs'){Copy-SdkFile (Join-Path $PSScriptRoot "../../tools/world/$f") "tools/world/$f"}

@@ -7,6 +7,7 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
 | --- | --- |
 | `js-three` | `src/index.html` + `src/index.js`. `Program.cs` only calls `JsGame.Run`. |
 | `js-ecs` | C# `EcsWorld` is the game state (fixed 60 Hz ticks); the page draws it through `js/engine/ecs.js`. |
+| `js-three-parts` | `js-three` cut into parts for several agents at once ([js-parts.md](js-parts.md)) |
 | `js-ecs-fast` | The C# ECS fast path (`FastWorld`, several threads, 64 Hz) moves tens of thousands of entities; the page draws them as one `InstancedMesh`. See [ECS fast path](ecs-fast.md). |
 
 ```powershell
