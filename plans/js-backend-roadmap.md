@@ -263,6 +263,8 @@
 - **2026-12-22 WebGL2 の複数描画先（MRT）**：`count` 2 以上の `WebGLRenderTarget` の 2 枚目以降が 0 のまま残る不具合を修正（`games/worm-weave` で発見）。再現ページ 12 条件が期待値、照合ページ 22 行が Chrome 156 と一致、MRT を使わない 12 ページ（公式例 8、worm-weave、aose-stream、j22-pages、template）は旧 SDK と同じ画像、`envlight-check`・`j9b-check` 合格。整数の描画先と `clearBuffer*` は未対応。Vulkan の検証層・NativeAOT・macOS は未確認。
 - **2026-12-21 WebGPU（ブラウザ）**：段階 3（guinea-herd の計算を wasm で、Windows と全条件 hash 一致、3 万匹 p95 14.4 ms）、魚群の wasm の C#（JS と同じ速さ、NativeAOT-LLVM は wasm の thread 非対応）、魚群の WebGPU compute（1 万匹で frame の処理 5.9→0.6 ms、10 万匹 24 倍、小魚のずれ p95 約 3.9 cm を利用者が許可）、itch.io 版（静的 zip、header なし、GPU／JS 自動）を engine に統合（`316b21d2`、`9af30cf7`）。ブラウザ向け SDK `20261221-012758-ad7e8eb`。報告は `artifacts/webgpu-win/{stage3,fish,fish-compute,fish-itch}/report.md`。利用者の方針：エンジンの上は C# の並列のまま、ブラウザは itch.io に載せられる形、wasm の thread は使える時だけの上乗せ。
 - **2026-12-27 pipeline の先行作成と GPU の名前**：`shader-package.json` の実行が `shaders.pkg` の隣に `pipelines.txt` も書き、Windows / macOS の製品が読み込み中に最大 4 スレッドで先に作る（iPhone で使っていた `PipelineList`）。焚き火のゲーム、保存なしの初回起動：描画の途中で作る時間が CoreCLR 582 / 576 → 0 / 0 ms、NativeAOT 570 → 0 ms（18 本を 0.2〜0.3 秒で作成、待ち 0）。計測開始後のフレーム間隔に差は無い。起動全体の短縮と macOS は未測定。変更前・一覧あり・なし・壊れた一覧・名前付きの絵は全画素一致。`--gpu-markers`（`ENGINE_GPU_MARKERS=1`）で pass と材質の名前を出し、Nsight Graphics の capture で確認（RenderDoc は未確認）。
+- **2026-12-27 計算用 pipeline の先行作成**：`pipelines.txt` に GPU compute（`src/*.compute.ts` と `ENGINE_compute`）の pipeline も入れ、描画用と同じく読み込み中に別スレッドで作る。
+  それまでは最初の dispatch で 1 個ずつ作り、ジャングルのゲームの初回起動で約 1.2 秒かかっていた。既存のゲームは NativeAOT の製品を作り直すだけで効く。測定値は統合 commit に記す。
 
 ### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）
 - **J17a 済**（2026-12-18）：原因は WebGL2 の層が新しい深度を 0 で始めていた事（WebGL は 1.0）。`engine` の `4b0d30cc` に統合・push、SDK `20261218-090750-4b0d30c` を公開（`artifacts/js-envlight/report.md`）。

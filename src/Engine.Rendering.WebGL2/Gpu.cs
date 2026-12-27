@@ -227,13 +227,14 @@ unsafe sealed class Gpu {
         if (counted) PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
-    public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci) {
+    public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci, bool counted = true) {
         Pipeline pipe;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var cache = Renderer.RecorderPipelineCache;
         if (cache.Handle == 0) Check(vk.CreateComputePipelines(Device, default, 1, ci, null, &pipe));
+        else if (!counted) Check(vk.CreateComputePipelines(Device, cache, 1, ci, null, &pipe)); // as in CreatePipeline
         else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateComputePipelines(Device, cache, 1, ci, null, &pipe));
-        PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        if (counted) PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
     // Device idle: everything.
