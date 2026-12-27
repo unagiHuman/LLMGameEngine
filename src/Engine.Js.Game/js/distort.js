@@ -43,7 +43,7 @@ function copy(renderer, mine, target, frame) {
     else { c = {own: new FramebufferTexture(w, h)}; c.texture = c.own; c.own.minFilter = c.own.magFilter = LinearFilter; }
     Object.assign(c, {key, width: w, height: h}); mine.list.push(c);
   }
-  c.used = frame; if (!target) { renderer.copyFramebufferToTexture(c.texture); return c; }
+  c.used = frame; if (!target) { renderer.state.activeTexture(33984); /* three.js copies into whatever is on the active unit when this texture is on unit 0 already */ renderer.copyFramebufferToTexture(c.texture); return c; }
   // A render target may have several samples per pixel: those can only be put together with a blit.
   const gl = renderer.getContext(), {state, properties} = renderer, of = properties.get(target), from = (target.samples > 0 && of.__webglMultisampledFramebuffer) || of.__webglFramebuffer; renderer.initRenderTarget(c.own);
   state.bindFramebuffer(gl.READ_FRAMEBUFFER, from); state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, properties.get(c.own).__webglFramebuffer); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
