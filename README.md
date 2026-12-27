@@ -3,7 +3,7 @@
 人と LLM（AI）が、同じコードと同じ道具でゲームを作るための C# 製 3D ゲームエンジンです。
 
 ゲームは、ブラウザーと同じ書き方の **three.js（JavaScript）**か、**C#** で書きます。
-three.js のゲームも、ブラウザーを使わずに Vulkan で描画し、Windows のアプリとして動かせます。
+three.js のゲームは、ブラウザーなしで動く Windows のアプリになります。同じゲームをブラウザー向けに書き出したり、iPhone のアプリにまとめたりもできます。
 
 > [!NOTE]
 > 開発中のエンジンです。公開の API は変わることがあり、性能や画質が目標に届いていない機能もあります。
@@ -11,21 +11,24 @@ three.js のゲームも、ブラウザーを使わずに Vulkan で描画し、
 
 ## 特徴
 
-- **three.js がそのまま動く**：three.js r174 を改造せずに実行し、WebGL2 の命令をエンジンの Vulkan 描画につなぎます。[違いの一覧](eng/binary-sdk/docs/threejs-differences.md)
+- **three.js がそのまま動く**：three.js r174 を改造せずに実行し、WebGL2 の命令をエンジンの Vulkan 描画につなぎます。HTML と CSS の画面、音、npm の部品も使えます。[違いの一覧](eng/binary-sdk/docs/threejs-differences.md)
+- **ゲームの部品がそろっている**：敵の道探し、布、壊れる物、セーブ、通信などを、`import` するだけで使えます。[部品の一覧](#ゲームの部品)
 - **保存するとすぐ反映**：開発中は、ファイルを保存すると窓を開いたままページを読み直します。書き間違えたときは前の画面を保ち、ファイル名と行番号を表示します。
 - **LLM が自分で確かめられる**：画面の撮影、自己検査、原因の診断をコマンドで行えます。
 - **描画を C# から組み立てられる**：材質、光、シェーダー、描画の順番を、エンジンの中を書き換えずに作れます。
-- **再現できる物理演算**：固定小数点の計算で、同じ入力から同じ結果を出し、途中の状態を保存して再開できます。
+- **再現できる物理演算**：同じ入力から同じ結果を出し、途中の状態を保存して再開できます。
 - **配布できる形に書き出せる**：NativeAOT でコンパイルし、.NET を入れていない PC でも動く製品を作れます。
 
 ## 対応している環境
 
-| 環境 | 状態 |
-| --- | --- |
-| Windows x64 | 開発の中心。描画、開発用の道具、製品の書き出しに対応 |
-| macOS（Apple Silicon） | three.js のゲームを窓で実行できる。配布用の道具は未整備 |
-| ブラウザー（WebGPU／WebAssembly） | 一部の雛形だけ対応。実験段階 |
-| iPhone | 開発中。実機（iPhone 16 Pro Max）で three.js のゲームが動くことを確認。コードは `engine` ブランチの `eng/ios/` など |
+| 環境 | できること | まだの物 |
+| --- | --- | --- |
+| Windows x64 | 開発の中心。描画、開発用の道具、製品の書き出し | |
+| ブラウザー | three.js のゲームを、静的なファイルとして書き出す | C# の処理と `cannon-es` 互換の物理は動かない |
+| macOS（Apple Silicon） | three.js のゲームを窓で実行する。iPhone 版を作る | 配布用の道具、HTML の文字入力、動画、ゲームパッド |
+| iPhone | three.js と C# のゲームをアプリにし、TestFlight へ送る。iPhone 16 Pro Max で確認 | HTML の文字入力、動画、ゲームパッド。ほかの機種は未確認 |
+
+C# の場面をブラウザーの WebGPU で動かす雛形もありますが、実験段階です。
 
 ## 始め方
 
@@ -80,6 +83,31 @@ import * as THREE from 'three';
 | `js-ecs-fast` | 数万個の物を C# で動かし、three.js で描く |
 | `game-three` | three.js に近い書き方を、C# で使う |
 
+### ブラウザーや iPhone に出す
+
+- **ブラウザー**：`publish-js-web.ps1` が、サーバーにそのまま置けるフォルダーを作ります。[使い方（英語）](eng/binary-sdk/docs/js-backend.md#browser-build)
+- **iPhone**：Mac と Xcode が必要です。[移植の手順](.agents/skills/llmgameengine-ios-port/SKILL.md)と [TestFlight へ送る手順](.agents/skills/llmgameengine-testflight/SKILL.md)があります。
+
+```powershell
+& "$sdk/publish-js-web.ps1" -Project $game -OutputDirectory C:\games\my-game-web
+```
+
+## ゲームの部品
+
+`js-three` のゲームで使える、エンジン付属の部品です。使い方は[three.js のゲームの作り方（英語）](eng/binary-sdk/docs/js-backend.md)にあります。
+
+| 作りたい物 | 部品 |
+| --- | --- |
+| 広い世界、たくさんの物 | `World`（近くの区画だけ読み込む）、`InstancedLod`（遠くの物を軽く描く）、`Occlusion`（隠れた物を描かない） |
+| 敵や群衆 | `NavMesh`・`Crowd`（道探し）、`Brains`（見て聞いて動く、集団行動） |
+| 体や物の動き | `Ragdoll`（倒れる体）、`Cloth`・`Sway`・`Rope`（布、髪、綱）、`Breakable`（壊れる物） |
+| 物理と乗り物 | `cannon-es` と同じ書き方の物理（ブラウザーでは動かない。iPhone 用の標準の手順には入っていない） |
+| 効果と演出 | `Particles`、`Film`（炎、煙、爆発）、`Trail`・`Impacts`・`Shake`（軌跡、着弾、揺れ）、`Cutscene` |
+| セーブ、言語、通信 | `Save`、`Language`、`Room`（みんなで遊ぶ部屋） |
+| 重い計算と描画 | TypeScript から作る GPU 計算、小さく描いて拡大する FSR 1 と FSR 2（FSR 2 は Windows のみ） |
+
+動く見本は [`eng/binary-sdk/examples/`](eng/binary-sdk/examples) にあります。キャラクターの移動は [`js-character`](eng/binary-sdk/examples/js-character)、通信は [`js-online`](eng/binary-sdk/examples/js-online) が入口です。
+
 ## フォルダーの案内
 
 | フォルダー | 中身 |
@@ -102,6 +130,7 @@ import * as THREE from 'three';
 **ゲームを作る人へ**
 
 - [three.js のゲームの作り方](eng/binary-sdk/docs/js-backend.md)
+- [TypeScript のゲームを C# に変換する道具（ts2cs）](tools/ts2cs/README.md)
 - [目的から探す作例集](eng/binary-sdk/docs/examples-by-purpose.md)
 - [製品の配布](eng/binary-sdk/docs/distribution.md)
 - [ビルド操作の詳細](spec/build-workflow-v1.md)
@@ -111,6 +140,7 @@ import * as THREE from 'three';
 - [開発のルール（AGENTS.md）](AGENTS.md)と[ブランチの運用](spec/git-branch-workflow-v1.md)
 - [計画の索引](plans/README.md)と[長期計画](plans/CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)
 - [描画の公開 API](spec/render-composition-v1.md)
+- [three.js 対応の計画と記録](plans/js-backend-roadmap.md)、[iPhone 対応の記録](plans/engine-ios-port-progress.md)
 - [以前の README（2026-12-22 までの作業記録）](plans/history/readme-until-2026-12-22.md)
 
 変更したら、エンジン全体の検査を実行します。
