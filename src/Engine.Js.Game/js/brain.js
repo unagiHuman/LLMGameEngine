@@ -5,12 +5,14 @@
 //   const hero = brains.watch(player, {height: 1.7});                // player: anything with a position
 //   const guard = brains.add(crowd.add(position, {speed: 4}), {patrol: [a, b, c]});
 //   guard.onAttack = () => player.hurt(10);
+//   brains.add(crowd.add(position), {attack: 14, every: .2, cover: true});  // shoots from behind what stands around; brains.shot(from, to, hero) keeps it down
 //   const pack = brains.squad([a, b, c], {patrol: [p, q], formation: 'wedge'});  // together: they surround and take turns
 //   each frame: hero.noise = running ? 7 : 0; brains.update(seconds); crowd.update(seconds);
 //
-// guard.state is 'patrol', 'suspicious', 'chase', 'surround' (in a squad), 'attack', 'search' or 'flee'; guard.states takes more. guard.awareness goes from 0 to 1.
+// guard.state is 'patrol', 'suspicious', 'chase', 'surround' (in a squad), 'attack', 'cover', 'search' or 'flee'; guard.states takes more. guard.awareness goes from 0 to 1.
 // Plain JavaScript: the same steps and results in a browser. Docs: spec/js-brain-v1.md.
 import {BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Vector3} from 'three';
+import {Covers, cover} from './cover.js';
 
 const fail = (code, text) => { throw Error(`${code}: ${text}`); };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, TURN = 2 * Math.PI, turned = a => a - TURN * Math.round(a / TURN);
@@ -131,6 +133,8 @@ export const brainDefaults = {
   search: 14, around: 9,   // s and m to look for somebody it has lost
   call: 0,                 // m: how far its shout brings others of its team when it begins a chase
   flee: false,             // true, or brain => boolean: runs away and hides instead
+  cover: false,            // true: with a long attack, it hides behind what stands around, comes out to shoot and goes on to the next place
+  burst: 3, crouch: 1,     // shots each time it comes out; m: how high it still is behind something low
   turn: 5,                 // radians per s when it stands
 };
 const EVERY = .1; // s between two looks
@@ -149,11 +153,14 @@ export class Brain {
     this.data = {}; this.time = 0; this.state = ''; this.since = (brains.list.length * 7 % 6) / 60;
     /** onChange(state, before); onAttack(target): a blow has hit. */
     this.onChange = null; this.onAttack = null;
+    /** For the model: low 0..1, how far it crouches; aiming: it is out of its cover. pressed: s that shots still keep it down. */
+    this.low = 0; this.pressed = 0; this.bare = 0; if (this.cover && !(this.attack >= 4)) fail('JS_BRAIN_SETTING', `cover is for those who shoot: attack must be at least 4 m, it is ${this.attack}`);
     /** Its Squad, or null. */
     this.squad = null; this.part = null;
   }
   get position() { return this.agent.position; }
   get heading() { return this.agent.heading; }
+  get aiming() { return this.state === 'cover' && (this.data.phase === 'out' || this.data.phase === 'shoot'); }
 
   /** To another state at once. */
   go(state) {
@@ -174,7 +181,7 @@ export class Brain {
   lookAround(heading, dt) { this.face(heading + 1.1 * Math.sin(this.time * 1.8), dt); }
   /** Whether it sees a place now: near enough, in front of it, nothing between. */
   canSee(point) { const e = this._eye(); return whole(e, point) <= this.sight && this._angle(point) <= this.angle / 360 * Math.PI && !this.brains.sight.blocked(e, point); }
-  _eye() { return eye.set(this.position.x, this.position.y + this.eye, this.position.z); }
+  _eye() { return eye.set(this.position.x, this.position.y + (this.low > 0 ? this.eye + (this.crouch - .1 - this.eye) * this.low : this.eye), this.position.z); }
   _angle(p) { return Math.abs(turned(Math.atan2(p.x - this.position.x, p.z - this.position.z) - this.agent.heading)); }
 
   /** How much of somebody it sees: 0..1, from five places on the body; less at the edge of its view. */
@@ -192,11 +199,11 @@ export class Brain {
       if (seen > 0) {
         if (!k) this.known.set(w, k = {aware: 0, sees: false, last: w.position.clone(), way: new Vector3(), ago: 0}); if (k.sees) k.way.subVectors(w.position, k.last).divideScalar(dt); else k.way.set(0, 0, 0);
         k.last.copy(w.position); k.sees = true; k.ago = 0; k.aware = d < this.near ? 1 : Math.min(1, k.aware + dt * seen * (1 + 4 * Math.max(0, 1 - d / this.sight)) * (this.alarmed > 0 ? 2 : 1) / this.notice);
-      } else if (k) { k.sees = false; k.ago += dt; if (k.aware >= 1 && k.ago <= this.memory) k.last.copy(w.position); else if (this.state !== 'chase' && this.state !== 'search' && (k.aware -= dt / this.forget) <= 0) { this.known.delete(w); continue; } }
+      } else if (k) { k.sees = false; k.ago += dt; if (k.aware >= 1 && k.ago <= this.memory) k.last.copy(w.position); else if (this.state !== 'chase' && this.state !== 'search' && this.state !== 'cover' && (k.aware -= dt / this.forget) <= 0) { this.known.delete(w); continue; } }
       if (w.noise > 0) this._hear(w.position, w.noise, w);
       if (k && (!best || k.sees > best.k.sees || k.sees === best.k.sees && (k.aware > best.k.aware || k.aware === best.k.aware && d < best.d))) best = {w, k, d};
     }
-    if (best) { const {w, k} = best; this.target = w; this.sees = k.sees; this.awareness = k.aware; this.last.copy(k.last); this.way.copy(k.way); if (k.aware >= 1) { this.sure = true; this.alarmed = 20; } else if (!k.sees && this.state !== 'chase' && this.state !== 'search') this.sure = false; if (k.sees && k.aware >= .35) (this.interest ??= new Vector3()).copy(k.last); }
+    if (best) { const {w, k} = best; this.target = w; this.sees = k.sees; this.awareness = k.aware; this.last.copy(k.last); this.way.copy(k.way); if (k.aware >= 1) { this.sure = true; this.alarmed = 20; } else if (!k.sees && this.state !== 'chase' && this.state !== 'search' && this.state !== 'cover') this.sure = false; if (k.sees && k.aware >= .35) (this.interest ??= new Vector3()).copy(k.last); }
     else { this.target = null; this.sees = this.sure = false; this.awareness = 0; }
   }
   /** A noise reaches it: it gets to know the place, not who it was. */
@@ -212,6 +219,7 @@ export class Brain {
 
   _update(dt) {
     this.since += dt; if (this.since >= EVERY - 1e-6) { this._sense(this.since); this.since = 0; } this.time += dt; this.hit = Math.max(0, this.hit - dt);
+    if (this.cover) { this.pressed = Math.max(0, this.pressed - dt); this.bare = Math.max(0, this.bare - dt); const low = this.state === 'cover' ? this.data.low : 0; this.low += clamp(low - this.low, -4 * dt, 4 * dt); }
     const next = this.states[this.state].update?.(this, dt); if (next && next !== this.state) this.go(next);
   }
 
@@ -263,10 +271,11 @@ export const behaviours = {
   chase: {
     enter(b) { b.interest = null; if (b.call > 0) for (const o of b.brains.list) if (o !== b && o.team === b.team && whole(o.position, b.position) <= b.call) o.tell(b.target, b.last); },
     update(b) {
-      const r = b.react(); if (r === 'flee') return r; if (!b.target) return 'patrol'; if (strike(b)) return 'attack'; const k = b.known.get(b.target), {agent, data: d} = b;
-      if (b.squad && !b.squad._free(b) && (b.sees || k.ago <= b.memory) && b.part.about === b.target) return 'surround';
+      const r = b.react(); if (r === 'flee') return r; if (!b.target) return 'patrol'; if (!b.cover && strike(b)) return 'attack'; const k = b.known.get(b.target), {agent, data: d} = b;
+      if (b.cover) { const far = flat(b.position, b.last); if (b.sees ? far <= b.attack || far <= b.attack + 8 && !(b.bare > 0) : k.ago <= b.memory && far <= b.attack + 8 && !(b.bare > 0)) return 'cover'; }
+      if (b.squad && !b.cover && !b.squad._free(b) && (b.sees || k.ago <= b.memory) && b.part.about === b.target) return 'surround';
       if (b.sees || k.ago <= b.memory) { agent.speed = b.fast; if (agent.target !== b.target) { delete d.goal; agent.follow(b.target, Math.max(.3, Math.min(b.attack * .8, 1.2))); } return; }
-      if (!d.lost) { d.lost = 1; b.walkTo(place.copy(b.last).addScaledVector(b.way, .5), b.fast); return; } b.walkTo(d.goal ? place.fromArray(d.goal) : b.last, b.fast); if (b.there) return 'search';
+      if (!d.lost) { d.lost = 1; b.walkTo(place.copy(b.last).addScaledVector(b.way, .5), b.fast); return; } b.walkTo(d.goal ? place.fromArray(d.goal) : b.last, b.fast); if (b.there || b.cover && flat(b.position, b.last) < 1.2) return 'search';
     },
     leave(b) { if (b.agent.target) b.agent.halt(); b.agent.speed = b.walk; },
   },
@@ -287,6 +296,7 @@ export const behaviours = {
     },
     leave(b) { b.agent.facing = null; b.agent.halt(); b.agent.speed = b.walk; },
   },
+  cover,
   search: { // where it lost somebody, then behind the things around
     enter(b) { b.interest = null; b.stand(); b.data.from = b.last.toArray(); b.data.look = 0; b.data.heading = b.heading; },
     update(b, dt) {
@@ -450,7 +460,7 @@ const slot = new Vector3();
 // ---------------------------------------------------------------- all of them
 export class Brains {
   /** @param level what hides: an Object3D, a list, or a Sight. @param crowd the Crowd (navigation.js) the agents are in. */
-  constructor(level, crowd, {seed = 1} = {}) { if (!crowd?.nav) fail('JS_BRAIN_CROWD', 'needs a Crowd of navigation.js: new Brains(level, new Crowd(nav))'); this.sight = level instanceof Sight ? level : new Sight(level); this.crowd = crowd; this.watched = []; this.list = []; this.squads = []; this.seed = seed; this.stats = {ms: 0, rays: 0}; this.choices = 0; }
+  constructor(level, crowd, {seed = 1} = {}) { if (!crowd?.nav) fail('JS_BRAIN_CROWD', 'needs a Crowd of navigation.js: new Brains(level, new Crowd(nav))'); this.sight = level instanceof Sight ? level : new Sight(level); this.crowd = crowd; this.watched = []; this.list = []; this.squads = []; this.covers = new Covers(this); this.seed = seed; this.stats = {ms: 0, rays: 0}; this.choices = 0; }
   /** Somebody who can be seen and heard: any object with a position. Set height, noise, visible, active of what it returns as they change. */
   watch(object, settings = {}) { if (!object?.position) fail('JS_BRAIN_TARGET', 'watch needs an object with a position'); const w = new Watched(object, settings); this.watched.push(w); return w; }
   unwatch(watched) { const k = this.watched.indexOf(watched); if (k >= 0) this.watched.splice(k, 1); for (const b of this.list) { b.known.delete(watched); if (b.target === watched) { b.target = null; b.sees = b.sure = false; b.awareness = 0; } } }
@@ -461,14 +471,19 @@ export class Brains {
   squad(members, settings = {}) { const s = new Squad(this, members, settings); this.squads.push(s); return s; }
   /** A noise at a place, heard up to `radius` m away (half as far through a wall). by: the Watched or Brain who made it. Returns who heard it. */
   noise(point, radius, by = null) { return this.list.filter(b => b._hear(point, radius, by)); }
+  /** A shot from one place to where it ended: enemies in cover whom it passes keep their heads down for a while; others look where it came from. by: the Watched or Brain who fired. Returns whom it passed. */
+  shot(from, to, by = null) {
+    const x = to.x - from.x, y = to.y - from.y, z = to.z - from.z, l = x * x + y * y + z * z || 1;
+    return this.list.filter(b => { if (by && (by === b || by.team === b.team)) return false; const p = b.position, h = p.y + 1.2 - .5 * b.low, k = clamp(((p.x - from.x) * x + (h - from.y) * y + (p.z - from.z) * z) / l, 0, 1); if ((from.x + k * x - p.x) ** 2 + (from.y + k * y - h) ** 2 + (from.z + k * z - p.z) ** 2 > 2.25) return false; if (b.cover) b.pressed = 1.2; b._hear(from, 1e6, by); return true; });
+  }
   /** Before crowd.update. */
-  update(seconds) { const start = performance.now(), dt = Math.min(seconds, .1), rays = this.sight.rays; if (!(dt > 0)) return; this.choices = 0; for (const s of this.squads) s._update(dt); for (const b of [...this.list]) b._update(dt); this.stats.rays = this.sight.rays - rays; this.stats.ms = performance.now() - start; }
+  update(seconds) { const start = performance.now(), dt = Math.min(seconds, .1), rays = this.sight.rays; if (!(dt > 0)) return; this.choices = 0; this.covers.left = 6; for (const s of this.squads) s._update(dt); for (const b of [...this.list]) b._update(dt); this.stats.rays = this.sight.rays - rays; this.stats.ms = performance.now() - start; }
   _may() { return this.choices++ < 2; } // places to search or hide are chosen by two of them at a time
   random() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; let t = this.seed; t = Math.imul(t ^ t >>> 15, 0x2c1b3c6d); t = Math.imul(t ^ t >>> 12, 0x297a2d39); return ((t ^ t >>> 15) >>> 0) / 4294967296; }
 
   /** For a saved game: what everybody knows and does. The same agents and watched have to be added in the same order before fromJSON. */
   toJSON() {
-    const v = p => p && p.toArray(); return {engineBrains: 1, seed: this.seed, brains: this.list.map(b => ({at: v(b.position), heading: b.heading, state: b.state, time: b.time, since: b.since, data: structuredClone(b.data), index: b.index, step: b.step, alarmed: b.alarmed, hit: b.hit, sure: b.sure, sees: b.sees, awareness: b.awareness, target: this.watched.indexOf(b.target), last: v(b.last), way: v(b.way), interest: v(b.interest),
+    const v = p => p && p.toArray(); return {engineBrains: 1, seed: this.seed, brains: this.list.map(b => ({at: v(b.position), heading: b.heading, state: b.state, time: b.time, since: b.since, data: structuredClone(b.data), index: b.index, step: b.step, alarmed: b.alarmed, hit: b.hit, sure: b.sure, sees: b.sees, awareness: b.awareness, ...b.cover ? {low: b.low, pressed: b.pressed, bare: b.bare} : {}, target: this.watched.indexOf(b.target), last: v(b.last), way: v(b.way), interest: v(b.interest),
       known: [...b.known].map(([w, k]) => ({who: this.watched.indexOf(w), aware: k.aware, sees: k.sees, last: v(k.last), way: v(k.way), ago: k.ago}))})), ...this.squads.length ? {squads: this.squads.map(s => s.toJSON())} : {}};
   }
   fromJSON(saved) {
@@ -476,8 +491,8 @@ export class Brains {
     const bad = saved.brains.find((s, i) => !this.list[i].states[s.state] || s.target >= this.watched.length || s.known.some(k => !this.watched[k.who])); if (bad) fail('JS_BRAIN_SAVE', `needs the state '${bad.state}' and the watched that were there`); if (saved.squads && saved.squads.length !== this.squads.length) fail('JS_BRAIN_SAVE', `saved with ${saved.squads.length} squads, there are ${this.squads.length}`); const v = p => p ? new Vector3().fromArray(p) : null; this.seed = saved.seed;
     saved.brains.forEach((s, i) => {
       const b = this.list[i]; b.agent.halt(); b.agent.teleport(v(s.at)); b.agent.heading = s.heading; b.known = new Map(s.known.map(k => [this.watched[k.who], {aware: k.aware, sees: k.sees, last: v(k.last), way: v(k.way), ago: k.ago}]));
-      b.data = structuredClone(s.data); for (const k of ['state', 'time', 'since', 'index', 'step', 'alarmed', 'hit', 'sure', 'sees', 'awareness']) b[k] = s[k]; b.target = this.watched[s.target] ?? null; b.last = v(s.last); b.way = v(s.way); b.interest = v(s.interest);
-      const g = b.data.goal; if (g) { delete b.data.goal; b.walkTo(v(g), b.state === 'chase' || b.state === 'surround' || b.state === 'flee' ? b.fast : b.state === 'search' ? b.hurry : b.walk); }
+      b.data = structuredClone(s.data); for (const k of ['state', 'time', 'since', 'index', 'step', 'alarmed', 'hit', 'sure', 'sees', 'awareness']) b[k] = s[k]; b.low = s.low ?? 0; b.pressed = s.pressed ?? 0; b.bare = s.bare ?? 0; b.target = this.watched[s.target] ?? null; b.last = v(s.last); b.way = v(s.way); b.interest = v(s.interest);
+      const g = b.data.goal; if (g) { delete b.data.goal; b.walkTo(v(g), b.state === 'chase' || b.state === 'cover' || b.state === 'surround' || b.state === 'flee' ? b.fast : b.state === 'search' ? b.hurry : b.walk); }
     });
     this.squads.forEach((q, i) => { const s = saved.squads?.[i]; if (s) q._load(s); }); return this;
   }
