@@ -128,6 +128,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
 - `--gpu-markers` (or the environment variable `ENGINE_GPU_MARKERS=1`, for a game that a debugger starts) names the passes, uploads and
   resolves of a frame, and each draw by its material's type and name, in Nsight Graphics and RenderDoc. Name a material (`material.name`) to
   find it. It is for looking, not for timing: the names cost CPU time.
+  Nsight Graphics counts frames at Vulkan's present, which the default `DxgiFlip` path does not use: start the game with
+  `--gpu-markers --present-path rendererdevice`.
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
