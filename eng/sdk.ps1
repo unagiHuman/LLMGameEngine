@@ -8,7 +8,7 @@ SDK setup and engine DLL build (Windows x64)
   pwsh -File eng/engine.ps1 sdk setup
   pwsh -File eng/engine.ps1 sdk build [--browser] [--output <new-directory>]
 
-setup prepares the locked .NET SDK, Shader compiler and dependency packages.
+setup prepares the locked .NET SDK, Shader compiler, the engine's libnode and dependency packages.
 build compiles/reuses the Gravity/Physics/Scene/Scene-Window engine DLLs and exports a Windows SDK.
 Add --browser for browser templates, Wasm and browser-surface presets (including SSGI and nature).
 Without --output, build reuses the last fully verified SDK when inputs match.
@@ -38,7 +38,7 @@ try {
     }
     if($args.Count -ne 1){throw 'sdk setup does not take options.'}
     $taskPwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-    foreach($taskBootstrap in @('bootstrap.ps1','bootstrap-shaders.ps1')){
+    foreach($taskBootstrap in @('bootstrap.ps1','bootstrap-shaders.ps1','libnode/fetch-libnode.ps1')){
         & $taskPwsh -NoProfile -File (Join-Path $PSScriptRoot $taskBootstrap)
         if($LASTEXITCODE -ne 0){throw ('SDK setup failed: '+$taskBootstrap)}
     }

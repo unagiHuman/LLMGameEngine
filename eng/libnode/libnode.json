@@ -12,5 +12,6 @@
   "config_flags": "--experimental-enable-pointer-compression --v8-disable-temporal-support",
   "vcbuild": "release x64 dll full-icu no-cctest no-fuzzers no-openssl-cli no-nop no-overlapped-checker openssl-no-asm",
   "feed": ".tools/libnode-feed",
+  "download": "https://github.com/unagiHuman/LLMGameEngine/releases/download/libnode-26.15.0-pc.1/engine.libnode.win-x64.26.15.0-pc.1.nupkg",
   "nupkg_sha512": "ZBUO7JyxwbPjl2vmfczi8+93Iv2D6nxBLGYjRdYPpFTY5EJfzW3heRzMY/MlfKBBADM5OWLvgjEifLJnA2kNLw=="
 }
