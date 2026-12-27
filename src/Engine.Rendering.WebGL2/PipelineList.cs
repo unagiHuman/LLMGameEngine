@@ -38,6 +38,9 @@ unsafe sealed class PipelineList : IDisposable
     /// <summary>vertex and fragment stage (their names in the shader package), vertex layout, state. "flip": the fragment stage for the engine output, whose height is not part of the name.</summary>
     public static string Name(string program, string layout, in PipeState state, bool flip) => $"{program}|{layout}|{state.Text}|{(flip ? "flip" : "")}";
 
+    /// <summary>A compute pipeline: its stage in the shader package, and nothing else.</summary>
+    public static string ComputeName(string program) => program + "|compute||";
+
     /// <param name="height">The engine output's height: part of the pipelines that draw straight into it.</param>
     public PipelineList(Gpu gpu, SpirvPackage package, string path, int height, int threadCount)
     {
@@ -83,13 +86,20 @@ unsafe sealed class PipelineList : IDisposable
             if (s.Program == null)
             {
                 string[] keys = part[0].Split(' '); uint[] Words(string key) => package.FindName(key) ?? throw new InvalidOperationException("a shader is not in the shader package");
-                p = new GlProgram(); var none = new HashSet<string>(); uint[] vs = Words(keys[0]), fs = Words(keys[1]);
+                p = new GlProgram(); var none = new HashSet<string>(); uint[] vs = Words(keys[0]);
+                if (part[1] == "compute")
+                {
+                    p.IsCompute = true; Executor.BuildCompute(p, vs); p.VsWords = vs;
+                    Executor.CreateProgramObjects(g, p); p.VsWords = null; s.Program = p; return Executor.MakeComputePipeline(g, p, false);
+                }
+                uint[] fs = Words(keys[1]);
                 Executor.BuildProgram(p, vs, fs, none); p.VsWords = vs; p.FsWords = fs;
                 if (keys.Length > 2) { var flip = Words(keys[2]); Executor.BuildProgram(new GlProgram(), Words(keys[0]), flip, none); p.FsFlipWords = flip; }
                 Executor.CreateProgramObjects(g, p); p.VsWords = p.FsWords = p.FsFlipWords = null; s.Program = p;
             }
             p = s.Program;
         }
+        if (p.IsCompute) return Executor.MakeComputePipeline(g, p, false);
         var inputs = Executor.ParseLayout(part[1], g.Divisors);
         return Executor.MakePipeline(g, p, inputs, PipeState.Parse(part[2]), part[3] == "flip" ? height : 0, default, out _);
     }

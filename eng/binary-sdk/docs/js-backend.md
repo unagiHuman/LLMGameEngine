@@ -121,8 +121,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   without the file, and a file that cannot be used is named by `JS_GAME_SHADER_PACKAGE_NOT_USED`. `--stats` shows `shaderPackage`
   (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
 - The same runs also write `pipelines.txt` beside `shaders.pkg`: the pipelines (a shader pair with its blending, depth, vertex layout and
-  target format) that they drew with. The game then makes them on several threads while the page loads, instead of one by one at the draw
-  that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not
+  target format) that they drew with, and those of the GPU compute kernels that they ran. The game then makes them on several threads while
+  the page loads, instead of one by one at the draw or dispatch that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not
   in the list is made when it is drawn, as without it. `--stats` shows `pipelineList` (made, taken, waited for, failed) and
   `pipelineCreateMs`, the time still spent at draws. To see a first start, give `--storage` a new empty folder.
 - `--gpu-markers` (or the environment variable `ENGINE_GPU_MARKERS=1`, for a game that a debugger starts) names the passes, uploads and
