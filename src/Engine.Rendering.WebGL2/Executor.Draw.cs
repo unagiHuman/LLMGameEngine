@@ -64,28 +64,32 @@ unsafe sealed partial class Executor {
         var p = new GlProgram { Id = id, IsCompute = true };
         double ms = 0;
         try {
-            var words = (uint[])compiler.Compile(src, false, out ms, out _, compute: true).Clone();
-            var cs = new Spirv(words);
-            var byName = new Dictionary<string, UniformInfo>();
-            if (cs.UniformBlock() is { } d) {
-                words[d.bindingAt] = 0; words[d.setAt] = 0; p.VsData = new byte[d.size];
-                foreach (var lf in d.leaves) { var u = new UniformInfo { Name = lf.Name, GlType = lf.GlType, Size = lf.Size }; u.Targets.Add((0, lf)); byName[lf.Name] = u; p.Uniforms.Add(u); }
-            }
-            uint next = 1;
-            AddSamplers(p, cs, words, byName, new(), ref next);
-            AddBlocks(p.Blocks, cs, words, ref next);
-            foreach (var b in cs.Blocks(12)) {
-                if (b.Declared >= 16) throw new Exception("unsupported storage block binding " + b.Declared + " (0..15)");
-                p.Storage.Add(new() { Name = b.Name, Binding = next, Point = b.Declared, Written = b.Written }); words[b.BindingAt] = next++; words[b.SetAt] = 0;
-            }
-            AddLocations(p);
-            p.VsWords = words; p.Ok = true;
+            var packed = compiler.Compile(src, false, out ms, out _, compute: true); var words = (uint[])packed.Clone();
+            BuildCompute(p, words);
+            p.PackageName = compiler.PackageName(packed); p.VsWords = words; p.Ok = true;
         } catch (Exception e) when (e is ShaderError || e.Message.Contains("unsupported")) {
             p.Ok = false; p.Log = e.Message; notes.Add("compute link failed: " + e.Message.Split('\n')[0]);
         }
         p.CompileMs = ms;
         log.Add(new Dictionary<string, object> { ["id"] = id, ["ok"] = p.Ok, ["compute"] = true, ["csCompileMs"] = ms, ["uniforms"] = p.Uniforms.Count, ["samplers"] = p.Samplers.Count, ["storage"] = p.Storage.Count, ["log"] = p.Log });
         return p;
+    }
+    /// <summary>Bindings and uniforms of a compute stage; its words are patched in place.</summary>
+    internal static void BuildCompute(GlProgram p, uint[] words) {
+        var cs = new Spirv(words);
+        var byName = new Dictionary<string, UniformInfo>();
+        if (cs.UniformBlock() is { } d) {
+            words[d.bindingAt] = 0; words[d.setAt] = 0; p.VsData = new byte[d.size];
+            foreach (var lf in d.leaves) { var u = new UniformInfo { Name = lf.Name, GlType = lf.GlType, Size = lf.Size }; u.Targets.Add((0, lf)); byName[lf.Name] = u; p.Uniforms.Add(u); }
+        }
+        uint next = 1;
+        AddSamplers(p, cs, words, byName, new(), ref next);
+        AddBlocks(p.Blocks, cs, words, ref next);
+        foreach (var b in cs.Blocks(12)) {
+            if (b.Declared >= 16) throw new Exception("unsupported storage block binding " + b.Declared + " (0..15)");
+            p.Storage.Add(new() { Name = b.Name, Binding = next, Point = b.Declared, Written = b.Written }); words[b.BindingAt] = next++; words[b.SetAt] = 0;
+        }
+        AddLocations(p);
     }
     static string SaveGlsl(string src, string ext, string glslDir) {
         var h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(src)))[..12].ToLowerInvariant();
@@ -678,15 +682,24 @@ unsafe sealed partial class Executor {
         g.Uniforms.Reserve(UniformNeed(p));
         if (p.Epoch != g.Generation) { p.VsDirty = true; p.Epoch = g.Generation; }
         if (p.ComputePipe.Handle == 0) {
-            var ci = new ComputePipelineCreateInfo { SType = StructureType.ComputePipelineCreateInfo, Layout = p.Layout,
-                Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = p.Vs, PName = (byte*)Main } };
-            p.ComputePipe = g.CreateComputePipeline(&ci); PipelinesCreated++;
+            // The app's own list of pipelines, as in GetPipeline.
+            string name = p.PackageName != null ? PipelineList.ComputeName(p.PackageName) : null;
+            if (name != null) PipelineNames?.Add(name);
+            if (name != null && Prepared != null) p.ComputePipe = Prepared.Take(name, 0);
+            if (p.ComputePipe.Handle == 0) p.ComputePipe = MakeComputePipeline(g, p, true);
+            PipelinesCreated++;
         }
         vk.CmdBindPipeline(g.Cmd, PipelineBindPoint.Compute, p.ComputePipe);
         if (!BindResources(p, PipelineBindPoint.Compute)) return;
         vk.CmdDispatch(g.Cmd, x, y, z);
         needBarrier = true; Dispatches++;
         if (g.WholePasses) FullBarrier(); // BeforeWrite only knows uploads
+    }
+    /// <summary>Any thread. counted: the render thread's own time.</summary>
+    internal static Pipeline MakeComputePipeline(Gpu g, GlProgram p, bool counted) {
+        var ci = new ComputePipelineCreateInfo { SType = StructureType.ComputePipelineCreateInfo, Layout = p.Layout,
+            Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = p.Vs, PName = (byte*)Main } };
+        return g.CreateComputePipeline(&ci, counted);
     }
     ulong UniformNeed(GlProgram p) {
         ulong align = Math.Max(16, g.Props.Limits.MinUniformBufferOffsetAlignment);
