@@ -7,11 +7,11 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const places = ['src/Engine.Js', 'src/Engine.Js.Game', 'src/Engine.Js.Physics', 'src/Engine.Js.Offload', 'src/Engine.Js.Ecs', 'src/Engine.Js.Ecs.Fast', 'src/Engine.Rendering.WebGL2',
-  'tools/packages', 'tools/world', 'tools/compute', 'tools/offload', 'tools/ts2cs', 'eng/distribution', 'get.ps1',
-  ...['js-tool-product', 'dev-js', 'dev-offload', 'publish-js-web', 'view-effect', 'view-languages', 'bake-effect', 'split-world', 'sdk-path',
+  'tools/packages', 'tools/world', 'tools/compute', 'tools/offload', 'tools/ts2cs', 'tools/parts', 'eng/distribution', 'get.ps1',
+  ...['js-tool-product', 'dev-js', 'dev-offload', 'publish-js-web', 'view-effect', 'view-languages', 'bake-effect', 'split-world', 'check-parts', 'sdk-path',
     'sdk-components'].map(n => `eng/binary-sdk/${n}.ps1`)];
 // Not errors: results, progress, names of settings and of WebGL's or the engine's own constants.
-const not = new Set(`SOFT_GROUND SOFT_DEPTH SPH_SYSTEM ERR_TLS JS_AUDIO_PCM ENGINE_JS_AUDIO_PCM ENGINE_SDK_HOME ENGINE_INSTALL_SIMULATE ENGINE_INSTALL_EXIT ENGINE_INSTALL_ ENGINE_PHYSICS
+const not = new Set(`PARTS_OK PARTS_BAD PARTS_TESTED SOFT_GROUND SOFT_DEPTH SPH_SYSTEM ERR_TLS JS_AUDIO_PCM ENGINE_JS_AUDIO_PCM ENGINE_SDK_HOME ENGINE_INSTALL_SIMULATE ENGINE_INSTALL_EXIT ENGINE_INSTALL_ ENGINE_PHYSICS
   EFFECT_GPU EFFECT_HINT EFFECT_LOOK EFFECT_PICTURE JS_BUNDLE JS_COMPUTE JS_COMPUTE_GENERATED JS_DEV_CAPTURE JS_DEV_STARTED JS_DEV_STATUS
   JS_DEV_STOPPED JS_GAME JS_GAME_CAPTURE JS_GAME_CAPTURE_SEQUENCE JS_GAME_RELOADED JS_GAME_SAVE_TO_FRAME JS_GAME_SELF_TEST JS_GAME_SHADER_PACKAGE
   JS_GAME_STATS JS_OFFLOAD JS_OFFLOAD_CHECK JS_OFFLOAD_CONVERTED JS_OFFLOAD_CONVERTIBLE JS_OFFLOAD_OK JS_OFFLOAD_ON JS_OFFLOAD_REMOVED
@@ -28,6 +28,7 @@ const read = file => {
     if (/\.m?js$/.test(file)) for (const [, code] of line.matchAll(/(?:\bfail\(|\bcode: ?|\bno\(|\btell\(|\? |: |, |\|\| )['"`]([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?=['"`]\s*,\s*['"`$h]|: )/g))
       add(code, file);
     for (const [, code] of line.matchAll(/[('"`]([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+): /g)) add(code, file);
+    for (const [, code] of line.matchAll(/\bsay\('([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)'/g)) add(code, file);
     for (const [, family] of line.matchAll(/(JS_[A-Z]+_UNSUPPORTED|ECS_BRIDGE|TS2CS)_/g)) add(family, file);
   }
 };

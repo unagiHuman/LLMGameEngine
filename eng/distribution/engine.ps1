@@ -10,6 +10,7 @@
 #   engine effect <file> [...]               view-effect.ps1: one effect of a js-three game alone, as a picture with numbers
 #   engine languages [...]                   view-languages.ps1: a js-three game in each of its languages, with the texts that do not fit
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
+#   engine parts [part] [-Base main]          check-parts.ps1: the borders between the parts of a js-three-parts game
 #   engine explain <code or message>        explain-error.ps1: what an error code means and what to do
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
@@ -30,6 +31,7 @@ engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fl
 engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
 engine languages                        the game in each of its languages: a picture, and the texts that do not fit (-Click '#options')
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
+engine parts [enemies -Base main]       js-three-parts: the borders between the parts; with a part, that only it was changed
 engine explain JS_FORM_INVALID          what an error code means and what to do (or the whole message in quotes)
 engine sdk                              print the SDK folder
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
@@ -78,7 +80,7 @@ switch ($verb) {
     'new' {
         if ($positional.Count -ge 1 -and $positional[0] -eq 'list') {
             $templates = Get-ChildItem -LiteralPath (Join-Path $sdk 'templates') -Directory | ForEach-Object { $_.Name } | Sort-Object
-            Write-Host 'Main: js-three (three.js in JavaScript). Also: js-ecs-fast (many objects), game-three (C#).'
+            Write-Host 'Main: js-three (three.js in JavaScript). Also: js-three-parts (the same, for several agents at once), js-ecs-fast (many objects), game-three (C#).'
             Write-Host ('All: ' + ($templates -join ', '))
             exit 0
         }
@@ -109,6 +111,7 @@ switch ($verb) {
         Invoke-Sdk 'view-effect.ps1'
     }
     'languages' { Invoke-Sdk 'view-languages.ps1' }
+    'parts' { Set-Default 'Project' '.'; Invoke-Sdk 'check-parts.ps1' }
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'
