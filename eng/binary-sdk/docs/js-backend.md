@@ -294,7 +294,7 @@ guard.onAttack = target => player.hurt(10);
 // each frame:  hero.height = crouching ? .95 : 1.7; hero.noise = running ? 7 : 0; brains.update(seconds); crowd.update(seconds);
 ```
 
-- `guard.state`: `patrol`, `suspicious`, `chase`, `attack`, `search`, `flee`; `onChange(state, before)`; `awareness` 0..1, `sure`, `sees`, `target`.
+- `guard.state`: `patrol`, `suspicious`, `chase`, `attack`, `cover`, `search`, `flee`; `onChange(state, before)`; `awareness` 0..1, `sure`, `sees`, `target`.
 - Settings: `sight: 18, angle: 110, near: 1.5, notice: 1.5, forget: 5, attack: 1.4` (12 for one that shoots), `before, every, search, call: 0` (m its shout
   brings others), `flee: false` (`true` or `b => b.health < 3`), `walk, hurry, wait, back, team`. The chase has the agent's own speed.
 - `brains.noise(place, radius, hero)`: half as far through walls. `hero.visible` 0..1 for the dark, grass or a disguise. `guard.tell(hero)`: an alarm.
@@ -304,6 +304,10 @@ guard.onAttack = target => player.hurt(10);
   gates), tell each other whom they see, stand around the target (state `surround`) and go in `attackers: 2` at a time; nothing else to write.
   Also `blows: 1, pause: .5, distance: 3.5, voice: 30, spacing: 1.4`; formations `column`, `line`, `wedge`, `square`, `circle` or `(i, n, spacing) => ({x, z})`.
   `pack.goTo(place)`, `pack.arrived`, `pack.follow(player)` for companions (give them `team` and `brains.watch(player, {team})` the same), `pack.target`, `pack.attacking`, `pack.add/remove`.
+- Enemies with guns that take cover: `brains.add(agent, {attack: 14, every: .2, before: .4, burst: 3, cover: true})`, alone or in a squad. Nothing to mark in the level:
+  they hide behind whatever stands around, rise or lean out to shoot, change places, come from several sides, and leave when somebody gets round their crate.
+  `onAttack` comes for each shot. The model: `guard.low` 0..1 (crouching; hits should count at that height), `guard.aiming`. Your own shots: `brains.shot(from, to, hero)`
+  (`to`: where it ended) keeps those it passes down for a moment. In a squad `attackers` are out at a time. State `cover`; `crouch: 1` (m).
 - A state of your own: `{states: {sleep: {enter(b) {}, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}`, `guard.go('sleep')`; keep numbers in `b.data`.
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
