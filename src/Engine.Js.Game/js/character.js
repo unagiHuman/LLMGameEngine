@@ -447,13 +447,13 @@ class Ground {
       let of = this.things.get(key); if (!of) this.things.set(key, of = {round: 0, list: []}); of.round = this.round; let t = of.list[i]; if (!t || t.shape !== shape) { if (t?.moves) this.movers = this.movers.filter(m => m !== t); t = of.list[i] = new Thing(shape, matrix, body); changed = true; if (body) { t.moves = true; this.movers.push(t); } return t; }
       if (t.to(matrix)) this.movers.push(t); return t;
     };
-    const go = o => {
-      if (!o.visible || people.has(o) || this.ignored.has(o) || o.userData.solid === false) return; o.updateWorldMatrix(false, false);
-      if (o.isMesh && !o.isSkinnedMesh && o.userData.sight !== false && o.geometry.attributes.position && !this._pictured(o)) {
+    const go = (o, seen) => {
+      if (!o.visible || people.has(o) || this.ignored.has(o) || o.userData.solid === false) return; seen = o.userData.sight ?? seen; o.updateWorldMatrix(false, false);
+      if (o.isMesh && !o.isSkinnedMesh && (seen !== false || o.userData.solid === true) && o.geometry.attributes.position && !this._pictured(o)) {
         if (o.isBatchedMesh) fail('CHARACTER_LEVEL', `'${o.name}': a BatchedMesh cannot be walked on. Give plain meshes or an InstancedMesh, or set userData.solid = false`); const shape = shapeOf(o.geometry);
         if (!o.isInstancedMesh) see(o, 0, shape, o.matrixWorld, null); else { const stamp = `${o.instanceMatrix.version},${o.count}`, of = this.things.get(o); if (of && of.stamp === stamp && of.at.equals(o.matrixWorld) && of.list[0]?.shape === shape) of.round = this.round; else { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); see(o, i, shape, _m.premultiply(o.matrixWorld), null); } const now = this.things.get(o); if (now) { if (now.list.length > o.count) { now.list.length = o.count; changed = true; } now.stamp = stamp; now.at = o.matrixWorld.clone(); } } }
       }
-      for (const c of o.children) go(c);
+      for (const c of o.children) go(c, seen);
     };
     for (const s of this.level) { s.parent?.updateWorldMatrix(true, false); go(s); }
     if (this.physics) for (const b of this.physics.bodies) {
