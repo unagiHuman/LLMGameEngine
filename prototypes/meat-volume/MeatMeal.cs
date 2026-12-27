@@ -61,7 +61,7 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
     /// <summary>Call before the grains are taken out.</summary>
     internal static Taste Of(IReadOnlyList<int> grains, MeatVolume volume, MeatHeat heat, MeatDish? dish = null)
     {
-        if (grains.Count == 0) return default; var peak = grains.Select(i => heat.Peak[i]).Order().Take(Math.Max(1, grains.Count / 4)).Average(); double brown = 0, black = 0, water = 0; int skin = 0;
+        if (volume.Ribs) grains = [.. grains.Where(i => !volume.IsBone(i))]; if (grains.Count == 0) return default; var peak = grains.Select(i => heat.Peak[i]).Order().Take(Math.Max(1, grains.Count / 4)).Average(); double brown = 0, black = 0, water = 0; int skin = 0;
         foreach (int i in grains)
         {
             water += heat.Water[i]; bool open = false; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); open |= !volume.Linked(i, axis) || !volume.Linked(i - s, axis); }

@@ -11,6 +11,12 @@ internal sealed class MeatBone
     private int[] node = []; private Vector3[] rest = []; private float[] mass = []; private float all; private Vector3 middle; private Matrix4x4 slack; // the inverse of the turning inertia, in the uncut shape
     private Vector3 centre; private Quaternion turn = Quaternion.Identity; private bool placed;
     public bool Any => node.Length > 0;
+    /// <summary>The ribs it is made of; none for the bones of the leg. One of its cells, and whether that sleeps.</summary>
+    public int[] Ribs = []; public int Cell; public bool Idle; public (Vector3 Centre, Quaternion Turn) From;
+    /// <summary>How far an uncut place lies from this bone.</summary>
+    public double To(P3 p) { if (Ribs.Length == 0) return MeatLeg.ToBone(p); double d = 1; foreach (int n in Ribs) d = Math.Min(d, MeatRib.ToRib(n, p)); return d; }
+    /// <summary>About how it lies, to begin looking from.</summary>
+    public void Begin(Quaternion about) => turn = about;
     /// <summary>Where the bone is held, if a hand holds it.</summary>
     public (Vector3 Centre, Quaternion Turn)? Held; public (Vector3 Centre, Quaternion Turn) Pose => (centre, turn);
 
@@ -42,6 +48,13 @@ internal sealed class MeatBone
     {
         if (Held is not null) return; float far = move.Length(); if (far < 1e-9f) return; var back = Quaternion.Conjugate(turn); Vector3 n = move / far, arm = Vector3.Transform(world - centre, back), lever = Vector3.Cross(arm, Vector3.Transform(n, back)), spin = Vector3.Transform(lever, slack);
         float push = far / (1 / all + Vector3.Dot(lever, spin)); centre += n * (push / all); Spin(spin * push);
+    }
+    private (Vector3 Centre, Quaternion Turn)? lies;
+    /// <summary>What lies still stays where it lies: slow creep along the ground is taken back, sinking and tilting are not. A real push breaks it loose.</summary>
+    public void Stay(bool may, float most)
+    {
+        if (!may || lies is not { } a) { lies = may ? (centre, turn) : null; return; } var off = centre - a.Centre; off.Y = 0; var d = turn * Quaternion.Conjugate(a.Turn); float yaw = 2 * MathF.Atan2(d.Y, d.W); if (yaw > MathF.PI) yaw -= MathF.Tau; else if (yaw < -MathF.PI) yaw += MathF.Tau;
+        if (off.Length() > most || MathF.Abs(yaw) > most * 20) { lies = null; return; } centre -= off; turn = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitY, -yaw) * turn);
     }
     public void Write(Vector3[] x) { for (int k = 0; k < node.Length; k++) x[node[k]] = ToWorld(rest[k]); }
     /// <summary>As <see cref="Write"/>, but what changed since the given placing gives no speed.</summary>

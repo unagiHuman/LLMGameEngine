@@ -48,9 +48,9 @@ public sealed class MeatVolume
 
     /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
     /// <param name="kind">What each place is made of, when the meat has muscles and bone. Between two kinds the meat can part along the seam.</param>
-    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null)
+    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null, bool ribs = false)
     {
-        H = grain; Distance = distance;
+        H = grain; Distance = distance; Ribs = ribs;
         // Two empty layers around the meat, so every surface cell lies inside the lattice.
         Nx = (int)Math.Ceiling(size.X / H) + 4; Ny = (int)Math.Ceiling(size.Y / H) + 4; Nz = (int)Math.Ceiling(size.Z / H) + 4;
         Origin = new(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2);
@@ -84,6 +84,11 @@ public sealed class MeatVolume
         FindPieces();
         Array.Fill(DirtyBlocks, true);
     }
+    /// <summary>There are rib loins in it: several bones, which come apart.</summary>
+    internal readonly bool Ribs;
+    internal double ToBone(P3 p) => Ribs ? MeatRib.ToBone(p) : MeatLeg.ToBone(p);
+    /// <summary>Changes its sign where one kind meets the other; negative in the first.</summary>
+    internal double Between(int a, int b, P3 p) => a == MeatLeg.Bone ? ToBone(p) : b == MeatLeg.Bone ? -ToBone(p) : MeatLeg.Between(a, b, p);
     /// <summary>The uncut outer surface this lump was made from.</summary>
     internal readonly Func<P3, double> Distance;
     /// <summary>The muscle of each grain, or <see cref="MeatLeg.Bone"/>; none for a plain lump.</summary>
@@ -97,8 +102,8 @@ public sealed class MeatVolume
     {
         int j = i + Step(axis); if (Kind is null || !Linked(i, axis) || !Inside[j] || Kind[i] == Kind[j]) return false;
         int x = i % Nx, y = i / Nx % Ny, z = i / (Nx * Ny), a = Kind[i], b = Kind[j]; P3 p = Position(x, y, z), way = Axis(axis) * H; double lo = 0, hi = 1;
-        for (int n = 0; n < 14; n++) { double m = (lo + hi) / 2; if (MeatLeg.Between(a, b, p + way * m) < 0) lo = m; else hi = m; }
-        double t = Math.Clamp((lo + hi) / 2, .02, .98); var g = MeatLeg.Slope(q => MeatLeg.Between(a, b, q), p + way * t); if (Get(g, axis) <= 0) g = Axis(axis);
+        for (int n = 0; n < 14; n++) { double m = (lo + hi) / 2; if (Between(a, b, p + way * m) < 0) lo = m; else hi = m; }
+        double t = Math.Clamp((lo + hi) / 2, .02, .98); var g = MeatLeg.Slope(q => Between(a, b, q), p + way * t); if (Get(g, axis) <= 0) g = Axis(axis);
         int slot = NewSlot(i, axis); Set(slot, t, g, false); Set(slot + 1, t, g * -1, false); CutLinks++; MarkDirty(x, y, z); return true;
     }
 

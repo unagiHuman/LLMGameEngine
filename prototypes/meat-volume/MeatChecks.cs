@@ -107,6 +107,8 @@ public static class MeatChecks
     }
 
     internal static (MeatVolume, MeatSurface) MakeLeg(double h) { var v = new MeatVolume(MeatLeg.Size, h, MeatLeg.Outer, MeatLeg.Kind); var s = new MeatSurface(v); s.Update(); return (v, s); }
+    /// <summary>The portions, and beside them the rib loins.</summary>
+    internal static (MeatVolume, MeatSurface) MakeStore(double h) { var v = new MeatVolume(MeatLeg.Size, h, p => Math.Min(MeatLeg.Portions(p), MeatRib.Outer(p)), p => MeatRib.Of(p) >= 0 ? MeatRib.Kind(p) : MeatLeg.Portion(p), p => MeatRib.Of(p) >= 0 ? MeatRib.Sawn(p) : MeatLeg.Sawn(p), true); var s = new MeatSurface(v); s.Update(); return (v, s); }
     internal static (MeatVolume, MeatSurface) MakePortions(double h) { var v = new MeatVolume(MeatLeg.Size, h, MeatLeg.Portions, MeatLeg.Portion, MeatLeg.Sawn); var s = new MeatSurface(v); s.Update(); return (v, s); }
     internal static (MeatVolume, MeatSurface) Make(P3 size, double h, Func<P3, double> f) { var v = new MeatVolume(size, h, f); var s = new MeatSurface(v); s.Update(); return (v, s); }
 

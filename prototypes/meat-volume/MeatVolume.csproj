@@ -13,6 +13,6 @@
     <PackageReference Include="Silk.NET.Vulkan" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="[2.23.0]" />
     <EmbeddedResource Include="Assets/*.rgba" />
-    <Compile Remove="ios/**" />
+    <Compile Remove="ios/**;web/**" />
   </ItemGroup>
 </Project>

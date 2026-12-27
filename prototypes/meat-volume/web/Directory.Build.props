@@ -1,0 +1,22 @@
+<Project>
+  <!-- Kept apart from the engine's own rules: this folder is compiled by the browser tools. WebOut and WASM_TOOLS come from web/build.sh. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <NuGetAudit>false</NuGetAudit>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(WebOut)' != ''">
+    <RestoreConfigFile>$(MSBuildThisFileDirectory)NuGet.Config</RestoreConfigFile>
+    <BaseIntermediateOutputPath>$(WebOut)/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(WebOut)/obj/</MSBuildProjectExtensionsPath>
+    <BaseOutputPath>$(WebOut)/bin/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

@@ -23,6 +23,10 @@ public sealed class MeatFire
     public Vector2 Hearth => Middle + new Vector2(.155f, .060f); public float HearthTop => Ground + .058f; private const float HearthOut = .066f, HearthStone = .024f;
     internal Vector2 Stone(int n) { var (s, c) = MathF.SinCos(.37f + (n < 2 ? -1 : 1) * (n % 2 == 0 ? .96f : 2.18f)); return Hearth + new Vector2(c, s) * HearthOut; }
     /// <summary>Whether a lump with its middle here lies on that grate.</summary>
+    /// <summary>The flat stone on the hearth of the wide kitchen.</summary>
+    public float SlabTop => Ground + MeatKitchen.SlabHigh; public bool OnSlab(Vector3 p, float room = 0) => Open && MeatKitchen.OnSlab(new(p.X, p.Z), room) && p.Y > SlabTop - .02f;
+    /// <summary>A drop on the hot stone: it hisses and is gone.</summary>
+    internal void Hiss(Vector3 at, float grams) { if (Strength < .3f) return; Heard.Add(grams * .5f); if (Fumes.Count < 40) Fumes.Add((at with { Y = SlabTop + .003f }, Math.Min(.7f, .20f + grams * 9))); }
     public bool OnNet(Vector3 p, float room = .012f) => Net && MathF.Abs(p.X - NetMiddle.X) < NetHalf.X + room && MathF.Abs(p.Z - NetMiddle.Y) < NetHalf.Y + room && p.Y > Top - .012f && p.Y < Top + .09f;
     public MeatFire(MeatSoft soft, bool spit = false) { this.soft = soft; Spit = spit; Middle = soft.PlateMiddle; Half = soft.PlateHalf; Top = soft.PlateTop; Ground = Top - Deep; Camp = new(this); var r = new Random(7); for (int n = 0; n < flames.Length; n++) flames[n] = Fresh(r, n); }
 
@@ -47,6 +51,8 @@ public sealed class MeatFire
     /// <summary>How much of the embers a face sees, 0..1.5, and how firmly a bar presses on it, 0..1.</summary>
     internal (float Glow, float Press) At(Vector3 p, Vector3 way)
     {
+        // The flat stone is hot all over: what lies on it browns evenly, without the marks of bars, and its foot is warmed a little.
+        if (OnSlab(p, .02f) && p.Y - SlabTop is > -.02f and < .09f and var over2) return (Strength * (way.Y < -.3f ? 1.05f * MathF.Exp(-Math.Max(0, over2 - .0015f) / .0035f) : .16f * MathF.Exp(-Math.Max(0, over2) / .02f)), 0);
         if (Stake)
         {
             // Glowing embers and the flames above them, seen from a distance: the square of it counts, and only faces turned to the fire are warmed.
@@ -126,6 +132,8 @@ public sealed class MeatFire
 
     // ---- light --------------------------------------------------------------------------------------------------------
     public float Flicker => 1 + .10f * MathF.Sin(time * 11.3f) * MathF.Sin(time * 7.1f) + .07f * MathF.Sin(time * 23.7f + 1) + .05f * MathF.Sin(time * 3.1f);
+    /// <summary>Where along the kitchen the eye looks.</summary>
+    public float? Seen { get; set; }
     public ForwardSceneLighting Lights()
     {
         float f = Flicker * Strength, g = (2 - Flicker) * Strength, b = Math.Min(3, Blaze); var warm = new Vector3(1, .55f, .25f); var center = Vector3.Zero; float all = .001f; for (int n = 0; n < flareCount; n++) { center += flares[n].At * flares[n].Now; all += flares[n].Now; } center /= all;
@@ -133,6 +141,12 @@ public sealed class MeatFire
         var lights = new List<RenderLight> { P("ember-a", -.055f, Ground + .070f, .07f, warm, (Spit ? .022f : .040f) * f), P("ember-b", .06f, Ground + .070f, -.05f, warm, (Spit ? .022f : .040f) * g), P("flame-back", .03f, Top + .055f, -.165f, new(1, .60f, .29f), .030f * f), P("flame-front", -.02f, Top - .005f, .175f, new(1, .58f, .27f), .020f * g), P("flame-side", .165f, Top + .045f, .03f, new(1, .58f, .27f), .024f * f),
             // The faces of those who sit around the fire throw a little of it back: food lit only from below looks dull.
             P("back", .10f, Top + .42f, .50f, Vector3.Lerp(new(.72f, .84f, 1), new(1, .86f, .74f), Math.Min(1, Strength * 2)), .050f + .075f * f + .11f * (1 - Strength)) };
+        // Of the lamps along the wide kitchen only those burn that light something in the picture: each one costs time for every point of it. They fade as one goes by.
+        if (MeatKitchen.On && !MeatKitchen.Less.Contains("lights"))
+        {
+            void Lamp(string id, Vector3 at, Vector3 c, float power, float range) { float near = Seen is { } x ? Math.Clamp((1.15f - MathF.Abs(at.X - x)) / .40f, 0, 1) : 1; near *= near * (3 - 2 * near); if (near > .002f) lights.Add(RenderLight.Point(id, at, c, power * near, range)); }
+            var h = MeatKitchen.Hearth; Lamp("hearth", new(h.X, Ground + .055f, h.Y + .060f), warm, .030f * g, 1.6f); Lamp("hearth-front", new(h.X - .02f, Ground + .150f, h.Y + .230f), new(1, .60f, .30f), .020f * f, 2); Lamp("lantern-box", new(MeatKitchen.Box.X + .10f, Top + .45f, MeatKitchen.Box.Y + .26f), new(1, .93f, .80f), .16f, 2); Lamp("lantern-tree", new(MeatKitchen.Tree.X + .42f, Ground + .55f, MeatKitchen.Tree.Y + .80f), new(1, .90f, .74f), MeatKitchen.Deer > 0 ? 7f : 1.5f, 4f); Lamp("lantern-guest", new(MeatKitchen.Guest.X - .22f, Ground + .60f, MeatKitchen.Guest.Y + .12f), new(1, .88f, .70f), 1.1f, 4f);
+        }
         if (AtBoard > .01f) lights.Add(P("board", -.34f, Top + .50f, .30f, new(1, .82f, .64f), .115f * AtBoard * (.92f + .08f * f) * Math.Max(.35f, Strength)));
         // A lantern hangs over the place where the cook works, whiter than the fire: under firelight alone green leaves are black and everything else is orange.
         if (AtBoard > 1.5f) lights.Add(RenderLight.Point("lantern", new(Middle.X - .625f, Top + .56f, Middle.Y + .46f), new(1, .93f, .80f), .38f, 4f));

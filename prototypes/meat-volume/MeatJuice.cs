@@ -166,7 +166,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
         if (b.Falls)
         {
-            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At - soft.Dish!.Moved, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At - soft.Dish!.Moved, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && Fire.OnSlab(b.At)) { if (b.At.Y < Fire.SlabTop + .001f) { Fire.Hiss(b.At, b.Grams); Fallen++; b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
         if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { Lost += b.Grams; b.Grams = 0; return true; } // it went with its mouthful or crumb
         b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking)
@@ -179,6 +179,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
         // At the foot of the lump the bead joins the pool.
         if (Hollow(b.At) is { } dish && b.At.Y < soft.Dish!.Top(b.At)!.Value.High + .0032f) { dish.Add(b.At - soft.Dish!.Moved + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
+        if (Fire is not null && Fire.OnSlab(b.At) && b.At.Y < Fire.SlabTop + .0032f) { Fire.Hiss(b.At, b.Grams); b.Grams = 0; return false; }
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
         bool open = Fire is null || OnDish(b.At); float hold = open ? 1 : Hold(b); if (b.Way.Y < -.55f && b.Grams > (open ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (open ? .011f : .012f) * hold) { if (open) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }

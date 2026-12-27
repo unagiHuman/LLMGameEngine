@@ -93,7 +93,7 @@ internal sealed class MeatWords
     public UiLayer Salt(float now, Season of = Season.Salt)
     {
         bool leaf = of == Season.Sansho; string name = MeatPantry.Name(of); float low = leaf ? MeatPantry.Scent : Taste.Bland, high = leaf ? MeatPantry.Numb : Taste.Salty, most = leaf ? .70f : 2.2f; const float x = 660, y = 118, wide = 600; float At(float t) => x + wide * Math.Clamp(t / most, 0, 1); var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(x - 30, y - 74, wide + 60, 118), new(.012f, .008f, .006f, .82f));
-        string word = now < (leaf ? .002f : .02f) ? of == Season.Miso ? "指で押さえている間、味噌が付く" : $"指で押さえている間、{name}がかかる" : now < low ? name + "　もう少し" : now <= high ? name + (leaf ? "　いい香り" : of == Season.Miso ? "　塩気はちょうどいい" : "　ちょうどいい") : name + (leaf ? "　かけすぎ。しびれる" : of == Season.Miso ? "　しょっぱい" : "　かけすぎ"); Middle(canvas, word, 32, y - 70, now < low ? Pale : now <= high ? Gold : new(1, .35f, .25f), 1);
+        string word = now < (leaf ? .002f : .02f) ? $"振るたびに、{name}がかかる" : now < low ? name + "　もう少し" : now <= high ? name + (leaf ? "　いい香り" : of == Season.Miso ? "　塩気はちょうどいい" : "　ちょうどいい") : name + (leaf ? "　かけすぎ。しびれる" : of == Season.Miso ? "　しょっぱい" : "　かけすぎ"); Middle(canvas, word, 32, y - 70, now < low ? Pale : now <= high ? Gold : new(1, .35f, .25f), 1);
         canvas.AddPanel(new(x, y, wide, 16), new(.16f, .14f, .12f, 1)); canvas.AddPanel(new(At(low), y, At(high) - At(low), 16), new(.50f, .33f, .10f, 1)); canvas.AddPanel(new(x, y + 4, Math.Max(1, At(now) - x), 8), new(.96f, .94f, .90f, 1)); canvas.AddPanel(new(At(now) - 3, y - 6, 6, 28), new(1, 1, 1, 1)); return canvas.Build();
     }
     /// <summary>One thing over the fire. At and the ends of the stretches run from 0 to 1. Mood: 0 not yet, 1 good now, 2 too much. Without a bar it is one short line.</summary>
@@ -103,9 +103,9 @@ internal sealed class MeatWords
     /// <summary>Text whose numbers change all the time: letter by letter, each drawn once.</summary>
     private float Row(UiCanvas? canvas, string text, int size, float x, float y, Vector3 colour) { foreach (char c in text) { if (canvas is not null) { if (!glyphs.TryGetValue((c, size), out var t)) glyphs[(c, size)] = t = WindowsTextRasterizer.Cook(c.ToString(), new(FontSize: size, Width: size * 2, Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Leading, Weight: 700)).Texture; canvas.AddImage(t, new(x, y, t.Width, t.Height), new(colour, 1)); } x += c < 128 ? size * .62f : size; } return x; }
     /// <summary>Beside everything that cooks: what it is, how far it is, and how long it still takes. Cards make room for each other.</summary>
-    public UiLayer? Labels(IReadOnlyList<Card> cards)
+    public UiLayer? Labels(IReadOnlyList<Card> cards, IReadOnlyList<UiBounds> keep)
     {
-        if (cards.Count == 0) return null; var canvas = new UiCanvas(Width, Height); var taken = new List<UiBounds>(); var ink = new Vector3(.008f, .006f, .005f);
+        if (cards.Count == 0) return null; var canvas = new UiCanvas(Width, Height); var taken = new List<UiBounds>(keep); var ink = new Vector3(.008f, .006f, .005f);
         foreach (var c in cards.OrderByDescending(c => c.Where.Y))
         {
             var tone = c.Mood == 1 ? Gold : c.Mood == 2 ? new Vector3(1, .34f, .22f) : Pale; float w, h; string brief = c.State + (c.Line.Length > 0 ? "　" + c.Line : ""); if (c.Bar) (w, h) = (Math.Max(300, Math.Max(Row(null, c.Name, 25, 0, 0, tone) + Row(null, c.State, 25, 0, 0, tone) + 62, Row(null, c.Line, 25, 0, 0, tone) + 36)), c.Line.Length > 0 ? 116 : 78); else (w, h) = (Row(null, brief, 25, 0, 0, tone) + 28, 42);
@@ -123,6 +123,8 @@ internal sealed class MeatWords
         if (text.Contains('\n')) return [.. text.Split('\n').SelectMany(t => Wrap(t, most))]; var lines = new List<string>(); while (text.Length > most) { int cut = most; if ("、。」…？！ー".Contains(text[cut])) cut = "、。」…？！ー".Contains(text[cut - 1]) ? cut - 2 : cut - 1; lines.Add(text[..cut]); text = text[cut..]; }
         if (text.Length > 0) lines.Add(text); return lines;
     }
+    /// <summary>Seconds until the stars below a review are seen.</summary>
+    public float StarsAfter(string review) => .6f + Wrap(review, 18).Count * .25f;
     /// <summary>Beside the dish: who ate it, what they wrote, and small below it the stars and what the dish was.</summary>
     public UiLayer Review(string head, string title, string review, int stars, float age)
     {

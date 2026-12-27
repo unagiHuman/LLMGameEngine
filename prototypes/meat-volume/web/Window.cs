@@ -1,0 +1,83 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using Engine.Gameplay;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace MeatVolumePrototype.Ios
+{
+    /// <summary>What the game sees instead of a desktop window, like the one of the iPhone. The page hands in the mouse, the fingers and the keys.</summary>
+    internal sealed class PhoneWindow : IDisposable
+    {
+        private static readonly List<PointerSample> waiting = []; private static PointerKey? finger; private static InputActionMap? keys; private static PhoneWindow? shown; private static long sequence; private static int buttons;
+        public static bool Both; public Action? Parking; public nint Handle => 1; public bool IsOpen => true; public event Action<int>? PresentationWheel;
+        public PhoneWindow(InputActionMap actions) { keys = actions; shown = this; waiting.Clear(); finger = null; Both = false; }
+        public InputActionSnapshot PumpEvents() => keys!.TakeSnapshot();
+        public PointerSample[] TakePointerEvents() { var all = waiting.ToArray(); waiting.Clear(); return all; }
+        public void Dispose() { }
+
+        /// <param name="who">Below 0 the mouse with this button (-1 left, -2 right, -3 middle), else the number of a finger.</param>
+        /// <param name="kind">As in PointerEventKind.</param>
+        [UnmanagedCallersOnly]
+        internal static void Pointer(int who, int kind, int down, float x, float y)
+        {
+            const int wide = 1920, high = 1080; bool mouse = who < 0; var key = mouse ? new PointerKey(InputSource.Mouse, "mouse") : new PointerKey(InputSource.Touch, "touch", who); var what = (PointerEventKind)kind;
+            if (what == PointerEventKind.CancelAll) finger = null; else if (!mouse) { if (what == PointerEventKind.Down && finger is null) finger = key; else if (key != finger && !Both) return; }
+            var own = new PointerSample(++sequence, key, what, Vector2.Clamp(new(x * wide, y * high), Vector2.Zero, new(wide - 1, high - 1)), mouse && who == -2 ? PointerButton.Secondary : mouse && who == -3 ? PointerButton.Middle : PointerButton.Primary, wide, high);
+            if (what == PointerEventKind.Down) waiting.Add(own with { Kind = PointerEventKind.Move }); // the place is known before the press
+            waiting.Add(own); if (!mouse && what is PointerEventKind.Up or PointerEventKind.Cancel && key == finger) finger = null;
+        }
+        private static readonly string[] names = ["escape", "r", "f", "m", "space", "enter", "t", "q", "e"];
+        [UnmanagedCallersOnly] internal static void Key(int which, int down) { if (which >= 0 && which < names.Length) keys?.Key(names[which], down != 0); }
+        [UnmanagedCallersOnly] internal static void Wheel(float by) => shown?.PresentationWheel?.Invoke((int)by);
+    }
+}
+
+namespace MeatVolumePrototype
+{
+    /// <summary>One thread, so the team is the caller alone.</summary>
+    internal static class Team { public static void During(Action work) => work(); public static void Each(int count, Action<int> work) { for (int n = 0; n < count; n++) work(n); } }
+
+    internal static class Lanes
+    {
+        public static Vector3 AsVector3(this Vector4 v) => new(v.X, v.Y, v.Z); public static Vector128<float> AsVector128(this Vector4 v) => Vector128.Create(v.X, v.Y, v.Z, v.W); public static Vector4 AsVector4(this Vector128<float> v) => new(v[0], v[1], v[2], v[3]);
+    }
+
+    /// <summary>The materials are compiled by the page itself, from the same GLSL.</summary>
+    internal static class MeatPack
+    {
+        public static void Write(string folder, MaterialProgramLibrary programs, MaterialShaderPackage standard) => throw new NotSupportedException();
+        public static (MaterialProgramLibrary, MaterialShaderPackage) Read(string folder)
+        {
+            foreach (var (fire, leg) in new[] { (true, true), (true, false), (false, false) }) if (folder.EndsWith("/" + MeatStage.Materials(fire, leg))) { var cooker = new ShaderDevelopmentCooker(); return (MeatScene.Cook(cooker, false, leg, fire, leg), cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment()).Package); }
+            throw new ArgumentException(folder);
+        }
+    }
+
+    internal static class SoundChecks { public static bool Run(string path) => false; }
+    internal static class KindleChecks { public static bool Run(string? path) => false; internal static float Saw(float seconds, float perSecond) => 0; }
+    internal static class FireChecks { public static bool Run(string? path) => false; }
+}
+
+/// <summary>A page cannot wait: it calls once for every picture, and the game's loop does one round.</summary>
+internal static unsafe class WebMain
+{
+    public static int Main(string[] args)
+    {
+        fixed (char* s = MeatVolumePrototype.MeatBook.Home) Page.Files(s, MeatVolumePrototype.MeatBook.Home.Length); Start(["menu"]); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear); return 0;
+    }
+    private static IEnumerator<string>? sounds = MeatVolumePrototype.MeatSound.Prepare().GetEnumerator();
+    private static void Start(string[] args) { Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null; MeatProgram.Run(args); }
+    /// <summary>The graphics were lost and are new: every mesh has to be sent again.</summary>
+    [UnmanagedCallersOnly] private static short* Hear(int frames) => Engine.Platform.Windows.WindowsAudioOutput.Hear(frames);
+    [UnmanagedCallersOnly] private static void Renew() => ForwardWindowPresenter.Forget();
+    /// <returns>0 while the same stage goes on, 1 when another one begins with the next call.</returns>
+    [UnmanagedCallersOnly]
+    private static int Frame()
+    {
+        // Before the first picture the sounds are made, a few in every turn, so that the page can show that it is alive.
+        if (sounds is not null) try { GC.Collect(); long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 12) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return 2; } catch (Exception e) { sounds = null; Console.WriteLine(e); return 2; }
+        try { if (MeatProgram.Once!()) { Task.Catch(); return 0; } Task.Catch(); Start(MeatProgram.Next is { } next ? next.Split(' ') : ["menu"]); return 1; }
+        catch (Exception e) { Console.WriteLine("STOPPED " + e); return -1; }
+    }
+}

@@ -114,6 +114,8 @@ public sealed class MeatHeat
         Vents = [.. vents.Values];
     }
 
+    /// <summary>How much hide lies on a grain, 0 to 1, and how far its hair is burnt. Hide keeps heat out and nothing browns below it.</summary>
+    internal float[]? Worn, Singed;
     private float[]? glazed;
     internal float Glazed(int grain) => glazed is null ? 0 : glazed[grain];
     /// <summary>Miso was dabbed on there. Its sugar browns, and burns, sooner than bare meat.</summary>
@@ -137,6 +139,7 @@ public sealed class MeatHeat
     {
         var wanted = Bath is null ? soft.LumpsOnPlate(Fire is null ? .003f : MeatFire.Reach * .8f) : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
         if (Fire is { Stake: true }) foreach (var stake in soft.OnSticks) foreach (var pin in stake.Pins) if (soft.PieceOf(pin.Grain) is >= 0 and var on) wanted.Add(on);
+        if (Fire is { Open: true } && MeatKitchen.On) soft.Below(Fire.SlabTop - .006f, Fire.SlabTop + .012f, (p, piece) => { if (Fire.OnSlab(p, .01f)) wanted.Add(piece); });
         bool cut = seenVersion != soft.Version;
         if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
         else { int last = int.MinValue; foreach (int i in active) if (Temperature[i] > Room + 2 && soft.PieceOf(i) is var piece && piece != last) wanted.Add(last = piece); }
@@ -156,6 +159,7 @@ public sealed class MeatHeat
             }
             // A slanted face opens two or three sides of one grain. They brown it together, not each in full.
             float whole = 0; int first = open.Count; while (first > 0 && open[first - 1].Grain == i) whole += open[--first].Share; float meat = 1; for (int k = first; k < open.Count; k++) { var f = open[k]; f.Part = f.Share / Math.Max(whole, .01f); open[k] = f; meat += f.Share * (f.Depth - .5f); } filled[i] = Math.Clamp(meat, .5f, 1.8f);
+            if (volume.Ribs) { bool beside = volume.IsBone(i); for (int k = 0; k < 6 && !beside; k++) if ((held & 1 << k) != 0) beside = volume.IsBone(i + ((k & 1) != 0 ? 1 : -1) * volume.Step(k / 2)); if (beside) held |= 64; }
             grains.Add(i); links.Add(held);
         }
         // Cutting warm meat opens its cells: a face that was not there before, on a grain that was already warm, bleeds for a while.
@@ -194,6 +198,11 @@ public sealed class MeatHeat
             for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
             {
                 int i = active[n], held = near[n]; float dt = whole * Slow(i); float t = now[i], sum = 0;
+                if ((held & 64) != 0)
+                {
+                    // Bone passes heat on at half the speed of wet meat: what lies along it stays behind.
+                    float own = volume.IsBone(i) ? .5f : 1; for (int k = 0; k < 6; k++) if ((held & 1 << k) != 0) { int other = i + ((k & 1) != 0 ? 1 : -1) * (k < 2 ? 1 : k < 4 ? sy : sz); sum += (now[other] - t) * (volume.IsBone(other) ? .5f : own); } then[i] = t + spread * dt * sum / filled[i]; continue;
+                }
                 if ((held & 1) != 0) sum += now[i - 1] - t; if ((held & 2) != 0) sum += now[i + 1] - t; if ((held & 4) != 0) sum += now[i - sy] - t; if ((held & 8) != 0) sum += now[i + sy] - t; if ((held & 16) != 0) sum += now[i - sz] - t; if ((held & 32) != 0) sum += now[i + sz] - t;
                 then[i] = t + spread * dt * sum / filled[i];
             }
@@ -210,13 +219,14 @@ public sealed class MeatHeat
                 else if (Fire is not null)
                 {
                     // Bars press on a few strips; everywhere else the embers shine on the meat and hot gas streams past it. Gap holds the pressure of the bar.
-                    float bar = 420 * f.Gap, gas = f.Glow > .02f ? MeatFire.GasContact : AirContact, around = f.Glow > .02f ? Fire.Stake ? Room + (MeatFire.Gas - Room) * Math.Min(1, 1.6f * f.Glow) : MeatFire.Gas : Room, wet = 1 - f.Dry, sum = bar + gas + inner, shine = MeatFire.Radiance * f.Glow * (1 - f.Gap), drive = bar * MeatFire.BarTemperature + gas * around + shine + inner * t;
+                    float worn = Worn is null ? 0 : Worn[i], bare = 1 - .8f * worn, bar = 420 * f.Gap * bare, gas = (f.Glow > .02f ? MeatFire.GasContact : AirContact) * bare, around = f.Glow > .02f ? Fire.Stake ? Room + (MeatFire.Gas - Room) * Math.Min(1, 1.6f * f.Glow) : MeatFire.Gas : Room, wet = 1 - f.Dry, sum = bar + gas + inner, shine = MeatFire.Radiance * f.Glow * (1 - f.Gap) * bare, drive = bar * MeatFire.BarTemperature + gas * around + shine + inner * t;
                     skin = f.Skin; float steam = AirContact * 8.8e-4f * BoilHeat * wet; for (int k = 0; k < 3; k++) { float v = Vapour(skin), slope = skin < 100 ? v * Cool * Shift / ((skin + Shift) * (skin + Shift)) : 0; skin -= (sum * skin - drive + steam * (v - room)) / (sum + steam * slope); }
                     const float deep = Conductivity / .003f; float below = now[f.Upper] + (now[f.Lower] - now[f.Upper]) * f.Between, even = bar + gas + deep, heatIn = bar * MeatFire.BarTemperature + gas * around + shine + deep * below; crust = heatIn / even;
                     // The hotter a crust, the more it shines back and the more steam pushes through it: it settles near 180 degrees. Only a flare drives it further.
                     if (crust > 150) { float more = 30 + 45 * Math.Max(0, f.Glow - 1); crust = 150 + more * (1 - MathF.Exp((150 - crust) / more)); }
                     if (skin > 100 && wet > 0) { f.Dry = Math.Min(1, f.Dry + Math.Max(0, heatIn - even * 100) * dt / (.25f * BoilHeat)); skin = 100 + (skin - 100) * f.Dry * f.Dry; }
                     float mist = Math.Max(0, Vapour(skin) - room) * AirContact * 8.8e-4f * wet; f.Press = f.Gap; f.Steam += mist * dt + (f.Dry - dryBefore) * .25f; if (crust > 115) f.Smoke += f.Dry * Math.Min(1, f.Glow + f.Gap) * dt * MathF.Pow(2, (crust - 160) / 11);
+                    if (worn > 0) { float near1 = f.Glow + f.Gap; crust = 0; if (Singed![i] < 1 && near1 > .1f) { Singed[i] = Math.Min(1, Singed[i] + near1 * f.Part * dt / 22); f.Smoke += worn * Math.Min(1, near1) * dt * 1.5f; } } // hair burns off with smoke; the leather keeps the meat pale
                     Water[i] = Math.Max(.1f, Water[i] - mist * f.Share * dt / (h * WaterPerVolume * filled[i]));
                 }
                 else

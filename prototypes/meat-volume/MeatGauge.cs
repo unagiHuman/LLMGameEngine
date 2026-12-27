@@ -13,7 +13,7 @@ internal sealed class MeatGauge(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     private const float Lag = 10.5f;
     public sealed class Lump
     {
-        public int Anchor, Piece; public float Core, Mean, Grams, Seconds, Rate, Up, Down, Left = -1; public Vector3 Top; internal int Seen; internal float Last, Goal; internal readonly List<(float At, float Left)> Said = [];
+        public int Anchor, Piece; public float Core, Mean, Grams, Seconds, Rate, Up, Down, Left = -1, /* the share of its outside that is black, as the guest judges it */ Black; public Vector3 Top; internal int Seen; internal float Last, Goal; internal readonly List<(float At, float Left)> Said = [];
         /// <summary>The side below has browned and the one above has not.</summary>
         public bool Turn => Down > .40f && Up < .16f;
     }
@@ -30,15 +30,15 @@ internal sealed class MeatGauge(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     public void Step(Func<int, Vector3, bool> cooking, float speed)
     {
         foreach (var l in lumps) if (l.Left > 0) l.Left = Math.Max(0, l.Left - 1 / 60f);
-        if (++beat % Beats != 0) return; long begun = System.Diagnostics.Stopwatch.GetTimestamp(); var own = new Dictionary<int, List<int>>(); for (int i = 0; i < volume.Inside.Length; i += Every) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p && heat.IsHot(p)) { if (!own.TryGetValue(p, out var list)) own[p] = list = []; list.Add(i); }
+        if (++beat % Beats != 0) return; long begun = System.Diagnostics.Stopwatch.GetTimestamp(); var own = new Dictionary<int, List<int>>(); for (int i = 0; i < volume.Inside.Length; i += Every) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p && heat.IsHot(p) && !(volume.Ribs && volume.IsBone(i))) { if (!own.TryGetValue(p, out var list)) own[p] = list = []; list.Add(i); }
         foreach (var (piece, grains) in own)
         {
             if (grains.Count * Every * gram < 4) continue; Vector3 middle = default; var at = new Vector3[grains.Count]; var peak = new float[grains.Count]; float mean = 0; for (int n = 0; n < at.Length; n++) { at[n] = soft.At(grains[n]); middle += at[n]; peak[n] = heat.Peak[grains[n]]; mean += peak[n]; }
             middle /= at.Length; mean /= at.Length; if (!cooking(piece, middle)) continue; Array.Sort(peak); int quarter = Math.Max(1, peak.Length / 4); float core = 0; for (int n = 0; n < quarter; n++) core += peak[n]; core /= quarter;
             var l = lumps.Find(q => soft.PieceOf(q.Anchor) == piece); if (l is null) lumps.Add(l = new() { Anchor = grains[grains.Count / 2], Last = mean }); float past = Beats / 60f, pace = speed * (heat.Tempo?.Invoke(piece) ?? 1);
-            float low = at.Min(q => q.Y), high = at.Max(q => q.Y), up = 0, down = 0, ups = 0, downs = 0; for (int n = 0; n < at.Length; n++) { float t = (at[n].Y - low) / Math.Max(1e-4f, high - low), b = heat.Brown[grains[n]]; if (b <= 0 && !Open(grains[n])) continue; if (t > .8f) { up += b; ups++; } else if (t < .2f) { down += b; downs++; } }
+            float low = at.Min(q => q.Y), high = at.Max(q => q.Y), up = 0, down = 0, ups = 0, downs = 0, skin = 0, black = 0; for (int n = 0; n < at.Length; n++) { float t = (at[n].Y - low) / Math.Max(1e-4f, high - low), b = heat.Brown[grains[n]]; if (b <= 0 && !Open(grains[n])) continue; skin++; if (b > 2.6f) black++; if (t > .8f) { up += b; ups++; } else if (t < .2f) { down += b; downs++; } }
             l.Rate = l.Seconds == 0 ? 0 : l.Seconds < 1 ? (mean - l.Last) / past : l.Rate + ((mean - l.Last) / past - l.Rate) * .12f;
-            (l.Piece, l.Core, l.Mean, l.Grams, l.Seen, l.Last, l.Top, l.Up, l.Down) = (piece, core, mean, grains.Count * Every * gram, beat, mean, middle with { Y = high }, up / Math.Max(1, ups), down / Math.Max(1, downs)); l.Seconds += past;
+            (l.Piece, l.Core, l.Mean, l.Grams, l.Seen, l.Last, l.Top, l.Up, l.Down) = (piece, core, mean, grains.Count * Every * gram, beat, mean, middle with { Y = high }, up / Math.Max(1, ups), down / Math.Max(1, downs)); l.Seconds += past; l.Black = black / Math.Max(1, skin);
             if (l.Goal > 0 && core >= l.Goal) { foreach (var (when, said) in l.Said) Kept.Add((said, l.Seconds - when, l.Grams)); l.Said.Clear(); }
             float goal = core < Ready ? Ready : core < Late ? Late : 0; if (goal == 0 || l.Rate < .04f || l.Seconds < 1) { l.Left = -1; continue; }
             float left = (goal - core) / l.Rate + Math.Max(0, Lag * MathF.Pow(l.Grams, 2 / 3f) / pace - (mean - core) / l.Rate); bool jump = l.Left < 0 || l.Goal != goal; l.Goal = goal; l.Left = jump ? left : l.Left + (left - l.Left) * .15f; if (l.Seconds >= 3 && l.Said.Count < 400) l.Said.Add((l.Seconds, l.Left));
