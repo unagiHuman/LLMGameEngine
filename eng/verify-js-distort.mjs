@@ -10,7 +10,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), code = (c, f) => 
 function fake() {
   const log = [], props = new WeakMap(), r = {info: {render: {frame: 1, calls: 5}}, w: 640, h: 480, target: null, log, getRenderTarget: () => r.target, getDrawingBufferSize: v => v.set(r.w, r.h), getCurrentViewport: v => v.copy(r.view ?? new THREE.Vector4(0, 0, r.target?.width ?? r.w, r.target?.height ?? r.h)),
     copyFramebufferToTexture: t => log.push(['copy', t]), initRenderTarget: t => r.properties.get(t).__webglFramebuffer ??= {of: t}, properties: {get: t => props.get(t) ?? (props.set(t, {}), props.get(t))},
-    getContext: () => ({READ_FRAMEBUFFER: 'read', DRAW_FRAMEBUFFER: 'draw', FRAMEBUFFER: 'both', COLOR_BUFFER_BIT: 1, NEAREST: 2, blitFramebuffer: (...a) => log.push(['blit', ...a])}), state: {bindFramebuffer: (at, f) => log.push(['bind', at, f])},
+    getContext: () => ({READ_FRAMEBUFFER: 'read', DRAW_FRAMEBUFFER: 'draw', FRAMEBUFFER: 'both', COLOR_BUFFER_BIT: 1, NEAREST: 2, blitFramebuffer: (...a) => log.push(['blit', ...a])}), state: {activeTexture: u => log.push(['unit', u]), bindFramebuffer: (at, f) => log.push(['bind', at, f])},
     next: (calls = 5) => { r.info.render.frame++; r.info.render.calls = calls; }, draw: (what, calls = 1) => { (what.isMesh ? what : {onBeforeRender: q => what.onBeforeRender(q)}).onBeforeRender(r, null, camera); r.info.render.calls += calls; }};
   return r;
 }
@@ -18,6 +18,7 @@ const shock = () => { const p = new Particles({...looks.shock}); p.burst(1, V())
 
 const tests = {
   'one copy for all that only bend, one after another'() { const r = fake(), a = new Heat(), b = shock(), c = new Heat(); for (let i = 0; i < 3; i++) { r.next(); r.draw(a); r.draw(b); r.draw(c); } assert.equal(copiesOf(r), 3); assert.equal(a.material.uniforms.picture.value, c.material.uniforms.picture.value); },
+  'the copy goes to texture unit 0, whatever was active'() { const r = fake(); r.draw(new Heat()); const at = r.log.findIndex(l => l[0] === 'copy'); assert.deepEqual(r.log[at - 1], ['unit', 0x84c0]); },
   'another copy when something was drawn in between, or in the next picture'() { const r = fake(), a = new Heat(), b = new Heat(); r.draw(a); r.info.render.calls++; r.draw(b); assert.equal(copiesOf(r), 2); r.next(r.info.render.calls); r.draw(a); assert.equal(copiesOf(r), 3); },
   'what has colours is seen through the next; the same material shares'() { const r = fake(), m = new DistortionMaterial(), n = new DistortionMaterial(); r.draw(m, 2); r.draw(m, 2); assert.equal(copiesOf(r), 1); r.draw(n, 2); assert.equal(copiesOf(r), 2); r.draw(new Heat()); assert.equal(copiesOf(r), 3); },
   'a front side alone is one draw call'() { const r = fake(), m = new DistortionMaterial({side: THREE.FrontSide}); r.draw(m); r.draw(m); assert.equal(copiesOf(r), 1); },
