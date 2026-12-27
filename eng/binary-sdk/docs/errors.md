@@ -2009,6 +2009,56 @@ The thing cannot float, or floats already.
 
 **Fix:** Pass an Object3D, or a cannon-es Body after `addShape()`, once.
 
+## Animation of models
+
+### ANIMATOR_TARGET
+
+The first argument is not a model.
+
+**Fix:** Pass the loaded model: `new Animator(gltf.scene, gltf.animations)`.
+
+### ANIMATOR_CLIP
+
+The model has no clips, or none with this name.
+
+**Fix:** Use one of the names in the message, or pass the `AnimationClip` itself.
+
+### ANIMATOR_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message; times are in seconds.
+
+### ANIMATOR_STATE
+
+A state or a blend is not of the form that is needed.
+
+**Fix:** Give each state either `clip` or `blend: {clip: value}`, and leave one without `when` (or give `move`).
+
+### ANIMATOR_VALUE
+
+`update()` did not get a number that the state goes by.
+
+**Fix:** Pass it each frame, e.g. `anim.update(seconds, {speed: velocity.length()})`; look for `NaN` before.
+
+### ANIMATOR_PART
+
+The part is not to be found in this skeleton, or the clip does not move it.
+
+**Fix:** Give the bone it begins at, e.g. `{part: 'Spine'}`; the message lists the bones.
+
+### ANIMATOR_MOTION
+
+`motion: true` was asked of a clip that stays on the spot.
+
+**Fix:** Leave `motion` out and move the character by the game's code.
+
+### ANIMATOR_TRAVELS
+
+A note, not an error: the clip carries the model away, and it would jump back at the end.
+
+**Fix:** Play it with `{motion: true}` and add `anim.motion` to the character's position each frame.
+
 ## Cutscenes
 
 ### CUTSCENE_CAMERA
