@@ -29,11 +29,12 @@ Stride 4.5 との比較から取り入れた 2 つ。
 
 - Mac：`verify-js-errors.mjs` が合格。知らない設定名を渡したページで `What to do: engine explain JS_WORLD_SETTING` が出た。
 - 2 回目の実行（run 52067618586）は `engine explain` の試験で失敗。知らない番号を「説明できた」と返す不具合を直した。検査が番号の頭文字を決め打ちにしていて、布・粒・海などの番号を見落としていたのも直した。
-- PowerShell の script（`get.ps1`、`explain-error.ps1`、`engine explain`）は未実行。workflow に、番号を引く試験と、Windows PowerShell 5.1 での 1 行導入・壊れたファイルの拒否の試験を足した。
+- 3 回目の実行（run 52069718630、`2f7cca40`）で全段階が成功。`engine explain`（番号、文面、知らない番号、失敗時の案内）、Windows PowerShell 5.1 での `get.ps1` による導入、同じ窓での `engine`、壊れたファイルの拒否を確認。下書きは `sdk-20261227-063734-2f7cca4`。
+- 未確認：`get.ps1` が公開済みの Release を探してダウンロードする所（公開するまで試せない。試験は手元のファイルを渡した）、GPU での描画。
 - C# だけのひな型の開発で出る番号（`GAME_DEV_...` など）は、説明の対象にしていない。
 
 ## 残り
 
-1. push して workflow をもう一度動かし、新しい下書きを作る。
-2. GPU のある Windows で、下書きの ZIP の `install.bat -SelfTest` を通す。
-3. ユーザーが下書きを公開し、`README.md` の「まだ配布していません」を 1 行での導入に、libnode の注意書きを「`sdk setup` が自動で取る」に替える。
+1. GPU のある Windows で、下書きの ZIP の `install.bat -SelfTest` を通す。
+2. ユーザーが下書き `sdk-20261227-063734-2f7cca4` を公開する。古い下書き `sdk-20261227-055611-cc5a152` は使わない。
+3. 1 行での導入を公開後に試し、`README.md` の「まだ配布していません」を 1 行での導入に替える。
