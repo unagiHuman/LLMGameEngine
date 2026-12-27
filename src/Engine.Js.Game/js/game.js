@@ -16,6 +16,15 @@ const cfg = JSON.parse(globalThis.__gameConfig);
 const zlib = process.getBuiltinModule('node:zlib'), fs = process.getBuiltinModule('node:fs'), url = process.getBuiltinModule('node:url');
 const path = process.getBuiltinModule('node:path');
 
+// Math.random with a seed (--seed; the fixed steps of --capture and --self-test): the same numbers in each run. They begin anew in each frame, from
+// the seed and the frame's number, so that files which arrived in another order change nothing after the loading. Workers: worker.js.
+let randomState = cfg.seed >>> 0;
+const seedFrame = frame => { randomState = Math.imul(cfg.seed ^ Math.imul(frame + 1, 0x9e3779b1), 0x85ebca6b) >>> 0; };
+if (cfg.seed) {
+  globalThis.__randomSeed = cfg.seed;
+  Math.random = () => { randomState = randomState + 0x6d2b79f5 | 0; let t = Math.imul(randomState ^ randomState >>> 15, 1 | randomState); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
 // The page's console and errors go to C# (takeLogs) as well as stdout.
 const logs = [];
 let errors = 0;
@@ -66,6 +75,7 @@ globalThis.takeLogs = () => JSON.stringify(logs.splice(0));
 globalThis.errorCount = () => errors;
 globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
+  if (cfg.seed) seedFrame(frame);
   audio?.tick();
   frameTime = cfg.realTime ? performance.now() : t; if (ui) ui.stepped = !cfg.realTime;
   gamepads?.update(frameTime);

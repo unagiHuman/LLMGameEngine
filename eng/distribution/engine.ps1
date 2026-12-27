@@ -31,6 +31,7 @@ engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fl
 engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
 engine languages                        the game in each of its languages: a picture, and the texts that do not fit (-Click '#options')
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
+engine dev -Part enemies                one part of a js-three-parts game alone in the window (also: engine dev update -Part hud)
 engine parts [enemies -Base main]       js-three-parts: the borders between the parts; with a part, that only it was changed
 engine explain JS_FORM_INVALID          what an error code means and what to do (or the whole message in quotes)
 engine sdk                              print the SDK folder
@@ -122,8 +123,8 @@ switch ($verb) {
             # release-game.ps1 delivers C# products (--view, --stats). A JS game's product is its NativeAOT build, checked
             # with --self-test and a short --stats run; deliverables\product is replaced only when both pass.
             $deliver = [IO.Path]::GetFullPath($(if ($named.ContainsKey('Deliver')) { [string]$named['Deliver'] } else { 'deliverables' }), $project)
-            # Products may not sit inside the game folder: build beside it (.build\<game>\release-*), check, then copy.
-            $stage = Join-Path (Split-Path -Parent $project) ('.build\' + $gameManifest.gameName + '\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
+            # Products may not sit inside the game folder: build beside it (.build\<folder>\release-*), check, then copy.
+            $stage = Join-Path (Split-Path -Parent $project) ('.build\' + (Split-Path -Leaf $project) + '\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
             # The build hashes the game folder: the log stays beside the product, outside it.
             $log = $stage + '.log'
             $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stage)

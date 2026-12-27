@@ -8,7 +8,8 @@
 // A part:  export function create({name, scene, camera, renderer, random, events, uses}) { return {update(seconds) {}, ...}; }
 //   uses.player   the player as contracts/player.d.ts describes it, without update, save, load and dispose
 //   events.tell('hit', value), events.on('hit', value => ...)   news; they arrive together after all parts were updated
-//   random()      0..1, the same numbers in each run: use it instead of Math.random
+//   random()      0..1, each part its own numbers: use it instead of Math.random. Other ones each time the game is played, the same ones in
+//                 --capture, --self-test and the test of a part, or with a seed: startParts(modules, {..., seed: 7})
 // With ?part=enemies the page runs src/parts/enemies/test.js instead of the game: that part, and fake.js of what it uses.
 //   export default ({part, uses, events, scene, camera, renderer, check}) => ({update(seconds, time) {}})
 //   check(true or false, 'what must hold')      check.by(seconds, () => true or false, 'what must have happened by then')
@@ -47,7 +48,7 @@ function face(name, part) {
   return new Proxy(Object.freeze(view), {get: (o, k) => k in o || typeof k === 'symbol' || k === 'then' || k === 'toJSON' ? o[k] : fail('PARTS_USES', `${name} has no '${k}'. It has ${Object.keys(o).join(', ') || 'nothing for others'}`)});
 }
 
-export async function startParts(modules, {scene, camera, renderer, base, seed = 1, table = null, part: only = undefined}) {
+export async function startParts(modules, {scene, camera, renderer, base, seed = null, table = null, part: only = undefined}) {
   if (!table) {
     if (!base) fail('PARTS_TABLE', 'startParts needs base: import.meta.url');
     const answer = await fetch(new URL('./parts.json', base)); if (!answer.ok) fail('PARTS_TABLE', `src/parts.json is not there (${answer.status})`);
@@ -55,6 +56,7 @@ export async function startParts(modules, {scene, camera, renderer, base, seed =
   }
   table = table.parts ?? fail('PARTS_TABLE', 'parts.json needs {"parts": {...}}');
   if (only === undefined) only = new URLSearchParams(globalThis.location?.search ?? '').get('part');
+  seed ??= only ? 1 : Math.floor(Math.random() * 2 ** 32);
   const news = new Map(), waiting = [], names = new Set(Object.values(table).flatMap(p => p.tells ?? []));
   for (const n of names) news.set(n, new Set());
   const eventsOf = name => ({

@@ -1,4 +1,4 @@
-2026-12-27：[複数の agent で 1 本のゲームを作る設計案](multi-agent-game-workflow-design.md)。分担の型と合流の関門。段 A（ひな型と境目の検査）を実装、段 B 以降は案。
+2026-12-27：[複数の agent で 1 本のゲームを作る設計案](multi-agent-game-workflow-design.md)。分担の型と合流の関門。段 A（ひな型と境目の検査）と段 B（同時作業のための修正）を実装、段 C 以降は案。
 
 2026-12-23：[iOS 対応の引き継ぎメモ](engine-ios-handoff-2026-12-23.md)。行ったこと、次に行うこと、未確認の一覧。
 2026-12-22：[iOS 対応のタスクリスト](engine-ios-port-tasks.md)を追加。C# のゲームを NativeAOT と MoltenVK で先に動かす。段 1（Mac の C# 経路）と段 2（iPhone での起動）、段 3（iPhone での描画と負荷）、段 4（iPhone で遊べるゲーム）、段 5 の前半（性能と発熱）の結果は[進捗](engine-ios-port-progress.md)。

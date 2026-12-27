@@ -31,6 +31,7 @@ const BOOT = String.raw`
 const {workerData: d, parentPort, MessageChannel: Channel, receiveMessageOnPort} = require('node:worker_threads');
 const vm = require('node:vm'), fs = require('node:fs'), util = require('node:util'), {fileURLToPath} = require('node:url'), {registerHooks} = require('node:module');
 const {resolveObjectURL} = require('node:buffer'); const Buf = Buffer, proc = process;
+if (d.seed) { let s = Math.imul(d.seed, 0x9e3779b1); Math.random = () => { s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; } // as the page's (game.js)
 const port = d.port, g = globalThis, send = (m, t) => { try { parentPort.postMessage(m, t); } catch { } };
 for (const level of ['log', 'info', 'warn', 'error', 'debug', 'trace'])
   console[level] = (...a) => send({console: level === 'trace' ? 'log' : level, text: util.format(...a)});
@@ -151,7 +152,7 @@ export class Worker extends EventTarget {
     resource(url).then(({bytes}) => {
       if (this.#closed) return;
       const node = this.#node = new NodeWorker(BOOT, {eval: true, name, stdout: false, stderr: false,
-        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages}, transferList: [port2]});
+        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages, seed: globalThis.__randomSeed ? globalThis.__randomSeed + counts.started : 0}, transferList: [port2]});
       node.unref();
       node.on('message', m => this.#control(m));
       node.on('error', e => this.#control({error: {message: 'Uncaught ' + (e?.message ?? e), filename: url.href, lineno: 0, colno: 0, stack: e?.stack ?? ''}}));

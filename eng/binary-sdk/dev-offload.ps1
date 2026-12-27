@@ -22,7 +22,8 @@ $tool=Join-Path $sdk 'tools/offload/offload.mjs'
 if(-not $Node){$Node=(Get-Command node -ErrorAction SilentlyContinue)?.Source}
 if(-not $Node){throw 'JS_OFFLOAD_NODE: the offload tool runs on Node.js (the one that runs tsc for the game); pass -Node <node.exe>.'}
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
-$product=Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::TrimEndingDirectorySeparator($Game))) ('.build/'+$manifest.gameName+'/offload')
+$Game=[IO.Path]::TrimEndingDirectorySeparator($Game)
+$product=Join-Path ([IO.Path]::GetDirectoryName($Game)) ('.build/'+[IO.Path]::GetFileName($Game)+'/offload') # after the folder: copies of a game have one name
 $work=Join-Path $Game '.cache/offload'
 $null=[IO.Directory]::CreateDirectory($work)
 
