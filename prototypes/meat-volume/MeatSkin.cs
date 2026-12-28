@@ -15,7 +15,7 @@ namespace MeatVolumePrototype;
 /// </summary>
 public sealed class MeatSkin
 {
-    private const float Strength = 14; private readonly float Spacing = .0042f, Gap = .0010f, fold = .25f, Limit = .00045f, bond = .22f, yield = 1, grip = .010f; private readonly bool fur; private readonly int hairs = 8; private bool Leg => tissue.Volume.Kind is not null; private const int Substeps = 12;
+    private const float Strength = 14; private readonly float Spacing = .0042f, Gap = .0010f, fold = .25f, Limit = .00045f, bond = .22f, yield = 1, grip = .010f; private readonly bool fur; private readonly int hairs = 8; private bool Leg => tissue.Volume.Kind is not null; private int Substeps = 12; // a large sheet in the hand moves in broader steps: nobody sees the difference, a browser feels it
     private readonly MeatSoft soft; private readonly MeatTissue tissue; private int version = -1;
     private readonly List<SurfaceVertex> rest = []; private readonly List<Vector3> x = [], v = [], place = [], up = []; private readonly List<MeatSoft.Hook> hooks = [];
     private readonly List<bool> stuck = []; private readonly List<float> worn = []; private readonly List<(int A, int B, int C)> faces = [];
@@ -150,6 +150,7 @@ public sealed class MeatSkin
     /// <summary>What a step of the skin takes, milliseconds, smoothed.</summary>
     public double StepTime { get; private set; }
     public void Step() { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Advance(); StepTime += (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds - StepTime) * .05; }
+    private bool odd; private bool Broad => SkinFirst && Holding && unrolled > 450;
     private void Advance()
     {
         if (SkinFirst)
@@ -158,24 +159,24 @@ public sealed class MeatSkin
             if (!Holding) { Blade = null; Force = 0; return; }
             DrawBack();
         }
-        Undercut();
+        Undercut(); bool broad = Broad; Substeps = broad ? 6 : 12; float wider = 12f / Substeps;
         if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); }
-        if (fur) Rouse(); soft.Tugs.Clear(); if (busy.Length == 0 && held.Count == 0) return; if (pulls.Length != x.Count) pulls = new Vector3[x.Count]; Array.Clear(pulls); const float h = MeatSoft.StepTime / Substeps; int count = x.Count;
+        if (fur) Rouse(); soft.Tugs.Clear(); if (busy.Length == 0 && held.Count == 0) return; if (pulls.Length != x.Count) pulls = new Vector3[x.Count]; Array.Clear(pulls); float h = MeatSoft.StepTime / Substeps; int count = x.Count;
         // The meat below each free point is found once per step.
         var ground = new (Vector3 At, Vector3 Up, bool Any)[count]; var known = new bool[count]; for (int n = 0; n < count; n++) known[n] = !stuck[n] && !Sleeps(n); Parallel.For(0, count, n => { if (known[n]) ground[n] = soft.SkinNear(x[n]); });
         // Hide that lies on its hairy side is held up by the hair.
         var high = new float[count]; if (fur) { var face = new Vector3[count]; foreach (var (a, b, c) in faces) { var n = Vector3.Cross(x[b] - x[a], x[c] - x[a]); face[a] += n; face[b] += n; face[c] += n; } for (int n = 0; n < count; n++) high[n] = Vector3.Dot(face[n], ground[n].Any ? ground[n].Up : Vector3.UnitY) < 0 ? .0065f : 0;
             for (int turn = 0; turn < 3; turn++) { var near = new float[count]; var many = new int[count]; foreach (var l in busy) if (l.Firm == 1) { near[l.A] += high[l.B]; near[l.B] += high[l.A]; many[l.A]++; many[l.B]++; } for (int n = 0; n < count; n++) if (many[n] > 0) high[n] = (high[n] + near[n] / many[n]) / 2; } }
-        float push = fur ? .0002f : .0005f; var fingers = held.Select(p => p.Point).ToHashSet(); var was = new Vector3[count]; var load = new float[count]; float tight = 0; var give = new float[count]; for (int n = 0; n < count; n++) give[n] = fingers.Contains(n) ? fur ? .06f : 0 : stuck[n] ? .05f : 1;
-        if (fur) Layers(); float drag = fur && held.Count == 0 ? 5 + Math.Min(60, idle * .5f) : 5; // left alone, leather soon stops swinging
+        float push = (fur ? .0002f : .0005f) * wider; var fingers = held.Select(p => p.Point).ToHashSet(); var was = new Vector3[count]; var load = new float[count]; float tight = 0; var give = new float[count]; for (int n = 0; n < count; n++) give[n] = fingers.Contains(n) ? fur ? .06f : 0 : stuck[n] ? .05f : 1;
+        if (fur && !(broad && (odd = !odd))) Layers(); float drag = fur && held.Count == 0 ? 5 + Math.Min(60, idle * .5f) : 5; // left alone, leather soon stops swinging
         for (int sub = 0; sub < Substeps; sub++)
         {
             // A point freed a moment ago takes part at once; a whole step later it would have been flung away.
             if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); for (int n = 0; n < count; n++) if (!stuck[n] && !known[n] && !Sleeps(n)) { known[n] = true; ground[n] = soft.SkinNear(x[n]); } }
             for (int n = 0; n < count; n++) { was[n] = x[n]; if (known[n] && !stuck[n] && !fingers.Contains(n)) x[n] += (v[n] + new Vector3(0, -9.81f, 0) * h) * h; }
             // The fingers pull only so hard: they wait when the sheet is tight.
-            float reach = (SkinFirst ? .00046f : Ribs ? .00032f : .0002f) *
-                Math.Clamp(1.5f - tight / (fur ? .13f : .12f), SkinFirst ? .14f : fur ? 0 : .03f, 1);
+            float reach = wider * (SkinFirst ? .00046f : Ribs ? .00032f : .0002f) *
+                (SkinFirst && clean > 0 ? Math.Clamp(1.5f + 1.3f * clean - tight / .13f, .14f + .56f * clean, 1 + .5f * clean) : Math.Clamp(1.5f - tight / (fur ? .13f : .12f), SkinFirst ? .14f : fur ? 0 : .03f, 1));
             foreach (var (n, offset) in held) { var pull = (hand + offset - x[n]) * .4f; float l = pull.Length(); if (l > reach) pull *= reach / l; x[n] += pull; }
             Array.Clear(load); if (fur) Apart(give, was); tight = Tighten(give, load); strain = tight; // the sides have the last word, or layers would stretch the hide
             for (int n = 0; n < count; n++)
@@ -449,14 +450,14 @@ public sealed class MeatSkin
         int count = x.Count; if (spots.Length != count) spots = new Vector4[count]; var at = spots; var list = busy; float tight = 0; for (int n = 0; n < count; n++) at[n] = new(x[n], give[n]);
         // The first turn goes along the sheet one by one: it tells how tight the sheet is, which the fingers go by.
         foreach (ref readonly var link in woven.AsSpan()) One(link, 0);
-        for (int turn = 1; turn < 6; turn++)
+        for (int turn = 1; turn < (Broad ? 4 : 6); turn++)
         {
             if (!fur) { for (int k = 0; k < woven.Length; k++) { ref readonly var link = ref woven[turn % 2 == 0 ? k : woven.Length - 1 - k]; if (link.Firm == 1 || turn == 1) One(link, turn); } continue; } // a film is small, and tears where the order says
             if (turn % 2 == 0) { for (int k = 0; k < single; k++) One(list[k], turn); Fours(at, list, single, four, false); }
             else { if (turn == 1) for (int k = list.Length - 1; k >= single + four; k--) One(list[k], turn); Fours(at, list, single, four, true); for (int k = single - 1; k >= 0; k--) One(list[k], turn); }
         }
         // Sides of the hide that are still far too long get more turns. All are looked at each time: one that is drawn in may make its neighbour too long.
-        for (int turn = 0, any = 1; fur && any > 0 && turn < 18; turn++)
+        for (int turn = 0, any = 1; fur && any > 0 && turn < (Broad ? 6 : 18); turn++)
         {
             any = 0; if (turn % 2 == 0) { for (int k = 0; k < single; k++) Far(list[k], ref any); if (Fours(at, list, single, four, false, true)) any++; } else { if (Fours(at, list, single, four, true, true)) any++; for (int k = single - 1; k >= 0; k--) Far(list[k], ref any); }
         }
@@ -572,6 +573,7 @@ public sealed class MeatSkin
 
     // Only the drawn hunt uses a broad pull and puts peeled leather away.
     internal bool SkinFirst { get; set; }
+    private const float Rags5 = .30f;
     internal bool Stripped => SkinFirst && faces.Count == 0;
     private int fullHide, unrolled;
     private float travel;
@@ -579,8 +581,18 @@ public sealed class MeatSkin
     private readonly List<(int Point, float Distance)> order = [];
 
     // Walk the sheet, never jumping across a slit or through the leg.
-    private void StartPull(int point, Vector3 origin)
+    private int StartPull(int point, Vector3 origin)
     {
+        Split(point);
+        // The very point that was taken can go with the tear: then the edge beside it is held.
+        if (!drawn[point] || cuff.Contains(point))
+        {
+            int beside = -1; float least = float.MaxValue; for (int i = 0; i < x.Count; i++) if (Lip(i) && !cuff.Contains(i) && Vector3.DistanceSquared(x[i], x[point]) is var d && d < least) (beside, least) = (i, d);
+            if (beside < 0) { order.Clear(); clean = 0; return point; } point = beside;
+        }
+        foreach (var (i, _) in held) if (cuff.Contains(i)) stuck[i] = true;
+        held.RemoveAll(h => !drawn[h.Point] || cuff.Contains(h.Point)); if (held.Count == 0) { held.Add((point, x[point] - origin)); stuck[point] = false; }
+        var front = Front(point); clean = Quality(front.Count == 0 ? 0 : front.Max(f => f.Gone));
         if (fullHide == 0) fullHide = Drawn;
         gripStart = origin; travel = 0; unrolled = 0; order.Clear();
         var adj = new List<(int To, float Cost)>[x.Count];
@@ -593,24 +605,88 @@ public sealed class MeatSkin
         var queue = new PriorityQueue<int, float>();
         var distance = new float[x.Count]; Array.Fill(distance, float.MaxValue);
         distance[point] = 0; queue.Enqueue(point, 0);
+        // From a cut in the right place the whole edge comes away together, its middle a little ahead.
+        if (clean > 0) foreach (var (i, gone) in front) if (gone * (1 - .88f * clean) is var late && late < distance[i]) { distance[i] = late; queue.Enqueue(i, late); }
         while (queue.TryDequeue(out int i, out float d))
         {
             if (d > distance[i]) continue;
             order.Add((i, d));
-            foreach (var (j, cost) in adj[i])
+            foreach (var (j, cost) in adj[i] ?? [])
             {
                 if (d + cost >= distance[j]) continue;
                 distance[j] = d + cost; queue.Enqueue(j, distance[j]);
             }
         }
+        return point;
+    }
+
+    // ---- the right places ----
+    // As a deer is skinned in earnest: once down the belly and once round the leg, and the hide is drawn off in one.
+    private readonly HashSet<int> belly = [], ring = []; private const int BellyBins = 18, RingBins = 14; private const float BellyFrom = .40f; private float clean;
+    /// <summary>How well the hide was opened, 0 to 1, along the belly and round the leg.</summary>
+    internal (float Belly, float Ring) Opened => (Ease(belly.Count / (float)BellyBins), Ease(ring.Count / (float)RingBins));
+    private static float Ease(float part) => Math.Clamp((part - .35f) / .35f, 0, 1);
+    private float Quality(float edge) { var (b, r) = Opened; return edge < .05f ? 0 : Math.Max(b, r) * .5f + Math.Min(b, r) * .5f; }
+    // The narrow side of a good cut, towards the belly or the hoof: not the one that is meant, and it falls with the other.
+    private readonly HashSet<int> beyondBelly = [], beyondRing = [];
+    private bool Aside(int n) => beyondBelly.Contains(n) && Opened.Belly > .6f || beyondRing.Contains(n) && Opened.Ring > .6f;
+    private readonly HashSet<int> cuff = [];
+    /// <summary>The first strong pull tears a good cut open to both ends of the hide. What lies beyond it stays where it is until the rest is off.</summary>
+    private void Split(int point)
+    {
+        var (b, r) = Opened; bool any = false;
+        var belt = b > .6f ? beyondBelly.Select(n => (At: rest[n].Position.X, Line: MeatFlank.Around(rest[n].Position))).ToArray() : [];
+        var top = r > .6f ? beyondRing.Select(n => (At: MeatFlank.Around(rest[n].Position), Line: rest[n].Position.X)).ToArray() : [];
+        var over = new bool[x.Count];
+        for (int n = 0; n < x.Count; n++) if (drawn[n])
+        {
+            var p = rest[n].Position; float turn = MeatFlank.Around(p);
+            over[n] = top.Length > 0 && p.X > top.MinBy(q => MathF.Abs(q.At - turn)).Line - .0005f || belt.Length > 0 && turn > belt.MinBy(q => MathF.Abs(q.At - p.X)).Line - .004f;
+        }
+        if (over[point]) return; // that side was meant after all
+        for (int n = 0; n < over.Length; n++) if (over[n] && cuff.Add(n)) any = true;
+        if (any && faces.RemoveAll(f => cuff.Contains(f.A) != cuff.Contains(f.B) || cuff.Contains(f.B) != cuff.Contains(f.C)) > 0) Knit();
+    }
+    private void Judge(int[] fresh)
+    {
+        if (!SkinFirst) return; var slit = fresh.ToHashSet();
+        var inner = new Dictionary<int, (Vector3 Sum, int Many)>(); foreach (var l in links) if (l.Firm == 1) { Note(l.A, l.B); Note(l.B, l.A); }
+        void Note(int a, int b) { if (slit.Contains(a) && !rim[b]) { var (sum, many) = inner.GetValueOrDefault(a); inner[a] = (sum + rest[b].Position, many + 1); } }
+        foreach (var (n, (sum, many)) in inner)
+        {
+            var p = rest[n].Position; var q = sum / many; float turn = MeatFlank.Around(p);
+            if (turn > BellyFrom && p.X < .10f && MeatFlank.Around(q) > turn + .01f) beyondBelly.Add(n);
+            if (p.X > .13f && q.X > p.X + .001f) beyondRing.Add(n);
+        }
+        // A line is followed from corner to corner, so that no bin between two of them is missed.
+        foreach (var l in links) if (l.Firm == 1 && slit.Contains(l.A) && slit.Contains(l.B)) for (int k = 0; k <= 4; k++)
+        {
+            var p = Vector3.Lerp(rest[l.A].Position, rest[l.B].Position, k / 4f); var (x, turn) = (p.X, MeatFlank.Around(p));
+            float low = (float)-MeatFlank.Long / 2 + .02f;
+            if (turn > BellyFrom && x < .10f && (int)((x - low) / (.10f - low) * BellyBins) is >= 0 and < BellyBins and var b) belly.Add(b);
+            if (x > .13f && (int)((turn + 1.05f) / 2.1f * RingBins) is >= 0 and < RingBins and var r) ring.Add(r);
+        }
+    }
+    /// <summary>The open edge on the same side of the cut as one of its points, with the way along it.</summary>
+    private List<(int Point, float Gone)> Front(int point)
+    {
+        var all = new List<(int, float)>(); if (point >= bank.Length) return all; var next = new Dictionary<int, List<int>>();
+        foreach (var (a, b) in border) { if (!next.TryGetValue(a, out var l)) next[a] = l = []; l.Add(b); if (!next.TryGetValue(b, out l)) next[b] = l = []; l.Add(a); }
+        var done = new HashSet<int> { point }; var way = new Queue<(int, float)>(); way.Enqueue((point, 0));
+        while (way.TryDequeue(out var on))
+        {
+            all.Add(on); if (!next.TryGetValue(on.Item1, out var sides)) continue;
+            foreach (int to in sides) if (Lip(to) && !done.Contains(to) && Vector3.Dot(bank[on.Item1], bank[to]) > -.35f) { done.Add(to); way.Enqueue((to, on.Item2 + Vector3.Distance(place[on.Item1], place[to]))); }
+        }
+        return all;
     }
 
     private void DrawBack()
     {
         // A longer stroke frees a wider flap. The cloth solver still carries its weight.
         float reach = Math.Max(0, Vector3.Distance(hand, gripStart) - .014f);
-        travel = Math.Max(travel, Math.Min(travel + .0024f, reach * 1.35f));
-        int limit = Math.Min(order.Count, fullHide / 5);
+        travel = Math.Max(travel, Math.Min(travel + .0024f + .0036f * clean, reach * (1.35f + 1.65f * clean)));
+        int limit = Math.Min(order.Count, (int)(fullHide * (.2f + .8f * clean)));
         while (unrolled < limit && order[unrolled].Distance <= travel)
         {
             int i = order[unrolled++].Point;
@@ -670,7 +746,7 @@ public sealed class MeatSkin
     // Retire loose triangles and components without a substantial interior.
     internal void FinishPull(int tick)
     {
-        var before = faces.ToArray();
+        var before = faces.ToArray(); if (clean > 0 && unrolled > 40) foreach (int n in cuff) stuck[n] = false;
         Release(); Helped = false; Blade = null; soft.Tugs.Clear();
         faces.RemoveAll(t => !stuck[t.A] || !stuck[t.B] || !stuck[t.C]);
         Knit();
@@ -695,9 +771,11 @@ public sealed class MeatSkin
             int part = sheet[i]; pulled[part] = true;
             if (largest < 0 || size[part] > size[largest]) largest = part;
         }
-        bool Scrap(int part) => size[part] < Math.Max(28, fullHide / 32) || centre[part] < 6 ||
+        bool Scrap(int part) => size[part] < Math.Max(28, fullHide * (1 + 5 * clean) / 32) || centre[part] < 6 ||
             pulled[part] && !outer[part] && part != largest;
         if (faces.RemoveAll(t => Scrap(sheet[t.A])) > 0) Knit();
+        // Nobody has to pick off the last rags: once most of it is away, they fall with what was drawn, and the meat is next.
+        if (unrolled > 0 && Drawn <= fullHide * Rags5) { faces.Clear(); Knit(); }
         Drop(tick, before);
         for (int i = 0; i < x.Count; i++) { stuck[i] = true; worn[i] = 0; v[i] = default; x[i] = place[i]; }
         // The new free edge remains available even on the last strip.
@@ -741,7 +819,7 @@ public sealed class MeatSkin
     internal (Vector3 At, int Sheet, int Point, float Far)? Nearest(Func<Vector3, float> far, Vector3 eye)
     {
         int best = -1; float least = float.MaxValue;
-        for (int i = 0; i < x.Count; i++) if (Lip(i) && Vector3.Dot(eye - x[i], up[i]) > 0)
+        for (int i = 0; i < x.Count; i++) if (Lip(i) && !Aside(i) && Vector3.Dot(eye - x[i], up[i]) > 0)
             if (far(x[i]) is var f && f < least) (best, least) = (i, f);
         return best < 0 ? null : (x[best], sheet[best], best, least);
     }
@@ -786,7 +864,7 @@ public sealed class MeatSkin
         var size = new int[x.Count];
         for (int n = 0; n < x.Count; n++) if (drawn[n]) size[sheet[n]]++;
         var all = new PriorityQueue<int, float>();
-        for (int i = 0; i < x.Count; i++) if (Lip(i))
+        for (int i = 0; i < x.Count; i++) if (Lip(i) && !Aside(i))
         {
             var ray = Vector3.Normalize(eye - x[i]);
             float facing = Vector3.Dot(ray, up[i]);
@@ -811,7 +889,7 @@ public sealed class MeatSkin
             if (!stuck[n] || !rim[n]) continue; Vector3 mean = default; int many = 0; foreach (int f in list) foreach (int c in new[] { faces[f].A, faces[f].B, faces[f].C }) if (!slit.Contains(c)) { mean += x[c]; many++; } if (many == 0) continue;
             var way = mean / many - x[n]; float far = way.Length(); if (far > .001f) Shift(n, list, x[n] + way * Math.Min(.45f, .0030f / far));
         }
-        slit.Clear(); Knit();
+        int[] fresh = [.. slit]; slit.Clear(); Knit(); Judge(fresh);
         if (SkinFirst) CurlEdges();
     }
 
@@ -851,7 +929,9 @@ public sealed class MeatSkin
         if (SkinFirst && (point < 0 || !Lip(point))) return null;
         dry.RemoveWhere(n => sheet[n] == own); Wake(); changed = true;
         var got = Pinch(at, .06f, own, point);
-        if (SkinFirst && got is { } origin) StartPull(point, origin);
+        if (SkinFirst && got is { } origin) point = StartPull(point, origin);
+        // A long good edge is taken with both hands, wide apart, and turns over as a page does.
+        if (SkinFirst && clean > 0 && got is { } from) { var has = held.Select(h => h.Point).ToHashSet(); foreach (var (i, gone) in Front(point)) if (gone < .15f * clean * 2 && !has.Contains(i)) held.Add((i, x[i] - from)); }
         return got;
     }
     /// <summary>Under a steady pull the seam gives way little by little, one row in a quarter of a second, wherever the hide was taken. Without a pull nothing happens.</summary>
@@ -1277,6 +1357,7 @@ public sealed class MeatSkin
             }
             for (int n = 0; still && n < now.Length; n++) still = Vector3.DistanceSquared(now[n], old.Made[n]) < Unseen * Unseen;
             if (still && (looks[g] >= Turns || !Lay)) return; moved = !still;
+            if (Broad && (g + turn) % 2 != 0 && OperatingSystem.IsBrowser()) return; // one thread there: the hair of a large flying sheet follows every other picture
         }
         looks[g] = rack || every ? Turns : moved ? 1 : looks[g] + 1;
         if (rack)

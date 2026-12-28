@@ -2093,6 +2093,19 @@ bool Begin6(Hand hand, Vector2 at)
 // ---- a cut is drawn first and made afterwards: the finger leaves a line, the line stays to be looked at, and a button sends the knife along it ----
 bool Drawn6() => MeatFlank.On && !knifed6;
 bool Flow6() => Drawn6() && MeatFlank.Hip && MeatKitchen.Hunt;
+// The body is round: what is drawn across it goes over it and not through it.
+Vector3 Outside6(Vector3 at, float clear)
+{
+    var set = scene.Kitchen!.LoinSet; var face = Vector3.Normalize(scene.Eye - at);
+    for (int n = 0; n < 6; n++)
+    {
+        var q = Vector3.Transform(at - set.To, Quaternion.Conjugate(set.Turn)) + set.From;
+        if (MathF.Abs(q.X) > MeatFlank.Long / 2 + .05) break;
+        float short6 = clear + MeatFlank.Depth(new(q.X, q.Y, q.Z)); if (short6 < .001f) break; at += face * Math.Min(short6, .05f);
+    }
+    return at;
+}
+bool Right6() => scene.Skin!.Opened is var o && Math.Max(o.Belly, o.Ring) > .6f;
 bool HideStage6() => Flow6() && !scene.Skin!.Stripped;
 MeatSoft.Portion? Grabbable6(Vector2 at, int grain)
 {
@@ -2388,7 +2401,7 @@ string? Hint6()
     if (ending >= 0 || run6 is not null || plan6 is not null || ready5 || trace6 is not null || held is not null || tug6 is not null || glide is not null || playing is { Peeling: true }) return null;
     if (seenAt == All5) return (knew6 & 16) == 0 ? "鹿を押すと近づく" : null;
     if (seenAt == Deer5 && HideStage6() && tick - bare6 < 150) return "そこはもう皮がない　光る縁の近くを押して、引っぱる";
-    if (seenAt == Deer5 && HideStage6()) return lesson6 is null ? "皮をはぐ　皮を切りたい所をなぞる" : "皮をはぐ　光る縁の近くを押して、引っぱる";
+    if (seenAt == Deer5 && HideStage6()) return lesson6 is null ? "皮をなぞって切る　腹を縦か、後ろ脚を横だと大きくめくれる" : Right6() ? "いい切れ目　縁を引っぱると、大きくめくれる" : "皮をはぐ　光る縁の近くを押して、引っぱる";
     if (seenAt == Deer5 && Flow6()) return lesson6 is null ? "肉を切る　取りたい肉を囲むか、端までなぞる" : "肉を切る　浮いた肉をつかんで引く";
     if (seenAt == Deer5) return lesson6 is { } l ? l.Hide ? "切り口の端をつかんで引くと、皮がはがれる" : "切れた肉をつかんで引くと、外れる" : (knew6 & 1) == 0 || tick - told6 < 150 ? "切りたい所をなぞって、線を引く" : null;
     return seenAt is Work5 or Rock5 && ((knew6 & 8) == 0 || tick - told6 < 150) && Lumps().Any(l => Mid5(soft.PieceOf(l.Grain)) is var m && MathF.Abs(m.X) < soft.BoardHalf.X && m.Y > scene.BoardTop - .01f && MathF.Abs(m.Z) < soft.BoardHalf.Y) ? seenAt == Work5 ? "岩を押すと近づく。肉をまたいで線を引くと、切れる" : "肉をまたいで線を引くと、切れる" : null;
@@ -2571,7 +2584,7 @@ void HuntStep(Hand hand)
     if (InDeer() && hand.Peeling && (!MeatFlank.On || HideStage6() || peel6 == soft.PieceOf(loin)))
     {
         // Drawn across the picture under the finger, and away from the body, the further the more.
-        if (tick % 12 == 0) hide.Dress(scene.Heat); scene.Camera(); if (HideStage6()) hand.Grip *= .90f; /* the edge comes to the finger */ var to = Plane5(hand.Last + hand.Grip, hand.From); var off = to - hand.From; float far = off.Length(); if (far > .26f) off *= .26f / far; to = hand.From + off + face * Math.Min(.075f, .012f + far * .60f); var step = (to - hideAt) * .18f; float most = .55f / 60; if (step.Length() > most) step *= most / step.Length(); hideAt += step; hide.MoveHand(hideAt); soft.Braced = true;
+        if (tick % 12 == 0) hide.Dress(scene.Heat); scene.Camera(); if (HideStage6()) hand.Grip *= .90f; /* the edge comes to the finger */ var to = Plane5(hand.Last + hand.Grip, hand.From); var off = to - hand.From; float far = off.Length(); if (far > .26f) off *= .26f / far; to = hand.From + off + face * Math.Min(.075f, .012f + far * .60f); if (HideStage6()) to = Outside6(to, Right6() ? .062f : .034f); var step = (to - hideAt) * .18f; float most = .55f / 60; if (step.Length() > most) step *= most / step.Length(); hideAt += step; hide.MoveHand(hideAt); soft.Braced = true;
         if (tick % 9 == 0) { int free = hide.Free; if (free > bared + 2) { sound?.Peel(.15f + (free - bared) * .012f); Feel(.12f); } bared = free; }
     }
     else if (InDeer() && !MeatFlank.On && stow is { } laid)
@@ -2913,14 +2926,20 @@ bool CampCheck()
                     string? album = flowIndex >= 0 ? "flow" : args.Contains("--socket") ? "socket" : null;
                     var careless = new Random(Array.IndexOf(args, "--careless") is >= 0 and var c9 && c9 + 1 < args.Length && int.TryParse(args[c9 + 1], out int seed9) ? seed9 : 0);
                     int startFrame = frames, beforeCut = volume.CutLinks, beforeSkin = Left9(), drags = 0;
-                    Say2("the hunt starts with hide", HideStage6() && beforeSkin > 0 && Hint6()?.StartsWith("皮をはぐ") == true);
+                    Say2("the hunt starts with hide", HideStage6() && beforeSkin > 0 && Hint6()?.StartsWith("皮を") == true);
                     var flap = bare ? Path7([(-.07, -1), (-.07, .10), (.05, .10), (.05, -1)], 60) :
                                       Path7([(-.12, -1), (-.12, .05), (-.05, .05), (-.05, -1)], 60);
+                    string right = Array.IndexOf(args, "--right") is >= 0 and var r9 && r9 + 1 < args.Length ? args[r9 + 1] : "";
+                    var off9 = new Random(flowSeed); double wild9 = flowSeed == 0 ? 0 : 1; double ringA = .17 + (off9.NextDouble() - .4) * .05 * wild9, ringB = .17 + (off9.NextDouble() - .4) * .05 * wild9;
+                    if (right is "belly" or "both") flap = Path7([(-.25 + .06 * off9.NextDouble() * wild9, .95 - off9.NextDouble() * .45 * wild9), (.10 - .06 * off9.NextDouble() * wild9, .95 - off9.NextDouble() * .45 * wild9)], 60);
+                    if (right is "ring") flap = Path7([(ringA, -1.0), (ringB, 1.0)], 60);
                     if (flowSeed != 0) flap = [.. flap.Select(q => q + Jitter7(handFlow, .003f))];
                     Way6(flap); Pic9("hide-line");
                     Say2($"three sides of a flap stay open, hide only: {Names7()}", plan6 is { Closed: false, Hide: true } && Names7() == "皮を切る" && volume.CutLinks == beforeCut && Left9() == beforeSkin);
                     bool opened = Push7("皮を切る"); Pic9("d08-hide");
                     Say2($"only the hide opens: {cut6}, {Hint6()}", opened && cut6.Hide > 5 && volume.CutLinks == beforeCut && lesson6 is { Hide: true });
+                    if (right == "both") { Way6(Path7([(ringA, -1.0), (ringB, 1.0)], 60)); Say2("the second line is taken as well", Push7("皮を切る")); Pic9("d08-both"); }
+                    Console.WriteLine($"opened: {skin9.Opened}"); if (right != "") Say2($"it is a right place: {skin9.Opened}, {Hint6()}", Right6()); else if (flowIndex >= 0 && !bare) Say2($"any other cut is not: {skin9.Opened}", !Right6());
                     while (HideStage6() && drags < 10)
                     {
                         if (PullLine6() is not [var fromEdge, var toEdge]) break;
@@ -2944,7 +2963,7 @@ bool CampCheck()
                         }
                         else Rest9();
                         Say2($"hide pull {drags}: {beforeDrag} to {Left9()}, meat cut {volume.CutLinks - beforeCut}", Left9() < beforeDrag && volume.CutLinks == beforeCut && !soft.LegOff && Bodies() == 0);
-                        if (args.Contains("--careless") && drags == 1)
+                        if (args.Contains("--careless") && drags == 1 && right == "")
                         {
                             int was9 = Left9(); Pull7(On6(-.085, -.40), On6(-.085, -.40) + new Vector2(.12f, .10f), 40); To(PointerEventKind.Up, pointed); Frame(); Rest9();
                             Say2($"drawn from the bare flesh the edge beside it comes: {was9} to {Left9()}", Left9() < was9 && plan6 is null);
@@ -2983,7 +3002,7 @@ bool CampCheck()
                     }
                     bool clear = skin9.Stripped && skin9.Drawn == 0 && Left9() == 0 && !HideStage6() && volume.CutLinks == beforeCut && !soft.LegOff && Hint6()?.StartsWith("肉を切る") == true;
                     Say2($"hide: {drags} pulls, {frames - startFrame} frames, remaining {Left9()}, {Hint6()}", clear);
-                    if (flowIndex >= 0) Say2("hide within 4-10 pulls and 3600 frames", drags is >= 4 and <= 10 && frames - startFrame <= 3600);
+                    if (flowIndex >= 0) Say2($"hide within its pulls and 3600 frames: {drags}", (right == "" ? drags is >= 3 and <= 10 : drags <= 2) && frames - startFrame <= 3600);
                     Pic9("hide-clear");
                     return clear;
                 }
@@ -4056,6 +4075,9 @@ void Play()
                 void Button(string name, int which) => Row(name, 170, n => { if (n == 10 && Choices6() is var c && c.Count > which) Touch(PointerEventKind.Down, new((c[which].At.X + 40) / 1920, (c[which].At.Y + 40) / 1080)); if (n == 13) Touch(PointerEventKind.Up, hand.Last); });
                 if (Flow6())
                 {
+                    string right7 = Array.IndexOf(args, "--right") is >= 0 and var r7 && r7 + 1 < args.Length ? args[r7 + 1] : "";
+                    if (right7 == "both") { Way("the belly line", () => [.. Enumerable.Range(0, 61).Select(k => On(-.25 + .35 * k / 60, .95))]); Button("the knife along the belly", 0); }
+                    if (right7 == "belly") Way("opening the hide", () => [.. Enumerable.Range(0, 61).Select(k => On(-.25 + .35 * k / 60, .95))]); else if (right7 != "") Way("opening the hide", () => [.. Enumerable.Range(0, 61).Select(k => On(.17, -1 + 2.0 * k / 60))]); else
                     Way("opening the hide", () => [On(-.14, -1), On(-.14, .05), On(-.07, .05), On(-.07, -1)]);
                     Button("the knife through the hide", 0);
                     for (int n = 1; n <= 8 && HideStage6() && PullLine6().Length == 2; n++) Way($"drawing the hide off {n}", PullLine6, 60);

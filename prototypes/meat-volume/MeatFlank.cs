@@ -111,6 +111,8 @@ public static class MeatFlank
     internal static int Region(P3 p, bool gap) { var (_, turn) = At(p); if (Window(p.X, turn) <= 0) return 0; double k = (p.X + Slant * turn) / Pitch; return 100 + (int)(gap ? Math.Floor(k) : Math.Round(k)); }
     /// <summary>Ribs that lie whole in the part which can be cut.</summary>
     internal static bool Entire(int rib) { if (rib < 50 || !Racks || !Hip) return false; double x = (rib - 100) * Pitch; return x - .012 > -Long / 2 + .010 && x + .012 < RibTail - .006; }
+    /// <summary>How far round the body or the leg a place lies: the back is negative, the belly positive.</summary>
+    internal static float Around(Vector3 p) { var (y, z) = Middle(p.X); return MathF.Atan2(p.Z - (float)z, p.Y - (float)y); }
     internal static double TurnOf(P3 p) => At(p).Turn;
     /// <summary>The two ends of a rib in the uncut shape.</summary>
     internal static (Vector3 A, Vector3 B) RibLine(int rib) { Vector3 On(double turn) { double x = (rib - 100) * Pitch - Slant * turn; var (a, b, off) = Half(x); double c = Math.Cos(turn), s = Math.Sin(turn), r = 1 / Math.Sqrt(c * c / (a * a) + s * s / (b * b)) - Thick(x, turn) - RibThick / 2; return new((float)x, (float)(Core + r * c), (float)(off + r * s)); } return (On(RibLow), On(RibHigh)); }
