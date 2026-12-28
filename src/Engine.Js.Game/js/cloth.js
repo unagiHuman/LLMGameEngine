@@ -48,7 +48,7 @@ class Hanging {
   _things(body, mine) {
     const list = body.map(c => ({bone: c.bone, a: c.a, b: c.b, r: c.r, box: null, of: c.bone})), taken = new Set(); let some = false;
     for (const root of this._against) {
-      const skins = []; root.traverse(o => { if (o === mine || SOFT.has(o)) return; if (o.isBatchedMesh) fail('CLOTH_AGAINST', 'cloth cannot lie on a BatchedMesh; give plain meshes or an InstancedMesh'); if (o.isSkinnedMesh) skins.push(o); else if (o.isMesh && o.userData.ragdoll !== false) { const shape = list.length < 256 ? simple(o) : null; if (shape) { taken.add(o); list.push({bone: o, a: shape.a ?? shape.middle, b: shape.b ?? null, r: shape.r ?? 0, box: shape.box ?? null, of: o}); } else some = true; } else if (!o.isMesh) return; });
+      const skins = []; root.traverse(o => { if (o === mine || SOFT.has(o)) return; if (o.isBatchedMesh) fail('CLOTH_AGAINST', 'cloth cannot lie on a BatchedMesh; give plain meshes or an InstancedMesh'); if (o.isSkinnedMesh) skins.push(o); else if (o.isMesh && o.userData.ragdoll !== false) { const shape = list.length < 256 ? simple(o) : null; if (shape) { taken.add(o); list.push({bone: o, a: shape.a ?? shape.middle, b: shape.b ?? null, r: shape.r ?? 0, box: shape.box ?? null, of: o}); } else some = true; } else if (o.isTerrain) some = true; });
       const own = new Set(body.map(c => c.bone)); while (skins.length) { const [first] = skins, bones = new Set(first.skeleton.bones), same = skins.filter(s => s.skeleton.bones.some(b => bones.has(b))); for (const s of same) skins.splice(skins.indexOf(s), 1); if (!first.skeleton.bones.some(b => own.has(b))) list.push(...figure(same, '').map(c => ({...c, box: null, of: c.bone}))); }
       if (!root.isSkinnedMesh) some = true;
     }

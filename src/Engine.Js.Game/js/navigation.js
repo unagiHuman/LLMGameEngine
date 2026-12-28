@@ -38,6 +38,7 @@ function trianglesOf(object) {
   object.updateWorldMatrix(true, true);
   const visit = (o, block) => {
     const how = o.userData.navigation; if (how === false) return; block ||= how === 'block';
+    if (o.isTerrain) { if (o.cells > 400) fail('JS_NAV_OBJECT', `'${o.name}': a land of ${o.cells} x ${o.cells} squares is too fine for one NavMesh. Give the part where they walk: land.part(x, z, size), at most ${Math.floor(400 * o.spacing)} m`); const e = o.matrixWorld.elements; visit(o.part(e[12], e[14]), block); return; }
     if (o.isMesh && o.geometry.attributes.position) {
       if (o.isSkinnedMesh || o.isBatchedMesh) fail('JS_NAV_OBJECT', `'${o.name}': a SkinnedMesh or BatchedMesh cannot be ground or wall; set userData.navigation = false, or give a simple Mesh`);
       const g = o.geometry, p = g.attributes.position, index = g.index, end = Math.min((index ?? p).count, g.drawRange.start + g.drawRange.count), many = Array.isArray(o.material);

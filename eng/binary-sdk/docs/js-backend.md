@@ -612,7 +612,62 @@ sea.update(seconds);
 - `float(boat, {draft: .3, length, width, lean: 1, lid})`: `draft` is how deep it lies; `lid` is a mesh you make that closes an open hull at its edge, so that no water is seen inside. `float(body, {drag: 1})`: water weighs 1000 kg/m3, so a crate of 1 m3 with 500 kg swims half under. A thing lighter than a fifth of water lies a fifth deep. `release(thing)`.
 - `sea.heightAt(x, z)` is where the water is now, the same waves as in the picture (`-Infinity` beside a lake); with a `Vector3` as third argument also how fast it moves. `sea.depthAt(x, z)`: at rest, below 0 is land. `sea.waveHeight`. A `Raycaster` finds the water.
 - When the camera goes under, everything is seen through the water, with light on the ground; `sea.under` tells you (for a muffled sound). Splashes: `new Particles({...looks.splash})`.
-- Not there: breakers that roll over, wakes behind boats, waves that go round an island, spray, water that flows (rivers); the shadows of things on the surface; the sun's light under water does not know shadows. A river: `DistortionMaterial`. What is transparent (glass, smoke) is not seen through the water unless it is drawn before it (`renderOrder` below -1). One water is not seen in the mirror of another. Check: `node eng/verify-js-ocean.mjs`.
+- Not there: breakers that roll over, wakes behind boats, waves that go round an island, spray; the shadows of things on the surface; the sun's light under water does not know shadows. Water that flows: `River`, below. What is transparent (glass, smoke) is not seen through the water unless it is drawn before it (`renderOrder` below -1). One water is not seen in the mirror of another. Check: `node eng/verify-js-ocean.mjs`.
+
+### Wide land with grass and trees
+
+```js
+import {Terrain, hills} from '../js/engine/terrain.js';
+import {tree, bush, stone} from '../js/engine/plants.js';     // when there are no models
+const land = new Terrain({size: 1000, height: hills({height: 60, seed: 3}), erosion: .5, layers: [
+  {kind: 'grass', grass: true}, {kind: 'rock', steeper: [32, 42]}, {kind: 'sand', below: [2, 4]}, {kind: 'snow', above: [70, 85], flatter: 45}]});
+scene.add(land);
+land.plant([tree({kind: 'pine', seed: 1}), tree({kind: 'pine', seed: 2})], {spacing: 7, flatter: 28, on: 'grass'});
+new Character(hero, {level: land});
+// each frame, after the camera moved:
+land.update(camera, seconds);
+```
+
+- `height`: `hills({height, width, seed, rough, ridges, flat})`, any `(x, z) => metres`, a number, or `{data, width}` (a square of heights in metres, such as a picture read by you). `size` in metres, `spacing` between two points of the grid. `erosion` 0..1 lets rain cut gullies.
+- `layers`, from below upwards: `kind` is grass, rock, sand, snow, soil, gravel or forest; each has its own colour and grain, or give `color`, `map`, `normalMap`. Where a layer lies: `steeper`, `flatter` (degrees), `above`, `below` (metres) - a number, or two between which it begins - `where: (x, z, height, slope) => 0..1`, `painted: true` for `land.paint(name, x, z, radius)`. The first lies everywhere.
+- `grass: true` on a layer, or `{height, width, density, distance, color}`: blades that move in the wind and give way to `land.tread(hero, radius)` (8 objects). `land.setWind([x, z], speed)`; a `Sky` does that by itself.
+- `land.plant(object, {spacing, on, steeper, flatter, above, below, where, scale: [a, b], solid, distance, seed})`: an Object3D or a list, also a loaded model. Far copies get simpler forms made for them, or bring a `THREE.LOD`. Trunks and stones stand in the way; `solid: 'shape'` for things one climbs. `plants.near(x, z, r)`, `plants.remove(copy)`: to fell one.
+- `land.heightAt(x, z)`, `normalAt`, `slopeAt` (degrees), `layerAt`, `contains`. A `Raycaster` finds it. `land.shape(x, z, radius, change)`, `flatten`, `road(points, width)` change it, also during the game.
+- The land itself goes to `Character`, `Ragdoll`, `Cloth`, `brains.sight`, `Occlusion`, `Ocean({ground})`. A `NavMesh` takes a piece of at most 400 x 400 cells: `new NavMesh(land.part(x, z, size))`. cannon-es: `world.addBody(land.body(CANNON))`.
+- Look, both near and far, at what you made: numbers cannot tell a good hill. Not there: caves and overhangs (put meshes there), a land without end (`World`). Passes that draw the scene with one other material (`scene.overrideMaterial`, such as the normals of `GTAOPass`) see it flat. One sees when a tree changes its form. Check: `node eng/verify-js-terrain.mjs`.
+
+### The sky, time of day and weather
+
+```js
+import {Sky} from '../js/engine/sky.js';
+const sky = new Sky({time: 8.5}); scene.add(sky);       // it brings sun, light of the sky and fog: no other lights outdoors
+sky.time = 18.2;   sky.setWeather('rain', 30);          // clear fair cloudy overcast rain storm snow fog, within 30 seconds
+// each frame, after the camera moved:
+sky.update(camera, seconds);
+```
+
+- `day: 20`: 24 hours last 20 minutes. `latitude`, `season` (day of the year), `north`. The sun rises at +x and stands at +z at noon; `sky.daylight`. The moon and stars turn too: `moon` 0 new, .5 full.
+- `setWeather({rain: .2, wind: 8}, 10)`: `clouds`, `rain`, `snow`, `fog` 0..1, `wind` m/s, `lightning` strokes a minute; those not named stay. `sky.addEventListener('lightning', e => ...)`: `e.distance`, and `e.thunder`, the seconds until it is heard.
+- A `Terrain` in the scene becomes wet with puddles, dries, turns white and windy by itself. Other things: `sky.soak(house, car)`. No rain in here: `sky.setShelter(house)` (boxes, 16); without it rain falls through roofs.
+- `shadow: 90` metres round the camera have shadows (0: none), `sun` strength, `haze` 0..1, `adapt` 0..1: how much brighter dusk and night are shown than they are, as eyes get used to the dark. `fog: false` leaves `scene.fog` alone.
+- Metal and glass: `scene.environment = sky.environment(renderer)`, again when the light has changed much. `renderer.toneMapping = THREE.ACESFilmicToneMapping` or AgX suits it.
+- Not there: clouds with a body that one flies through, shadows of clouds on the land, rainbows. Check: `node eng/verify-js-sky.mjs`.
+
+### Rivers and waterfalls
+
+```js
+import {River} from '../js/engine/river.js';
+const river = new River(land, {from: [120, -80], width: [3, 7], depth: 1.2}); scene.add(river);   // a spring: it finds its way down
+river.float(log);        // an Object3D drifts down on it
+// each frame:
+river.update(seconds);
+```
+
+- `from: [x, z]` runs down to the edge of the land, or into the sea with `sea: ocean` (or a height); `path: [[x, z], ...]` goes along your points, from the top down. It digs its bed; where it would have to run uphill deeper than `cut` metres it stops with `RIVER_UPHILL`.
+- Make it before `plant()`: trees do not stand in water (`water: true` lets them: stones in a brook). Water parts at the stones of `plant()` that lie in it, with foam before and behind; after other changes `river.refresh()`.
+- Where the ground drops by `falls` metres (1.8) within a few metres there is a waterfall with mist; `river.falls` tells where (`x, y, z, height`), for a sound. `color`, `clarity` in metres, `foam`, `wind` (how much it wanders), `speed`.
+- `river.heightAt(x, z)` (`-Infinity` beside it), `depthAt`, `flowAt(x, z)` (Vector3, m/s). A `Character` wades and swims in it, but is not carried along: add `river.flowAt(...)` yourself. `river.addEventListener('end', e => ...)` when what floats has arrived.
+- Not there: two rivers that join, a mirror of the banks (only the sky's light), light bent by the water, floods. Check: `node eng/verify-js-river.mjs`.
 
 ### Sword trails, bullets, hits, marks, a shaking camera: `Trail`, `Impacts`, `Shake`
 
