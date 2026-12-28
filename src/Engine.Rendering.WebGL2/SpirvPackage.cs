@@ -6,11 +6,13 @@ namespace Engine.Rendering.WebGL2;
 
 /// <summary>The SPIR-V of every shader a game linked, in one file for systems without shaderc (iOS). Written on the developer's
 /// machine (<see cref="WebGl2Backend.WriteShaderPackage"/>), read in the app (<see cref="WebGl2BackendOptions.ShaderPackage"/>).
-/// Keys are the SHA-256 of the translated GLSL and its stage, so a shader is found only when its text is exactly the same.</summary>
-internal sealed class SpirvPackage
+/// Keys are the SHA-256 of the translated GLSL and its stage, so a shader is found only when its text is the same. The one exception: three.js
+/// (WebGPURenderer) names a buffer after a running number, NodeBuffer_2101, which is another one whenever things were made in another
+/// order (a file arrived later). The package counts them 0, 1, ... in the order of the text, and the page gets its own names back.</summary>
+internal sealed partial class SpirvPackage
 {
     // magic(8) rules sha256(32) count(4), then per shader key(32) words(4) payload; sha256 of all before it(32).
-    private static readonly byte[] Magic = "WGL2PKG1"u8.ToArray();
+    private static readonly byte[] Magic = "WGL2PKG2"u8.ToArray();
     private readonly Dictionary<string, (int At, int Words)> index = new(StringComparer.Ordinal);
     // Read again for each shader: the whole package need not stay in memory. Open only while reading: .NET locks every file it holds open,
     // and iOS ends an app that is put to sleep with a file lock (0xDEAD10CC).
@@ -21,7 +23,49 @@ internal sealed class SpirvPackage
     /// <summary>Contraction (unfused arithmetic) is part of the rules: a package made with the other setting is refused.</summary>
     private static byte[] Rules(bool unfused) => SHA256.HashData(Encoding.UTF8.GetBytes(SpirvDiskCache.RulesVersion + (unfused ? "" : ", but arithmetic may be fused")));
     /// <summary>What a shader is called in every package.</summary>
-    public static string Key(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    public static string Key(string text)
+    {
+        if (Numbers(text) is { } n) text = Numbered().Replace(text, m => m.Groups[1].Value + n[m.Groups[2].Value]);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(NodeBuffer_|buffer)([0-9]+)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex Numbered();
+    // three.js's number -> the package's: the stage's letter and a count, so that the first buffers of two stages are never taken for one. Null: the text has none.
+    private static Dictionary<string, string> Numbers(string text)
+    {
+        if (!text.Contains("NodeBuffer_", StringComparison.Ordinal)) return null;
+        var to = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (System.Text.RegularExpressions.Match m in Numbered().Matches(text)) to.TryAdd(m.Groups[2].Value, text[0] + to.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return to;
+    }
+    /// <summary>Both stages use one numbered buffer. The package's names do not say so: such a program is not named, and its pipelines are not in the list.</summary>
+    public static bool SharesNumbered(string vertex, string fragment) =>
+        Numbers("v:" + vertex) is { } v && Numbers("f:" + fragment) is { } f && v.Keys.Any(f.ContainsKey);
+    // The names of SPIR-V's OpName and OpMemberName with other numbers.
+    private static uint[] Renamed(uint[] words, Dictionary<string, string> to)
+    {
+        if (to == null) return words;
+        var all = new List<uint>(words.Length + 16); all.AddRange(words.AsSpan(0, 5));
+        for (int i = 5, n; i < words.Length; i += n)
+        {
+            n = (int)(words[i] >> 16); uint op = words[i] & 0xFFFF; int head = op == 5 ? 2 : op == 6 ? 3 : 0;
+            if (n == 0) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_SPIRV: an instruction without a length");
+            if (head != 0)
+            {
+                string name = Encoding.UTF8.GetString(System.Runtime.InteropServices.MemoryMarshal.AsBytes(words.AsSpan(i + head, n - head))).TrimEnd('\0');
+                foreach (string prefix in (string[])["NodeBuffer_", "buffer"])
+                    if (name.StartsWith(prefix, StringComparison.Ordinal) && to.TryGetValue(name[prefix.Length..], out string number))
+                    {
+                        byte[] text = Encoding.UTF8.GetBytes(prefix + number); var packed = new uint[text.Length / 4 + 1]; Buffer.BlockCopy(text, 0, packed, 0, text.Length);
+                        all.Add((uint)(head + packed.Length) << 16 | op); all.AddRange(words.AsSpan(i + 1, head - 1)); all.AddRange(packed); head = -1; break;
+                    }
+                if (head == -1) continue;
+            }
+            all.AddRange(words.AsSpan(i, n));
+        }
+        return [.. all];
+    }
 
     public SpirvPackage(string path, bool unfused)
     {
@@ -40,7 +84,8 @@ internal sealed class SpirvPackage
         }
     }
 
-    public uint[] Find(string text, out string name) => FindName(name = Key(text));
+    public uint[] Find(string text, out string name) =>
+        FindName(name = Key(text)) is { } words ? Renamed(words, Numbers(text)?.ToDictionary(p => p.Value, p => p.Key, StringComparer.Ordinal)) : null;
     /// <summary>By the key itself. Any thread.</summary>
     public uint[] FindName(string name) => index.TryGetValue(name, out var e) ? Words(e.At, e.Words) : null;
     private uint[] Words(int at, int count)
@@ -80,7 +125,7 @@ internal sealed class SpirvPackage
             var old = new SpirvPackage(path, unfused);
             foreach (var (key, e) in old.index) all[key] = old.Words(e.At, e.Words);
         }
-        foreach (var (text, words) in shaders) all[Key(text)] = words;
+        foreach (var (text, words) in shaders) all[Key(text)] = Renamed(words, Numbers(text));
         using var to = new MemoryStream(); var number = new byte[4];
         void Int(int v) { BinaryPrimitives.WriteInt32LittleEndian(number, v); to.Write(number); }
         to.Write(Magic); to.Write(Rules(unfused)); Int(all.Count);

@@ -1071,7 +1071,7 @@ An iPhone cannot translate shaders.
 
 The app (iPhone) needs a shader that was not seen when its package was made.
 
-**Fix:** Run the game on the Mac through the scene that uses it, make the package again and build.
+**Fix:** Run the game on the Mac to the scene that uses it (`--query` or `--frames` of `eng/ios/build-js-game-package.sh`), make the package again and build. That script plays the game with the collected shaders only and stops with `JS_SHADER_MISSING` when one is not there.
 
 ### WEBGL2_UPSCALE
 
