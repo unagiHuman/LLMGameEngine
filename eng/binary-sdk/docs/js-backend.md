@@ -379,7 +379,22 @@ anim.on('Punch', .25, () => hit());                                     // at th
 - `on(name, seconds | 'end', call)`: a hit, a step, a shell; not when the blow was cut short before. It returns what takes it back.
 - A clip that walks away from its place (as from Mixamo) stays on the spot in `move` and in loops. `play('Roll', {motion: true})`: add `anim.motion` (this frame's way) to the character's position or give it to its controller.
 - `anim.speedOf('Walk')`: the speed the clip's feet show; good values for `move`. After `update`: `Ragdoll`, `Cloth`, `Sway`, looking at things. `anim.mixer` is the `AnimationMixer`, for `Cutscene.act`. One `Animator` for each clone (`SkeletonUtils.clone`); 100 people take about 1 ms.
-- Not there: turning by a clip (only its way is taken), a part that keeps its direction while the hips lean (it moves with them), clips for another skeleton, an editor. Hands and feet put on things: `Limbs`, below. Check: `node eng/verify-js-animator.mjs`.
+- Not there: turning by a clip (only its way is taken), a part that keeps its direction while the hips lean (it moves with them), an editor. Hands and feet put on things: `Limbs`, below. Check: `node eng/verify-js-animator.mjs`.
+
+### Clips of other models
+
+Put the whole file among the clips; no `SkeletonUtils.retargetClip`, no list of bone names, no turning of bones by hand:
+
+```js
+const hero = await loader.loadAsync('hero.glb'), soldier = await loader.loadAsync('Soldier.glb');
+const anim = new Animator(hero.scene, [...hero.animations, soldier], {move: {Idle: 0, Walk: 1.6, Run: 5}});   // soldier, not soldier.animations: his model says how he stands
+```
+
+- For human bodies: two arms, two legs, a head. What the bones are called, how many the back has, their axes, arms out or hanging at rest, front or back to the viewer, metres or centimetres, a child or a giant: all that is evened out. Arms, head and chest point as in the clip; feet stand where they stood, as high and as far as the legs are long; the way over the ground too, so `move`, `speedOf`, `motion`, `part` work as with own clips.
+- What a loader gives is a file: `{scene, animations}` (`GLTFLoader`), a model with `.animations` (`FBXLoader`), `{skeleton, clip}` (`BVHLoader`). Mixamo calls every clip `mixamo.com`: `walk.animations[0].name = 'Walk'` before.
+- It is made once, a few milliseconds a clip, and shared by all clones of the model.
+- By hand: `import {retarget, Human} from '../js/engine/human.js'`; `retarget(soldier, hero.scene)` gives the clips. Where a bone is not found: `retarget(a, b, {bones: {from: {leftHand: 'Wrist_01'}, to: {...}}})`. `new Human(model).bones.leftHand` is the bone, in any model.
+- Not there: hands on the place where they were (clapping with shorter arms: `Limbs.hold`), faces, clothes and weapons with bones of their own, animals, fingers where one of the two has none. Check: `node eng/verify-js-human.mjs`; sample: the page `borrow`.
 
 ### Hands and feet on things: `Limbs`
 

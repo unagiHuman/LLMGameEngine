@@ -2171,6 +2171,30 @@ A number is missing or is `NaN`.
 
 **Fix:** `way(right, ahead)` and `turn(right, down)` need two numbers, `update(seconds)` the time since the last frame.
 
+### HUMAN_BONES
+
+A part of the body was not found in the skeleton, or `bones` names something that is not there.
+
+**Fix:** The message lists the bones of the model: `retarget(a, b, {bones: {to: {head: 'Skull'}}})`, `from` for the model the clips come from. Animals are not human bodies.
+
+### HUMAN_CLIP
+
+The file has no clips, or a clip moves nothing in the model it came with.
+
+**Fix:** Pass the file the clips are in, with its own model.
+
+### HUMAN_FILE
+
+Clips alone were given; how their model stands at rest is not known from them.
+
+**Fix:** Pass what the loader gave: `retarget(soldier, hero.scene)`, not `soldier.animations`.
+
+### HUMAN_MODEL
+
+A model is missing.
+
+**Fix:** `retarget(file, gltf.scene)`, `new Human(gltf.scene)`.
+
 ### LIMBS_MODEL
 
 No bones, no arms and legs that can be told apart, or a bone that does not exist.
@@ -2236,6 +2260,12 @@ A state or a blend is not of the form that is needed.
 The part is not to be found in this skeleton, or the clip does not move it.
 
 **Fix:** Give the bone it begins at, e.g. `{part: 'Spine'}`; the message lists the bones.
+
+### ANIMATOR_FOREIGN
+
+A clip moves none of the bones of this model: it was made for another one.
+
+**Fix:** Give the whole file among the clips: `new Animator(hero.scene, [...hero.animations, soldier], ...)`, not `...soldier.animations`.
 
 ### ANIMATOR_MOTION
 

@@ -6,6 +6,7 @@
 //   anim.play('Punch', {part: 'upper'});   anim.on('Punch', .25, () => hit());
 // Underneath is an AnimationMixer (anim.mixer): cutscenes, ragdolls, cloth work on it as on any other.
 import {AnimationClip, AnimationMixer, AnimationUtils, Matrix4, Object3D, PropertyBinding, Quaternion, Vector3} from 'three';
+import {fileOf, retarget} from './human.js';
 
 const fail = (code, text) => { const e = new Error(`${code}: ${text}`); e.code = code; throw e; };
 const known = (given, defaults, what) => {
@@ -123,11 +124,13 @@ const PLAY = {part: undefined, fade: .15, speed: 1, loop: false, hold: false, we
 
 export class Animator {
   /**
-   * object: the model; clips: its animations. move: {clip: speed it is made for} or {clip: [x, z]}, the state when no other is wanted.
+   * object: the model; clips: its animations, and with them whole files of other human models, whose clips are made to fit. move: {clip: speed it is made for} or {clip: [x, z]}, the state when no other is wanted.
    * states: {name: 'clip' | {clip | blend, by, when, once, whole, fade, speed, motion, smooth}}: the first whose `when(values)` holds is played. speed: a number, or values => number (0 stands still, below 0 goes back).
    */
   constructor(object, clips, options = {}) {
-    if (!object?.isObject3D) fail('ANIMATOR_TARGET', 'needs the model, e.g. gltf.scene'); if (!Array.isArray(clips) || !clips.length) fail('ANIMATOR_CLIP', 'needs the clips of the model, e.g. gltf.animations: there are none');
+    if (!object?.isObject3D) fail('ANIMATOR_TARGET', 'needs the model, e.g. gltf.scene'); if (clips && !Array.isArray(clips)) clips = [clips]; if (!clips?.length) fail('ANIMATOR_CLIP', 'needs the clips of the model, e.g. gltf.animations: there are none');
+    clips = clips.flat().flatMap(c => c?.tracks ? c : fileOf(c) ? retarget(c, object) : fail('ANIMATOR_CLIP', `the clips are AnimationClips, or whole files of other models as their loader gave them, not ${c}`)); // another body's clips, made to fit
+    const have = new Map(); object.traverse(n => { have.set(n.name, n); have.set(n.uuid, n); }); const foreign = clips.filter(c => c.tracks.length && !c.tracks.some(t => { const n = target(t.name); return !n.nodeName || have.has(n.nodeName); })); if (foreign.length) fail('ANIMATOR_FOREIGN', `${foreign.map(c => `'${c.name}'`).join(', ')}: made for another model, nothing here has these names (${target(foreign[0].tracks[0].name).nodeName}, ...). Give the whole file instead of its animations: [...gltf.animations, other], not other.animations`);
     const o = known(options, {move: undefined, states: {}, fade: undefined}, 'new Animator()'); if (o.fade !== undefined) number(o.fade, 'fade');
     this.object = object; this.mixer = new AnimationMixer(object); this.clips = clips; this.values = {}; this.motion = new Vector3(); this.state = null;
     this._stack = []; this._voices = new Map(); this._events = []; this._parts = new Map(); this._states = new Map(); this._warned = new Set(); this._rest = null; this._fired = []; this._new = [];
