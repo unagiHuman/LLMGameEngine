@@ -122,11 +122,11 @@ internal void Hanging(Action<Vector3, float, float> see)
     private static float Reach(in Bead b, float grams) { float wall = Radius(grams) * 1.5f, flat = Math.Min(.012f, .034f * MathF.Sqrt(grams)), t = Math.Clamp((b.Way.Y - .6f) / .3f, 0, 1); return wall + (Math.Max(wall, flat) - wall) * t; }
 
     // The film as it is drawn: millimetres of juice on the points of the meat's own lattice. "damp" stays behind where juice has been.
-    private float[] film = [], damp = []; private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
+    private float[]? film, damp; /* whole, not Paged: every drawn point reads them in every picture, and that cost frames */ private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
     /// <summary>Spreads the beads out as a film. Call once per picture.</summary>
     public void Spread()
     {
-        if (film.Length == 0)
+        if (film is null || damp is null)
         {
             film = new float[volume.Inside.Length]; damp = new float[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
         }
@@ -145,13 +145,13 @@ internal void Hanging(Action<Vector3, float, float> see)
     /// <summary>Millimetres of juice at a point of the uncut shape, and the way it thickens (mm per lattice step).</summary>
     internal (float Deep, Vector3 Rise) FilmAt(Vector3 rest)
     {
-        if (film.Length == 0) return default; var g = (rest - origin) / unit; float d = Read(g); if (d <= 0) return default;
+        if (film is null || damp is null) return default; var g = (rest - origin) / unit; float d = Read(g); if (d <= 0) return default;
         return (d, new Vector3(Read(g + Vector3.UnitX) - Read(g - Vector3.UnitX), Read(g + Vector3.UnitY) - Read(g - Vector3.UnitY), Read(g + Vector3.UnitZ) - Read(g - Vector3.UnitZ)) / 2);
     }
     private float Read(Vector3 g)
     {
         int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2), i = volume.Index(x, y, z), sy = volume.Nx, sz = sy * volume.Ny; float a = Math.Clamp(g.X - x, 0, 1), b = Math.Clamp(g.Y - y, 0, 1), c = Math.Clamp(g.Z - z, 0, 1);
-        float V(int n) => film[n] + damp[n]; float L(int n) => V(n) + (V(n + 1) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
+        float V(int n) => film![n] + damp![n]; float L(int n) => V(n) + (V(n + 1) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
     }
     /// <summary>0..1, in patches about a centimetre wide: where the meat lets juice through, and where a film clings.</summary>
     internal static float Patch(Vector3 p, float per)

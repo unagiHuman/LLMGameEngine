@@ -32,7 +32,7 @@ public sealed class MeatVolume
     public readonly P3 Origin;
     internal readonly bool[] Inside;
     // Per grain and axis: slot*2 is the crossing seen by the low end, slot*2+1 by the high end. 0 = no crossing.
-    private readonly int[] link;
+    private readonly Paged<int> link; // only faces and cuts take memory
     private Crossing[] crossings = new Crossing[1 << 16];
     private int crossingCount = 2;
     public int GrainCount { get; private set; }
@@ -42,7 +42,7 @@ public sealed class MeatVolume
     /// <summary>Grains in each living lump, and the lump it was cut from (-1 for the first).</summary>
     public SortedDictionary<int, (int Grains, int From)> Pieces { get; } = [];
     public int PieceCount => Pieces.Count;
-    private int[] previousPiece; private readonly int[] queue; private int nextPiece;
+    private int nextPiece;
     internal readonly bool[] DirtyBlocks;
     internal readonly int Bx, By, Bz;
 
@@ -54,7 +54,7 @@ public sealed class MeatVolume
         // Two empty layers around the meat, so every surface cell lies inside the lattice.
         Nx = (int)Math.Ceiling(size.X / H) + 4; Ny = (int)Math.Ceiling(size.Y / H) + 4; Nz = (int)Math.Ceiling(size.Z / H) + 4;
         Origin = new(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2);
-        Inside = new bool[Nx * Ny * Nz]; link = new int[Inside.Length * 3]; Piece = new int[Inside.Length]; previousPiece = new int[Inside.Length]; queue = new int[Inside.Length]; Array.Fill(Piece, -1);
+        Inside = new bool[Nx * Ny * Nz]; link = new(Inside.Length * 3); Piece = new int[Inside.Length]; Array.Fill(Piece, -1);
         (Bx, By, Bz) = ((Nx + Block - 1) / Block, (Ny + Block - 1) / Block, (Nz + Block - 1) / Block);
         DirtyBlocks = new bool[Bx * By * Bz]; var d = new double[Inside.Length];
         Parallel.For(0, Nz, z =>
@@ -116,6 +116,12 @@ public sealed class MeatVolume
             if (!Crossed(i, axis) || Kind[i + Step(axis)] != kind) continue; ref readonly var c = ref SeenFrom(i, axis, false); if (!c.IsCut) continue; var p = Position(x, y, z) + Axis(axis) * (c.T * H); double far = (p - middle).Length; if (far < best) { best = far; at = p; normal = new P3(c.Nx, c.Ny, c.Nz); }
         } }
         return best < double.MaxValue;
+    }
+    /// <summary>Parts two grains whatever they are, half way between them.</summary>
+    internal bool Sever(int i, int axis)
+    {
+        int j = i + Step(axis); if (!Linked(i, axis) || !Inside[j]) return false; if (Unseam(i, axis)) return true;
+        int slot = NewSlot(i, axis); Set(slot, .5, Axis(axis), true); Set(slot + 1, .5, Axis(axis), true); CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true;
     }
     /// <summary>A knife has cut into the meat itself.</summary>
     internal bool Bladed { get; private set; }
@@ -257,7 +263,7 @@ public sealed class MeatVolume
     /// </summary>
     public int FindPieces(int crumb = 0)
     {
-        (Piece, previousPiece) = (previousPiece, Piece); Array.Fill(Piece, -1);
+        var previousPiece = Piece; Piece = new int[Inside.Length]; var queue = new int[Inside.Length]; Array.Fill(Piece, -1); // asked for once per lump, not worth keeping
         int sy = Nx, sz = Nx * Ny, removed = 0; var found = new List<(int Id, int Size, int From, int First)>();
         for (int start = 0; start < Inside.Length; start++)
         {

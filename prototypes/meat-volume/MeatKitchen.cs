@@ -409,5 +409,5 @@ internal sealed partial class MeatKitchen(MeatFire fire)
         ForwardMesh[] Seen() { char at = distance < .9f ? 'c' : distance < 1.6f ? 'n' : 'f'; float half = distance * (at == 'c' ? .46f : .60f); return [.. made!.Where(m => (m.Haul < 0 || m.Haul == Haul) && m.At.Contains(at) && MathF.Abs(m.X - x) < m.Half + half).Select(m => m.Mesh.Value).Where(m => !Less.Any(w => w.Length > 0 && m.Id.Contains(w)))]; }
     }
     /// <summary>What burns under the flat stone.</summary>
-    public IEnumerable<(Vector3 At, float Tall, float Wide, float Strong, float Seed)> Flames() { for (int n = 0; n < 5; n++) yield return (new(Hearth.X - .066f + n * .033f, ground + .016f, Hearth.Y + .070f + .012f * (n % 2)), .062f + .012f * (n * 3 % 5) / 5, .015f, .75f, .13f + n * .17f); }
+    public IEnumerable<(Vector3 At, float Tall, float Wide, float Strong, float Seed)> Flames() { for (int n = 0; n < (Hunt ? 0 : 5); n++) yield return (new(Hearth.X - .066f + n * .033f, ground + .016f, Hearth.Y + .070f + .012f * (n % 2)), .062f + .012f * (n * 3 % 5) / 5, .015f, .75f, .13f + n * .17f); }
 }

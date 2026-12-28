@@ -32,6 +32,8 @@ public sealed class MeatSurface(MeatVolume volume)
     public double Reach { get; init; } = 1;
     /// <summary>Patches replaced by the last update, for copies kept elsewhere such as GPU meshes.</summary>
     public HashSet<(int Block, int Piece)> Changed { get; } = [];
+    /// <summary>All that changed since the picture was last made; between two pictures a quick knife makes many cuts.</summary>
+    internal HashSet<(int Block, int Piece)> Undrawn { get; } = [];
 
     /// <summary>Rebuilds only the blocks touched by cuts since the last call. Returns how many.</summary>
     public int Update()
@@ -46,7 +48,7 @@ public sealed class MeatSurface(MeatVolume volume)
             if (built[n].Count == 0) continue;
             blockPieces[blocks[n]] = [.. built[n].Keys]; foreach (var (p, patch) in built[n]) { patches[(blocks[n], p)] = patch; Changed.Add((blocks[n], p)); }
         }
-        return blocks.Length;
+        Undrawn.UnionWith(Changed); return blocks.Length;
     }
 
     public void InvalidateAll() => Array.Fill(volume.DirtyBlocks, true);

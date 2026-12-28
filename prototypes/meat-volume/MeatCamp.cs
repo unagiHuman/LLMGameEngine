@@ -119,17 +119,20 @@ internal sealed class MeatCamp(MeatFire fire)
         for (int n = 0; n < 24; n++) { float x = -2.6f + n * .23f + .2f * r.NextSingle(), z = -2.0f - 2.4f * r.NextSingle(), w = Range(r, .035f, .095f); s.Rod(new(x, ground - .02f, z), new(x + Range(r, -.15f, .15f), ground + 2.4f, z), w, 14, 1, .25f, 10, n + 20); }
         s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5));
         if (fire.Open) for (int n = 0; n < 4; n++) { var at = fire.Stone(n); float rise = (fire.HearthTop - ground) / 2 + .003f; s.Stone(new(at.X, ground + rise - .006f, at.Y), new(.025f, rise, .024f), n + 20, 3.4f); }
-        if (fire.Net)
-        {
-            var own = new Random(41); var (c, h) = (fire.NetMiddle, MeatFire.NetHalf); int k = 0; // sticks from front to back on two poles, the poles in forked stakes
-            for (float x = c.X - MeatFire.Pitch * 5; x < c.X + h.X; x += MeatFire.Pitch, k++) { float a = .0038f + .0008f * own.NextSingle(); s.Rod(new(x + Range(own, -.0015f, .0015f), top - a, c.Y - h.Y - Range(own, .006f, .020f)), new(x + Range(own, -.0015f, .0015f), top - a, c.Y + h.Y + Range(own, .006f, .020f)), a, 9, 4, .22f, 8, k, new(Range(own, -.001f, .001f), 0, 0), .12f); }
-            foreach (float z in new[] { c.Y - h.Y + .008f, c.Y + h.Y - .008f })
-            {
-                s.Rod(new(c.X - h.X - .035f, top - .0155f, z), new(c.X + h.X + .035f, top - .0160f, z), .0070f, 11, 4, .25f, 12, 30 + (int)(z * 90), new(0, -.0012f, 0), .1f);
-                foreach (int way in new[] { -1, 1 }) { var neck = new Vector3(c.X + way * (h.X + .018f), top - .034f, z); s.Rod(new(neck.X + way * .012f, ground - .02f, z), neck, .0080f, 11, 4, .3f, 8, 60 + way, default, .15f); foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .026f + .012f * own.NextSingle(), side * .0145f), .0052f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f); }
-            }
-        }
+        if (fire.Net) Grate(s);
         Dish?.Still(s); return s.Mesh("camp", hash);
+    }
+
+    internal void Grate(CampShape s)
+    {
+        float top = fire.Top, ground = fire.Ground;
+        var own = new Random(41); var (c, h) = (fire.NetMiddle, MeatFire.NetHalf); int k = 0; // sticks from front to back on two poles, the poles in forked stakes
+        for (float x = c.X - MeatFire.Pitch * 5; x < c.X + h.X; x += MeatFire.Pitch, k++) { float a = .0038f + .0008f * own.NextSingle(); s.Rod(new(x + Range(own, -.0015f, .0015f), top - a, c.Y - h.Y - Range(own, .006f, .020f)), new(x + Range(own, -.0015f, .0015f), top - a, c.Y + h.Y + Range(own, .006f, .020f)), a, 9, 4, .22f, 8, k, new(Range(own, -.001f, .001f), 0, 0), .12f); }
+        foreach (float z in new[] { c.Y - h.Y + .008f, c.Y + h.Y - .008f })
+        {
+            s.Rod(new(c.X - h.X - .035f, top - .0155f, z), new(c.X + h.X + .035f, top - .0160f, z), .0070f, 11, 4, .25f, 12, 30 + (int)(z * 90), new(0, -.0012f, 0), .1f);
+            foreach (int way in new[] { -1, 1 }) { var neck = new Vector3(c.X + way * (h.X + .018f), top - .034f, z); s.Rod(new(neck.X + way * .012f, ground - .02f, z), neck, .0080f, 11, 4, .3f, 8, 60 + way, default, .15f); foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .026f + .012f * own.NextSingle(), side * .0145f), .0052f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f); }
+        }
     }
 
     private readonly record struct Piece(int From, int To, Vector3 Middle, float Heat, float Sink, float Burnt);
@@ -213,6 +216,8 @@ internal sealed class MeatCamp(MeatFire fire)
                 c = mix(vec3(0.040, 0.041, 0.043), vec3(0.140, 0.141, 0.144), 0.25 * mid + 0.30 * big + 0.25 * grit + 0.20 * mix(bed, big, clamp(n.y, 0.0, 1.0))) * (0.76 + 0.48 * fine); c = mix(c, vec3(0.20, 0.20, 0.205), 0.40 * speck); c = mix(c, vec3(0.080, 0.115, 0.100), 0.4 * moss); c *= 1.0 - 0.5 * chip * smoothstep(0.5, 0.7, big);
                 float soot = (1.0 - smoothstep(1.35, 1.95, far)); c *= 1.0 - 0.72 * soot * (0.5 + 0.5 * mid); rough = 1.0; materialMetallic = 0.35;
             } else if (kind < 3.5) {
+                // A fire elsewhere than in the first camp: where it burns stands in the colour of the ground.
+                if (vColor.r < 0.999) far = length((p.xz - vec2(0.425, 0.0) - (vColor.rg - 1.0) * 2.0) / vec2(0.125, 0.150));
                 float ash = 1.0 - smoothstep(0.85, 1.5, far + 0.5 * (big - 0.5)); c = mix(vec3(0.030, 0.020, 0.013), vec3(0.092, 0.064, 0.042), 0.35 * big + 0.35 * mid + 0.30 * fine) * (0.65 + 0.7 * fast(p * 9.0)); c = mix(c, vec3(0.13, 0.115, 0.10) * (0.6 + 0.6 * fine), 0.8 * ash);
                 float under = 1.0 - smoothstep(0.80, 1.02, far); c *= 1.0 - 0.85 * under;
             } else if (kind < 4.5) {

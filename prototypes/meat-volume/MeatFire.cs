@@ -133,7 +133,7 @@ public sealed class MeatFire
     // ---- light --------------------------------------------------------------------------------------------------------
     public float Flicker => 1 + .10f * MathF.Sin(time * 11.3f) * MathF.Sin(time * 7.1f) + .07f * MathF.Sin(time * 23.7f + 1) + .05f * MathF.Sin(time * 3.1f);
     /// <summary>Where along the kitchen the eye looks.</summary>
-    public float? Seen { get; set; }
+    public float? Seen { get; set; } internal Func<IEnumerable<RenderLight>>? Hunt { get; set; }
     public ForwardSceneLighting Lights()
     {
         float f = Flicker * Strength, g = (2 - Flicker) * Strength, b = Math.Min(3, Blaze); var warm = new Vector3(1, .55f, .25f); var center = Vector3.Zero; float all = .001f; for (int n = 0; n < flareCount; n++) { center += flares[n].At * flares[n].Now; all += flares[n].Now; } center /= all;
@@ -142,7 +142,7 @@ public sealed class MeatFire
             // The faces of those who sit around the fire throw a little of it back: food lit only from below looks dull.
             P("back", .10f, Top + .42f, .50f, Vector3.Lerp(new(.72f, .84f, 1), new(1, .86f, .74f), Math.Min(1, Strength * 2)), .050f + .075f * f + .11f * (1 - Strength)) };
         // Of the lamps along the wide kitchen only those burn that light something in the picture: each one costs time for every point of it. They fade as one goes by.
-        if (MeatKitchen.On && !MeatKitchen.Less.Contains("lights"))
+        if (MeatKitchen.Hunt) lights.AddRange(Hunt!()); else if (MeatKitchen.On && !MeatKitchen.Less.Contains("lights"))
         {
             void Lamp(string id, Vector3 at, Vector3 c, float power, float range) { float near = Seen is { } x ? Math.Clamp((1.15f - MathF.Abs(at.X - x)) / .40f, 0, 1) : 1; near *= near * (3 - 2 * near); if (near > .002f) lights.Add(RenderLight.Point(id, at, c, power * near, range)); }
             var h = MeatKitchen.Hearth; Lamp("hearth", new(h.X, Ground + .055f, h.Y + .060f), warm, .030f * g, 1.6f); Lamp("hearth-front", new(h.X - .02f, Ground + .150f, h.Y + .230f), new(1, .60f, .30f), .020f * f, 2); Lamp("lantern-box", new(MeatKitchen.Box.X + .10f, Top + .45f, MeatKitchen.Box.Y + .26f), new(1, .93f, .80f), .16f, 2); Lamp("lantern-tree", new(MeatKitchen.Tree.X + .42f, Ground + .55f, MeatKitchen.Tree.Y + .80f), new(1, .90f, .74f), MeatKitchen.Deer > 0 ? 7f : 1.5f, 4f); Lamp("lantern-guest", new(MeatKitchen.Guest.X - .22f, Ground + .60f, MeatKitchen.Guest.Y + .12f), new(1, .88f, .70f), 1.1f, 4f);

@@ -9,9 +9,9 @@ namespace MeatVolumePrototype;
 /// </summary>
 internal sealed partial class MeatKitchen
 {
-    /// <summary>0 not there, 1 whole, 2 without the rib loin of one side.</summary>
+    /// <summary>0 not there, 1 whole, 2 without the rib loin of one side, 3 the stage that is only about the deer.</summary>
     internal static int Deer;
-    private const float DeerTurn = .50f, Small = .70f; private Vector3 DeerFoot => new(Tree.X + .47f, ground, Tree.Y - .12f);
+    private const float DeerTurn = .50f; private static float Small => Hunt ? HuntSize : .70f; private Vector3 DeerFoot => Hunt ? HuntFoot : new(Tree.X + .47f, ground, Tree.Y - .12f);
     private const int BodyAround = 136, BodyRows = 192, CoatLot = 4000, HindTufts = 1100, FrontTufts = 800, TailTufts = 200;
     private const float BellyDepth = .101f, NeckEnd = .032f, RumpWhite = .74f, BellyLight = .26f, JointShade = .32f;
     private const float BodyHair = .017f, HairWidth = .00132f, HairRise = .245f, ShinLength = .41f;
@@ -48,7 +48,7 @@ internal sealed partial class MeatKitchen
         (-.025f, .242f, 0, NeckEnd, .026f));
     private static Vector3 Trunk1(float u, float v)
     {
-        var p = Torso(u, v);
+        if (Hunt) return Necked(u, v); var p = Torso(u, v);
         p.Y += Ease((v - .87f) / .13f) * (.41f * (p.X + .025f) - .19f * p.Z);
         return p;
     }
@@ -71,7 +71,7 @@ internal sealed partial class MeatKitchen
 
     private static Vector3 Hull(float u, float v)
     {
-        var p = Trunk1(u, v); var (g, ridge) = Bed(u, p);
+        var p = Trunk1(u, v); if (Hunt) return Bedded(p).At; var (g, ridge) = Bed(u, p);
         if (g == 0) return p;
         var radial = Vector3.Normalize(new Vector3(p.X - .012f, 0, p.Z * 1.35f));
         return p - radial * (g * (BedDepth - RibHeight * ridge));
@@ -87,6 +87,7 @@ internal sealed partial class MeatKitchen
         float inner = Ease((.085f - MathF.Abs(p.Z)) / .052f) * Ease((p.Y - 1.10f) / .09f) * Ease((p.X + .04f) / .08f);
         var c = Mix(new(.034f, .027f, .022f), new(.098f, .052f, .027f), side);
         c = Mix(c, new(.535f, .442f, .333f), Math.Max(RumpWhite * rump, BellyLight * Math.Max(chest, inner)));
+        if (Hunt) { c = Mix(c * new Vector3(1.40f, 1.14f, .92f), new(.50f, .40f, .29f), .62f * Fleck(p)); }
         c = Mix(c, new(.050f, .035f, .027f), Shin(p));
         // Soft occlusion where the legs meet the trunk and at the joints.
         float Hollow(float x, float y, float w, float h) => Ease(1 - new Vector2((p.X - x) / w, (p.Y - y) / h).Length());
@@ -98,12 +99,13 @@ internal sealed partial class MeatKitchen
     private static void DeerSkin(CampShape s, Func<float, float, Vector3> at, int across, int down, bool body)
     {
         int start = s.V.Count, first = s.I.Count;
-        var depth = body && Deer == 2 ? new float[(across + 1) * (down + 1)] : null;
+        var depth = body && Deer >= 2 ? new float[(across + 1) * (down + 1)] : null;
         int sample = 0;
         Skin(s, across, down, (a, b) => at(a / (float)across, b / (float)down), Gloss(.72f), (a, b, p) =>
         {
             if (depth is null) return DeerColour(p);
             float u = a / (float)across; var raw = Trunk1(u, b / (float)down);
+            if (Hunt) { float sunk = depth[sample++] = Bedded(raw).Depth; if (sunk == 0) return DeerColour(raw); float grain = Spot(raw * 156), fog = Spot(raw * new Vector3(53, 200, 65)); return Mix(DeerColour(raw), Mix(Mix(new(.060f, .006f, .008f), new(.150f, .028f, .025f), .6f * fog + .4f * grain), new(.30f, .17f, .16f), .30f * Ease((fog - .45f) / .4f)), Ease(sunk / .004f)); }
             var (g, ridge) = Bed(u, raw);
             depth[sample++] = g * (BedDepth - RibHeight * ridge) * Small;
             if (g == 0) return DeerColour(p);
@@ -160,7 +162,7 @@ internal sealed partial class MeatKitchen
             {
                 var q = Point(face[j]);
                 s.V.Add(new(q + radial * .00032f, shade, new(Gloss(.54f), 0)));
-                s.C.Add(new(Mix(new(.46f, .315f, .250f), new(.69f, .565f, .456f), Spot(q * 134)), 1));
+                { var pale = Mix(new(.46f, .315f, .250f), new(.69f, .565f, .456f), Spot(q * 134)); s.C.Add(new(Hunt ? Mix(DeerColour(q) * .6f, pale, .06f) : pale, 1)); }
                 if (j >= 2) s.I.AddRange([k, k + (uint)j - 1, k + (uint)j]);
             }
             for (int j = 0; j < n; j++)
@@ -177,7 +179,7 @@ internal sealed partial class MeatKitchen
     }
 
     // Three tips share four roots. Vary the angle and the light within the lock.
-    private static void Tuft(CampShape s, Random random, Vector3 p, Vector3 up, Vector3 way, float length, float shin)
+    private static void Tuft(CampShape s, Random random, Vector3 p, Vector3 up, Vector3 way, float length, float shin, Vector3? tone = null)
     {
         float Next() => random.NextSingle();
         var side = Vector3.Normalize(Vector3.Cross(up, way));
@@ -185,7 +187,7 @@ internal sealed partial class MeatKitchen
         var root = p + up * .00019f;
         var spread = (side + up * (.58f * (Next() - .5f))) * (HairWidth * (.80f + .32f * Next()));
         var shine = Vector3.Normalize(up - way * .13f + side * (.38f * (Next() - .5f)));
-        var c = DeerColour(p) * (.78f + .50f * Next());
+        var c = (tone ?? DeerColour(p)) * (.78f + .50f * Next());
         float kind = Gloss(.69f - .23f * shin);
         uint k = (uint)s.V.Count;
         for (int j = 0; j < 4; j++)
@@ -215,7 +217,8 @@ internal sealed partial class MeatKitchen
             float sweep = .54f * (Spot(p * 27) - .5f) + .22f * (Next() - .5f);
             var way = Vector3.Normalize(Vector3.Normalize(dv) * direction + Vector3.Normalize(du) * sweep);
             float span = length;
-            if (body && Deer == 2)
+            if (!body && Hunt && MeatFlank.On && MeatFlank.Hip && direction > 0 && p.Z > 0 && p.X > -.066f && p.Y < (FlankHigh + (float)MeatFlank.Long / 2 - .004f) / HuntSize) continue;
+            if (body && Hunt && Bedded(Trunk1(u, v)).Depth > 0) continue; if (body && Deer == 2)
             {
                 if (Bed(u, p).Depth > 0) continue;
                 if (Bed(u, p + way * length).Depth > 0) span *= .34f;
@@ -235,7 +238,7 @@ internal sealed partial class MeatKitchen
 
     // The shoulder starts inside the chest. The elbow turns forwards below it.
     private static Func<float, float, Vector3> Front(int side) => Loft(
-        (.008f, .784f, side * .042f, .018f, .009f), (.014f, .723f, side * .056f, .043f, .018f),
+        Hunt ? (.010f, .733f, side * .046f, .018f, .009f) : (.008f, .784f, side * .042f, .018f, .009f), Hunt ? (.014f, .712f, side * .056f, .040f, .017f) : (.014f, .723f, side * .056f, .043f, .018f),
         (.035f, .662f, side * .067f, .064f, .027f), (.063f, .586f, side * .073f, .058f, .029f),
         (.079f, .517f, side * .073f, .040f, .023f), (.081f, .462f, side * .070f, .027f, .018f),
         (.099f, .412f, side * .064f, .018f, .015f), (.123f, .328f, side * .060f, .014f, .012f),
@@ -258,19 +261,23 @@ internal sealed partial class MeatKitchen
         }
     }
 
-    private static void Limbs(CampShape s)
+    /// <summary>The near hind leg can be a part of its own, as it may leave the deer.</summary>
+    private static bool Apart => Hunt && MeatFlank.On && MeatFlank.Hip;
+    private static void Limbs(CampShape s, bool shank = false)
     {
         foreach (int side in new[] { 1, -1 })
         {
-            DeerSkin(s, Hind(side), 32, 68, false); DeerSkin(s, Front(side), 32, 68, false);
-            Hooves(s, new(.034f, 1.694f, side * .125f), 1); Hooves(s, new(.148f, .104f, side * .056f), -1);
+            if (Apart && shank != (side > 0)) { if (!shank) { DeerSkin(s, Front(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
+            DeerSkin(s, HindDrawn(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false); if (!shank) DeerSkin(s, Front(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false);
+            Hooves(s, new(.034f, 1.694f, side * .125f), 1); if (!shank) Hooves(s, new(.148f, .104f, side * .056f), -1);
             var tendon = Loft((-.026f, 1.375f, side * .111f, .010f, .008f), (-.047f, 1.414f, side * .114f, .007f, .006f),
                 (-.060f, BarY, side * .117f, .0045f, .005f), (-.040f, 1.493f, side * .120f, .005f, .004f),
                 (-.006f, 1.539f, side * .122f, .006f, .004f));
             Skin(s, 12, 20, (a, b) => tendon(a / 12f, b / 20f), Gloss(.46f),
                 (_, _, p) => Mix(DeerColour(p), new(.28f, .199f, .123f), .35f), true, _ => -Vector3.UnitX);
         }
-        DeerSkin(s, Brush, 20, 14, false);
+        if (shank) return; DeerSkin(s, Brush, 20, 14, false);
+        if (Hunt) return;
         // Dark cloth follows the slant of the neck and tucks under it.
         Vector3 centre = new(-.025f, .242f, 0);
         Skin(s, 52, 10, (a, b) =>
@@ -288,25 +295,26 @@ internal sealed partial class MeatKitchen
     {
         var world = Matrix4x4.CreateScale(Small) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(DeerFoot);
         void On(CampShape s, Action what) { int from = s.V.Count; what(); Place(s, from, world); }
-        yield return ("deer-body", s => On(s, () => DeerSkin(s, Hull, BodyAround, BodyRows, true)));
-        for (int lot = 0; lot < 2; lot++)
+        yield return ("deer-body", s => On(s, () => { DeerSkin(s, Hull, Hunt ? 80 : BodyAround, Hunt ? 110 : BodyRows, true); if (Hunt) Behind(s); }));
+        for (int lot = 0; lot < (Hunt ? 3 : 2); lot++)
         {
             int seed = 115 + lot;
-            yield return ($"deer-coat-{lot}", s => On(s, () => DeerHair(s, CoatLot, Trunk1, seed, BodyHair, -1, true)));
+            yield return ($"deer-coat-{lot}", s => On(s, () => DeerHair(s, Hunt ? 2230 : CoatLot, Hunt ? Hull : Trunk1, seed, BodyHair, -1, true)));
         }
         yield return ("deer-legs", s => On(s, () => Limbs(s)));
+        if (Apart) yield return ("deer-shank", s => On(s, () => { Limbs(s, true); DeerHair(s, 520, HindDrawn(1), 52, .0145f, 1); }));
         yield return ("deer-leg-coat", s => On(s, () =>
         {
             foreach (int side in new[] { 1, -1 })
             {
-                DeerHair(s, HindTufts, Hind(side), 51 + side, .0145f, 1);
-                DeerHair(s, FrontTufts, Front(side), 63 + side, .0125f, 1);
+                if (!Apart || side < 0) DeerHair(s, Hunt ? 520 : HindTufts, HindDrawn(side), 51 + side, .0145f, 1);
+                DeerHair(s, Hunt ? 380 : FrontTufts, Front(side), 63 + side, .0125f, 1);
             }
             DeerHair(s, TailTufts, Brush, 84, .015f, 1);
         }));
         yield return ("deer-tree", s =>
         {
-            var foot = new Vector3(Tree.X - .02f, ground, Tree.Y - .10f); s.Rod(foot - new Vector3(0, .03f, 0), foot + new Vector3(-.05f, 2.3f, -.08f), .120f, 38, 1, .30f, 40, 91, new(.02f, 0, .01f), .20f); for (int n = 0; n < 7; n++) { float a = n * .9f, l = .20f + .05f * (n % 3); var way = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); s.Rod(foot + way * .060f + new Vector3(0, .090f, 0), foot + way * l - new Vector3(0, .012f, 0), .046f, 16, 1, .30f, 7, n + 93, new(0, -.012f, 0), .62f); }
+            var foot = new Vector3(TreeAt.X - .02f, ground, TreeAt.Y - .10f); s.Rod(foot - new Vector3(0, .03f, 0), foot + new Vector3(-.05f, 2.3f, -.08f), Hunt ? .084f : .120f, 38, 1, .30f, 40, 91, new(.02f, 0, .01f), .20f); for (int n = 0; n < 7; n++) { float a = n * .9f, l = .20f + .05f * (n % 3); var way = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); s.Rod(foot + way * .060f + new Vector3(0, .090f, 0), foot + way * l - new Vector3(0, .012f, 0), .046f, 16, 1, .30f, 7, n + 93, new(0, -.012f, 0), .62f); }
             // A branch above the hooves, with the stretcher through the two tendon loops.
             Vector3 top = DeerFoot + new Vector3(0, 1.72f * Small, 0), a0 = foot + new Vector3(-.01f, 1.30f, -.02f);
             var a1 = top + new Vector3(-.085f, .080f, 0); var a2 = top + new Vector3(.40f, .035f, .16f);

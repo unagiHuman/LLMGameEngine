@@ -23,12 +23,12 @@ public sealed class MeatHeat
     /// <summary>W/m2K from steam and fat to the sides just above the plate. Chosen by eye against films of griddled steak, not measured.</summary>
     private const float Wrap = 220;
 
-    public readonly float[] Temperature, Cooked, Firm, Water, Brown;
+    public readonly Paged<float> Temperature, Cooked, Firm, Water, Brown;
     /// <summary>The highest temperature a grain ever had. Doneness follows it.</summary>
-    public readonly float[] Peak;
+    public readonly Paged<float> Peak;
     /// <summary>Share of a grain's cube that is meat: the blade may pass close to a grain or far from it.</summary>
-    private readonly float[] filled;
-    private readonly float[] next; private readonly bool[] exposed; private readonly MeatVolume volume; private readonly MeatSoft soft;
+    private readonly Paged<float> filled;
+    private readonly Paged<float> next; private readonly Paged<bool> exposed; private readonly MeatVolume volume; private readonly MeatSoft soft;
     private struct Face { public int Grain, Upper, Lower; public float Between; public sbyte Axis, Way; public float Depth, Share, Part, Dry, Skin, Gap, Height, Press, Steam, Smoke, Glow; }
     private Face[] faces = []; private int[] active = []; private byte[] near = []; private int seenVersion = -1; private HashSet<int> hot = [];
     /// <summary>Changes whenever the look of the meat may have changed.</summary>
@@ -47,7 +47,7 @@ public sealed class MeatHeat
     public IReadOnlyList<Vent> Vents { get; private set; } = [];
     /// <summary>0..1: how long the meat has lain away from the fire. Juice thickens meanwhile, and less of it runs out of a cut.</summary>
     public float Rested = .35f;
-    private readonly float[] boiled, oozed; private readonly bool[] watched; private readonly List<(Site Site, float Grams)> wounds = [];
+    private readonly Paged<float> boiled, oozed; private readonly Paged<bool> watched; private readonly List<(Site Site, float Grams)> wounds = [];
 
     /// <summary>Where juice comes out: anywhere on the lump, but sooner where the meat below the skin is cooked.</summary>
     internal Site? Pore(int piece, Random random)
@@ -66,8 +66,8 @@ public sealed class MeatHeat
 
     public MeatHeat(MeatVolume volume, MeatSoft soft)
     {
-        (this.volume, this.soft) = (volume, soft); int n = volume.Inside.Length; boiled = new float[n]; oozed = new float[n]; watched = new bool[n]; Temperature = new float[n]; Array.Fill(Temperature, Room); next = new float[n]; Array.Fill(next, Room);
-        (Cooked, Firm, Water, Brown, exposed) = (new float[n], new float[n], new float[n], new float[n], new bool[n]); Array.Fill(Water, 1); filled = new float[n]; Array.Fill(filled, 1); Peak = new float[n]; Array.Fill(Peak, Room);
+        (this.volume, this.soft) = (volume, soft); int n = volume.Inside.Length; (boiled, oozed, watched, exposed, Temperature, next, Peak) = (new(n), new(n), new(n), new(n), new(n, Room), new(n, Room), new(n, Room));
+        (Cooked, Firm, Water, Brown, filled) = (new(n), new(n), new(n, 1), new(n), new(n, 1));
     }
 
     /// <summary>Lets the given cooking time pass. Call it after the meat moved.</summary>
@@ -80,12 +80,12 @@ public sealed class MeatHeat
     }
 
     /// <summary>Lumps that only rest. Cooking time runs fast; at that speed the heat of the crust would overcook them.</summary>
-    public Func<int, bool>? Rests; internal const float Resting = .15f; private float[] rests = []; /// <summary>How fast time passes for a lump, in place of the above.</summary>
+    public Func<int, bool>? Rests; internal const float Resting = .15f; private Paged<float>? rests; /// <summary>How fast time passes for a lump, in place of the above.</summary>
     public Func<int, float>? Tempo; private bool anyRests;
-    private float Slow(int grain) => anyRests ? rests[grain] : 1;
+    private float Slow(int grain) => anyRests ? rests![grain] : 1;
     private void Mark()
     {
-        anyRests = false; if (Rests is null && Tempo is null) return; if (rests.Length == 0) { rests = new float[Temperature.Length]; Array.Fill(rests, 1); } int last = int.MinValue; float now = 1; foreach (int i in active) { int piece = soft.PieceOf(i); if (piece != last) { last = piece; now = piece < 0 ? 1 : Tempo is { } tempo ? tempo(piece) : Rests!(piece) ? Resting : 1; anyRests |= now != 1; } rests[i] = now; }
+        anyRests = false; if (Rests is null && Tempo is null) return; rests ??= new(Temperature.Length, 1); int last = int.MinValue; float now = 1; foreach (int i in active) { int piece = soft.PieceOf(i); if (piece != last) { last = piece; now = piece < 0 ? 1 : Tempo is { } tempo ? tempo(piece) : Rests!(piece) ? Resting : 1; anyRests |= now != 1; } rests[i] = now; }
     }
     private bool[] foot = []; private Gather[] sums = [];
 
@@ -115,19 +115,19 @@ public sealed class MeatHeat
     }
 
     /// <summary>How much hide lies on a grain, 0 to 1, and how far its hair is burnt. Hide keeps heat out and nothing browns below it.</summary>
-    internal float[]? Worn, Singed;
-    private float[]? glazed;
+    internal Paged<float>? Worn, Singed;
+    private Paged<float>? glazed;
     internal float Glazed(int grain) => glazed is null ? 0 : glazed[grain];
     /// <summary>Miso was dabbed on there. Its sugar browns, and burns, sooner than bare meat.</summary>
     internal void Spread(int grain)
     {
-        glazed ??= new float[Brown.Length]; int nx = volume.Nx, ny = volume.Ny, nz = volume.Nz, x = grain % nx, y = grain / nx % ny, z = grain / (nx * ny); for (int c = -2; c <= 2; c++) for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) if (x + a is >= 0 and var i && i < nx && y + b is >= 0 and var j && j < ny && z + c is >= 0 and var k && k < nz) { int n = i + nx * (j + ny * k); glazed[n] = Math.Min(1, glazed[n] + .45f); }
+        glazed ??= new(Brown.Length); int nx = volume.Nx, ny = volume.Ny, nz = volume.Nz, x = grain % nx, y = grain / nx % ny, z = grain / (nx * ny); for (int c = -2; c <= 2; c++) for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) if (x + a is >= 0 and var i && i < nx && y + b is >= 0 and var j && j < ny && z + c is >= 0 and var k && k < nz) { int n = i + nx * (j + ny * k); glazed[n] = Math.Min(1, glazed[n] + .45f); }
     }
-    private float[] wept = [];
+    private Paged<float>? wept;
     /// <summary>Cooked meat that rests lets go of a few hundredths of its water. Returns the grams that seep out of a lump in some seconds of cooking.</summary>
     internal float Weep(int piece, float seconds)
     {
-        if (wept.Length == 0) wept = new float[Water.Length]; float sum = 0, part = Math.Min(1, seconds / 110); foreach (int i in active) { if (Cooked[i] < .04f || Water[i] < .4f || soft.PieceOf(i) != piece) continue; float q = (.12f * MathF.Sqrt(Cooked[i]) - wept[i]) * part; if (q <= 0) continue; wept[i] += q; Water[i] -= q; sum += q; }
+        wept ??= new(Water.Length); float sum = 0, part = Math.Min(1, seconds / 110); foreach (int i in active) { if (Cooked[i] < .04f || Water[i] < .4f || soft.PieceOf(i) != piece) continue; float q = (.12f * MathF.Sqrt(Cooked[i]) - wept[i]) * part; if (q <= 0) continue; wept[i] += q; Water[i] -= q; sum += q; }
         return sum * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H);
     }
 
@@ -141,7 +141,7 @@ public sealed class MeatHeat
         if (Fire is { Stake: true }) foreach (var stake in soft.OnSticks) foreach (var pin in stake.Pins) if (soft.PieceOf(pin.Grain) is >= 0 and var on) wanted.Add(on);
         if (Fire is { Open: true } && MeatKitchen.On) soft.Below(Fire.SlabTop - .006f, Fire.SlabTop + .012f, (p, piece) => { if (Fire.OnSlab(p, .01f)) wanted.Add(piece); });
         bool cut = seenVersion != soft.Version;
-        if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
+        if (cut) { for (int i = 0; i < Temperature.Length; i++) { if (Temperature.Skip(i) is var last && last >= i) { i = last; continue; } if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); } }
         else { int last = int.MinValue; foreach (int i in active) if (Temperature[i] > Room + 2 && soft.PieceOf(i) is var piece && piece != last) wanted.Add(last = piece); }
         if (!cut && wanted.SetEquals(hot)) return;
         foreach (var f in faces) dryness[(f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0))] = f.Dry;
@@ -173,7 +173,7 @@ public sealed class MeatHeat
             }
             if (Bitten && wounds.Count > 0 && mouths++ % 11 != 0) wounds[^1] = (wounds[^1].Site, wounds[^1].Grams + grams); else wounds.Add((new(f.Grain, f.Axis, f.Way, f.Depth), grams));
         }
-        if (cut) Bitten = false; Array.Clear(watched); foreach (int i in grains) watched[i] = true; byPiece.Clear();
+        if (cut) Bitten = false; watched.Clear(); foreach (int i in grains) watched[i] = true; byPiece.Clear();
         active = [.. grains]; near = [.. links]; faces = [.. open]; for (int n = 0; n < faces.Length; n++) { int piece = soft.PieceOf(faces[n].Grain); if (!byPiece.TryGetValue(piece, out var own)) byPiece[piece] = own = []; own.Add(n); } Version++;
     }
 
@@ -192,7 +192,7 @@ public sealed class MeatHeat
 
     private void Step(float whole)
     {
-        float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h); int sy = volume.Step(1), sz = volume.Step(2); float[] now = Temperature, then = next;
+        float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h); int sy = volume.Step(1), sz = volume.Step(2); Paged<float> now = Temperature, then = next;
         Team.Each((active.Length + 2047) / 2048, part =>
         {
             for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)

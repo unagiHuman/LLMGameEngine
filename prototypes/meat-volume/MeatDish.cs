@@ -28,7 +28,7 @@ public sealed partial class MeatDish
     public void Return() { grains.RemoveAll(g => g.OnPlate); Held = false; Middle = Home; Base = Top0; }
     /// <summary>The plate is in use: something was laid on it.</summary>
     public bool Out { get; set; }
-    public MeatDish(float board, float ground) { Trunk = new(.015f, .480f); Home = Middle = Trunk + new Vector2(-.040f, 0); Top0 = Base = board - .050f; Ground = ground; }
+    public MeatDish(float board, float ground) { Trunk = new(.015f, .480f); Home = Middle = Trunk + new Vector2(-.040f, 0); Top0 = Base = board - .050f; Ground = ground; if (MeatKitchen.Hunt) { Trunk = new(0, 60); Home = Middle = MeatKitchen.HuntDish; Top0 = Base = board; } /* no stump there: the plate stands on the rock */ }
 
     public float Floor => Base + Thick;
     public bool Over(Vector3 p, float more = 0) => Vector2.DistanceSquared(new(p.X, p.Z), Middle) < (Edge + more) * (Edge + more);

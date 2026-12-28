@@ -58,4 +58,4 @@
 
 `MeatVolume` が粒と切り口、`MeatSoft` が弾力と接触、`MeatHeat` が熱と焼け具合、`MeatSmoke` が煙と湯気、`MeatSound` が焼ける音、`MeatJuice` が肉汁、`MeatFire` が焚き火の熱と炎、`MeatCamp` が野外の場面の形、`MeatKindle` が火起こし、`MeatSkin` がはがせる膜、`MeatMeal` がかじる動作と焼き加減の判定、`MeatWords` が画面の言葉、`MeatScene` が描画を受け持つ。
 
-シェーダーは `artifacts/mac/meat-volume/shaders` に `eng/ios/compile-shaders.sh` で用意する。エンジンは公開 SDK の DLL を参照する。
+シェーダーは `artifacts/mac/meat-volume/shaders` に `eng/ios/compile-shaders.sh` で用意する。Mac 版は 1472×828 で描いて FSR1 で 1920×1080 に拡大する（`--from 1920` で拡大なし）。これに要る `fsr1-compact.comp.spv` は、branch `claude/overlap-finish` のエンジンのシェーダーから組む。エンジンは公開 SDK の DLL を参照する。

@@ -42,7 +42,7 @@ public static class MeatLeg
 
     /// <summary>Signed distance, roughly, to one muscle, 1 to 6.</summary>
     public static double Muscle(int n, P3 p) => n == 6 ? To(shank, p) : To(balls[n - 1], p);
-    public static double ToBone(P3 p) { double d = 1; foreach (var r in bones) d = Join(d, To(r, p), .010); return d; }
+    public static double ToBone(P3 p) { if (MeatFlank.On) return MeatFlank.ToBone(p); double d = 1; foreach (var r in bones) d = Join(d, To(r, p), .010); return d; }
     /// <summary>The muscles alone, with shallow furrows where two meet, sawn off at the hip.</summary>
     private static double ToMeat(P3 p)
     {
@@ -51,11 +51,11 @@ public static class MeatLeg
         return -Join(-d, .163 - .10 * p.Z - p.X, .010);
     }
     /// <summary>The whole leg; the ends of the bones look out of the meat.</summary>
-    public static double Outer(P3 p) => Math.Min(ToMeat(p), ToBone(p));
+    public static double Outer(P3 p) => MeatFlank.On ? MeatFlank.Outer(p) : Math.Min(ToMeat(p), ToBone(p));
 
     public static byte Kind(P3 p)
     {
-        if (ToBone(p) < 0) return Bone; int best = 1; double near = double.MaxValue; for (int n = 1; n <= Muscles; n++) if (Muscle(n, p) is var d && d < near) { near = d; best = n; } return (byte)best;
+        if (MeatFlank.On) return MeatFlank.Kind(p); if (ToBone(p) < 0) return Bone; int best = 1; double near = double.MaxValue; for (int n = 1; n <= Muscles; n++) if (Muscle(n, p) is var d && d < near) { near = d; best = n; } return (byte)best;
     }
     /// <summary>Changes its sign where one kind meets the other; negative in the first.</summary>
     public static double Between(int a, int b, P3 p) => a == Bone ? ToBone(p) : b == Bone ? -ToBone(p) : Muscle(a, p) - Muscle(b, p);

@@ -6,30 +6,38 @@ namespace MeatVolumePrototype;
 public sealed class MeatTissue
 {
     private static readonly Dictionary<(int, int, int, bool, bool), MeatTissue> made = [];
-    private readonly MeatVolume volume; private readonly Vector2[] value; private readonly Vector3[] shift;
+    private MeatVolume volume; private readonly (Vector2 Value, Vector3 Shift)[]?[] pages; private const int Bits = 9, Many = 1 << Bits;
 
     /// <summary>The pattern depends only on the lattice, so equal lattices share it.</summary>
-    public static MeatTissue For(MeatVolume v) => made.TryGetValue((v.Nx, v.Ny, v.Nz, v.Kind is not null, v.Ribs), out var t) ? t : made[(v.Nx, v.Ny, v.Nz, v.Kind is not null, v.Ribs)] = new(v);
+    public static MeatTissue For(MeatVolume v) { var t = Made(v); t.volume = v; return t; } // not the first one: that would keep a second whole deer
+    private static MeatTissue Made(MeatVolume v) => made.TryGetValue((v.Nx, v.Ny, v.Nz, v.Kind is not null, v.Ribs), out var t) ? t : made[(v.Nx, v.Ny, v.Nz, v.Kind is not null, v.Ribs)] = new(v);
 
     /// <summary>The volume whose lattice the pattern was made for.</summary>
     internal MeatVolume Volume => volume;
     private MeatTissue(MeatVolume v)
     {
-        volume = v; value = new Vector2[v.Nx * v.Ny * v.Nz]; shift = new Vector3[value.Length];
-        Parallel.For(0, v.Nz, z =>
-        {
-            for (int y = 0; y < v.Ny; y++) for (int x = 0; x < v.Nx; x++)
-            {
-                Vector3 p = v.Position(x, y, z).ToVector3(), m = p * new Vector3(14, 22, 22) + new Vector3(21);
-                value[v.Index(x, y, z)] = new((float)-(v.Kind is null ? MeatShapes.Haunch(v.Position(x, y, z)) : v.Ribs && MeatRib.Outer(v.Position(x, y, z)) is < .004 and var rack ? rack : MeatLeg.Outer(v.Position(x, y, z))),
-                    .55f * Noise(m) + .3f * Noise(m * 2.1f + new Vector3(7.3f)) + .15f * Noise(m * 4.3f + new Vector3(3.1f)));
-                // Bundles of fibres run along x: long that way, a few millimetres across.
-                Vector3 wide = p * new Vector3(26, 62, 62), small = p * new Vector3(48, 170, 170);
-                float Wave(Vector3 at, float seed) => 2 * Noise(at + new Vector3(seed, seed * 1.7f, seed * 2.3f)) - 1;
-                shift[v.Index(x, y, z)] = new(.0011f * Wave(wide, 31) + .0009f * Wave(small, 47), .0015f * Wave(wide, 59) + .0007f * Wave(small, 71), .0015f * Wave(wide, 83) + .0007f * Wave(small, 97));
-            }
-        });
+        // Made ahead where there is meat; the rest of the block around it only if it is ever asked for.
+        volume = v; pages = new (Vector2, Vector3)[]?[(v.Inside.Length + Many - 1) >> Bits]; var wanted = new bool[pages.Length]; int sy = v.Nx, sz = v.Nx * v.Ny;
+        for (int i = 0; i < v.Inside.Length; i++) if (v.Inside[i]) wanted[i >> Bits] = wanted[i + 1 >> Bits] = wanted[i - 1 >> Bits] = wanted[i + sy >> Bits] = wanted[i - sy >> Bits] = wanted[i + sz >> Bits] = wanted[i - sz >> Bits] = true;
+        Parallel.For(0, pages.Length, n => { if (wanted[n]) pages[n] = Page(v, n); });
     }
+    private static (Vector2, Vector3)[] Page(MeatVolume v, int n)
+    {
+        var page = new (Vector2, Vector3)[Many]; int from = n << Bits; for (int k = 0; k < Many && from + k < v.Inside.Length; k++)
+        {
+            int i = from + k, x = i % v.Nx, y = i / v.Nx % v.Ny, z = i / (v.Nx * v.Ny);
+            Vector3 p = v.Position(x, y, z).ToVector3(), m = p * new Vector3(14, 22, 22) + new Vector3(21);
+            // Bundles of fibres run along x: long that way, a few millimetres across.
+            Vector3 wide = p * new Vector3(26, 62, 62), small = p * new Vector3(48, 170, 170);
+            static float Wave(Vector3 at, float seed) => 2 * Noise(at + new Vector3(seed, seed * 1.7f, seed * 2.3f)) - 1;
+            page[k] = (new((float)-(v.Kind is null ? MeatShapes.Haunch(v.Position(x, y, z)) : v.Ribs && MeatRib.Outer(v.Position(x, y, z)) is < .004 and var rack ? rack : MeatLeg.Outer(v.Position(x, y, z))),
+                    .55f * Noise(m) + .3f * Noise(m * 2.1f + new Vector3(7.3f)) + .15f * Noise(m * 4.3f + new Vector3(3.1f))),
+                new(.0011f * Wave(wide, 31) + .0009f * Wave(small, 47), .0015f * Wave(wide, 59) + .0007f * Wave(small, 71), .0015f * Wave(wide, 83) + .0007f * Wave(small, 97)));
+        }
+        return page;
+    }
+    private ref readonly (Vector2 Value, Vector3 Shift) Of(int i) => ref (pages[i >> Bits] ??= Page(volume, i >> Bits))[i & Many - 1];
+    internal double Made3 => pages.Count(p => p is not null) / (double)pages.Length;
 
     /// <summary>
     /// Moves a point by a field that depends only on its place. Both faces of a cut and the skin at its rim move alike,
@@ -40,8 +48,8 @@ public sealed class MeatTissue
         var o = volume.Origin; float h = (float)volume.H; var g = (c.Position - new Vector3((float)o.X, (float)o.Y, (float)o.Z)) / h;
         int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2);
         var f = g - new Vector3(x, y, z); int i = volume.Index(x, y, z), sy = volume.Nx, sz = volume.Nx * volume.Ny;
-        Vector3 x00 = shift[i + 1] - shift[i], x10 = shift[i + sy + 1] - shift[i + sy], x01 = shift[i + sz + 1] - shift[i + sz], x11 = shift[i + sz + sy + 1] - shift[i + sz + sy];
-        Vector3 a = shift[i] + x00 * f.X, b = shift[i + sy] + x10 * f.X, d = shift[i + sz] + x01 * f.X, e = shift[i + sz + sy] + x11 * f.X;
+        Vector3 x00 = Of(i + 1).Shift - Of(i).Shift, x10 = Of(i + sy + 1).Shift - Of(i + sy).Shift, x01 = Of(i + sz + 1).Shift - Of(i + sz).Shift, x11 = Of(i + sz + sy + 1).Shift - Of(i + sz + sy).Shift;
+        Vector3 a = Of(i).Shift + x00 * f.X, b = Of(i + sy).Shift + x10 * f.X, d = Of(i + sz).Shift + x01 * f.X, e = Of(i + sz + sy).Shift + x11 * f.X;
         Vector3 low = a + (b - a) * f.Y, high = d + (e - d) * f.Y, alongX = Vector3.Lerp(Vector3.Lerp(x00, x10, f.Y), Vector3.Lerp(x01, x11, f.Y), f.Z), alongY = Vector3.Lerp(b - a, e - d, f.Z), n = c.Normal;
         var slope = new Vector3(Vector3.Dot(alongX, n), Vector3.Dot(alongY, n), Vector3.Dot(high - low, n)) / h;
         return c with { Position = c.Position + low + (high - low) * f.Z, Normal = Vector3.Normalize(n - slope) };
@@ -52,7 +60,7 @@ public sealed class MeatTissue
         var o = volume.Origin; float h = (float)volume.H, gx = (p.X - (float)o.X) / h, gy = (p.Y - (float)o.Y) / h, gz = (p.Z - (float)o.Z) / h;
         int x = Math.Clamp((int)gx, 0, volume.Nx - 2), y = Math.Clamp((int)gy, 0, volume.Ny - 2), z = Math.Clamp((int)gz, 0, volume.Nz - 2);
         float fx = gx - x, fy = gy - y, fz = gz - z; int i = volume.Index(x, y, z), sy = volume.Nx, sz = volume.Nx * volume.Ny;
-        Vector2 Row(int k) => value[k] + (value[k + 1] - value[k]) * fx;
+        Vector2 Row(int k) => Of(k).Value + (Of(k + 1).Value - Of(k).Value) * fx;
         Vector2 a = Row(i), b = Row(i + sy), c = Row(i + sz), d = Row(i + sz + sy); a += (b - a) * fy; c += (d - c) * fy; return a + (c - a) * fz;
     }
 

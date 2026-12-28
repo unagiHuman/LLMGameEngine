@@ -64,7 +64,13 @@ internal static unsafe class WebMain
 {
     public static int Main(string[] args)
     {
-        fixed (char* s = MeatVolumePrototype.MeatBook.Home) Page.Files(s, MeatVolumePrototype.MeatBook.Home.Length); Start(["menu"]); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear); return 0;
+        fixed (char* s = MeatVolumePrototype.MeatBook.Home) Page.Files(s, MeatVolumePrototype.MeatBook.Home.Length); Start(
+#if FREE_DEER
+            ["hunt", "--anywhere", "34"] // the trial alone, see build.sh
+#else
+            ["menu"]
+#endif
+            ); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear); return 0;
     }
     private static IEnumerator<string>? sounds = MeatVolumePrototype.MeatSound.Prepare().GetEnumerator();
     private static void Start(string[] args) { Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null; MeatProgram.Run(args); }
