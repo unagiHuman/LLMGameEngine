@@ -580,6 +580,24 @@ public sealed class MeatSkin
     private Vector3 gripStart;
     private readonly List<(int Point, float Distance)> order = [];
 
+    /// <summary>A piece that was cut out all round still hangs on to the hide beside it at the side away from the hand, so that all of it comes in one and not in patches. Returns the sheets that hang together.</summary>
+    private HashSet<int> Hang(int point)
+    {
+        var all = new HashSet<int> { sheet[point] }; var lips = Enumerable.Range(0, x.Count).Where(n => drawn[n] && rim[n] && !cuff.Contains(n)).ToArray(); var pairs = new List<(int A, int B)>();
+        // The banks of a cut lay on one another before, or nearly: later cuts may have moved a corner.
+        foreach (int a in lips) { int b = -1; float near = .006f * .006f; foreach (int c in lips) if (sheet[c] != sheet[a] && Vector3.DistanceSquared(rest[a].Position, rest[c].Position) is var d && d < near) (near, b) = (d, c); if (b >= 0) pairs.Add((a, b)); }
+        var more = new List<Link>(); bool grew = pairs.Count > 0;
+        while (grew)
+        {
+            grew = false;
+            foreach (var lot in pairs.Where(p => all.Contains(sheet[p.A]) != all.Contains(sheet[p.B])).GroupBy(p => all.Contains(sheet[p.A]) ? sheet[p.B] : sheet[p.A]).ToArray())
+            {
+                if (!all.Add(lot.Key)) continue; var sorted = lot.OrderByDescending(p => Vector3.DistanceSquared(place[p.A], place[point])).ToArray(); grew = true;
+                foreach (var (a, b) in sorted.Take(Math.Max(3, sorted.Length * 45 / 100))) more.Add(new(a, b, .0008f, 1));
+            }
+        }
+        if (more.Count > 0) { links = [.. links, .. more]; changed = true; } return all;
+    }
     // Walk the sheet, never jumping across a slit or through the leg.
     private int StartPull(int point, Vector3 origin)
     {
@@ -592,11 +610,12 @@ public sealed class MeatSkin
         }
         foreach (var (i, _) in held) if (cuff.Contains(i)) stuck[i] = true;
         held.RemoveAll(h => !drawn[h.Point] || cuff.Contains(h.Point)); if (held.Count == 0) { held.Add((point, x[point] - origin)); stuck[point] = false; }
-        var front = Front(point); clean = Quality(front.Count == 0 ? 0 : front.Max(f => f.Gone));
+        var front = Front(point); clean = Math.Max(.80f, Quality(front.Count == 0 ? 0 : front.Max(f => f.Gone))); ripping = false; rush = .0040f;
         if (fullHide == 0) fullHide = Drawn;
         gripStart = origin; travel = 0; unrolled = 0; order.Clear();
         var adj = new List<(int To, float Cost)>[x.Count];
-        foreach (var l in links) if (l.Firm == 1 && sheet[l.A] == sheet[point])
+        var whole = Hang(point);
+        foreach (var l in links) if (l.Firm == 1 && whole.Contains(sheet[l.A]))
         {
             // Let the middle of a tongue follow its tip before running round both banks.
             float cost = Math.Max(.00025f, l.Length) * (Lip(l.A) && Lip(l.B) ? .84f : 1);
@@ -681,12 +700,19 @@ public sealed class MeatSkin
         return all;
     }
 
+    private const float RunFrom = .034f; private bool ripping; private float rush;
+    /// <summary>The hide has begun to come off by itself, and whether all of the sheet has.</summary>
+    internal bool Ripping => ripping && held.Count > 0; internal bool Ripped => unrolled >= order.Count;
+    internal bool Run() { if (held.Count == 0) return false; ripping = true; return true; }
     private void DrawBack()
     {
         // A longer stroke frees a wider flap. The cloth solver still carries its weight.
         float reach = Math.Max(0, Vector3.Distance(hand, gripStart) - .014f);
         travel = Math.Max(travel, Math.Min(travel + .0024f + .0036f * clean, reach * (1.35f + 1.65f * clean)));
-        int limit = Math.Min(order.Count, (int)(fullHide * (.2f + .8f * clean)));
+        // Once it has begun to run it does not stop: the rest follows in one go, faster and faster.
+        if (reach > RunFrom) ripping = true;
+        if (ripping) { travel += rush; rush = Math.Min(.0130f, rush + .00030f); }
+        int limit = order.Count;
         while (unrolled < limit && order[unrolled].Distance <= travel)
         {
             int i = order[unrolled++].Point;
