@@ -449,7 +449,7 @@ public sealed class MeatSoft
         internal HashSet<int> Own = [];
         internal List<int>? Banks;
         internal double Grams;
-        internal string Name = "";
+        internal string Name = ""; internal Vector3[] Rim = []; internal bool Round;
         internal string Label => $"{Name}　約{Math.Max(1, Math.Round(Grams))}g";
     }
 
@@ -459,7 +459,7 @@ public sealed class MeatSoft
         internal readonly List<Portion> Parts = [];
         internal readonly List<int> Banks = [];
         internal Vector3? Joined;
-        internal string Reason = "線の端がつながっています";
+        internal string Reason = "この線では取れない　ぐるっと囲む";
         internal string Label = "";
     }
 
@@ -535,7 +535,7 @@ public sealed class MeatSoft
         }
         if (connected.Count >= Crumb && plan.Stroke.Edges.Any(e => connected.Contains(e.Low) || connected.Contains(e.Low + volume.Step(e.Axis))))
             plan.Parts.Add(Weigh(connected, start));
-        else plan.Reason = "切れ目の先がつながっています";
+        else plan.Reason = "この線では取れない　ぐるっと囲む";
     }
 
     internal int Apply(Forecast plan, bool board = false)
@@ -558,13 +558,36 @@ public sealed class MeatSoft
     }
     internal void EndPull() { outOf = null; outward = []; }
     private object? outOf; private List<(int Low, int Axis, bool Before, Vector3 At)> outward = [];
+    /// <summary>Looks up which links lead out of a piece. Done a picture before it is parted, or the first time it is asked for.</summary>
+    internal void Outward(IReadOnlyCollection<int> grains)
+    {
+        // While a piece is drawn off, it is asked for again every few millimetres: which links lead out of it stays the same.
+        if (ReferenceEquals(outOf, grains)) return;
+        outOf = grains; var all = new List<(int, int, bool, Vector3)>();
+        // A table and not the set: a leg has hundreds of thousands of grains, each with six neighbours.
+        var own = new bool[volume.Inside.Length]; foreach (int i in grains) own[i] = true;
+        Span<int> steps = [volume.Step(0), volume.Step(1), volume.Step(2)];
+        foreach (int i in grains)
+        {
+            if (own[i + steps[0]] && own[i - steps[0]] && own[i + steps[1]] && own[i - steps[1]] && own[i + steps[2]] && own[i - steps[2]]) continue;
+            var at = Uncut(i).ToVector3();
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int s = steps[axis];
+                if (!own[i + s]) all.Add((i, axis, false, at));
+                if (!own[i - s]) all.Add((i - s, axis, true, at));
+            }
+        }
+        outward = all;
+    }
+    /// <summary>How far the links that <see cref="Outward"/> found lie from a place, at most.</summary>
+    internal float Outmost(Vector3 from) { float far = 0; foreach (var link in outward) far = Math.Max(far, Vector3.DistanceSquared(link.At, from)); return MathF.Sqrt(far); }
     /// <summary>Parts these grains from all others that are nearer than a distance to a place in the uncut shape. Returns the links that gave way.</summary>
     public int Free(IReadOnlyCollection<int> grains, Vector3 from, float within, bool hip = false)
     {
         int count = 0; Team.During(() =>
         {
-            // While a piece is drawn off, it is asked for again every few millimetres: which links lead out of it stays the same.
-            if (!ReferenceEquals(outOf, grains)) { outOf = grains; var own = grains as HashSet<int> ?? [.. grains]; var all = new List<(int, int, bool, Vector3)>(); foreach (int i in own) { Vector3? at = null; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (!own.Contains(i + s)) all.Add((i, axis, false, at ??= Uncut(i).ToVector3())); if (!own.Contains(i - s)) all.Add((i - s, axis, true, at ??= Uncut(i).ToVector3())); } } outward = all; }
+            Outward(grains);
             var hipSide = hip ? grains as HashSet<int> : null;
             volume.Severed.Clear(); foreach (var (low, axis, before, at) in outward) if (!(Vector3.DistanceSquared(at, from) > within * within) && (!before || volume.Inside[low]) && volume.Sever(low, axis, hipSide)) { volume.Severed.Add((low, axis)); count++; }
             if (count == 0) return; Release(); trails = []; left = []; var touched = new HashSet<int>(); foreach (var (low, axis) in volume.Severed) { touched.Add(LatticeOf(low)); touched.Add(LatticeOf(low + volume.Step(axis))); }
