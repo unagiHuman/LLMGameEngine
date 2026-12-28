@@ -2,6 +2,7 @@
 // unless the game has its own node_modules/three). Save this file during `dev-game.ps1 start` to see the change.
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {prepare} from '../js/engine/prepare.js';
 
 const renderer = new THREE.WebGLRenderer({antialias: true});
 renderer.setPixelRatio(window.devicePixelRatio);
@@ -35,8 +36,14 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-renderer.setAnimationLoop(time => {
-  box.rotation.y = time / 1000 * 0.8;
-  controls.update();
-  renderer.render(scene, camera);
+// Every shader is made before the first picture, so that nothing stops when it comes into sight. Put things into the scene above
+// this line, also those that are hidden until later.
+const loading = document.getElementById('loading');
+prepare(renderer, scene, camera, {progress: k => { loading.style.width = `${k * 100}%`; }}).then(() => {
+  loading.remove();
+  renderer.setAnimationLoop(time => {
+    box.rotation.y = time / 1000 * 0.8;
+    controls.update();
+    renderer.render(scene, camera);
+  });
 });

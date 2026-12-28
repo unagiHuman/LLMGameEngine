@@ -2,6 +2,7 @@
 // With ?part=enemies the same page tests one part alone (js/engine/parts.js).
 import * as THREE from 'three';
 import {startParts} from '../js/engine/parts.js';
+import {prepare} from '../js/engine/prepare.js';
 import {colors} from './look.js';
 import * as world from './parts/world/index.js';
 import * as player from './parts/player/index.js';
@@ -32,10 +33,15 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+// Every shader is made before the first picture; a part puts what appears later into the scene too, hidden.
+const loading = document.getElementById('loading');
 let before = null;
-renderer.setAnimationLoop(time => {
-  const seconds = before === null ? 0 : Math.min((time - before) / 1000, 0.1);
-  before = time;
-  game.update(seconds);
-  renderer.render(scene, camera);
+prepare(renderer, scene, camera, {progress: k => { loading.style.width = `${k * 100}%`; }}).then(() => {
+  loading.remove();
+  renderer.setAnimationLoop(time => {
+    const seconds = before === null ? 0 : Math.min((time - before) / 1000, 0.1);
+    before = time;
+    game.update(seconds);
+    renderer.render(scene, camera);
+  });
 });
