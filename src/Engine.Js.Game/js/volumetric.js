@@ -7,7 +7,7 @@
 // Every DirectionalLight, SpotLight and PointLight of the scene is seen in it, with the shadow map three.js has made for it (castShadow); light.userData.volumetric = 0 leaves one out, 2 is twice as strong.
 // The scene is drawn into a target of its own, the light is worked out at half its size and added to it, then come tone mapping and colours of the canvas. For a game with its own passes: `over(target, scene, camera)`.
 // WebGLRenderer; plain three.js: the same in a browser. Docs: spec/js-volumetric-v1.md.
-import {BufferAttribute, BufferGeometry, Camera, Color, CustomBlending, AddEquation, DepthTexture, GreaterEqualDepth, HalfFloatType, LessDepth, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OneFactor, ShaderMaterial, UnsignedIntType, Vector2, Vector3, VSMShadowMap, WebGLRenderTarget} from 'three';
+import {BufferAttribute, BufferGeometry, Camera, Color, CustomBlending, AddEquation, Data3DTexture, DepthTexture, GreaterEqualDepth, HalfFloatType, LessDepth, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OneFactor, RedFormat, RepeatWrapping, ShaderMaterial, UnsignedIntType, Vector2, Vector3, VSMShadowMap, WebGLRenderTarget} from 'three';
 import {discardTarget} from './targets.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
@@ -56,8 +56,8 @@ float lit(vec3 p) {
   return 1.;
 #endif
 }
-float chance(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
-float noise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.); return mix(mix(mix(chance(i), chance(i + e.yxx), f.x), mix(chance(i + e.xyx), chance(i + e.yyx), f.x), f.y), mix(mix(chance(i + e.xxy), chance(i + e.yxy), f.x), mix(chance(i + e.xyy), chance(i + 1.), f.x), f.y), f.z); }
+uniform highp sampler3D grain; // 32 x 32 x 32, repeats
+float noise(vec3 p) { vec3 i = floor(p), f = p - i; return texture(grain, (i + f * f * (3. - 2. * f) + .5) / 32.).r; }
 float thick(vec3 p) {
   float d = density; if (height > 0.) d *= exp(-max(0., p.y - ground) / height);
   if (uneven > 0.) { vec3 q = (p - wind * now) * waves; d *= mix(1., 2. * smoothstep(.25, .75, .65 * noise(q) + .35 * noise(q * 2.3 + 7.1)), uneven); }
@@ -112,40 +112,49 @@ void main() {
   gl_FragColor = vec4(sum / all, min(here, 6e4));
 }`;
 
+// Is there something much nearer or farther beside this pixel?
+const EDGE = `
+float away(vec2 p, float d) { vec4 a = unproject * vec4(p * 2. - 1., -1., 1.), b = unproject * vec4(p * 2. - 1., d * 2. - 1., 1.); return min(distance(a.xyz / a.w, b.xyz / b.w), 6e4); }
+float own, lo, hi, near, far9; bool edge;
+void look9() {
+  ivec2 here = ivec2(gl_FragCoord.xy), last = textureSize(depth, 0) - 1; own = lo = hi = texelFetch(depth, here, 0).r;
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { float d = texelFetch(depth, clamp(here + ivec2(x, y), ivec2(0), last), 0).r; lo = min(lo, d); hi = max(hi, d); }
+  near = away(at, lo); far9 = away(at, hi); edge = far9 > near * 1.12 + .02;
+}`;
+
 const OVER = `
 ${RAY}
-varying vec2 at; uniform sampler2D picture, light; uniform vec2 count; uniform float strength;
+varying vec2 at; uniform sampler2D picture, light; uniform vec2 count; uniform float strength; uniform bool split; // split: the edges have theirs already
 #include <common>
 #include <dithering_pars_fragment>
+${EDGE}
 void main() {
-  look(at); vec2 p = at * count - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.);
+  look(at); float power = strength; if (split) { look9(); if (edge) power = 0.; } vec2 p = at * count - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.);
   for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec4 s = texture2D(light, (i + vec2(x, y) + .5) / count); float w = (x == 0 ? 1. - f.x : f.x) * (y == 0 ? 1. - f.y : f.y) * exp(-abs(s.a - min(far, 6e4)) / (.12 * far + .02)) + 1e-5; sum += vec4(s.rgb, 1.) * w; }
-  vec4 seen = texture2D(picture, at); gl_FragColor = vec4(seen.rgb + strength * sum.rgb / sum.a, seen.a);
+  vec4 seen = texture2D(picture, at); gl_FragColor = vec4(seen.rgb + power * sum.rgb / sum.a, seen.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <dithering_fragment>
 }`;
 
-// Into the samples of the scene's own target: at an edge a pixel holds some of what is near and some of what is far, and each gets its own light. LAYER 0: the near ones and every pixel without an edge; 1: the far ones.
+// Into the samples of the scene's own target: at an edge a pixel holds some of what is near and some of what is far, and each gets its own light. LAYER 0: the near ones, 1: the far ones. All other pixels get theirs in OVER.
 const INTO = `
 #include <common>
 varying vec2 at; uniform sampler2D depth, light; uniform mat4 unproject; uniform vec2 count; uniform float strength;
-float away(vec2 p, float d) { vec4 a = unproject * vec4(p * 2. - 1., -1., 1.), b = unproject * vec4(p * 2. - 1., d * 2. - 1., 1.); return min(distance(a.xyz / a.w, b.xyz / b.w), 6e4); }
+${EDGE}
 void main() {
-  ivec2 here = ivec2(gl_FragCoord.xy), last = textureSize(depth, 0) - 1; float own = texelFetch(depth, here, 0).r, lo = own, hi = own;
-  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { float d = texelFetch(depth, clamp(here + ivec2(x, y), ivec2(0), last), 0).r; lo = min(lo, d); hi = max(hi, d); }
-  float near = away(at, lo), far = away(at, hi); bool edge = far > near * 1.12 + .02;
-#if LAYER == 0
-  float mine = edge ? near : away(at, own); gl_FragDepth = edge ? .5 * (lo + hi) : 1.;
-#else
-  if (!edge) discard; float mine = far; gl_FragDepth = .5 * (lo + hi);
-#endif
+  look9();
+  if (!edge) discard; float mine = LAYER == 0 ? near : far9; gl_FragDepth = .5 * (lo + hi);
   vec2 p = at * count - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.);
   for (int y = -1; y < 3; y++) for (int x = -1; x < 3; x++) { // the four around it; the twelve beyond them only when none of those is as far away
     vec4 s = texture2D(light, (i + vec2(x, y) + .5) / count); vec2 k = max(1. - abs(vec2(x, y) - f), 0.); sum += vec4(s.rgb, 1.) * (k.x * k.y + 1e-3) * (exp(-abs(s.a - mine) / (.12 * mine + .02)) + 1e-6);
   }
   gl_FragColor = vec4(strength * sum.rgb / sum.a, 0.);
 }`;
+
+let _grain; // the same for all of them
+const grain = () => { if (_grain) return _grain; const n = 32, a = new Uint8Array(n ** 3); let s = 20261228; for (let i = 0; i < a.length; i++) { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; a[i] = (s ^ s >>> 13) >>> 24; }
+  _grain = new Data3DTexture(a, n, n, n); _grain.format = RedFormat; _grain.minFilter = _grain.magFilter = LinearFilter; _grain.wrapS = _grain.wrapT = _grain.wrapR = RepeatWrapping; _grain.unpackAlignment = 1; _grain.needsUpdate = true; return _grain; };
 
 const _v = new Vector3(), _w = new Vector3(), _size = new Vector2(), _clear = new Color();
 const kindOf = light => light.isDirectionalLight ? 0 : light.isSpotLight ? 1 : light.isPointLight ? 2 : -1;
@@ -167,7 +176,7 @@ export class VolumetricLight {
     this.target = of(this.samples, true); this.target.depthTexture = new DepthTexture(1, 1, UnsignedIntType); this.target.texture.minFilter = this.target.texture.magFilter = LinearFilter; this._raw = of(0, false); this._even = of(0, false);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); this._mesh = new Mesh(g); this._mesh.frustumCulled = false; this._camera = new Camera(); this._made = new Map();
     this._ray = {depth: {value: null}, unproject: {value: new Matrix4()}}; const screen = (fragmentShader, uniforms, more) => new ShaderMaterial({vertexShader: TRIANGLE, fragmentShader, uniforms: {...this._ray, ...uniforms}, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: false, ...more});
-    this._screen = screen; this._join = screen(JOIN, {light: {value: this._raw.texture}, texel: {value: new Vector2()}}); this._over = screen(OVER, {picture: {value: null}, light: {value: this._even.texture}, count: {value: new Vector2()}, strength: {value: 1}}, {toneMapped: true, dithering: true});
+    this._screen = screen; this._join = screen(JOIN, {light: {value: this._raw.texture}, texel: {value: new Vector2()}}); this._over = screen(OVER, {picture: {value: null}, light: {value: this._even.texture}, count: {value: new Vector2()}, strength: {value: 1}, split: {value: false}}, {toneMapped: true, dithering: true});
     this._into = [GreaterEqualDepth, LessDepth].map((depthFunc, LAYER) => screen(INTO, {light: {value: this._even.texture}, count: this._over.uniforms.count, strength: this._over.uniforms.strength}, {defines: {LAYER}, depthTest: true, depthFunc, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor}));
   }
   _check() { for (const k in LIMITS) { const v = this[k], [a, b] = LIMITS[k]; if (typeof v !== 'number' || !(v >= a && v <= b)) fail('VOLUMETRIC_NUMBER', `${k} is ${v}; it is a number from ${a} to ${b}`); } }
@@ -192,11 +201,11 @@ export class VolumetricLight {
     if (this._raw.width !== w || this._raw.height !== h) { this._raw.setSize(w, h); this._even.setSize(w, h); this._join.uniforms.texel.value.set(1 / w, 1 / h); this._over.uniforms.count.value.set(w, h); }
     this._ray.depth.value = input.depthTexture; this._ray.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse); const u = this._over.uniforms; u.picture.value = input.texture;
     this.lights.length = 0; if (this.density > 0 && this.strength > 0) scene.traverseVisible(o => { if (o.isLight && kindOf(o) >= 0 && o.intensity > 0 && (o.userData.volumetric ?? 1) > 0) this.lights.push(o); });
-    u.strength.value = this.strength; renderer.autoClear = false;
+    u.strength.value = this.strength; u.split.value = into && this.lights.length > 0; renderer.autoClear = false;
     try {
       renderer.setRenderTarget(this._raw); renderer.setClearColor(0, 0); renderer.clear(true, false, false); for (const light of this.lights) this._draw(this._of(light));
       renderer.setRenderTarget(this._even); this._draw(this._join); discardTarget(renderer, this._raw);
-      if (into) { renderer.setRenderTarget(input); for (const m of this._into) if (this.lights.length) this._draw(m); discardTarget(renderer, input, {keepTextures: true}); u.strength.value = 0; }
+      if (into) { renderer.setRenderTarget(input); for (const m of this._into) if (this.lights.length) this._draw(m); discardTarget(renderer, input, {keepTextures: true}); }
       renderer.setRenderTarget(out); this._draw(this._over);
     } finally { renderer.setRenderTarget(out); renderer.autoClear = auto; renderer.setClearColor(_clear, alpha); u.picture.value = this._ray.depth.value = null; }
   }
@@ -204,9 +213,9 @@ export class VolumetricLight {
 
   _of(light) {
     const kind = kindOf(light), {shadow} = light, map = this.renderer.shadowMap.enabled && light.castShadow && shadow?.map ? shadow.map.texture : null, vsm = !!map && kind < 2 && this.renderer.shadowMap.type === VSMShadowMap, key = kind + (map ? 's' : '') + (vsm ? 'v' : '');
-    let m = this._made.get(key); if (!m) this._made.set(key, m = this._screen(MARCH, Object.fromEntries(Object.entries({color: new Color(), place: new Vector3(), axis: new Vector3(), wind: this.wind, density: 0, reach: 0, ground: 0, height: 0, forward: 0, uneven: 0, waves: 0, range: 0, decay: 2, cone: 0, inner: 1, now: 0, steps: 8, shadowMap: null, shadowMatrix: null, shadowInfo: [0, 0, 1, 0]}).map(([k, value]) => [k, {value}])),
+    let m = this._made.get(key); if (!m) this._made.set(key, m = this._screen(MARCH, Object.fromEntries(Object.entries({color: new Color(), place: new Vector3(), axis: new Vector3(), wind: this.wind, grain: grain(), density: 0, reach: 0, ground: 0, height: 0, forward: 0, uneven: 0, waves: 0, range: 0, decay: 2, cone: 0, inner: 1, now: 0, steps: 8, shadowMap: null, shadowMatrix: null, shadowInfo: [0, 0, 1, 0]}).map(([k, value]) => [k, {value}])),
       {defines: {KIND: kind, ...map && {SHADOWED: ''}, ...vsm && {VSM: ''}}, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor}));
-    const u = m.uniforms; for (const k of ['density', 'reach', 'ground', 'height', 'forward', 'uneven', 'now']) u[k].value = this[k]; u.waves.value = 1 / this.scale; u.wind.value = this.wind; u.steps.value = kind ? Math.max(4, Math.round(this.steps * (map ? .67 : .34))) : Math.round(this.steps);
+    const u = m.uniforms; for (const k of ['density', 'reach', 'ground', 'height', 'forward', 'uneven', 'now']) u[k].value = this[k]; u.waves.value = 1 / this.scale; u.wind.value = this.wind; u.steps.value = kind ? Math.max(4, Math.round(this.steps * (map ? .4 : .25))) : Math.round(this.steps);
     u.color.value.copy(light.color).multiplyScalar(light.intensity * (light.userData.volumetric ?? 1)); u.place.value.setFromMatrixPosition(light.matrixWorld);
     if (kind < 2) u.axis.value.copy(_v.setFromMatrixPosition(light.target.matrixWorld)).sub(_w.setFromMatrixPosition(light.matrixWorld)).normalize(); // the way the light goes
     if (kind) { u.range.value = light.distance; u.decay.value = light.decay; } if (kind === 1) { u.cone.value = Math.cos(light.angle); u.inner.value = Math.max(Math.cos(light.angle * (1 - light.penumbra)), u.cone.value + 1e-4); }

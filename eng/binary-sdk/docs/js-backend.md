@@ -669,7 +669,7 @@ air.render(scene, camera);
 - It only adds light. What is far away grows dim by `scene.fog`, as before.
 - **The scene is drawn into a target of its own** (`air.target`, half float, 4 samples like the canvas), then tone mapped. As with every effect of the whole picture in three.js, `scene.fog`, a plain background colour and `toneMapped: false` are now tone mapped too and look a little different. With `prepare` pass `{target: air.target}`.
 - A game with passes of its own: `air.over(target, scene, camera)` reads a target with a `depthTexture` and writes it and the light into the target that is set. `render` treats the samples of an edge one by one; `over` cannot, so edges may show a thin line.
-- Cost at 1920 x 1080: one fire with drifts 2 ms of GPU time on a fast card, and 210 MB for the targets. Cheaper: `size: .35` (of the picture, .5), `steps: 16` (32), `uneven: 0`, `samples: 0`.
+- Cost at 1920 x 1080: one fire with drifts 2.3 ms of GPU time on a fast card, and 210 MB for the targets. Cheaper: `size: .35` (of the picture, .5), `steps: 16` (32), `uneven: 0`, `samples: 0`.
 - `WebGLRenderer` only (`WebGPURenderer`: three.js's `VolumeNodeMaterial`); not with `logarithmicDepthBuffer`; no `RectAreaLight`, no pictures of a `SpotLight.map`; transparent things have the light in front of what is behind them. Check: `node eng/verify-js-volumetric.mjs`.
 
 ### Rivers and waterfalls
