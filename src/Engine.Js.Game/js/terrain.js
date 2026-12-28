@@ -11,7 +11,7 @@
 // Plain three.js (WebGLRenderer): the same in a browser. Docs: spec/js-terrain-v1.md.
 import {Box3, BufferAttribute, BufferGeometry, Color, DataTexture, DataUtils, FloatType, Frustum, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshDepthMaterial, MeshDistanceMaterial, MeshStandardMaterial, NearestFilter, Object3D, RedFormat, RepeatWrapping, RGBADepthPacking, RGBAFormat, Sphere, UnsignedByteType, Vector3, Vector4} from 'three';
 import {Grass, Plants} from './plants.js';
-import {clamp, coverCode, curve, DEGREES, dice, fail, grains, HEIGHTS, hooked, known, number, ruled, RULES, rulesOf, smooth} from './outdoor.js';
+import {WEATHERED, clamp, coverCode, curve, DEGREES, dice, fail, grains, HEIGHTS, hooked, known, number, ruled, RULES, rulesOf, smooth} from './outdoor.js';
 
 // How far a point is, for the choice of the net: the larger of its way along x, along z and the height of the eye above the ground. With this
 // measure a piece beside a coarser one has always gone over to it (.98 of its reach), and the coarser one has not begun to change (.8): no gap on any land.
@@ -49,7 +49,8 @@ const LAYER = {kind: 'grass', name: null, color: null, other: null, map: null, n
 const LOOK = layers => `
 uniform vec3 colors[LAYERS], others[LAYERS]; uniform vec4 manners[LAYERS]; // roughness, bump, 1 / tile, strength of the normal map
 ${layers.map((l, i) => `${l.map ? `uniform sampler2D map${i};` : ''}${l.normalMap ? `uniform sampler2D bump${i};` : ''}`).join('\n')}
-varying vec3 vLand; vec3 landNormal; float landRough;
+varying vec3 vLand; vec3 landNormal; float landRough, landPool;
+${WEATHERED}
 /** A picture laid so that its repeating is not seen (after I. Quilez). */
 vec4 strewn(sampler2D s, vec2 uv) { float k = texture2D(grains, uv * .031).x * 8., i = floor(k), f = fract(k); vec2 dx = dFdx(uv), dy = dFdy(uv); vec4 a = textureGrad(s, uv + sin(vec2(3., 7.) * i), dx, dy), b = textureGrad(s, uv + sin(vec2(3., 7.) * (i + 1.)), dx, dy); return mix(a, b, smoothstep(.2, .8, f - .1 * dot(a.xyz - b.xyz, vec3(1.)))); }
 void landLook(inout vec3 color) {
@@ -59,7 +60,8 @@ ${layers.map((l, i) => { const steep = !!l.rules.steeper, planes = steep ? [['p.
     return `  if (cover[${i}] > .003) { vec3 seen = vec3(0.), turn = vec3(0.); ${planes.map(([, w, to, at]) => `if (${w} > .02) { uv = ${at} * manners[${i}].z; ${l.normalMap ? `b = -(strewn(bump${i}, uv).xy * 2. - 1.) * manners[${i}].w;` : `b = (texture2D(grains, uv * .31).ba + texture2D(grains, uv * 1.7 + .37).ba - 1.) * -manners[${i}].y;`}
       ${l.map ? `c = strewn(map${i}, uv).rgb * (.72 + .56 * wide) * colors[${i}];` : `g = texture2D(grains, uv * .31); c = mix(colors[${i}], others[${i}], clamp((wide + middle - 1.) * 1.3 + .4 + (g.y - .5) * .9, 0., 1.)) * (.7 + .6 * texture2D(grains, uv * 1.7 + .37).y);`} seen += c * ${w}; turn += ${to} * ${w}; }`).join(' ')}
     sum += seen * cover[${i}]; bend += turn * cover[${i}]; rough += manners[${i}].x * cover[${i}]; }`; }).join('\n')}
-  color *= sum; landRough = rough; landNormal = normalize(n + bend * .55);
+  color *= sum; landNormal = normalize(n + bend * .55); weathered(color, rough, landNormal.y, (wide + middle) * .5);
+  landPool = wet > .3 ? smoothstep(.0, .06, (wet - .3) * .32 + .26 - texture2D(grains, p * .031 + .2).x) * smoothstep(.985, .998, n.y) * (1. - snowed)${layers.map((l, i) => l.grass ? ` * (1. - cover[${i}])` : '').join('')} : 0.; color *= 1. - .55 * landPool; landRough = mix(rough, .05, landPool); landNormal = normalize(mix(landNormal, vec3(0., 1., 0.), landPool)); // water stands where it is level
 }`;
 
 // Only the points of the drawn net: where they are, and how far they have gone over to the coarser net.
@@ -96,18 +98,18 @@ export class Terrain extends Object3D {
     });
     this.paintings = new Uint8Array(n * n * 4); this._fill(o.height); if (o.erosion) erode(this.heights, n, this.spacing, o.erosion, o.seed);
     const texture = (data, format, type, linear) => { const t = new DataTexture(data, n, n, format, type); if (linear) { t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; } else t.magFilter = t.minFilter = NearestFilter; return t; };
-    this._slopes = new Uint16Array(n * n * 4); const u = this.uniforms = {heights: {value: texture(this.heights, RedFormat, FloatType)}, slopes: {value: texture(this._slopes, RGBAFormat, HalfFloatType, true)}, painted: {value: texture(this.paintings, RGBAFormat, UnsignedByteType, true)}, grains: {value: grains()}, land: {value: new Vector4(this.half, this.spacing, n, 1 / o.size)}, centre: {value: new Vector3()}, nearest: {value: NEAR * this.spacing * o.detail}, landTime: {value: 0}, wind: {value: new Vector3(.94, .34, 3)}, treads: {value: Array.from({length: 8}, () => new Vector3())}};
+    this._slopes = new Uint16Array(n * n * 4); const u = this.uniforms = {heights: {value: texture(this.heights, RedFormat, FloatType)}, slopes: {value: texture(this._slopes, RGBAFormat, HalfFloatType, true)}, painted: {value: texture(this.paintings, RGBAFormat, UnsignedByteType, true)}, grains: {value: grains()}, land: {value: new Vector4(this.half, this.spacing, n, 1 / o.size)}, centre: {value: new Vector3()}, nearest: {value: NEAR * this.spacing * o.detail}, landTime: {value: 0}, wind: {value: new Vector3(.94, .34, 3)}, treads: {value: Array.from({length: 8}, () => new Vector3())}, wet: {value: 0}, snowed: {value: 0}, skylight: {value: new Color(.35, .45, .6)}}; // the last three: sky.js
     const look = {colors: {value: this.kinds.map(l => l.color)}, others: {value: this.kinds.map(l => l.other)}, manners: {value: this.kinds.map(l => l.manner)}}; this.kinds.forEach((l, i) => { if (l.map) look[`map${i}`] = {value: l.map}; if (l.normalMap) look[`bump${i}`] = {value: l.normalMap}; });
     this._cover = HEIGHTS + coverCode(this.kinds); this._look = look; this._measure();
     // The net: one square piece, drawn in many places and sizes.
     const g = this._geometry = new InstancedBufferGeometry(), side = PATCH + 1, at = new Float32Array(side * side * 3), index = []; for (let j = 0, k = 0; j < side; j++) for (let i = 0; i < side; i++, k += 3) { at[k] = i; at[k + 2] = j; } for (let j = 0; j < PATCH; j++) for (let i = 0; i < PATCH; i++) { const a = j * side + i; index.push(a, a + side, a + 1, a + 1, a + side, a + side + 1); }
     g.setAttribute('position', new BufferAttribute(at, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(at.length).fill(1), 3)); g.setIndex(index); this._nodes = new InstancedBufferAttribute(new Float32Array(4 * 1024), 4); this._nodes.setUsage(35048); g.setAttribute('node', this._nodes); g.instanceCount = 0; g.boundingSphere = new Sphere(new Vector3(), Infinity);
     const material = this.material = hooked(new MeshStandardMaterial({roughness: 1, metalness: 0}), shader => {
-      follow(shader, {...u, ...look}); shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${this._cover}${LOOK(this.kinds)}`).replace('#include <map_fragment>', 'landLook(diffuseColor.rgb);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(landNormal, 0.)).xyz); vec3 nonPerturbedNormal = normal;');
+      follow(shader, {...u, ...look}); shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${this._cover}${LOOK(this.kinds)}`).replace('#include <map_fragment>', 'landLook(diffuseColor.rgb);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(landNormal, 0.)).xyz); vec3 nonPerturbedNormal = normal;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { float away = 1. - max(dot(normal, normalize(vViewPosition)), 0.); totalEmissiveRadiance += skylight * (landPool * (.03 + .8 * pow(away, 4.)) + wet * .06 * pow(away, 3.)); }');
     }, 'engine-terrain-' + coverCode(this.kinds) + this.kinds.map(l => `${!!l.map}${!!l.normalMap}`));
     const mesh = this.mesh = new Mesh(g, material); mesh.name = 'ground'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = !!o.shadow; mesh.userData.solid = false; mesh.userData.navigation = false; mesh.raycast = () => {}; this.add(mesh); this.castShadow = !!o.shadow;
     mesh.customDepthMaterial = hooked(new MeshDepthMaterial({depthPacking: RGBADepthPacking}), s => follow(s, u), 'engine-terrain-depth'); mesh.customDistanceMaterial = hooked(new MeshDistanceMaterial(), s => follow(s, u), 'engine-terrain-distance');
-    this._treads = []; this._inView = 0; this._drawn = 0; mesh.onBeforeRender = renderer => { this._renderer = renderer; g.instanceCount = this._inView; }; mesh.onBeforeShadow = () => { g.instanceCount = this._drawn; };
+    this._treads = []; this._inView = 0; this._drawn = 0; mesh.onBeforeRender = (renderer, scene, camera) => { this._renderer = renderer; g.instanceCount = camera === this._camera ? this._inView : this._drawn; }; mesh.userData.ownShape = true; mesh.onBeforeShadow = () => { g.instanceCount = this._drawn; };
     this.kinds.forEach((l, i) => { if (l.grass) this._grow(new Grass(this, i, l.grass)); });
   }
   get isTerrain() { return true; }
@@ -196,7 +198,7 @@ export class Terrain extends Object3D {
   // ---- drawing ----
   /** Every frame, after the camera moved. seconds: for the wind in the grass and leaves. */
   update(camera, seconds = 1 / 60) {
-    if (!camera?.isCamera) fail('TERRAIN_CAMERA', 'update(camera, seconds): the camera that is rendered with'); this.updateWorldMatrix(true, false); camera.updateWorldMatrix(true, false); const u = this.uniforms, eye = this._eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_m.copy(this.matrixWorld).invert()); u.landTime.value += seconds; const above = Math.max(0, eye.y - this._height(eye.x, eye.z)); u.centre.value.set(eye.x, above, eye.z);
+    if (!camera?.isCamera) fail('TERRAIN_CAMERA', 'update(camera, seconds): the camera that is rendered with'); this._camera = camera; this.updateWorldMatrix(true, false); camera.updateWorldMatrix(true, false); const u = this.uniforms, eye = this._eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_m.copy(this.matrixWorld).invert()); u.landTime.value += seconds; const above = Math.max(0, eye.y - this._height(eye.x, eye.z)); u.centre.value.set(eye.x, above, eye.z);
     _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld)); const near = u.nearest.value, s = this.spacing, half = this.half, seen = [], rest = [];
     const visit = (l, a, b) => {
       const {w, low, high} = this._bounds[l], size = (PATCH << l) * s, k = b * w + a, x = a * size - half, z = b * size - half; _box.min.set(x, low[k], z); _box.max.set(x + size, high[k], z + size);

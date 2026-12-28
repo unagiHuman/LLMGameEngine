@@ -1,12 +1,14 @@
 // terrain.js: a kilometre of hills.
+//   ?time=18.4: hours. ?weather=clear | fair | cloudy | overcast | rain | storm | snow | fog.
 //   ?at=3: that moment, in steps of 1/60 s. ?live=1: goes on. ?view=near | far | high | slope: where the camera is.
 import * as THREE from 'three';
 import {Terrain, hills} from '../js/engine/terrain.js';
 import {bush, stone, tree} from '../js/engine/plants.js';
+import {Sky} from '../js/engine/sky.js';
 
 const query = new URLSearchParams(location.search), renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true}); renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(renderer.domElement);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .1, 4000); scene.background = new THREE.Color(0xa9c4dc); scene.fog = new THREE.Fog(0xa9c4dc, 150, 1500);
-const sun = new THREE.DirectionalLight(0xfff0d8, 3.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .05; Object.assign(sun.shadow.camera, {left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 500}); scene.add(sun, sun.target, new THREE.HemisphereLight(0xbfd8f0, 0x6a6048, 1.1));
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .1, 4000); 
+const sky = new Sky({time: +(query.get('time') ?? 9.5), weather: query.get('weather') ?? 'fair'}); scene.add(sky);
 
 const land = new Terrain({size: 1000, height: hills({height: 110, width: 420, seed: 4}), erosion: .5, layers: [
   {kind: 'grass', grass: true}, {kind: 'forest', where: (x, z, y, slope) => y > 14 && y < 60 && slope < 26 ? .5 : 0}, {kind: 'rock', steeper: [31, 40]}, {kind: 'snow', above: [84, 96], flatter: [46, 38]}, {kind: 'gravel', name: 'path', painted: true}]});
@@ -21,7 +23,7 @@ if (query.get('view') === 'trees') [tree({kind: 'pine'}), tree({kind: 'oak'}), t
 const VIEWS = {near: [[30, 1.7, 4], [60, 0, 12]], far: [[-40, 14, 30], [120, 6, -40]], high: [[-300, 160, 300], [60, 10, -40]], slope: [[100, 3, -60], [140, 12, -110]], trees: [[200, 4, -40], [214, 4.6, -40]]}, [from, to] = VIEWS[query.get('view') ?? 'far'];
 let t = 0; function step(dt = 1 / 60) {
   t += dt; const x = from[0] + t * 1.5, z = from[2]; camera.position.set(x, land.heightAt(x, z) + from[1], z); camera.lookAt(to[0] + t * 1.5, land.heightAt(to[0], to[2]) + to[1], to[2]);
-  sun.target.position.copy(camera.position); sun.position.copy(camera.position).add(new THREE.Vector3(120, 130, 60)); land.update(camera, dt);
+  sky.update(camera, dt); land.update(camera, dt);
 }
 const until = Math.round(+(query.get('at') ?? 0) * 60); step(); for (let i = 1; i < until; i++) step(); const start = performance.now(); renderer.render(scene, camera);
 const gl = renderer.getContext(), size = renderer.getDrawingBufferSize(new THREE.Vector2()), pixels = new Uint8Array(size.x * size.y * 4); gl.readPixels(0, 0, size.x, size.y, gl.RGBA, gl.UNSIGNED_BYTE, pixels); let sum = 0; for (let i = 0; i < pixels.length; i++) sum = Math.imul(sum, 31) + pixels[i] | 0;

@@ -58,3 +58,13 @@ export function hooked(material, change, key, before = null) {
 export function curve(p, step) {
   const out = []; for (let i = 0; i + 1 < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(p.length - 1, i + 2)], n = Math.max(1, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / step)); for (let k = 0; k < n; k++) { const t = k / n, f = q => .5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t); out.push([f(0), f(1)]); } } out.push([...p.at(-1)]); return out;
 }
+
+/** Wet and white: `up` is how much a surface looks upwards (-1..1), `grain` a noise 0..1. */
+export const WEATHERED = `
+uniform float wet, snowed; uniform vec3 skylight;
+void weathered(inout vec3 color, inout float rough, float up, float grain) {
+  float w = wet * smoothstep(-.4, .5, up); color *= 1. - .42 * w; rough = mix(rough, min(rough, .36), w * .8);
+  float s = smoothstep(.0, .3, snowed * 1.35 - (1. - clamp(up, 0., 1.)) * 1.5 - grain * .45) * smoothstep(0., .08, snowed); color = mix(color, vec3(.82, .86, .92), s); rough = mix(rough, .7, s);
+}`;
+/** Rain and snow in the shader of a MeshStandardMaterial. */
+export const soaked = (shader, uniforms, leaves = false) => { Object.assign(shader.uniforms, {wet: uniforms.wet, snowed: uniforms.snowed, skylight: uniforms.skylight}); shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${WEATHERED}`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  weathered(diffuseColor.rgb, roughnessFactor, ' + (leaves ? '.62 + .4 * dot(normal, viewMatrix[1].xyz)' : 'dot(normal, viewMatrix[1].xyz)') + ', .5);'); };

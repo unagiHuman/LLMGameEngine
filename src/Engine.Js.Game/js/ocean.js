@@ -256,13 +256,15 @@ export class Ocean extends Mesh {
   /** Only the depth of what is under water (all of it, when the camera is). */
   _depth(renderer, scene, camera, w, h, all) {
     let d = this._deep; if (!d || d.width !== w || d.height !== h) { d?.dispose(); d?.depthTexture.dispose(); d = this._deep = new WebGLRenderTarget(w, h, {depthTexture: new DepthTexture(w, h, UnsignedIntType), minFilter: NearestFilter, magFilter: NearestFilter, generateMipmaps: false}); } this.uniforms.below.value = d.depthTexture; const log = renderer.capabilities.logarithmicDepthBuffer; this.uniforms.clip.value.set(camera.isPerspectiveCamera ? camera.near : -camera.near, camera.far, log ? Math.log2(camera.far + 1) : 0);
-    const top = this.uniforms.level.value + this._most + .3, hidden = this._hidden; hidden.length = 0;
+    const top = this.uniforms.level.value + this._most + .3, hidden = this._hidden, shaped = []; hidden.length = 0;
     scene.traverseVisible(o => {
-      if (!o.isMesh && !o.isPoints && !o.isLine && !o.isSprite) return; let out = !o.isMesh || o.material === LID || (Array.isArray(o.material) ? o.material.every(clear) : clear(o.material));
-      if (!out && !all && !o.isSkinnedMesh && !o.isInstancedMesh && !o.isBatchedMesh && o.geometry?.attributes.position) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); _sphere.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); out = _sphere.center.y - _sphere.radius > top; } if (out) { hidden.push(o, o.layers.mask); o.layers.mask = 0; }
+      if (!o.isMesh && !o.isPoints && !o.isLine && !o.isSprite) return; let out = o.userData.ownShape === true || !o.isMesh || o.material === LID || (Array.isArray(o.material) ? o.material.every(clear) : clear(o.material));
+      if (!out && !all && !o.isSkinnedMesh && !o.isInstancedMesh && !o.isBatchedMesh && o.geometry?.attributes.position) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); _sphere.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); out = _sphere.center.y - _sphere.radius > top; } if (out) { if (o.userData.ownShape && o.customDepthMaterial) shaped.push(o, o.material, o.layers.mask); hidden.push(o, o.layers.mask); o.layers.mask = 0; }
     });
     const before = scene.background, over = scene.overrideMaterial, matrix = scene.matrixWorldAutoUpdate, clip = renderer.autoClear; scene.background = null; scene.overrideMaterial = ONLY_DEPTH; scene.matrixWorldAutoUpdate = false; renderer.autoClear = true;
-    try { renderer.setRenderTarget(d); renderer.state.buffers.depth.setMask(true); renderer.render(scene, camera); } finally { scene.background = before; scene.overrideMaterial = over; scene.matrixWorldAutoUpdate = matrix; renderer.autoClear = clip; for (let i = 0; i < hidden.length; i += 2) hidden[i].layers.mask = hidden[i + 1]; hidden.length = 0; }
+    try { renderer.setRenderTarget(d); renderer.state.buffers.depth.setMask(true); renderer.render(scene, camera);
+      if (shaped.length) { scene.traverseVisible(o => { if (o.layers.mask) { hidden.push(o, o.layers.mask); o.layers.mask = 0; } }); scene.overrideMaterial = null; renderer.autoClear = false; for (let i = 0; i < shaped.length; i += 3) { shaped[i].material = shaped[i].customDepthMaterial; shaped[i].layers.mask = shaped[i + 2]; } try { renderer.render(scene, camera); } finally { for (let i = 0; i < shaped.length; i += 3) shaped[i].material = shaped[i + 1]; } } // a Terrain: its points follow its own shader
+    } finally { scene.background = before; scene.overrideMaterial = over; scene.matrixWorldAutoUpdate = matrix; renderer.autoClear = clip; for (let i = hidden.length - 2; i >= 0; i -= 2) hidden[i].layers.mask = hidden[i + 1]; hidden.length = 0; }
   }
   /** The scene as seen from under the water's level, upside down (as three.js's Reflector). */
   _reflect(renderer, scene, camera, w, h) {
