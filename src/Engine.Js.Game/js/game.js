@@ -10,6 +10,7 @@ import {loads} from './resources.js';
 import {installAudio} from './audio.js';
 import {installStorage} from './storage.js';
 import {installGamepads} from './gamepad.js';
+import {collectShaders} from './collect.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__gameConfig);
@@ -24,6 +25,9 @@ if (cfg.seed) {
   globalThis.__randomSeed = cfg.seed;
   Math.random = () => { randomState = randomState + 0x6d2b79f5 | 0; let t = Math.imul(randomState ^ randomState >>> 15, 1 | randomState); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
+
+const collected = cfg.collect ? collectShaders(globalThis) : null; // --collect-scenes
+globalThis.collectedScenes = () => JSON.stringify(collected);
 
 // The page's console and errors go to C# (takeLogs) as well as stdout.
 const logs = [];

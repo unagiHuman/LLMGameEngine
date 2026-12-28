@@ -196,7 +196,9 @@ internal sealed class JsGameArgs
     /// <summary>npm packages (JsPackages): --packages &lt;game&gt; puts them into this product and exits; --packages-tools &lt;dir&gt; is
     /// the SDK's tool (with it or with --dev).</summary>
     public string Packages, PackagesTools;
-    public string ShaderPackage, ShaderPackageOut;
+    public string ShaderPackage, ShaderPackageOut, ShaderCache;
+    /// <summary>js/collect.js: a scene that shows things of a new kind is drawn once with everything in it.</summary>
+    public bool CollectScenes;
     /// <summary>Names passes and materials for a GPU debugger. ENGINE_GPU_MARKERS=1 does the same for a game that a debugger starts.</summary>
     public bool GpuMarkers = Environment.GetEnvironmentVariable("ENGINE_GPU_MARKERS") == "1";
     /// <summary>J28: --storage folder for localStorage, in every mode.</summary>
@@ -245,6 +247,10 @@ internal sealed class JsGameArgs
                 case "--js-bundle": JsWebGl2Host.Bundle = Path.GetFullPath(Next(ref i, "--js-bundle")); break;
                 // The translated shaders this run used, for an iPhone app (an existing file is extended), and a run that uses only such a file.
                 case "--shader-package-out": a.ShaderPackageOut = Path.GetFullPath(Next(ref i, "--shader-package-out")); break;
+                // With it: everything of a scene at once, also what is hidden, out of view or far away. The pictures are not the game's.
+                case "--collect-scenes": a.CollectScenes = true; break;
+                // Translated shaders of earlier runs, by their text: only new and changed ones are translated.
+                case "--shader-cache": a.ShaderCache = Path.GetFullPath(Next(ref i, "--shader-cache")); break;
                 case "--shader-package": a.ShaderPackage = Path.GetFullPath(Next(ref i, "--shader-package")); break;
                 case "--gpu-markers": a.GpuMarkers = true; break;
                 case "--present-overlap":
@@ -278,6 +284,7 @@ internal sealed class JsGameArgs
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
+        if (a.CollectScenes && (a.ShaderPackageOut == null || !a.Deterministic)) throw new ArgumentException("JS_GAME_ARGUMENT: --collect-scenes needs --shader-package-out, and --self-test or --capture");
         if (a.CaptureFrom != -1 && (a.Capture == null || !a.Capture.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
             || a.CaptureFrom < 0 || a.CaptureFrom >= (a.Frames >= 0 ? a.Frames : 60)))
             throw new ArgumentException("JS_GAME_ARGUMENT: --capture-from needs --capture out.png and 0 <= from < --frames");
@@ -354,7 +361,7 @@ internal sealed class JsGameHost : IDisposable
         // not among them is translated now. --shader-package names a file that must have them all.
         string packed = Path.Combine(root, "shaders.pkg");
         bool ownPackage = args.ShaderPackage == null && args.ShaderPackageOut == null && File.Exists(packed);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage,
+        backend = new WebGl2Backend(new WebGl2BackendOptions { SpirvCacheDirectory = args.ShaderCache, SpirvCacheMaxBytes = 512L << 20, CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage,
             // Beside the shaders, the pipelines of the same runs: several threads make them while the page loads.
             PipelineList = ownPackage ? Path.Combine(root, "pipelines.txt") : null, RecordPipelines = args.ShaderPackageOut != null, GpuMarkers = args.GpuMarkers });
         if (backend.ShaderPackageSummary() is { } package && package.TryGetValue("notUsed", out object why)) Console.Error.WriteLine("warn: JS_GAME_SHADER_PACKAGE_NOT_USED " + why);
@@ -553,7 +560,7 @@ internal sealed class JsGameHost : IDisposable
         string page = File.ReadAllText(html);
         string config = JsonSerializer.Serialize(new JsGameConfig
         {
-            Html = page, Url = new Uri(html).AbsoluteUri + args.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = dpr, RealTime = !args.Deterministic,
+            Html = page, Url = new Uri(html).AbsoluteUri + args.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = dpr, RealTime = !args.Deterministic, Collect = args.CollectScenes,
             Ui = options.HtmlUi, Seed = args.Seed ?? (args.Deterministic ? 1u : 0u),
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
@@ -682,7 +689,9 @@ internal sealed class JsGameHost : IDisposable
         int result = args.Capture != null ? Capture() : args.SelfTest ? SelfTest() : Play();
         if (args.ShaderPackageOut != null)
         {
+            if (args.CollectScenes) Console.WriteLine("JS_GAME_COLLECT_SCENES " + js.Call("collectedScenes"));
             Console.WriteLine($"JS_GAME_SHADER_PACKAGE {backend.WriteShaderPackage(args.ShaderPackageOut)} shaders {args.ShaderPackageOut}");
+            if (backend.SpirvCacheSummary() is { } kept) Console.WriteLine($"JS_GAME_SHADER_CACHE {kept["hits"]} reused, {kept["misses"]} translated {args.ShaderCache}");
             string list = Path.Combine(Path.GetDirectoryName(args.ShaderPackageOut)!, "pipelines.txt"); int count = 0;
             present.Invoke(() => count = backend.WritePipelineList(list));
             Console.WriteLine($"JS_GAME_PIPELINES {count} pipelines {list}");
@@ -1148,6 +1157,7 @@ internal sealed class JsGameConfig
     public int Height { get; set; }
     public double DevicePixelRatio { get; set; }
     public bool RealTime { get; set; }
+    public bool Collect { get; set; }
     public bool Ui { get; set; }
     public uint Seed { get; set; }
 }

@@ -189,7 +189,7 @@ public sealed class SpirvDiskCache {
         if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         dir = Path.GetFullPath(directory); this.maxBytes = maxBytes;
         System.IO.Directory.CreateDirectory(dir);
-        string shaderc = Path.Combine(AppContext.BaseDirectory, "shaderc_shared.dll");
+        string shaderc = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsMacOS() ? "libshaderc_shared.dylib" : "shaderc_shared.dll");
         byte[] lib = File.Exists(shaderc) ? SHA256.HashData(File.ReadAllBytes(shaderc)) : new byte[32];
         versionHash = SHA256.HashData([.. lib, .. Encoding.UTF8.GetBytes(rulesVersion)]);
     }
