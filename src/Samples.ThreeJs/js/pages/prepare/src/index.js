@@ -21,7 +21,7 @@ put(new THREE.Mesh(G(), M('MeshPhongMaterial', {emissive: 0x330000, map: image})
 const lod = put(new THREE.LOD()); lod.addLevel(new THREE.Mesh(G(), M('MeshLambertMaterial', {map: image})), 0); lod.addLevel(new THREE.Mesh(G(), M('MeshBasicMaterial', {map: image})), 50);
 const child = put(new THREE.Mesh(G(), M('MeshNormalMaterial', {flatShading: true}))); child.add(new THREE.Mesh(G(), M('MeshPhongMaterial', {flatShading: true})));
 const wears = scene.children.find(o => o.material?.isMeshBasicMaterial || o.material?.isMeshBasicNodeMaterial), other = M('MeshPhysicalMaterial', {sheen: 1});
-if (Q.has('bad')) { let m; if (nodes) { const {wgslFn, uv} = await import('three/tsl'); m = new THREE.MeshBasicNodeMaterial(); m.colorNode = wgslFn('fn wrong(a: vec2<f32>) -> vec3<f32> { return a + nothing; }')(uv()); } else m = new THREE.ShaderMaterial({fragmentShader: 'void main() { gl_FragColor = nothing; }'}); m.name = 'broken'; put(new THREE.Mesh(G(), m)).name = 'the bad one'; }
+if (Q.has('bad')) { let m; if (nodes) { const {wgslFn, glslFn, uv} = await import('three/tsl'); m = new THREE.MeshBasicNodeMaterial(); m.colorNode = (renderer.backend.isWebGLBackend ? glslFn('vec3 wrong(vec2 a) { return a + nothing; }') : wgslFn('fn wrong(a: vec2<f32>) -> vec3<f32> { return a + nothing; }'))(uv()); } else m = new THREE.ShaderMaterial({fragmentShader: 'void main() { gl_FragColor = nothing; }'}); m.name = 'broken'; put(new THREE.Mesh(G(), m)).name = 'the bad one'; }
 
 let made = 0; const gl = nodes ? renderer.backend.gl : renderer.getContext(), device = renderer.backend?.device;
 if (gl) { const link = gl.linkProgram; gl.linkProgram = function (p) { made++; return link.call(gl, p); }; }
