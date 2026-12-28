@@ -36,8 +36,13 @@
 // ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 [[vk::binding(0,0)]] Texture2D<float4> hdrImage;
+#ifdef ENGINE_COMPACT_UPSCALE
+[[vk::binding(1,0)]] StructuredBuffer<uint> inputWords;
+[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputWords;
+#else
 [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
 [[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;
+#endif
 [[vk::binding(3,0)]] StructuredBuffer<float> auxiliary;
 struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
 [[vk::push_constant]] ConstantBuffer<Parameters> params18;
@@ -67,9 +72,26 @@ float APrxLoRcpF1(float x){return asfloat(0x7ef07ebbu-asuint(x));}
 float APrxLoRsqF1(float x){return asfloat(0x5f347d74u-(asuint(x)>>1));}
 float APrxMedRcpF1(float x){float b=asfloat(0x7ef19fffu-asuint(x));return b*(-b*x+2.0);}
 bool validColor(float4 v){return all((asuint(v)&uint4(0x7f800000u))!=uint4(0x7f800000u))&&all(v.rgb>=0)&&all(v.rgb<=1);}
+#ifdef ENGINE_COMPACT_UPSCALE
+// Between the two passes a pixel is one word: 10 bits a channel, and the top two bits set where the color was valid.
+uint packed(float3 c){uint3 v=uint3(floor(saturate(c)*1023+.5));return v.x|(v.y<<10)|(v.z<<20)|(3u<<30);}
+float4 unpacked(uint v){return (v>>30)==0?float4(asfloat(0x7fc00000u)):float4(float(v&1023u),float((v>>10)&1023u),float((v>>20)&1023u),1023)/1023;}
+int wordIndex(int2 xy){xy=clamp(xy,int2(0),int2(params18.width-1,params18.height-1));return xy.y*int(params18.width)+xy.x;}
+float4 pixel(int2 xy){return unpacked(inputWords[wordIndex(xy)]);}
+float4 wide(int2 xy){int i=wordIndex(xy)*4;return float4(asfloat(inputWords[i]),asfloat(inputWords[i+1]),asfloat(inputWords[i+2]),asfloat(inputWords[i+3]));}
+// The sixteen pixels around the sample are read once; the four gathers take theirs from here.
+static float4 around[16];
+float near(int x,int y,int channel){return around[clamp(y+1,0,3)*4+x+1][channel];}
+float4 quad(int x,int y,int channel){return float4(near(x,y+1,channel),near(x+1,y+1,channel),near(x+1,y,channel),near(x,y,channel));}
+float4 gather_p0(int c){return quad(0,-2,c);} float4 gather_p1(int c){return quad(-1,0,c);} float4 gather_p2(int c){return quad(1,0,c);} float4 gather_p3(int c){return quad(0,2,c);}
+#define FsrEasuRF(at) gather_##at(0)
+#define FsrEasuGF(at) gather_##at(1)
+#define FsrEasuBF(at) gather_##at(2)
+#else
 float4 pixel(int2 xy){xy=clamp(xy,int2(0),int2(params18.width-1,params18.height-1));uint i=(xy.y*params18.width+xy.x)*4;return float4(inputValues[i],inputValues[i+1],inputValues[i+2],inputValues[i+3]);}
 float4 gatherChannel(float2 uv,int channel){int2 a=int2(floor(uv*float2(params18.width,params18.height)-.5));return float4(pixel(a+int2(0,1))[channel],pixel(a+int2(1,1))[channel],pixel(a+int2(1,0))[channel],pixel(a)[channel]);}
 float4 FsrEasuRF(float2 uv){return gatherChannel(uv,0);} float4 FsrEasuGF(float2 uv){return gatherChannel(uv,1);} float4 FsrEasuBF(float2 uv){return gatherChannel(uv,2);}
+#endif
 float4 FsrRcasLoadF(int2 p){return pixel(p);} void FsrRcasInputF(inout float r,inout float g,inout float b){}
  void FsrEasuTapF(
  inout AF3 aC, // Accumulated color, with negative lobe.
@@ -357,6 +379,32 @@ float4 FsrRcasLoadF(int2 p){return pixel(p);} void FsrRcasInputF(inout float r,i
   pixB=(lobe*bB+lobe*dB+lobe*hB+lobe*fB+eB)*rcpL;
   return;}
 
+#ifdef ENGINE_COMPACT_UPSCALE
+float3 displayColor(float3 l){return float3(l.x<=.0031308?l.x*12.92:1.055*pow(l.x,1/2.4)-.055,l.y<=.0031308?l.y*12.92:1.055*pow(l.y,1/2.4)-.055,l.z<=.0031308?l.z*12.92:1.055*pow(l.z,1/2.4)-.055);}
+// Mode 4 enlarges into words. Mode 5 sharpens, lays the UI over it and writes the final RGBA8, so no full-size float plane is needed.
+[shader("compute")][numthreads(8,8,1)]
+void fsrCompactMain(uint3 tid:SV_DispatchThreadID)
+{
+ if(tid.x>=params18.outWidth||tid.y>=params18.outHeight)return;
+ uint index=tid.y*params18.outWidth+tid.x;float3 result;bool ok=true;
+ if(params18.mode==4)
+ {
+  float2 dim=float2(params18.width,params18.height),outDim=float2(params18.outWidth,params18.outHeight),r=1.0/dim;
+  uint4 c0=asuint(float4(dim/outDim,.5*dim/outDim-.5)),c1=asuint(float4(r,r.x,-r.y)),c2=asuint(float4(-r.x,2*r.y,r.x,2*r.y)),c3=asuint(float4(0,4*r.y,0,0));
+  int2 a=int2(floor(float2(tid.xy)*(dim/outDim)+(.5*dim/outDim-.5)));
+  [unroll]for(int i=0;i<16;i++){around[i]=wide(a+int2(i%4-1,i/4-1));ok=ok&&validColor(around[i]);}
+  FsrEasuF(result,tid.xy,c0,c1,c2,c3);
+  outputWords[index]=ok?packed(result):0;return;
+ }
+ int2 at=int2(tid.xy);
+ ok=validColor(pixel(at))&&validColor(pixel(at+int2(-1,0)))&&validColor(pixel(at+int2(1,0)))&&validColor(pixel(at+int2(0,-1)))&&validColor(pixel(at+int2(0,1)));
+ FsrRcasF(result.r,result.g,result.b,tid.xy,uint4(asuint(exp2(-params18.pad2)),0,0,0));
+ if(!ok)result=0;
+ float2 uv=(float2(at)+.5)/float2(params18.outWidth,params18.outHeight);
+ for(uint i=0;i<params18.uiCount;i++){uint j=i*8;float4 rect=float4(auxiliary[j],auxiliary[j+1],auxiliary[j+2],auxiliary[j+3]);if(all(uv>=rect.xy)&&all(uv<rect.xy+rect.zw))result=displayColor(max(float3(auxiliary[j+4],auxiliary[j+5],auxiliary[j+6]),0));}
+ uint3 b=uint3(floor(saturate(result)*255+.5));outputWords[index]=b.x|(b.y<<8)|(b.z<<16)|(255u<<24);
+}
+#else
 [shader("compute")][numthreads(8,8,1)]
 void fsrMain(uint3 tid:SV_DispatchThreadID){if(tid.x>=params18.outWidth||tid.y>=params18.outHeight)return;float3 result;
 if(params18.mode==4){float2 dim=float2(params18.width,params18.height),outDim=float2(params18.outWidth,params18.outHeight),r=1.0/dim;uint4 c0=asuint(float4(dim/outDim,.5*dim/outDim-.5)),c1=asuint(float4(r,r.x,-r.y)),c2=asuint(float4(-r.x,2*r.y,r.x,2*r.y)),c3=asuint(float4(0,4*r.y,0,0));FsrEasuF(result,tid.xy,c0,c1,c2,c3);}
@@ -366,3 +414,4 @@ if(params18.mode==4){float2 q=(float2(tid.xy)+.5)*float2(params18.width,params18
 else {int2 a=int2(tid.xy);ok=validColor(pixel(a))&&validColor(pixel(a+int2(-1,0)))&&validColor(pixel(a+int2(1,0)))&&validColor(pixel(a+int2(0,-1)))&&validColor(pixel(a+int2(0,1)));}
 if(!ok)result=asfloat(uint3(0x7fc00000u));
 uint i=(tid.y*params18.outWidth+tid.x)*4;outputValues[i]=result.r;outputValues[i+1]=result.g;outputValues[i+2]=result.b;outputValues[i+3]=1.0;}
+#endif
