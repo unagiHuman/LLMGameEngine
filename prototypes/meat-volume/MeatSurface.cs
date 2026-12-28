@@ -93,7 +93,7 @@ public sealed class MeatSurface(MeatVolume volume)
             foreach (int c in corner)
             {
                 var mean = smooth[c * 2 + (cut ? 1 : 0)]; mean = mean.LengthSquared() > 0 ? Vector3.Normalize(mean) : normal;
-                if (Vector3.Dot(mean, normal) < .9f) { patch.Quads.Add(patch.Vertices.Count); patch.Vertices.Add(new(points[c], normal, cut, anchors[c])); continue; } // two blade faces meet: keep the edge hard
+                if (Vector3.Dot(mean, normal) < (crossing.Rounded ? .12f : .9f)) { patch.Quads.Add(patch.Vertices.Count); patch.Vertices.Add(new(points[c], normal, cut, anchors[c])); continue; } // two blade faces meet: keep the edge hard
                 if (!patch.Shared.TryGetValue((c, cut), out int index)) { patch.Shared[(c, cut)] = index = patch.Vertices.Count; patch.Vertices.Add(new(points[c], mean, cut, anchors[c])); }
                 patch.Quads.Add(index);
             }
@@ -126,7 +126,7 @@ public sealed class MeatSurface(MeatVolume volume)
         {
             if (part[group] != group || !v.Inside[grain[group]]) continue;
             // Least squares over the remembered faces, pulled weakly to their mean. Unit: one grain spacing.
-            q.Clear(); P3 mean = default, rhs = default; int count = 0;
+            q.Clear(); P3 mean = default, rhs = default; int count = 0; bool rounded = false;
             for (int pass = 0; pass < 2; pass++)
             {
                 foreach (var (low, axis) in Edges)
@@ -137,7 +137,7 @@ public sealed class MeatSurface(MeatVolume volume)
                         int g = end == 0 ? low : high; if (part[g] != group || !v.Inside[grain[g]]) continue;
                         ref readonly var c = ref v.SeenFrom(grain[low], axis, end == 1);
                         var p = new P3(low & 1, low >> 1 & 1, low >> 2) + MeatVolume.Axis(axis) * c.T;
-                        if (pass == 0) { mean += p; count++; var facing = new Vector3(c.Nx, c.Ny, c.Nz); smooth[group * 2 + (c.IsCut ? 1 : 0)] += c.IsCut && end == 1 ? -facing : facing; continue; }
+                        if (pass == 0) { rounded |= c.Rounded; mean += p; count++; var facing = new Vector3(c.Nx, c.Ny, c.Nz); smooth[group * 2 + (c.IsCut ? 1 : 0)] += c.IsCut && end == 1 ? -facing : facing; continue; }
                         double d = c.Nx * (p.X - mean.X) + c.Ny * (p.Y - mean.Y) + c.Nz * (p.Z - mean.Z);
                         q[0] += c.Nx * c.Nx; q[1] += c.Nx * c.Ny; q[2] += c.Nx * c.Nz; q[3] += c.Ny * c.Ny; q[4] += c.Ny * c.Nz; q[5] += c.Nz * c.Nz;
                         rhs += new P3(c.Nx * d, c.Ny * d, c.Nz * d);
@@ -146,7 +146,8 @@ public sealed class MeatSurface(MeatVolume volume)
                 if (pass == 0) { if (count == 0) break; mean *= 1.0 / count; }
             }
             if (count == 0) continue;
-            const double pull = .001; double a = q[0] + pull, b = q[1], cc = q[2], e = q[3] + pull, f = q[4], k = q[5] + pull;
+            // At a curved joint a sharp plane intersection would make spikes.
+            double pull = rounded ? .24 : .001; double a = q[0] + pull, b = q[1], cc = q[2], e = q[3] + pull, f = q[4], k = q[5] + pull;
             double A = e * k - f * f, B = cc * f - b * k, C = b * f - cc * e, det = a * A + b * B + cc * C;
             var move = new P3(A * rhs.X + B * rhs.Y + C * rhs.Z, B * rhs.X + (a * k - cc * cc) * rhs.Y + (b * cc - a * f) * rhs.Z,
                 C * rhs.X + (b * cc - a * f) * rhs.Y + (a * e - b * b) * rhs.Z) * (1 / det);
@@ -155,7 +156,11 @@ public sealed class MeatSurface(MeatVolume volume)
             double keep = 1; for (int axis = 0; axis < 3; axis++)
             { double m = MeatVolume.Get(mean, axis), s = MeatVolume.Get(move, axis); if (m + s > hi) keep = Math.Min(keep, (hi - m) / s); else if (m + s < lo) keep = Math.Min(keep, (lo - m) / s); }
             if (keep < 1) at = mean + move * keep;
-            var world = (origin + at * v.H).ToVector3(); for (int n = 0; n < 8; n++) if (part[n] == group) point[n] = world;
+            var world = (origin + at * v.H).ToVector3();
+            // Paired rims share one point even where cut and grown faces meet.
+            if (v.DrawnHunt && smooth[group * 2 + 1] is var blade && blade.LengthSquared() > .1f)
+                world -= Vector3.Normalize(blade) * (rounded ? .00035f : .00095f);
+            for (int n = 0; n < 8; n++) if (part[n] == group) point[n] = world;
         }
     }
 }

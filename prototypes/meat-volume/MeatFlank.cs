@@ -11,11 +11,33 @@ public static class MeatFlank
 {
     /// <summary>The meat of the running stage is this side of the deer, and not a leg.</summary>
     public static bool On;
-    internal static (MeatVolume, MeatSurface) Make(double h) { var v = new MeatVolume(Size, h, Outer, Kind); var s = new MeatSurface(v); s.Update(); return (v, s); }
+    internal static (MeatVolume, MeatSurface) Make(double h) { var v = new MeatVolume(Size, h, Outer, Kind) { DrawnHunt = Socket }; var s = new MeatSurface(v); s.Update(); return (v, s); }
     /// <summary>How long the part is that can be cut, metres.</summary>
     public static double Long = .40;
     /// <summary>The part goes on over the hip into the hind leg: trunk and thigh are one flesh, without any border between them.</summary>
     public static bool Hip;
+    internal static bool Socket;
+
+    // One joint surface, shared by the cup and the head.
+    internal const double CupRadius = .015;
+    internal static double Cup(P3 p)
+    {
+        var d = p - JointAt;
+        double r2 = (d.X * d.X + d.Z * d.Z) / (CupRadius * CupRadius);
+        double hollow = .010 * (Math.Sqrt(Math.Max(.16, 1 - .84 * r2)) - .4) / .6;
+        return d.Y + hollow;
+    }
+    private static double JointBone(P3 p) => (p - JointAt + new P3(0, .004, 0)).Length - .0178;
+    internal static double HipSplit(P3 p)
+    {
+        var d = p - JointAt;
+        double r = Math.Sqrt(d.X * d.X + d.Z * d.Z);
+        if (r < .015) return Cup(p);
+        double leg = LegMargin(p);
+        if (r >= .021) return leg;
+        double t = (r - .015) / .006;
+        return Cup(p) + (leg - Cup(p)) * t * t * (3 - 2 * t);
+    }
     public static P3 Size => new(Long + .008, Hip ? .124 : .092, .246);
     /// <summary>The middle of the trunk lies this far below the middle of the lattice.</summary>
     internal static double Core => Hip ? -.055 : -.040;
@@ -40,8 +62,13 @@ public static class MeatFlank
     /// <summary>Bone that goes with the leg: thigh and shin, but not the pin of the pelvis on which the thigh bone turns.</summary>
     internal static bool LegBone(P3 p)
     {
-        if (!Hip) return false; var q = p - new P3(0, Core, 0); double own = 1, pin = 1; for (int n = 0; n < rods.Length; n++) { var (a, b, ra, rb) = rods[n]; var way = b - a; double t = Math.Clamp(P3.Dot(q - a, way) / P3.Dot(way, way), 0, 1), d = (q - a - way * t).Length - (ra + (rb - ra) * t); if (n == 0) pin = d; else own = Math.Min(own, d); }
-        return own < .003 && own < pin + (p.X - JointAt.X) * .5;
+        if (!Hip) return false;
+        return (Socket ? HipSplit(p) : LegMargin(p)) > 0;
+    }
+    private static double LegMargin(P3 p)
+    {
+        var q = p - new P3(0, Core, 0); double own = 1, pin = 1; for (int n = 0; n < rods.Length; n++) { var (a, b, ra, rb) = rods[n]; var way = b - a; double t = Math.Clamp(P3.Dot(q - a, way) / P3.Dot(way, way), 0, 1), d = (q - a - way * t).Length - (ra + (rb - ra) * t); if (n == 0) pin = d; else own = Math.Min(own, d); }
+        return Math.Min(.003 - own, pin + (p.X - JointAt.X) * .5 - own);
     }
     internal static P3[] LegMarks => [ThighAt, (rods[2].A + rods[2].B) * .5 + new P3(0, Core, 0), rods[3].A * .75 + rods[3].B * .25 + new P3(0, Core, 0)];
     internal static P3 JointAt => rods[0].B + new P3(0, Core, 0); internal static P3 ThighAt => (rods[1].A + rods[1].B) * .5 + new P3(0, Core, 0);
@@ -95,10 +122,12 @@ public static class MeatFlank
     /// <summary>Changes its sign where the meat ends and the flesh between the ribs begins; negative there.</summary>
     internal static double ToGap(P3 p) { var (off, turn) = At(p); return Math.Max(Crown(p, off, turn) + .0015, -Window(p.X, turn)); }
     /// <summary>The cage below the flesh: a shell with a rib every 24 mm.</summary>
-    public static double ToBone(P3 p) { var (off, turn) = At(p); double ridge = .0016 * Math.Cos(Math.Tau * (p.X + .012 * turn) / .024) * Math.Clamp((.10 - p.X - (Hip ? MeatKitchen.HipHigher : 0)) / .03, 0, 1), top = off + Thick(p.X, turn) - ridge, cage = Math.Max(top, -Shell - top); if (Window(p.X, turn) is var w && w > -.02) cage = Math.Min(Bar(p, off, turn, w), Math.Max(cage, w)); return Math.Max(Hip ? Math.Min(cage, Rods(p)) : cage, Edge(p)); }
+    public static double ToBone(P3 p) { var (off, turn) = At(p); double ridge = .0016 * Math.Cos(Math.Tau * (p.X + .012 * turn) / .024) * Math.Clamp((.10 - p.X - (Hip ? MeatKitchen.HipHigher : 0)) / .03, 0, 1), top = off + Thick(p.X, turn) - ridge, cage = Math.Max(top, -Shell - top); if (Window(p.X, turn) is var w && w > -.02) cage = Math.Min(Bar(p, off, turn, w), Math.Max(cage, w)); if (Socket) cage = Math.Min(cage, JointBone(p));
+        return Math.Max(Hip ? Math.Min(cage, Rods(p)) : cage, Edge(p)); }
     public static double Outer(P3 p)
     {
-        var (off, turn) = At(p); if (Hip) { double w = Window(p.X, turn), hollow = -(off + Thick(p.X, turn) + Hollow(w)); if (w > 0) hollow = Math.Min(hollow, Bar(p, off, turn, w)); /* inside the cage the ribs stand out of the flesh between them */ return Math.Max(Math.Max(Whole(p) + .0015, hollow), Edge(p)); }
+        var (off, turn) = At(p); if (Hip) { double w = Window(p.X, turn), hollow = -(off + Thick(p.X, turn) + Hollow(w)); if (w > 0) hollow = Math.Min(hollow, Bar(p, off, turn, w)); /* inside the cage the ribs stand out of the flesh between them */ if (Socket) hollow = Math.Min(hollow, JointBone(p) - .002);
+            return Math.Max(Math.Max(Whole(p) + .0015, hollow), Edge(p)); }
         return Math.Max(Math.Max(off + .0015, -(off + Thick(p.X, turn) + Shell - .002)), Edge(p));
     }
     /// <summary>The inside of the cage, which nobody ever sees.</summary>

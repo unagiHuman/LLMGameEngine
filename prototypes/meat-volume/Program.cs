@@ -27,7 +27,10 @@ public static string? Next;
 public static int Run(string[] args)
 {
 // MeatVolume check [report.txt] | soft [report.txt] [--quick] | pace | shot <new folder> | bench <new folder> [--hidden] [--serial] [--old] | cost <new folder> | drive <new folder> | film <new folder> | look <new folder> | grill <new folder> | sizzle <new folder> | juicy <new folder> | eat <new folder> | meal [report.txt] | sound <new file.wav> | frybench <new folder> | smoke <new folder> | play     options: --grain 2, --speed 10, --mute
-string mode = args.Length > 0 ? args[0] : "menu"; bool choosing = mode == "menu", begun = !choosing, asking = false; int tool = 0, parting = -1, walk = 0, sheeted = 0; string? photo = null; bool hunting = mode == "hunt"; if (hunting) mode = "camp"; /* the stage of the deer is a camp of its own */ if (choosing) { mode = "camp"; Chosen = true; } /* the restaurant lies open behind the choice */ double grain = .002; float speed = 10;
+string mode = args.Length > 0 ? args[0] : "menu"; bool choosing = mode == "menu", begun = !choosing, asking = false; int tool = 0, parting = -1, walk = 0, sheeted = 0; string? photo = null; bool hunting = mode == "hunt";
+if (hunting && args.Contains("--rate") && !args.Contains("--anywhere") && !args.Contains("--knife"))
+    args = [.. args, "--anywhere", "55", "--hip"];
+if (hunting) mode = "camp"; /* the stage of the deer is a camp of its own */ if (choosing) { mode = "camp"; Chosen = true; } /* the restaurant lies open behind the choice */ double grain = .002; float speed = 10;
 for (int n = 1; n < args.Length - 1; n++) if (args[n] == "--grain") grain = double.Parse(args[n + 1], System.Globalization.CultureInfo.InvariantCulture) / 1000;
 for (int n = 1; n < args.Length - 1; n++) if (args[n] == "--speed") speed = float.Parse(args[n + 1], System.Globalization.CultureInfo.InvariantCulture);
 if (mode == "piles") { MeatWobble.Piles([("before", 5000, 0, 0, 0, 1, new(.05f, .15f)), ("now", 9000, 8.5f, 8, 3, .45f, new(.05f, .15f))]); return 0; }
@@ -57,7 +60,9 @@ string? output = mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" o
 
 bool evening = mode is "night" or "nightcheck" or "pack", free = mode is "camp" or "campcheck"; /* free: meat, knife, sticks and a burning fire, and nobody who says what to do */ bool furred = evening || args.Contains("--hide") || mode == "skinning", skinned = furred || args.Contains("--skin") || mode == "peel"; bool kindle = evening || args.Contains("--kindle") || mode == "spark", fire = kindle || free || args.Contains("--fire") || mode is "campfire" or "drip", spitted = (evening || free) && !args.Contains("--grate"), byHand = spitted && !args.Contains("--spit") /* --spit: the older skewer over two forked sticks */, leg = evening || free || args.Contains("--leg") || mode is "leg" or "butcher"; (Vector3, Vector3, Vector3)? flat = null; MeatSkin.Lay = !args.Contains("--straight"); // hair drawn as before, only to compare
 (MeatVolume, MeatSurface) Raw() => MeatFlank.On ? MeatFlank.Make(grain) : free ? MeatKitchen.On ? MeatChecks.MakeStore(grain) : MeatChecks.MakePortions(grain) : leg ? MeatChecks.MakeLeg(grain) : MeatChecks.Make(MeatShapes.Size, grain, MeatShapes.Haunch);
-(MeatFlank.On, MeatFlank.Hip, MeatFlank.Long) = (false, false, .40); /* another stage may have run before this one */ if (Array.IndexOf(args, "--anywhere") is >= 0 and var side0) { MeatFlank.On = true; if (side0 + 1 < args.Length && double.TryParse(args[side0 + 1], out double cm0)) MeatFlank.Long = cm0 / 100; if (args.Contains("--hip")) (MeatFlank.Hip, MeatFlank.Long) = (true, .55); } if (args.Contains("--one")) MeatScene.Sticks = 1; MeatKitchen.On = free && !args.Contains("--narrow"); MeatKitchen.Deer = Array.IndexOf(args, "--deer") is >= 0 and var deer0 ? int.Parse(args[deer0 + 1], System.Globalization.CultureInfo.InvariantCulture) : hunting ? 3 : 0; MeatScene.Net = args.Contains("--net"); var (volume, surface) = Raw(); var soft = args.Contains("--before") ? new MeatSoft(volume, surface) { Shear = 5000, Quiet = 0, Tack = 0, Hangs = 0, ThinStiff = 1 } : new MeatSoft(volume, surface) { Sleeps = !args.Contains("--old") }; var scene = new MeatScene(volume, surface, soft, args.Contains("--plain"), skinned || volume.Ribs || MeatFlank.On, furred || volume.Ribs || MeatFlank.On, fire, kindle, spitted, byHand, free);
+(MeatFlank.On, MeatFlank.Hip, MeatFlank.Long) = (false, false, .40); /* another stage may have run before this one */ if (Array.IndexOf(args, "--anywhere") is >= 0 and var side0) { MeatFlank.On = true; if (side0 + 1 < args.Length && double.TryParse(args[side0 + 1], out double cm0)) MeatFlank.Long = cm0 / 100; if (args.Contains("--hip")) (MeatFlank.Hip, MeatFlank.Long) = (true, .55); } if (args.Contains("--one")) MeatScene.Sticks = 1; MeatKitchen.On = free && !args.Contains("--narrow"); MeatKitchen.Deer = Array.IndexOf(args, "--deer") is >= 0 and var deer0 ? int.Parse(args[deer0 + 1], System.Globalization.CultureInfo.InvariantCulture) : hunting ? 3 : 0; MeatScene.Net = args.Contains("--net");
+MeatFlank.Socket = MeatKitchen.Hunt && MeatFlank.On && MeatFlank.Hip && !args.Contains("--knife");
+var (volume, surface) = Raw(); var soft = args.Contains("--before") ? new MeatSoft(volume, surface) { Shear = 5000, Quiet = 0, Tack = 0, Hangs = 0, ThinStiff = 1 } : new MeatSoft(volume, surface) { Sleeps = !args.Contains("--old") }; var scene = new MeatScene(volume, surface, soft, args.Contains("--plain"), skinned || volume.Ribs || MeatFlank.On, furred || volume.Ribs || MeatFlank.On, fire, kindle, spitted, byHand, free);
 #if IOS
 var (programs, standard) = MeatPack.Read(Path.Combine(Engine.Platform.Ios.IosGameHost.BundleDirectory, "meat", MeatStage.Materials(fire, leg)));
 #else
@@ -111,7 +116,16 @@ string[] Tools = ["つかむ", "切る", "裏返す", "食べる"];
 const float Closeness = .62f; (int Tick, Dictionary<int, bool> Has) dished = (-1, []); bool plateHint = false; const int Counter = 101, Beside3 = 102; Grasp chosen = default, aimedAt = default; Vector2 aimedFrom = default; (MeatSpit Stick, int Grain)? skewer = null; (int Tick, (int Place, string Words, int Grain, MeatSpit? Stick) To) goal = (-1, (0, "", -1, null)); string Zooms(string what) => (finger ? "2本指で広げて寄ると、" : "ホイールで寄ると、") + what;
 (float Yaw, float Pitch, float Distance, Vector3 Target) Wide = (.08f, .86f, 1.27f, new(.15f, -.10f, .230f)); // the whole camp
 // ---- the deer: the lump let into its back by one of its grains, and what the hand does there ----
-(Vector3 A, Vector3 B, Vector3 Way, Vector2 Seen, Vector3 On, Vector3 Eye, bool Deep)? blade6 = null; (int Grain, HashSet<int> Own, Vector3 From, float Off, Vector3 Point)? tug6 = null; (int Hide, int Flesh) cut6 = default; int peel6 = -1; bool sunk6 = false; float sink6 = 0; Vector3 over6 = default, over6To = default; bool limb6 = false, limbs6 = false, racks6 = false, rack6 = false; float? drawn5 = null; bool knifed6 = args.Contains("--knife") /* for checks: the knife is taken up and cuts under the finger */, shallow6 = false, cleared6 = false, hided6 = false, ready5 = false; float? sheet5 = null; int knew6 = 0, told6 = -999, traced6 = -1, beside6 = 0; Vector2 from6 = default; List<Vector2>? trace6 = null; List<Vector3> on6 = []; (Vector3 At, int Sheet, int Point)? lip6 = null; (Vector2[] Way, Vector3[] On, bool Closed, bool Hide, (float, float, float, Vector3) View)? plan6 = null; (Vector2[] Way, int At, int Pass, bool Deep, bool Closed, bool Through, Vector3[] On, int Stride)? run6 = null; (Vector3 From, Vector3 To, bool Hide)? lesson6 = null; List<Vector3[]> free6 = []; (int Tick, string? Text) hint6 = default; Vector2 lay6 = new(.054f, .077f); (int Tick, Vector3 From, Vector3 Root)? fold6 = null;
+(Vector3 A, Vector3 B, Vector3 Way, Vector2 Seen, Vector3 On, Vector3 Eye, bool Deep)? blade6 = null; (int Grain, HashSet<int> Own, Vector3 From, float Off, Vector3 Point)? tug6 = null; (int Hide, int Flesh) cut6 = default; MeatSoft.Forecast? forecast6 = null, sawing6 = null;
+List<MeatSoft.Portion> raised6 = [];
+bool hideRing6 = false;
+(Matrix4x4 View, Vector3 From, int Version, Vector2? At) ring6 = default;
+var locations6 = new Dictionary<int, (Vector3 At, int Many, int Grain)>();
+IEnumerator<int>? solving6 = null;
+(Vector3 On, Vector3 Way, bool Air)[] path6 = [];
+(Vector2[] Way, bool Through) route6 = default;
+(bool[] Chosen, float? Stop)? onBoard6 = null;
+int peel6 = -1, handle6 = -1, bare6 = -999; bool fromBare6 = false; bool sunk6 = false; float sink6 = 0; Vector3 over6 = default, over6To = default; bool limb6 = false, limbs6 = false, racks6 = false, rack6 = false; float? drawn5 = null; bool knifed6 = args.Contains("--knife") /* for checks: the knife is taken up and cuts under the finger */, shallow6 = false, cleared6 = false, hided6 = false, ready5 = false; float? sheet5 = null; int knew6 = 0, told6 = -999, traced6 = -1, beside6 = 0; Vector2 from6 = default; List<Vector2>? trace6 = null; List<Vector3> on6 = []; (Vector3 At, int Sheet, int Point)? lip6 = null; (Vector2[] Way, Vector3[] On, bool Closed, bool Hide, (float, float, float, Vector3) View)? plan6 = null; (Vector2[] Way, int At, int Pass, bool Deep, bool Closed, bool Through, Vector3[] On, int Stride)? run6 = null; (Vector3 From, Vector3 To, bool Hide)? lesson6 = null; List<Vector3[]> free6 = []; (int Tick, string? Text) hint6 = default; Vector2 lay6 = new(.054f, .077f); (int Tick, Vector3 From, Vector3 Root)? fold6 = null;
 int loin = -1, laidAt = -1, seenAt = 0, rounding = -1, ending = -1, stuckWas = 0, spread = 0; bool freed = false; (int Tick, Quaternion By)? laying = null; float lying = 0; Vector2 layOff = default; Vector3 face = Vector3.UnitZ; var chat = new MeatChat(whim); HashSet<int> browned = [], blackened = []; var EndAt = new UiBounds(OperatingSystem.IsBrowser() ? 1420 : 1660, 44, 212, 84); /* the page has its own button for the whole screen in that corner */ const int All5 = 0, Deer5 = 1, Work5 = 2, Rock5 = 3, Fire5 = 4, Dish5 = 5;
 try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else if (mode == "leg") LookAtLeg(); else if (mode == "butcher") Butcher(); else if (mode == "film") Film(); else if (mode == "jiggle") Jiggle(); else if (mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "drip" or "spark") Grill(); else if (mode is "frybench" or "smoke") FryBench(); else if (mode == "bench") Bench(); else if (mode == "cost") Cost(); else if (mode == "drive") passed = Drive(); else if (mode == "knife") passed = Knife(); else if (mode is "peel" or "skinning") passed = Peel(); else if (mode == "nightcheck") passed = NightCheck(); else if (mode == "campcheck") passed = CampCheck(); else Play(); }
 finally { sound?.Dispose(); presenter.Dispose(); renderer.Dispose();
@@ -864,7 +878,16 @@ void Chop(MeatLine at)
     }
     if (n <= fall)
     {
-        var (a, b) = Edge(c.At, (n - reach) / (float)(fall - reach)); soft.Chosen = c.Chosen; long t = Stopwatch.GetTimestamp(); if (n == reach + 1) { soft.LiftBlade(); scene.Skin?.LiftBlade(); var (a0, b0) = Edge(c.At, 0); soft.Slice(a0, b0); scene.Skin?.Cut(a0, b0, a, b); } else { var (a1, b1) = Edge(c.At, (n - 1 - reach) / (float)(fall - reach)); scene.Skin?.Cut(a1, b1, a, b); } long lag7 = Lag.Now; soft.Slice(a, b); Lag.Lap("fall: slice", ref lag7); if (MeatFlank.On && n == fall && boneTop is null) { int threads6 = soft.Through(a, b, c.Chosen); if (args.Contains("--say")) Console.WriteLine($"along the bone: threads left behind the blade {threads6}, once more {soft.Through(a, b, c.Chosen)}, from {a * 1000:F0} to {b * 1000:F0}, parts {string.Join(", ", soft.Pieces.Count)}"); } Lag.Lap("fall: through", ref lag7); soft.PokeEnd(); scene.Refresh(); lag7 = Lag.Now; falling.Add(Stopwatch.GetElapsedTime(t).TotalMilliseconds); soft.Chosen = null; if (n % 4 == 0) Feel(.2f); if (n < fall) return c with { Tick = n };
+        long fallStart = Stopwatch.GetTimestamp();
+        if (Flow6() && sawing6 is { } planned)
+        {
+            if (n == fall) { soft.Apply(planned, true); sawing6 = null; }
+        }
+        else
+        {
+            var (a, b) = Edge(c.At, (n - reach) / (float)(fall - reach)); soft.Chosen = c.Chosen; if (n == reach + 1) { soft.LiftBlade(); scene.Skin?.LiftBlade(); var (a0, b0) = Edge(c.At, 0); soft.Slice(a0, b0); scene.Skin?.Cut(a0, b0, a, b); } else { var (a1, b1) = Edge(c.At, (n - 1 - reach) / (float)(fall - reach)); scene.Skin?.Cut(a1, b1, a, b); } long lag7 = Lag.Now; soft.Slice(a, b); Lag.Lap("fall: slice", ref lag7); if (MeatFlank.On && n == fall && boneTop is null) { int threads6 = soft.Through(a, b, c.Chosen); if (args.Contains("--say")) Console.WriteLine($"along the bone: threads left behind the blade {threads6}, once more {soft.Through(a, b, c.Chosen)}, from {a * 1000:F0} to {b * 1000:F0}, parts {string.Join(", ", soft.Pieces.Count)}"); } Lag.Lap("fall: through", ref lag7);
+        }
+        soft.PokeEnd(); scene.Refresh(); falling.Add(Stopwatch.GetElapsedTime(fallStart).TotalMilliseconds); soft.Chosen = null; if (n % 4 == 0) Feel(.2f); if (n < fall) return c with { Tick = n };
         // What lies on one side goes a little to that side, the lighter the further.
         long lag8 = Lag.Now; soft.LiftBlade(); scene.Skin?.LiftBlade(); if (boneTop is not null) { sound?.Bone(); Say("", "骨に当たった。骨と骨の間なら切れる"); } else sound?.Rock(); Feel(1); var inward = Vector3.Zero; var sums = new Dictionary<int, (Vector3 Sum, int Many)>(); var sides = new Dictionary<int, (int Grain, int Left, int Right)>(); for (int i = 0; i < c.Chosen.Length; i += 3) if (c.Chosen[i] && soft.PieceOf(i) is >= 0 and var p) { var g = soft.At(i); var m8 = sums.GetValueOrDefault(p); sums[p] = (m8.Sum + g, m8.Many + 1); bool left = Vector2.Dot(new Vector2(g.X, g.Z) - c.At.Start, c.At.Side) > 0; var s = sides.GetValueOrDefault(p, (i, 0, 0)); sides[p] = (s.Item1, s.Item2 + (left ? 1 : 0), s.Item3 + (left ? 0 : 1)); }
         float all = sides.Values.Sum(s => s.Left + s.Right); var way = new Vector3(c.At.Side.X, 0, c.At.Side.Y); var finds = new List<(int, Vector3)>(); if (scene.Larder!.Things.Count >= MeatLarder.Most && c.At.Parts.Any(p => p.Of.Grain < 0)) Say("", "これ以上は細かく切れない"); foreach (var part in c.At.Parts) if (part.Of.Grain < 0 && FindOf(part.Of.Grain) is { } find && scene.Larder!.Part(find, new(c.At.Start.X, 0, c.At.Start.Y), way, MeatScene.Hash) is { } two) { scene.Dish?.Halved(find, two.Left, two.Right); finds.Add((-1 - two.Left.Id, way * (.005f / open))); finds.Add((-1 - two.Right.Id, way * (-.005f / open))); }
@@ -1933,7 +1956,7 @@ void Nearer(float by, Vector2 at)
 void NewHunt()
 {
     var l = scene.Larder!; l.Things.Clear(); l.Pot = new(40, scene.Fire!.Ground, 40); int own = MeatFlank.On ? soft.PieceOf(Enumerable.Range(0, volume.Inside.Length).First(volume.IsBone)) : RackPiece(0); var away = Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct().Where(p => p != own).ToArray(); for (int n = 0; n < away.Length; n++) soft.Put(away[n], Quaternion.Identity, new(-2.8f - .3f * n, 2.2f), scene.Fire.Ground + .002f);
-    var set = scene.Kitchen!.LoinSet; loin = Enumerable.Range(0, volume.Inside.Length).First(i => volume.Inside[i] && soft.PieceOf(i) == own && (!MeatFlank.On || volume.IsBone(i))); soft.Nail(loin, set.Turn, set.From, set.To); soft.PrepareDrawing(); if (MeatFlank.On) { blade6 = null; tug6 = null; fold6 = null; plan6 = null; run6 = null; trace6 = null; lesson6 = null; free6.Clear(); ready5 = false; sheet5 = null; shallow6 = false; limb6 = limbs6 = racks6 = false; over6 = over6To = default; scene.Skin!.Helped = false; } else scene.Skin!.Curl(); face = scene.Kitchen.LoinFace;
+    var set = scene.Kitchen!.LoinSet; loin = Enumerable.Range(0, volume.Inside.Length).First(i => volume.Inside[i] && soft.PieceOf(i) == own && (!MeatFlank.On || volume.IsBone(i))); soft.Nail(loin, set.Turn, set.From, set.To); soft.PrepareDrawing(); if (MeatFlank.On) { blade6 = null; tug6 = null; fold6 = null; plan6 = null; run6 = null; trace6 = null; lesson6 = null; free6.Clear(); ready5 = false; sheet5 = null; shallow6 = false; limb6 = limbs6 = racks6 = false; over6 = over6To = default; scene.Skin!.Helped = false; scene.Skin.SkinFirst = volume.DrawnHunt = Flow6(); handle6 = -1; raised6.Clear(); sawing6 = null; Forget6(); } else scene.Skin!.Curl(); face = scene.Kitchen.LoinFace;
     rounding = ending = laidAt = -1; freed = false; laying = null; seenAt = All5; spread = 0; browned = []; blackened = []; chat = new(whim); chat.Write(MeatChat.About.Begin, tick - 60 * 2); chat.Write(MeatChat.About.Begin, tick); stuckWas = scene.Skin.Stuck(own); scene.Refresh(all: true); (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = View5(All5);
 }
 (float Yaw, float Pitch, float Distance, Vector3 Target) View5(int which)
@@ -1944,7 +1967,7 @@ void NewHunt()
         Fire5 => (.03f, .62f, .50f, new(f.NetMiddle.X, f.Top - .01f, f.NetMiddle.Y + .02f)), Dish5 => (.03f, .72f, .40f, new(MeatKitchen.HuntDish.X, scene.BoardTop + .02f, MeatKitchen.HuntDish.Y)), _ => (.03f, .215f, 2.46f, k.HuntAt + new Vector3(.190f, .665f, 0)),
     };
 }
-void Go5(int which) { if (which == Deer5) knew6 |= 16; if (which != Deer5) plan6 = null; if (ready5) { ready5 = false; line = null; sheet5 = null; } seenAt = which; Fly(View5(which)); }
+void Go5(int which) { if (which == Deer5) knew6 |= 16; if (which != Deer5) { plan6 = null; Forget6(); } if (ready5) { ready5 = false; line = null; sheet5 = null; } seenAt = which; Fly(View5(which)); }
 bool InDeer() => soft.Nailed; bool Whole5() => InDeer() && !freed;
 // Which lumps lie about to be worked on: on the rock, on the plate or on the grate.
 bool Out5(int piece) { if (piece < 0 || InDeer() && piece == soft.PieceOf(loin)) return false; var m = Mid5(piece); return m.X > -1; }
@@ -2011,8 +2034,8 @@ void Carve6(Vector2 at)
     for (int k = blade6 is null ? 0 : 1; k <= steps; k++)
     {
         var p = Vector2.Lerp(from, at, k / (float)steps); bool air = false; var aimed = Aim6(p, k == 0 ? -1 : far * .75f / steps); if (aimed is null && Air6(p) is { } beyond) { air = true; aimed = (beyond, true); } if (aimed is not { } on) { if (blade6 is not null) { soft.LiftBlade(); scene.Skin!.LiftBlade(); } blade6 = null; continue; }
-        var way = air ? scene.Ray(p).Direction : Into6(on.At, scene.Ray(p).Direction); bool deep = !shallow6 && (sunk6 || !air && !on.Hide && scene.Skin!.Clear(on.At)); /* begun in an opening, the whole stroke goes into the meat; begun on whole hide, it opens the hide and does not fall into its own cut */ Vector3 a = on.At - way * .030f, b = on.At + way * (deep ? air ? .12f : .085f : .0045f);
-        if (deep && !sunk6 && args.Contains("--say")) Console.WriteLine($"deep at {p}, {on}"); if (blade6 is { } was && Vector3.Distance(was.On, on.At) < .06f) { long lag6 = Lag.Now; int hide = sunk6 && scene.Skin!.Open(on.At, .011f) && scene.Skin.Open(was.On, .011f) ? 0 /* the lip beside it is not cut into strips */ : scene.Skin!.Cut(was.On - was.Eye * .030f, was.On + was.Eye * .010f, a, on.At + way * (air ? .09f : .010f)); Lag.Lap("cut: hide", ref lag6); int flesh = 0; if (deep) { if (!was.Deep) { soft.LiftBlade(); soft.Slice(was.On - was.Eye * .030f, was.On + was.Eye * .085f); } flesh = soft.Slice(a, b); } else if (was.Deep) soft.LiftBlade(); cut6 = (cut6.Hide + hide, cut6.Flesh + flesh); any |= hide + flesh > 0; } else { soft.LiftBlade(); if (deep) soft.Slice(a, b); }
+        var way = air ? scene.Ray(p).Direction : Into6(on.At, scene.Ray(p).Direction); bool deep = !HideStage6() && !shallow6 && (sunk6 || !air && !on.Hide && scene.Skin!.Clear(on.At)); /* begun in an opening, the whole stroke goes into the meat; begun on whole hide, it opens the hide and does not fall into its own cut */ Vector3 a = on.At - way * .030f, b = on.At + way * (deep ? air ? .12f : .085f : .0045f);
+        if (deep && !sunk6 && args.Contains("--say")) Console.WriteLine($"deep at {p}, {on}"); if (blade6 is { } was && Vector3.Distance(was.On, on.At) < .06f) { long lag6 = Lag.Now; int hide = Flow6() && deep || sunk6 && scene.Skin!.Open(on.At, .011f) && scene.Skin.Open(was.On, .011f) ? 0 /* the lip beside it is not cut into strips */ : scene.Skin!.Cut(was.On - was.Eye * .030f, was.On + was.Eye * .010f, a, on.At + way * (air ? .09f : .010f)); Lag.Lap("cut: hide", ref lag6); int flesh = 0; if (deep) { if (!was.Deep) { soft.LiftBlade(); soft.Slice(was.On - was.Eye * .030f, was.On + was.Eye * .085f); } flesh = soft.Slice(a, b); } else if (was.Deep) soft.LiftBlade(); cut6 = (cut6.Hide + hide, cut6.Flesh + flesh); any |= hide + flesh > 0; } else { soft.LiftBlade(); if (deep) soft.Slice(a, b); }
         var stand = Vector3.Normalize(-way + new Vector3(.45f, -.35f, 0)); var tip = on.At + way * (deep ? .012f : .001f); blade6 = (tip + stand * .19f, tip, Vector3.Normalize(blade6 is { } last && Vector3.Distance(last.On, on.At) > .0005f ? on.At - last.On : -Vector3.UnitY), p, on.At, way, deep);
     }
     if (any) { if (tick % 6 == 0) { sound?.Slice(); Feel(.3f); } scene.Refresh(); }
@@ -2025,6 +2048,34 @@ void Lift6()
 bool Begin6(Hand hand, Vector2 at)
 {
     if (seenAt != Deer5 || !InDeer()) return false; int body = soft.PieceOf(loin); var met = scene.Pick(at); var (eye, way) = scene.Ray(at); float meat = met is { } m1 ? Vector3.Distance(eye, m1.Point) : float.MaxValue; var under = scene.Skin!.Under(eye, way); bool loose = under is { Stuck: false } u && u.Far < meat + .012f;
+    if (HideStage6())
+    {
+        if (handle6 >= 0 && lesson6 is { Hide: true } cue && Wide6(at, Screen(cue.From)) < (finger ? .032f : .020f))
+        {
+            fromBare6 = under is not { Stuck: true };
+            Trace6(hand, at, (cue.From, scene.Skin.SheetAt(handle6), handle6)); return true;
+        }
+        var hit = under is { } u3 && u3.Far < meat + .018f ? eye + way * u3.Far : met?.Point;
+        if (hit is null) return false;
+        var edge = scene.Skin.Lips(hit.Value);
+        // A stroke on intact hide beside a window must not take the old flap. Begun on the bare flesh there is nothing to cut, so whichever way it goes the edge is meant.
+        fromBare6 = under is not { Stuck: true };
+        float reach = under is { Stuck: true } ? finger ? .016f : .010f : finger ? .028f : .021f;
+        Trace6(hand, at, edge is { } e && e.Far < reach ? (e.At, e.Sheet, e.Point) : null);
+        return true;
+    }
+    if (Flow6())
+    {
+        if (Grabbable6(at, met?.Grain ?? -1) is { } part)
+        {
+            limb6 = part.Leg; rack6 = part.Ribs > 0;
+            tug6 = (part.Grain, part.Own, part.Leg ? MeatFlank.JointAt.ToVector3() : At6(part.Grain), 0, met?.Point ?? default);
+            hand.Grain = -1; return true;
+        }
+        if (met is not { } hit) return false;
+        if (Out5(soft.PieceOf(hit.Grain))) { hand.Grain = hit.Grain; return true; }
+        Trace6(hand, at, null); return true;
+    }
     if (!loose && met is { } m0 && Out5(soft.PieceOf(m0.Grain))) { hand.Grain = m0.Grain; return true; }
     if (!loose && met is { } m && !Bare6(m.Grain) && Timed("take: bounded", () => soft.Bounded(m.Grain)) is { Count: > 60 } own) { limb6 = false; rack6 = soft.RibsIn(own) > 0; tug6 = (m.Grain, own.ToHashSet(), At6(m.Grain), 0, m.Point); hand.Grain = -1; return true; }
     if (MeatFlank.Hip && !loose && !soft.LegOff && (AtShank6(at) || met is { } m2 && !volume.IsBone(m2.Grain)) && Timed("take: limb", () => soft.Limb()) is { Count: > 0 } leg6 && leg6.ToHashSet() is var legs6 && (AtShank6(at) || legs6.Contains(met!.Value.Grain))) { limb6 = true; rack6 = false; tug6 = (soft.Thigh, legs6, MeatFlank.JointAt.ToVector3(), 0, met?.Point ?? default); hand.Grain = -1; return true; }
@@ -2040,6 +2091,66 @@ bool Begin6(Hand hand, Vector2 at)
 }
 // ---- a cut is drawn first and made afterwards: the finger leaves a line, the line stays to be looked at, and a button sends the knife along it ----
 bool Drawn6() => MeatFlank.On && !knifed6;
+bool Flow6() => Drawn6() && MeatFlank.Hip && MeatKitchen.Hunt;
+bool HideStage6() => Flow6() && !scene.Skin!.Stripped;
+MeatSoft.Portion? Grabbable6(Vector2 at, int grain)
+{
+    foreach (var part in raised6)
+        if ((part.Own.Contains(grain) || part.Leg && AtShank6(at)) && soft.PieceOf(part.Grain) >= 0) return part;
+    return null;
+}
+// Use the same press as Begin6. The hanging side stays still between cuts.
+Vector2? Ring6(Vector3 from)
+{
+    var view = scene.Camera().ViewProjection;
+    if (ring6.View == view && ring6.From == from && ring6.Version == soft.Version) return ring6.At;
+    Vector2? Find()
+    {
+        for (int n = raised6.Count - 1; n >= 0; n--)
+        {
+            var part = raised6[n];
+            if (soft.PieceOf(part.Grain) < 0) continue;
+            var p = soft.At(part.Grain) + MeatScene.Lift(part.Leg);
+            for (int k = 0; k < 5; k++)
+            {
+                Vector3 offset = k switch { 1 => .009f * Vector3.UnitY, 2 => -.009f * Vector3.UnitY,
+                    3 => .008f * Vector3.UnitX, 4 => -.008f * Vector3.UnitX, _ => default };
+                var at = Screen(p + offset);
+                if (at.X is < .01f or > .99f || at.Y is < .02f or > .98f) continue;
+                if (scene.Pick(at) is { } hit && Grabbable6(at, hit.Grain) == part && part.Own.Contains(hit.Grain)) return at;
+            }
+            if (part.Leg)
+            {
+                var shank = scene.Kitchen!.ShankLine;
+                var at = Screen(Vector3.Lerp(shank.A, shank.B, .2f));
+                if (at.X is > .01f and < .99f && at.Y is > .02f and < .98f && Grabbable6(at, -1) == part) return at;
+            }
+        }
+        return null;
+    }
+    ring6 = (view, from, soft.Version, Find()); return ring6.At;
+}
+void ShowLip6(Vector3 near, bool fresh = false)
+{
+    lesson6 = null; handle6 = -1;
+    if (!HideStage6() || scene.Skin!.Handle(scene.Eye, near, fresh) is not { } edge) return;
+    handle6 = edge.Point;
+    var view = Vector3.Normalize(scene.Eye - edge.At);
+    var way = edge.Over - view * Vector3.Dot(edge.Over, view);
+    if (way.LengthSquared() < 1e-6f) way = Vector3.UnitX;
+    way = Vector3.Normalize(way);
+    // Leave room for a full drag even at the top and bottom of the picture.
+    float y = Screen(edge.At + way * .18f).Y;
+    if (y is < .06f or > .94f) way = Vector3.Normalize(way + (way.X >= 0 ? 1 : -1) * Vector3.UnitX);
+    lesson6 = (edge.At, edge.At + way * .080f, true);
+}
+Vector2[] PullLine6()
+{
+    if (lesson6 is not { Hide: true } cue) return [];
+    var a = Screen(cue.From); var d = Screen(cue.To) - a;
+    if (d.LengthSquared() < 1e-8f) return [];
+    return [a, Vector2.Clamp(a + Vector2.Normalize(d) * .32f, new(.015f), new(.985f))];
+}
 static float Wide6(Vector2 a, Vector2 b) => Vector2.Distance(a * new Vector2(16f / 9, 1), b * new Vector2(16f / 9, 1));
 static List<Vector2> Even6(IReadOnlyList<Vector2> way, float step)
 {
@@ -2059,6 +2170,14 @@ void Tracing6(Hand hand, Vector2 at, bool done, bool lifted, bool tap)
         // Close beside a lip: drawn away from it, over the hide, the hide is meant; along it or across it, a new line is.
         lip6 = null; var wide = new Vector2(16f / 9, 1); Vector2 go = Vector2.Normalize((at - hand.Began) * wide), off = (Screen(lip.At + scene.Skin!.Over(lip.Point)) - Screen(lip.At)) * wide;
         bool over = off.Length() < .001f || Vector2.Dot(go, Vector2.Normalize(off)) > .7f; if (!over && Skin6(hand.Began) is { } s0 && Skin6(at) is { } s1 && Vector3.Distance(s0.At, s1.At) > .004f && scene.Skin!.Over(lip.Point) is var in6 && in6.Length() > .001f) over = Vector3.Dot(Vector3.Normalize(s1.At - s0.At), Vector3.Normalize(in6)) > .66f; /* at the side of the body the picture is squeezed; there the way over the skin tells */
+        if (HideStage6() && lip.Point == handle6 && lesson6 is { } cue)
+        {
+            var along = (Screen(cue.To) - Screen(cue.From)) * wide;
+            over |= Vector2.Dot(go, along) > .35f * along.Length();
+        }
+        if (HideStage6() && fromBare6) over = true;
+        // At the very end of a slit the hide lies all round: no way leads away from the cut there, so a line is meant.
+        if (over && HideStage6() && lip.Point != handle6 && scene.Skin!.Over(lip.Point).Length() < .0045f) over = false;
         if (over && scene.Skin!.Take(lip.At, lip.Sheet, lip.Point) is { } from) { trace6 = null; hand.Lining = false; if (args.Contains("--say")) Console.WriteLine($"the hide and not a line: {off} from the lip, drawn {go}"); Peel6(hand, from, lip.Sheet, hand.Began); return; }
     }
     if (beside6 != 0 && Wide6(hand.Began, at) > .020f)
@@ -2067,8 +2186,17 @@ void Tracing6(Hand hand, Vector2 at, bool done, bool lifted, bool tap)
         var go = (at - hand.Began) * new Vector2(16f / 9, 1); bool to = OnSide6(at) || go.X * beside6 > .5f * go.Length(); beside6 = 0; if (!to) { trace6 = null; hand.Lining = false; if (!done) hand.Looking = true; return; }
     }
     if (!done) return; trace6 = null; hand.Lining = false; if (!lifted) return; float all = 0; for (int n = 1; n < way.Count; n++) all += Wide6(way[n - 1], way[n]);
-    if (tap || all < .035f || on6.Count == 0) { if (tap && !OnSide6(at)) { if (plan6 is not null) plan6 = null; else if (new[] { -.033f, -.022f, -.011f, .011f, .022f, .033f }.Any(x => OnSide6(at + new Vector2(x, 0)))) told6 = tick; /* missed by a finger's breadth: one does not step back for that */ else if (!cleared6) Closer5(at); } else told6 = tick; return; }
-    float gap = Wide6(way[0], way[^1]); bool closed = all > .16f && gap < Math.Clamp(all * .25f, .045f, .16f); plan6 = ([.. Even6(way, .008f)], [.. on6], closed, hided6, (scene.Yaw, scene.Pitch, scene.Distance, scene.Target)); knew6 |= 1; sound?.Button();
+    if (tap || all < .035f || on6.Count == 0) { if (tap && !OnSide6(at)) { if (plan6 is not null) { plan6 = null; Forget6(); } else if (new[] { -.033f, -.022f, -.011f, .011f, .022f, .033f }.Any(x => OnSide6(at + new Vector2(x, 0)))) told6 = tick; /* missed by a finger's breadth: one does not step back for that */ else if (!cleared6) Closer5(at); } else told6 = tick; return; }
+    if (HideStage6() && !hided6) { bare6 = tick; return; } // no hide under any of it: there is nothing to press for
+    float gap = Wide6(way[0], way[^1]); bool closed = all > .16f && gap < Math.Clamp(all * .25f, .045f, .16f);
+    if (HideStage6()) closed = all > .12f && gap < Math.Clamp(all * .17f, .025f, .080f);
+    if (Flow6() && !HideStage6())
+    {
+        // Close a small missed corner, never an arbitrary long straight stroke.
+        closed = all > .08f && gap <= Math.Clamp(all * .30f, .025f, .125f) && gap < all * .36f;
+    }
+    Forget6(); plan6 = ([.. Even6(way, .008f)], [.. on6], closed, Flow6() ? HideStage6() : hided6, (scene.Yaw, scene.Pitch, scene.Distance, scene.Target)); knew6 |= 1; sound?.Button();
+    if (Flow6() && !HideStage6()) Predict6();
 }
 void Peel6(Hand hand, Vector3 from, int sheet, Vector2 at) { folding = null; peel6 = scene.Skin!.On(sheet); hand.Peeling = true; hand.From = hideAt = from; hand.Grip = Screen(from) - at; bared = scene.Skin.Free; scene.Skin.Helped = true; if (lesson6 is { Hide: true }) lesson6 = null; knew6 |= 4; }
 // The line as one sees it now.
@@ -2076,19 +2204,45 @@ Vector2[] Line6b() { var p = plan6!.Value; return p.View == (scene.Yaw, scene.Pi
 // What can be done with the line, beside its right end or, where no room is, beside its left one.
 List<(string Text, UiBounds At, Action Do)> Choices6()
 {
-    var list = new List<(string, UiBounds, Action)>(); if (run6 is not null || ending >= 0) return list; Vector2 low = new(9), high = new(-9); void Round(IEnumerable<Vector2> way) { foreach (var q in way) { low = Vector2.Min(low, q); high = Vector2.Max(high, q); } }
-    var does = new List<(string, Action)>(); if (plan6 is { } p) { Round(Line6b()); does.Add(("切る", () => Go6(true))); if (p.Hide) does.Add(("皮だけ", () => Go6(false))); }
-    else if (ready5 && line is { } l) { Round([Seen(l.At(0)), Seen(l.At(l.Length))]); does.Add(("切る", () => Part6(false))); if (Skins(l)) does.Add(("皮をはぐ", () => Part6(true))); }
+    var list = new List<(string, UiBounds, Action)>(); if (run6 is not null || ending >= 0 || solving6 is not null || plan6 is null && !ready5) return list; Vector2 low = new(9), high = new(-9); void Round(IEnumerable<Vector2> way) { foreach (var q in way) { low = Vector2.Min(low, q); high = Vector2.Max(high, q); } }
+    var does = new List<(string, Action)>(); if (plan6 is { } p) { Round(Line6b()); if (!Flow6() || !p.Hide) does.Add(("切る", () => Go6(true))); if (Flow6() && p.Hide) does.Add(("皮を切る", () => Go6(false))); else if (p.Hide) does.Add(("皮だけ", () => Go6(false))); }
+    else if (ready5 && line is { } l) { Round([Seen(l.At(0)), Seen(l.At(l.Length))]); does.Add(("切る", () => Part6(false))); if (!Flow6() && Skins(l)) does.Add(("皮をはぐ", () => Part6(true))); }
     if (does.Count == 0) return list; const float wide = 230, tall = 92, apart = 18; float whole = does.Count * tall + (does.Count - 1) * apart, x = high.X * 1920 + 44, y = Math.Clamp((low.Y + high.Y) / 2 * 1080 - whole / 2, 170, 1030 - whole); if (x + wide > 1880) x = low.X * 1920 - 44 - wide; if (x < 40) x = 1880 - wide;
+    // Keep the meat button at the same height as the original top choice.
+    if (Flow6() && plan6 is { Hide: false }) y = Math.Clamp(y - (tall + apart) * .5f, 170, 1030 - whole);
+    if (Flow6() && x < 1300 && x + wide > 620) y = Math.Min(y, 946 - whole); // the line of help stands below it
     foreach (var (text, act) in does) { list.Add((text, new(x, y, wide, tall), act)); y += tall + apart; } return list;
+}
+void Board6(MeatLine drawn)
+{
+    drawn5 = sheet5 ?? scene.Target.Y;
+    var (meant, stop, _) = Ribbed(drawn);
+    var at = line = meant.Parts.Count > 0 ? meant : drawn;
+    var own = at.Parts.Where(p => p.Of.Grain >= 0).Select(p => soft.PieceOf(p.Of.Grain)).ToHashSet();
+    own.Remove(soft.NailedPiece);
+    var chosen = new bool[volume.Inside.Length];
+    onBoard6 = (chosen, stop);
+    boneTop = stop;
+    var (a, b) = Edge(at, 1);
+    var plan = forecast6 = new(chosen.Length);
+    solving6 = soft.BoardPlan(plan, a, b, chosen, own, stop).GetEnumerator();
+    Solve6();
 }
 void Part6(bool hide)
 {
+    if (Flow6())
+    {
+        if (HideStage6() || solving6 is not null || forecast6 is null || onBoard6 is not { } board) return;
+        boneTop = board.Stop; sawing6 = forecast6; forecast6 = null; onBoard6 = null; scene.Mark(raised6, null);
+        chop = (0, line!, board.Chosen, []); line = null; glide = null; learnt = true; ready5 = false; sheet5 = null;
+        chat.Tell(boneTop is not null ? MeatChat.About.Bone : MeatChat.About.Slice, tick);
+        return;
+    }
     var l = line!; line = null; ready5 = false; drawn5 = sheet5 ?? scene.Target.Y; sheet5 = null; knew6 |= 8; if (hide) { flay = (0, l); sound?.Slice(); return; } Chop(l); chat.Tell(boneTop is not null ? MeatChat.About.Bone : MeatChat.About.Slice, tick);
 }
-void Go6(bool deep)
+(Vector2[] Way, bool Through) Route6()
 {
-    var p = plan6!.Value; plan6 = null; var way = new List<Vector2>(p.Way); bool through = false;
+    var p = plan6!.Value; var way = new List<Vector2>(p.Way); bool through = false;
     if (p.Closed) { float more = 0; way.Add(way[0]); for (int n = 1; n < p.Way.Length && more < .05f; n++) { more += Wide6(p.Way[n - 1], p.Way[n]); way.Add(p.Way[n]); } }
     else
     {
@@ -2096,25 +2250,133 @@ void Go6(bool deep)
         Vector2? Beyond(Vector2 end, Vector2 before, params ReadOnlySpan<float> reach) { var d = (end - before) * new Vector2(16f / 9, 1); if (d.Length() < 1e-4f) return null; foreach (float far in reach) { var q = end + Vector2.Normalize(d) * far * new Vector2(9f / 16, 1); if (!OnSide6(q)) return q; } return null; }
         int k = Math.Min(4, way.Count - 1); var first = Beyond(way[0], way[k], .035f, .055f, .075f); var last = Beyond(way[^1], way[^(k + 1)], .035f, .055f, .075f); if (first is null || last is null) (first, last) = (Beyond(way[0], way[k], .035f), Beyond(way[^1], way[^(k + 1)], .035f)); /* near the edge at both ends, it is meant to go all the way across */ if (first is { } a) way.Insert(0, a); if (last is { } b) way.Add(b); through = first is not null && last is not null;
     }
-    var even = Even6(way, .012f); if (p.View != (scene.Yaw, scene.Pitch, scene.Distance, scene.Target)) Fly(p.View); run6 = ([.. even], 0, 1, deep, p.Closed, through, p.On, Math.Max(1, (even.Count + 70) / 80)); sound?.Slice();
+    return ([.. Even6(way, .012f)], through);
+}
+void Go6(bool deep)
+{
+    if (Flow6() && (deep == HideStage6() || deep && (forecast6 is null || solving6 is not null))) return;
+    var p = plan6!.Value;
+    var (route, through) = Flow6() && deep ? route6 : Route6();
+    if (Flow6() && deep) { sawing6 = forecast6; forecast6 = null; scene.Mark(raised6, null); }
+    plan6 = null; var even = route; if (p.View != (scene.Yaw, scene.Pitch, scene.Distance, scene.Target)) Fly(p.View); run6 = (even, 0, 1, deep, p.Closed, through, p.On, Math.Max(1, (even.Length + 70) / 80)); sound?.Slice();
+}
+void Forget6()
+{
+    solving6?.Dispose(); solving6 = null;
+    if (onBoard6 is not null) { onBoard6 = null; boneTop = null; drawn5 = null; }
+    if (forecast6 is not null) { forecast6 = null; scene.Mark(raised6, null); }
+    if (sawing6 is null) { path6 = []; route6 = default; }
+}
+void Predict6()
+{
+    var p = plan6!.Value;
+    route6 = Route6();
+    var set = scene.Kitchen!.LoinSet;
+    var back = Quaternion.Conjugate(set.Turn);
+    var centre = MeatAim.Interior(p.Way);
+    var seed = scene.Pick(centre);
+    var result = forecast6 = new(volume.Inside.Length);
+    result.Joined = p.On[^1];
+    if (p.Closed) result.Reason = "内側に肉のつながりが残っています";
+    var route = route6.Way;
+    var rays = new (Vector3 Eye, Vector3 Way)[route.Length];
+    for (int k = 0; k < route.Length; k++) rays[k] = scene.Ray(route[k]);
+    var steps = path6 = new (Vector3 On, Vector3 Way, bool Air)[route.Length];
+    bool across = route6.Through;
+    IEnumerable<int> Record()
+    {
+        // All rays belong to the view in which the line was finished.
+        float last = Vector3.Distance(rays[0].Eye, p.On[0]);
+        for (int k = 0; k < rays.Length; k++)
+        {
+            var (eye, ray) = rays[k];
+            var depth = MeatFlank.Meets(Vector3.Transform(eye - set.To, back) + set.From, Vector3.Transform(ray, back));
+            if (depth is { } t) last = t;
+            var on = eye + ray * last;
+            var way = across || depth is null ? ray : Into6(on, ray);
+            steps[k] = (on, way, depth is null);
+            if (k == 0) continue;
+            var was = steps[k - 1];
+            if (!across && (depth is null && was.Air || Vector3.Distance(was.On, on) > .065f)) continue;
+            float forward = across ? .26f : .085f, behind = across ? .12f : .030f;
+            soft.DrawEdge(result, was.On - was.Way * behind, was.On + was.Way * forward,
+                on - way * behind, on + way * forward, set, across);
+            if ((k & 1) == 1) yield return k;
+        }
+        foreach (int n in soft.Foretell(result, seed?.Grain ?? -1, across)) yield return n;
+        foreach (int n in result.Stroke.TraceBanks(volume, result.Banks)) yield return n;
+    }
+    solving6 = Record().GetEnumerator(); Solve6();
+}
+void Solve6()
+{
+    if (solving6 is null) return;
+    long start = Stopwatch.GetTimestamp();
+    while (solving6.MoveNext())
+    {
+#if WEB
+        if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 4) return;
+#else
+        if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 7) return;
+#endif
+    }
+    solving6.Dispose(); solving6 = null;
+    var result = forecast6!;
+    result.Label = result.Parts.Count switch
+    {
+        0 => result.Reason, 1 => result.Parts[0].Label,
+        _ => $"{result.Parts.Count}切れ　約{result.Parts.Sum(q => q.Grams):F0}g"
+    };
+    scene.Mark(raised6, result);
 }
 void Run6()
 {
     var r = run6!.Value; if (glide is not null) return; if (r.At == 0) { blade6 = null; soft.LiftBlade(); scene.Skin!.Begin(); cut6 = (0, 0); sink6 = 0; sunk6 = r.Deep; shallow6 = !r.Deep; from6 = r.Way[0]; }
-    int next = Math.Min(r.Way.Length - 1, r.At + r.Stride); Carve6(r.Way[next]); from6 = r.Way[next]; if (next < r.Way.Length - 1) { run6 = r with { At = next }; return; }
+    int next = Math.Min(r.Way.Length - 1, r.At + r.Stride);
+    if (Flow6() && r.Deep)
+    {
+        var step = path6[next]; var travel = step.On - path6[r.At].On;
+        var tip = step.On + step.Way * .012f;
+        var stand = Vector3.Normalize(-step.Way + new Vector3(.45f, -.35f, 0));
+        blade6 = (tip + stand * .19f, tip, travel.LengthSquared() > 1e-8f ? Vector3.Normalize(travel) : -Vector3.UnitY, r.Way[next], step.On, step.Way, true);
+        if (!step.Air && tick % 6 == 0) { sound?.Slice(); Feel(.3f); }
+    }
+    else Carve6(r.Way[next]);
+    from6 = r.Way[next]; if (next < r.Way.Length - 1) { run6 = r with { At = next }; return; }
+    if (Flow6() && r.Deep)
+    {
+        var cut = sawing6!;
+        cut6 = (0, soft.Apply(cut)); Lift6(); run6 = null; shallow6 = false; sawing6 = null;
+        lesson6 = null; path6 = []; route6 = default;
+        foreach (var part in cut.Parts)
+        {
+            if (soft.PieceOf(part.Grain) < 0) continue;
+            raised6.RemoveAll(old => old.Own.Overlaps(part.Own));
+            raised6.Add(part);
+            var on = part.Leg ? soft.At(soft.Thigh) : soft.At(part.Grain);
+            lesson6 = (on, on, false); ring6 = default;
+        }
+        scene.OpenCut(cut); scene.Mark(raised6, null); return;
+    }
     int flesh = cut6.Flesh; Lift6(); shallow6 = false; var middle = r.On.Aggregate(Vector3.Zero, (s, v) => s + v) / r.On.Length; bool off = false;
     if (r.Deep && r.Closed) off = scene.Pick(Screen(middle)) is { } g && !Bare6(g.Grain) && (soft.PieceOf(g.Grain) != soft.PieceOf(loin) || soft.Bounded(g.Grain).Count > 60); else if (r.Deep && !r.Closed && MeatFlank.Hip && !soft.LegOff) off = soft.Limb().Count > 0;
     if (args.Contains("--say")) Console.WriteLine($"pass {r.Pass}, {(r.Deep ? "deep" : "hide")}, closed {r.Closed}, through {r.Through}: {cut6}, off {off}");
     if (r.Deep && !off && (r.Closed || r.Through) && r.Pass < 3 && flesh > 30) { run6 = r with { At = 0, Pass = r.Pass + 1 }; return; } run6 = null;
     if (off && r.Closed) { free6.Add(r.On); if ((knew6 & 2) == 0) lesson6 = (middle, middle + new Vector3(.12f, -.06f, .02f), false); }
     else if (off) { if ((knew6 & 2) == 0) { var k = scene.Kitchen!.ShankLine; var on = Vector3.Lerp(k.A, k.B, .2f); lesson6 = (on, on + new Vector3(.14f, -.05f, .02f), false); } }
+    else if (!r.Deep && Flow6()) ShowLip6(middle, cut6.Hide > 0);
     else if (!r.Deep && cut6.Hide > 0 && (knew6 & 4) == 0) { var lip = r.On[r.On.Length / 2]; var over = middle - lip; if (over.Length() < .012f) over = new(0, -.03f, 0); lesson6 = (lip + Vector3.Normalize(over) * .006f, lip + Vector3.Normalize(over) * .075f, true); }
 }
 // A few words below, each until it has been done once.
 string? Hint6()
 {
+    if (Flow6() && (plan6 is not null || ready5) && trace6 is null && ending < 0 && glide is null)
+        return HideStage6() ? "皮をはぐ　線に沿って皮だけを切る" : solving6 is not null ? "肉のつながりを確認中" : forecast6?.Label;
     if (ending >= 0 || run6 is not null || plan6 is not null || ready5 || trace6 is not null || held is not null || tug6 is not null || glide is not null || playing is { Peeling: true }) return null;
     if (seenAt == All5) return (knew6 & 16) == 0 ? "鹿を押すと近づく" : null;
+    if (seenAt == Deer5 && HideStage6() && tick - bare6 < 150) return "そこはもう皮がない　残った皮の端をつかんで引く";
+    if (seenAt == Deer5 && HideStage6()) return lesson6 is null ? "皮をはぐ　皮を切りたい所をなぞる" : "皮をはぐ　めくれた端をつかんで引く";
+    if (seenAt == Deer5 && Flow6()) return lesson6 is null ? "肉を切る　取りたい肉を囲むか、端までなぞる" : "肉を切る　浮いた肉をつかんで引く";
     if (seenAt == Deer5) return lesson6 is { } l ? l.Hide ? "切り口の端をつかんで引くと、皮がはがれる" : "切れた肉をつかんで引くと、外れる" : (knew6 & 1) == 0 || tick - told6 < 150 ? "切りたい所をなぞって、線を引く" : null;
     return seenAt is Work5 or Rock5 && ((knew6 & 8) == 0 || tick - told6 < 150) && Lumps().Any(l => Mid5(soft.PieceOf(l.Grain)) is var m && MathF.Abs(m.X) < soft.BoardHalf.X && m.Y > scene.BoardTop - .01f && MathF.Abs(m.Z) < soft.BoardHalf.Y) ? seenAt == Work5 ? "岩を押すと近づく。肉をまたいで線を引くと、切れる" : "肉をまたいで線を引くと、切れる" : null;
 }
@@ -2132,9 +2394,15 @@ Vector3 At6(int i) => volume.Position(i % volume.Nx, i / volume.Nx % volume.Ny, 
 void Tug6(Hand hand)
 {
     // The further the hand is drawn away, the further it comes off the bone, a finger's breadth at a time.
-    var t = tug6!.Value; float drawn = Vector2.Distance(hand.Last * new Vector2(16f / 9, 1), hand.Began * new Vector2(16f / 9, 1)); float want = limb6 ? Math.Min(t.Off + .013f, drawn * 1.6f) : Math.Min(t.Off + .0022f, drawn * .55f); if (want <= t.Off) return; if ((limb6 || rack6) && t.Off < .012f && want >= .012f && Timed("tug: hide", () => scene.Skin!.Sever(i => t.Own.Contains(i) ? 1 : 0, 0)) is > 0 and var torn6 && args.Contains("--say")) Console.WriteLine($"hide torn at {torn6}"); if ((int)(want / .006f) > (int)(t.Off / .006f)) { if (Timed("tug: free", () => soft.Free(t.Own, t.From, want)) > 0) { sound?.Peel(.3f); Feel(.2f); scene.Refresh(); } }
-    if (want > .004f) { knew6 |= 2; if (lesson6 is { Hide: false }) lesson6 = null; free6.RemoveAll(w => limb6 ? false : Vector3.Distance(w.Aggregate(Vector3.Zero, (s, v) => s + v) / w.Length, t.Point) < .07f); } tug6 = t with { Off = want }; if (soft.PieceOf(t.Grain) == soft.PieceOf(loin) && want < .5f) return;
-    if (limb6) { limbs6 = true; sound?.Peel(1); Feel(1); } else if (rack6) { racks6 = true; sound?.Peel(1); Feel(1); } tug6 = null; Timed("tug: loosened", () => { soft.Loosened(350); return 0; }); if (limb6 || rack6) { scene.Skin!.Follow(); int torn = scene.Skin.Sever(soft.PieceOf, soft.PieceOf(loin)); if (args.Contains("--say")) Console.WriteLine($"off, hide torn at {torn}, on the leg {scene.Skin.Stuck(soft.PieceOf(t.Grain))}"); } if (rack6) scene.Uncover(t.Grain); scene.Refresh(); hand.Grain = t.Grain; hand.Still = false; chat.Tell(MeatChat.About.Loose, tick); HuntTouch(hand, PointerEventKind.Move, PointerButton.Primary, hand.Last);
+    var t = tug6!.Value; float drawn = Vector2.Distance(hand.Last * new Vector2(16f / 9, 1), hand.Began * new Vector2(16f / 9, 1)); float want = limb6 ? Math.Min(t.Off + .013f, drawn * 1.6f) : Math.Min(t.Off + .0022f, drawn * .55f); if (want <= t.Off) return; if ((limb6 || rack6) && t.Off < .012f && want >= .012f && Timed("tug: hide", () => scene.Skin!.Sever(i => t.Own.Contains(i) ? 1 : 0, 0)) is > 0 and var torn6 && args.Contains("--say")) Console.WriteLine($"hide torn at {torn6}"); if ((int)(want / .006f) > (int)(t.Off / .006f)) { if (Timed("tug: free", () => soft.Free(t.Own, t.From, want, limb6 && Flow6())) > 0) { sound?.Peel(.3f); Feel(.2f); scene.Refresh(); } }
+    if (Flow6() && t.Off < .16f && want >= .16f && soft.PieceOf(t.Grain) == soft.NailedPiece)
+    {
+        // A long pull reaches the far rim even on a broad or bent piece.
+        if (soft.Free(t.Own, t.From, .70f, limb6) > 0) scene.Refresh();
+    }
+    if (want > .004f) { knew6 |= 2; if (lesson6 is { Hide: false }) lesson6 = null; free6.RemoveAll(w => limb6 ? false : Vector3.Distance(w.Aggregate(Vector3.Zero, (s, v) => s + v) / w.Length, t.Point) < .07f); } tug6 = t with { Off = want }; if (soft.PieceOf(t.Grain) == soft.PieceOf(loin) && (Flow6() || want < .5f)) return;
+    if (Flow6()) { soft.EndPull(); raised6.RemoveAll(part => part.Own == t.Own); scene.Mark(raised6, null); }
+    if (limb6) { limbs6 = true; sound?.Peel(1); Feel(1); } else if (rack6) { racks6 = true; sound?.Peel(1); Feel(1); } tug6 = null; Timed("tug: loosened", () => { soft.Loosened(350); return 0; }); if (limb6 || rack6) { scene.Skin!.Follow(); int torn = scene.Skin.Sever(soft.PieceOf, soft.PieceOf(loin)); if (args.Contains("--say")) Console.WriteLine($"off, hide torn at {torn}, on the leg {scene.Skin.Stuck(soft.PieceOf(t.Grain))}"); } if (rack6) scene.Uncover(t.Grain); if (limb6 && Flow6()) scene.OpenHip(); scene.Refresh(); hand.Grain = t.Grain; hand.Still = false; chat.Tell(MeatChat.About.Loose, tick); HuntTouch(hand, PointerEventKind.Move, PointerButton.Primary, hand.Last);
 }
 // Whether a line drawn on the picture goes over the place of the loin in the deer. Any way across or along its edge will do.
 bool Across5(Vector2 a, Vector2 b)
@@ -2162,8 +2430,8 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         if (fold6 is not null || chop is not null || flay is not null || boning is not null || rounding >= 0 || turning is not null || held is not null || run6 is not null) { hand.Spent = true; return; } // it goes on by itself for a moment
         if (Drawn6())
         {
-            cleared6 = false; foreach (var (_, box6, act6) in Choices6()) if (MeatWords.Inside(box6, at)) { hand.Spent = true; act6(); return; } if (ready5) { ready5 = false; line = null; sheet5 = null; cleared6 = true; }
-            if (seenAt == Deer5) { if (Begin6(hand, at)) { plan6 = null; return; } if (!AtKnife5(at) && new[] { .011f, -.011f, .022f, -.022f, .033f, -.033f, .044f, -.044f, .055f, -.055f, .066f, -.066f, .077f, -.077f }.FirstOrDefault(x => OnSide6(at + new Vector2(x, 0))) is not 0 and var to6) { var kept = plan6; Trace6(hand, at, null); plan6 = kept; beside6 = MathF.Sign(to6); return; } hand.Looking = true; return; }
+            cleared6 = false; foreach (var (_, box6, act6) in Choices6()) if (MeatWords.Inside(box6, at)) { hand.Spent = true; act6(); return; } if (ready5) { Forget6(); ready5 = false; line = null; sheet5 = null; cleared6 = true; }
+            if (seenAt == Deer5) { if (Begin6(hand, at)) { plan6 = null; Forget6(); return; } if (!AtKnife5(at) && new[] { .011f, -.011f, .022f, -.022f, .033f, -.033f, .044f, -.044f, .055f, -.055f, .066f, -.066f, .077f, -.077f }.FirstOrDefault(x => OnSide6(at + new Vector2(x, 0))) is not 0 and var to6) { var kept = plan6; Trace6(hand, at, null); plan6 = kept; beside6 = MathF.Sign(to6); return; } hand.Looking = true; return; }
         }
         if (MeatFlank.On && armed && seenAt == Deer5) { if (AtKnife5(at)) { armed = false; sound?.Button(); hand.Spent = true; return; } if (!OnSide6(at) && !Beside6(at)) { hand.Looking = true; return; } hand.Lining = true; blade6 = null; soft.LiftBlade(); scene.Skin!.Begin(); cut6 = (0, 0); var edge6 = OnSide6(at) ? at : new[] { -.025f, .025f, -.050f, .050f }.Select(x => at + new Vector2(x, 0)).FirstOrDefault(OnSide6, at); if (edge6 != at) sink6 = 0; sunk6 = Skin6(edge6) is { } on6 && (!on6.Hide && scene.Skin.Clear(on6.At) || scene.Skin.Open(on6.At, finger ? .022f : .017f)); return; } if (armed) { if (AtKnife5(at) && Under(at).Kind != What.Meat && before is not null) { Knife5(hand); return; } glide = null; /* one need not wait until the eye has come to rest */ hand.Lining = true; lumps = seenAt == Deer5 ? [] : Cuttable(); return; }
         if (MeatFlank.On && MeatFlank.Hip && seenAt != Deer5 && soft.LegOff && AtShank6(at)) { hand.Grain = soft.Thigh; return; } if (MeatFlank.On && Begin6(hand, at)) return; var meat = scene.Pick(at); int piece = meat is { } m ? soft.PieceOf(m.Grain) : -1; if (!Drawn6() && AtKnife5(at) && !Out5(piece) && (Whole5() || Hide5(at) is null)) { Knife5(hand); return; } // a hide that lies over the knife comes first
@@ -2174,16 +2442,37 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         if (Drawn6() && seenAt != All5 && Lumps() is var lies6 && lies6.Where(l => Out5(soft.PieceOf(l.Grain))).ToArray() is { Length: > 0 } about6)
         {
             // Begun beside the meat, a line goes over it, at the height of what lies nearest.
-            lumps = Cuttable(); sheet5 = null; var from5 = Flat(at) ?? default; sheet5 = about6.MinBy(l => l.At.Min(p => Vector2.Distance(p, from5)))!.High - .004f; hand.Lining = true; return;
+            lumps = Cuttable();
+            if (Flow6()) lumps.RemoveAll(l => l.Grain < 0 || soft.PieceOf(l.Grain) == soft.NailedPiece);
+            sheet5 = null; var from5 = Flat(at) ?? default; sheet5 = about6.MinBy(l => l.At.Min(p => Vector2.Distance(p, from5)))!.High - .004f; hand.Lining = true; return;
         }
         hand.Looking = true; return;
     }
     if (hand.Spent) { hand.Last = at; if (done) hand.Spent = false; return; } if (MeatFlank.On && hand.Looking && seenAt == Deer5 && !hand.Still && !done) { glide = null; scene.Yaw = Math.Clamp(scene.Yaw - (at.X - hand.Last.X) * 2.4f, -.95f, .60f); } hand.Last = at; // beside the deer a finger walks round it
     if (hand.Peeling)
     {
-        if (!done) return; hand.Peeling = false; var hide = scene.Skin!; if (hide.Loose) { hide.Whole(); stow = (0, hide.Hand); sound?.Peel(.6f); } else if (Whole5() && MeatFlank.On && peel6 == soft.PieceOf(loin)) { if (hide.Seam() is { } root && Vector3.Distance(hide.Hand, root) > .012f) fold6 = (0, hide.Hand, root); else hide.Release(); hide.Helped = false; } else if (Whole5() && !MeatFlank.On) hide.Release(); else if (hide.Seam() is { } seam && hide.Hand - seam is var off && (off with { Y = 0 }).Length() > .012f) folding = (0, hide.Hand, Vector3.Normalize(off with { Y = 0 })); else hide.Release(); return;
+        if (!done) return; hand.Peeling = false; var hide = scene.Skin!;
+        if (Flow6())
+        {
+            hide.FinishPull(tick); ShowLip6(hand.From); hint6 = (tick, Hint6());
+            sound?.Peel(.6f); return;
+        }
+        if (hide.Loose) { hide.Whole(); stow = (0, hide.Hand); sound?.Peel(.6f); } else if (Whole5() && MeatFlank.On && peel6 == soft.PieceOf(loin)) { if (hide.Seam() is { } root && Vector3.Distance(hide.Hand, root) > .012f) fold6 = (0, hide.Hand, root); else hide.Release(); hide.Helped = false; } else if (Whole5() && !MeatFlank.On) hide.Release(); else if (hide.Seam() is { } seam && hide.Hand - seam is var off && (off with { Y = 0 }).Length() > .012f) folding = (0, hide.Hand, Vector3.Normalize(off with { Y = 0 })); else hide.Release(); return;
     }
-    if (tug6 is not null) { if (done) tug6 = null; return; }
+    if (tug6 is not null)
+    {
+        if (done)
+        {
+            if (Flow6() && tug6 is { } pull && soft.PieceOf(pull.Grain) >= 0)
+            {
+                var on = soft.At(pull.Grain);
+                lesson6 = (on, on, false); ring6 = default;
+                soft.EndPull();
+            }
+            tug6 = null;
+        }
+        return;
+    }
     if (trace6 is not null) { Tracing6(hand, at, done, lifted, tap); return; }
     if (hand.Lining && MeatFlank.On && seenAt == Deer5)
     {
@@ -2192,7 +2481,7 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
     if (hand.Lining)
     {
         line = hand.Still ? null : seenAt == Deer5 ? null : Drawn(hand.Began, at); if (!done) return; hand.Lining = false; var meant = lifted ? line : null; line = null; if (!lifted) { sheet5 = null; return; }
-        if (Drawn6()) { if (meant is { Parts.Count: > 0 }) { line = meant; ready5 = true; knew6 |= 8; sound?.Button(); } else { sheet5 = null; if (tap && !cleared6) Closer5(at); } return; }
+        if (Drawn6()) { if (meant is { Parts.Count: > 0 }) { line = meant; ready5 = true; knew6 |= 8; if (Flow6()) Board6(meant); sound?.Button(); } else { sheet5 = null; if (tap && !cleared6) Closer5(at); } return; }
         if (seenAt == Deer5) { if (tap) { if (!Near5(at)) { armed = false; Go5(All5); } } else if (Across5(hand.Began, at)) { rounding = 0; learnt = true; sound?.Slice(); } return; }
         if (args.Contains("--say") && meant is not null) Console.WriteLine($"a line of {meant.Length * 1000:F0} mm over {meant.Parts.Count} lumps, along the hide {scene.Skin!.Along(meant.Start, meant.At(meant.Length)) * 1000:F0} mm, skins {Skins(meant)}"); if (meant is not null && Skins(meant)) { flay = (0, meant); learnt = true; sound?.Slice(); return; } if (meant is { Parts.Count: > 0 }) { Chop(meant); chat.Tell(boneTop is not null ? MeatChat.About.Bone : MeatChat.About.Slice, tick); return; }
         if (tap && Under(at).Kind != What.Meat) Down5(); return;
@@ -2218,7 +2507,7 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         }
         if (!done) return; int grain = hand.Grain; hand.Grain = -1; if (held is not { } h) return; dropped = lifted ? Goal5(grain, at, h.Off, h.Lift, true) : Rest5(grain, new(h.From.X, h.From.Z), new(-.160f, .034f), new(.165f, .110f), scene.BoardTop, (lying > 0 ? lying : h.Lift) + .003f); held = h with { Settling = 1 }; return;
     }
-    if (hand.Looking && done) { hand.Looking = false; if (tap && Drawn6()) { if (plan6 is not null) { plan6 = null; return; } if (seenAt == Deer5 && AtKnife5(at)) { told6 = tick; return; } if (cleared6) return; } if (tap) { if (armed) armed = false; Closer5(at); } }
+    if (hand.Looking && done) { hand.Looking = false; if (tap && Drawn6()) { if (plan6 is not null) { plan6 = null; Forget6(); return; } if (seenAt == Deer5 && AtKnife5(at)) { told6 = tick; return; } if (cleared6) return; } if (tap) { if (armed) armed = false; Closer5(at); } }
 }
 // A press on bare meat of the deer, or beside it, as far as the loin reaches.
 bool Near5(Vector2 at) { if (MeatFlank.On) return OnSide6(at); var k = scene.Kitchen!; var set = k.LoinSet; var (eye, way) = scene.Ray(at); float s = Vector3.Dot(set.To - eye, face) / Math.Min(-.01f, Vector3.Dot(way, face)); var p = k.OnLoin(eye + way * s); return p.X is > -.085f and < .085f && p.Y is > -.135f and < .060f; }
@@ -2234,21 +2523,39 @@ bool Fireside5(Vector2 at) { var f = scene.Fire!; if (ByGrate(at)) return true; 
 bool Food5(Func<Vector3, bool> there) { for (int i = 0; i < volume.Inside.Length; i += 37) if (volume.Inside[i] && soft.PieceOf(i) >= 0 && there(soft.At(i))) return true; return false; }
 // The broadcast is over and whoever watched has said goodbye: what was made stays to be seen, and a press begins with a new deer.
 bool Ended() => ending >= 520 && !Chosen;
-void End5() { if (run6 is not null) { Lift6(); shallow6 = false; run6 = null; } plan6 = null; trace6 = null; lesson6 = null; ready5 = false; line = null; sheet5 = null; if (armed) { armed = false; before = null; line = null; } ending = 0; Go5(Food5(p => scene.Dish!.Over(p)) ? Dish5 : Food5(p => p.X > -.4f && p.Y > scene.BoardTop - .01f && MathF.Abs(p.Z) < .2f) ? Rock5 : Deer5); chat.Write(MeatChat.About.End, tick); }
+void End5() { if (run6 is not null) sawing6 = null; Forget6(); if (run6 is not null) { Lift6(); shallow6 = false; run6 = null; } plan6 = null; trace6 = null; lesson6 = null; ready5 = false; line = null; sheet5 = null; if (armed) { armed = false; before = null; line = null; } ending = 0; Go5(Food5(p => scene.Dish!.Over(p)) ? Dish5 : Food5(p => p.X > -.4f && p.Y > scene.BoardTop - .01f && MathF.Abs(p.Z) < .2f) ? Rock5 : Deer5); chat.Write(MeatChat.About.End, tick); }
+// Hunt has no spit. Use the same sample as the fire check, including sleeping pieces.
+void Recover6(Hand hand)
+{
+    if (held is not null || soft.Holding || hand.Holding || hand.Lining || hand.Cutting ||
+        tug6 is not null || turning is not null || chop is not null || run6 is not null || solving6 is not null) return;
+    var fire = scene.Fire!;
+    foreach (var (piece, sample) in locations6)
+    {
+        if (piece == soft.NailedPiece || sample.Many * 29 * volume.H * volume.H * volume.H * 1.06e6 < 2) continue;
+        if (ready5 && onBoard6 is { } board && board.Chosen[sample.Grain]) continue;
+        var at = sample.At / sample.Many;
+        if (at.X < -1 || at.Y >= fire.Ground + .032f || fire.OnNet(at) ||
+            at.Y >= scene.Dish!.Floor - .012f && scene.Dish.Over(at)) continue;
+        var to = Rest5(sample.Grain, new(-.160f, .034f), new(-.160f, .034f), new(.165f, .110f), scene.BoardTop, .003f);
+        soft.Put(piece, Quaternion.Identity, new(to.X, to.Z), to.Y);
+        break;
+    }
+}
 void HuntStep(Hand hand)
 {
     playing = hand; Hear(); var hide = scene.Skin!; var k = scene.Kitchen!;
     if (ending >= 0) { if (++ending == 170) { chat.Write(MeatChat.About.End, tick); } if (ending == 230) Go5(All5); if (ending == 330) chat.Write(MeatChat.About.End, tick); if (ending == 520 && Chosen) ToStages(); }
     if (hand.Still && tick - hand.BeganAt >= 24 && !hand.Spent && hand.Grain >= 0) { hand.Still = false; HuntTouch(hand, PointerEventKind.Move, PointerButton.Primary, hand.Last); }
     if (chop is { } c) chop = Fall(c);
-    if (run6 is not null) Run6(); if (tug6 is not null) Tug6(hand);
+    Solve6(); if (run6 is not null) Run6(); if (tug6 is not null) Tug6(hand);
     if (fold6 is { } f6)
     {
         // Laid back over the hide on the side it was drawn to, its white side out.
         var over = f6.From - f6.Root; over -= face * Vector3.Dot(over, face); var to = f6.Root + (over.Length() > 1e-4f ? Vector3.Normalize(over) * Math.Min(over.Length(), .085f) : default); var set6 = scene.Kitchen!.LoinSet; var q6 = Vector3.Transform(to - set6.To, Quaternion.Conjugate(set6.Turn)) + set6.From; to -= Vector3.Transform(MeatFlank.Inward(q6), set6.Turn) * .016f;
         hide.MoveHand(Vector3.Lerp(f6.From, to, Smooth(Math.Min(1, f6.Tick / 24f)))); fold6 = (f6.Tick + 1, f6.From, f6.Root); if (f6.Tick >= 34) { fold6 = null; if (hide.Loose) { hide.Whole(); stow = (0, hide.Hand); } else hide.Lay6(); }
     }
-    if (InDeer() && hand.Peeling && (!MeatFlank.On || peel6 == soft.PieceOf(loin)))
+    if (InDeer() && hand.Peeling && (!MeatFlank.On || HideStage6() || peel6 == soft.PieceOf(loin)))
     {
         // Drawn across the picture under the finger, and away from the body, the further the more.
         if (tick % 12 == 0) hide.Dress(scene.Heat); scene.Camera(); var to = Plane5(hand.Last + hand.Grip, hand.From); var off = to - hand.From; float far = off.Length(); if (far > .26f) off *= .26f / far; to = hand.From + off + face * Math.Min(.075f, .012f + far * .60f); var step = (to - hideAt) * .18f; float most = .55f / 60; if (step.Length() > most) step *= most / step.Length(); hideAt += step; hide.MoveHand(hideAt); soft.Braced = true;
@@ -2281,7 +2588,14 @@ void HuntStep(Hand hand)
     }
     if (tick % 15 == 0)
     {
-        var sum = new Dictionary<int, (Vector3 At, int Many)>(); for (int i = 0; i < volume.Inside.Length; i += 29) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p) { var s = sum.GetValueOrDefault(p); sum[p] = (s.At + soft.At(i), s.Many + 1); } var m = scene.Fire!.Middle; aside = [.. sum.Where(s => Vector2.Distance(new(s.Value.At.X / s.Value.Many, s.Value.At.Z / s.Value.Many), m) > .25f).Select(s => s.Key)];
+        locations6.Clear();
+        for (int i = 0; i < volume.Inside.Length; i += 29) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p)
+        {
+            var s = locations6.GetValueOrDefault(p);
+            locations6[p] = (s.At + soft.At(i), s.Many + 1, i);
+        }
+        if (Flow6()) Recover6(hand);
+        var m = scene.Fire!.Middle; aside = [.. locations6.Where(s => Vector2.Distance(new(s.Value.At.X / s.Value.Many, s.Value.At.Z / s.Value.Many), m) > .25f).Select(s => s.Key)];
         int now = scene.Skin!.Stuck(soft.PieceOf(loin)); if (now < stuckWas - 6 && now > 0 && hand.Peeling) chat.Tell(MeatChat.About.Peeling, tick); if (now == 0 && stuckWas > 0) chat.Tell(MeatChat.About.Bare, tick); if (!hand.Peeling || now < stuckWas - 6 || now == 0) stuckWas = now;
         foreach (var g in gauge!.Lumps) if (soft.PieceOf(g.Anchor) == g.Piece) { if (g.Core > 40 && browned.Add(g.Anchor)) chat.Tell(MeatChat.About.Browned, tick); if (g.Black > .15f && blackened.Add(g.Anchor)) chat.Tell(MeatChat.About.Burnt, tick); }
     }
@@ -2304,10 +2618,26 @@ UiLayer? HuntOverlay()
             {
                 foreach (var w in free6) all.Add(words.Shine([.. w.Select(Screen)], true, .35f + .20f * MathF.Sin(tick * .07f), 3)); // what is cut loose and still hangs there
                 if (trace6 is { Count: > 1 } drawing) all.Add(words.Shine([.. Even6(drawing, .012f)], false, 1, 5)); else if (plan6 is { } p) all.Add(words.Shine(Line6b(), p.Closed, 1, 5));
-                if (lesson6 is { } l6 && trace6 is null && plan6 is null && !own.Peeling && tug6 is null && run6 is null && glide is null) { float t = tick / 60f % 2.4f; if (t < 1.9f) all.Add(words.Dot(Vector2.Lerp(Screen(l6.From), Screen(l6.To), Smooth((t - .3f) / 1.1f)), t is > .15f and < 1.6f)); }
-                else if ((knew6 & 1) == 0 && trace6 is null && plan6 is null && glide is null) { float t = tick / 60f % 3.2f, a = MathF.Tau * Smooth((t - .4f) / 1.9f) - 1.6f; if (t < 2.7f) all.Add(words.Dot(Screen(scene.Kitchen!.LoinSet.To) + new Vector2(MathF.Cos(a) * .030f, MathF.Sin(a) * .055f), t is > .2f and < 2.4f)); }
+                if (lesson6 is { } l6 && trace6 is null && plan6 is null && !own.Peeling && tug6 is null && run6 is null && glide is null)
+                {
+                    if (Flow6())
+                    {
+                        if (!hideRing6 && l6.Hide && handle6 >= 0)
+                            all.Add(words.Grip(Screen(l6.From), Screen(l6.To) - Screen(l6.From)));
+                        else if (!hideRing6 && !l6.Hide && Ring6(l6.From) is { } gripAt)
+                            all.Add(words.Grip(gripAt, default));
+                    }
+                    else
+                    {
+                        float t = tick / 60f % 2.4f;
+                        if (t < 1.9f) all.Add(words.Dot(Vector2.Lerp(Screen(l6.From), Screen(l6.To), Smooth((t - .3f) / 1.1f)), t is > .15f and < 1.6f));
+                    }
+                }
+                else if (!Flow6() && (knew6 & 1) == 0 && trace6 is null && plan6 is null && glide is null) { float t = tick / 60f % 3.2f, a = MathF.Tau * Smooth((t - .4f) / 1.9f) - 1.6f; if (t < 2.7f) all.Add(words.Dot(Screen(scene.Kitchen!.LoinSet.To) + new Vector2(MathF.Cos(a) * .030f, MathF.Sin(a) * .055f), t is > .2f and < 2.4f)); }
             }
-            var can = Choices6(); if (can.Count > 0) all.Add(words.Confirm([.. can.Select(c => (c.Text, c.At))], pointed)); if (tick % 10 == 0 || hint6.Tick > tick) hint6 = (tick, Hint6()); if (hint6.Text is { } say6) all.Add(words.Hint(say6));
+            if (forecast6 is { Parts.Count: 0, Joined: { } joint } && solving6 is null && trace6 is null)
+                all.Add(Flow6() ? words.Joined(Screen(joint)) : words.Dot(Screen(joint), true));
+            var can = Choices6(); if (can.Count > 0) all.Add(words.Confirm([.. can.Select(c => (c.Text, c.At))], pointed)); if (Flow6() && (seenAt == Deer5 || ready5 || chop is not null) || tick % 10 == 0 || hint6.Tick > tick) hint6 = (tick, Hint6()); if (hint6.Text is { } say6) all.Add(Flow6() ? words.HuntHint(say6) : words.Hint(say6));
         }
         // Who has not touched anything for a while sees without a word where something can be done: the place in the deer, the way the hide is drawn, the loin that hangs loose.
         if (!MeatFlank.On && !armed && held is null && !own.Peeling && glide is null && rounding < 0 && InDeer())
@@ -2464,7 +2794,7 @@ bool CampCheck()
     {
         // The whole way through the stage by presses and strokes alone. --sloppy <number>: they land and run unsteadily, each number in its own way.
         int seed5 = Array.IndexOf(args, "--sloppy") is >= 0 and var s5 ? int.Parse(args[s5 + 1], System.Globalization.CultureInfo.InvariantCulture) : 0; var luck5 = new Random(seed5); float shake = seed5 > 0 ? 1 : 0; finger = seed5 > 0; Vector2 Off(float far) { float a = luck5.NextSingle() * MathF.Tau; return new Vector2(MathF.Cos(a) * 9 / 16, MathF.Sin(a)) * far * shake * MathF.Sqrt(luck5.NextSingle()); }
-        void Pic9(string name) { if (seed5 == 0) Shot(name); } void Rest9(int most = 400) { for (int n = 0; n < most && (held is not null || chop is not null || rounding >= 0 || spread > 0 || stow is not null || folding is not null || fold6 is not null || run6 is not null || flay is not null || boning is not null || tipping.Count > 0 || turning is not null || glide is not null); n++) Frame(); Still(12); }
+        void Pic9(string name) { if (seed5 == 0) Shot(name); } void Rest9(int most = 400) { for (int n = 0; n < most && (held is not null || chop is not null || rounding >= 0 || spread > 0 || stow is not null || folding is not null || fold6 is not null || run6 is not null || solving6 is not null || flay is not null || boning is not null || tipping.Count > 0 || turning is not null || glide is not null); n++) Frame(); Still(12); }
         void Press9(Vector2 at) { at += Off(.022f); To(PointerEventKind.Down, at); Still(3); To(PointerEventKind.Up, at + Off(.006f)); Frame(); Rest9(); }
         void Stroke9(Vector2 a, Vector2 b, int steps, int stay = 0, bool rest = true) { a += Off(.022f); b += Off(.05f); var bend = Off(.05f); To(PointerEventKind.Down, a); Frame(); for (int n = 1; n <= steps; n++) { float t = n / (float)steps; To(PointerEventKind.Move, Vector2.Clamp(Vector2.Lerp(a, b, t) + bend * (4 * t * (1 - t)) + Off(.004f), Vector2.Zero, Vector2.One)); Frame(); } Still(stay); To(PointerEventKind.Up, Vector2.Clamp(b, Vector2.Zero, Vector2.One)); Frame(); if (rest) Rest9(); }
         var k9 = scene.Kitchen!; Vector2 Loin9() => Screen(k9.LoinSet.To); Vector2 Knife9() { var k = Lying(); return Screen(Vector3.Lerp(k.A, k.B, .4f) + Flat5(k.Along)); } var skin9 = scene.Skin!; int Left9() => skin9.Stuck(soft.PieceOf(loin)); Still(60); Pic9("01-begin"); if (MeatFlank.On) Console.WriteLine("begin: " + scene.Longest()); if (args.Contains("--hints")) { Still(60 * 7 + 40); Shot("51-hint-far"); Still(24); Shot("51b"); } Say2($"what stands there: {k9.HuntMeshes("").Sum(m => m.Vertices.Length * 48L + m.Indices.Length * 4L) / 1e6:F2} MB; " + string.Join(", ", k9.HuntMeshes("").Select(m => $"{m.Id} {(m.Vertices.Length * 48L + m.Indices.Length * 4L) / 1e6:F2}")), true);
@@ -2472,9 +2802,26 @@ bool CampCheck()
         void Shimmer9(string name) { float yaw9 = scene.Yaw; byte[]? a9 = null, b9 = null; double sum9 = 0; long far9 = 0, many9 = 0; for (int n = 0; n < 40; n++) { scene.Yaw = yaw9 + n * .0006f; scene.Move(); presenter.Present(scene.Frame(tick++, null), true); var c9 = Taken(); if (a9 is not null) for (int i = 1; i < c9.Length; i += 4) { int d = Math.Abs(a9[i] - 2 * b9![i] + c9[i]); sum9 += d; if (d > 40) far9++; many9++; } a9 = b9; b9 = (byte[])c9.Clone(); } scene.Yaw = yaw9; Console.WriteLine($"shimmer, {name}: mean {sum9 / many9:F3} of 255, jumps over 40: {far9 * 100.0 / many9:F3} %"); }
         if (args.Contains("--shimmer")) Shimmer9("the whole camp");
         Press9(Loin9()); Say2("a press on the deer looks closer at it", seenAt == Deer5); Pic9("02-near"); if (args.Contains("--shimmer")) { Shimmer9("near the deer"); return all; } if (args.Contains("--hints")) { Still(60 * 5 + 40); Shot("52-hint-near"); Still(50); Shot("52b"); return all; } if (args.Contains("--first")) return all;
-        if (MeatFlank.On && !args.Contains("--wild"))
+        bool Wild9(int w9)
         {
-            Vector2 On6(double x, double turn) => Screen(k9.LoinSet.To + Vector3.Transform(MeatFlank.Place(x, turn) - k9.LoinSet.From, k9.LoinSet.Turn)); void Way6(params Vector2[] way) { To(PointerEventKind.Down, way[0]); Frame(); foreach (var p in way.Skip(1)) { To(PointerEventKind.Move, p); Frame(); } To(PointerEventKind.Up, pointed); Frame(); Still(20); }
+            // Any press and any stroke, anywhere: nothing breaks, nothing is lost, nothing stays stuck, and it can always be ended.
+            var any = new Random(int.Parse(args[w9 + 1], System.Globalization.CultureInfo.InvariantCulture)); var saw = new HashSet<string>(); Vector2 Somewhere() { int k = any.Next(9); var spot9 = k switch { 0 => Knife9(), 1 or 2 => Loin9(), 3 => Screen(new(scene.Dish!.Middle.X, scene.Dish.Floor, scene.Dish.Middle.Y)), 4 => Screen(new(scene.Fire!.NetMiddle.X, scene.Fire.Top, scene.Fire.NetMiddle.Y)), 5 or 6 when Lumps() is { Count: > 0 } l => Screen(Mid5(soft.PieceOf(l[any.Next(l.Count)].Grain))), _ => new(.03f + .94f * any.NextSingle(), .03f + .94f * any.NextSingle()) }; spot9 += new Vector2(any.NextSingle() - .5f, any.NextSingle() - .5f) * .10f; spot9 = Vector2.Clamp(spot9, new(.01f), new(.99f)); return MeatWords.Inside(EndAt, spot9) ? new(.5f, .5f) : spot9; }
+            for (int n = 0; n < 90; n++)
+            {
+                if (Drawn6() && any.Next(3) == 0)
+                {
+                    // Rings and buttons as well: straight strokes alone cut nothing loose.
+                    if (Choices6() is { Count: > 0 } can) { var c = can[any.Next(can.Count)]; saw.Add(c.Text); To(PointerEventKind.Down, new((c.At.X + c.At.Width * any.NextSingle()) / 1920, (c.At.Y + c.At.Height * any.NextSingle()) / 1080)); Still(any.Next(8)); To(PointerEventKind.Up, pointed); }
+                    else { var c = Somewhere(); float r = .03f + .05f * any.NextSingle(); int steps = 16 + any.Next(40); To(PointerEventKind.Down, c + new Vector2(r * .5625f, 0)); for (int k = 1; k <= steps; k++) { float t = MathF.Tau * k / steps; To(PointerEventKind.Move, Vector2.Clamp(c + new Vector2(MathF.Cos(t) * r * .5625f, MathF.Sin(t) * r), Vector2.Zero, Vector2.One)); Frame(); } To(PointerEventKind.Up, pointed); }
+                }
+                else if (any.Next(3) == 0) { To(PointerEventKind.Down, Somewhere()); Still(any.Next(40)); To(PointerEventKind.Up, pointed); } else { Vector2 a = Somewhere(), b = Somewhere(); int steps = 6 + any.Next(40); To(PointerEventKind.Down, a); for (int k = 1; k <= steps; k++) { To(PointerEventKind.Move, Vector2.Lerp(a, b, k / (float)steps)); Frame(); } Still(any.Next(20)); To(any.Next(12) == 0 ? PointerEventKind.Cancel : PointerEventKind.Up, b); } Still(any.Next(50));
+                saw.Add(armed ? "armed" : "bare hands"); saw.Add("view " + seenAt); saw.Add(InDeer() ? freed ? "loose" : "in the deer" : "out"); for (int i = 0; i < volume.Inside.Length; i += 211) if (volume.Inside[i] && soft.PieceOf(i) >= 0 && !(soft.At(i).Length() < 9)) { Say2($"a grain is lost at {soft.At(i)} after {n} strokes", false); return all; }
+            }
+            Rest9(600); var parts = Lumps().Select(l => soft.PieceOf(l.Grain)).Where(Out5).Distinct().ToArray(); int fallen9 = 0; foreach (int p in parts) if (Mid5(p).Y < scene.Fire!.Ground + .02f) fallen9++; Say2($"after 90 presses and strokes: {string.Join(", ", saw.Order())}; {parts.Length} lumps, {fallen9} on the ground", held is null && rounding < 0 && chop is null && flay is null && turning is null && run6 is null && trace6 is null && solving6 is null); Say2($"lumps on the ground: {fallen9}; {string.Join(", ", Lumps().Where(l => Out5(soft.PieceOf(l.Grain))).Select(l => $"{Grams(l.Grain):F1} g at {Mid5(soft.PieceOf(l.Grain)) * 1000:F0}"))}", Lumps().All(l => !Out5(soft.PieceOf(l.Grain)) || Grams(l.Grain) < 5 /* a crumb of a cut may fall */ || Mid5(soft.PieceOf(l.Grain)).Y >= scene.Fire!.Ground + .02f)); Shot("41-after"); Press9(new(.92f, .08f)); Still(560); Say2("the end waits for a press", Ended() && !leaving); Press9(new(.5f, MeatWords.AgainAt.Y / 1080 + .04f)); Say2("a press begins again", leaving && Next == MeatStage.Home); leaving = false; Next = null; return all;
+        }
+        if (MeatFlank.On && (!args.Contains("--wild") || Flow6()))
+        {
+            Vector2 On6(double x, double turn) => Screen(k9.LoinSet.To + Vector3.Transform(MeatFlank.Place(x, turn) - k9.LoinSet.From, k9.LoinSet.Turn)); void Way6(params Vector2[] way) { To(PointerEventKind.Down, way[0]); Frame(); foreach (var p in way.Skip(1)) { To(PointerEventKind.Move, p); Frame(); } To(PointerEventKind.Up, pointed); Frame(); Still(20); if (solving6 is not null) Rest9(600); }
             Vector2[] Round6(double x, double turn, double wide, double high, int n = 60) => [.. Enumerable.Range(0, n + 1).Select(k => { double a = Math.Tau * k / n; return On6(x + wide * Math.Cos(a), turn + high * Math.Sin(a) / .1); })]; int Bodies() => Lumps().Count(l => Out5(soft.PieceOf(l.Grain)));
             bool Limb9()
             {
@@ -2508,9 +2855,247 @@ bool CampCheck()
             if (Drawn6())
             {
                 // The way it is played: a line is drawn, looked at, and a button cuts.
-                Vector2 Middle7(UiBounds r) => new((r.X + r.Width / 2) / 1920, (r.Y + r.Height / 2) / 1080); string Names7() => string.Join("/", Choices6().Select(c => c.Text)); bool Push7(string what) { foreach (var c in Choices6()) if (c.Text == what) { To(PointerEventKind.Down, Middle7(c.At)); Still(3); To(PointerEventKind.Up, pointed); Frame(); Rest9(600); Still(20); return true; } return false; }
+                Vector2 Middle7(UiBounds r) => new((r.X + r.Width / 2) / 1920, (r.Y + r.Height / 2) / 1080);
+                string Names7() => string.Join("/", Choices6().Select(c => c.Text));
+                bool Push7(string what, string? immediate = null)
+                {
+                    foreach (var c in Choices6()) if (c.Text == what)
+                    {
+                        To(PointerEventKind.Down, Middle7(c.At)); Still(3); To(PointerEventKind.Up, pointed); Frame();
+                        if (immediate is not null)
+                        {
+                            for (int k = 0; k < 600 && run6 is not null; k++) Frame();
+                            Shot(immediate);
+                            hideRing6 = true;
+                            try { Shot(immediate + "-no-ring"); } finally { hideRing6 = false; }
+                            Say2("the ring is on meat that can be taken", run6 is null && lesson6 is { Hide: false } cue &&
+                                Ring6(cue.From) is { } target && Grabbable6(target, scene.Pick(target)?.Grain ?? -1) is not null);
+                        }
+                        Rest9(600); Still(20); return true;
+                    }
+                    return false;
+                }
                 void Deer7() { if (seenAt == Deer5) return; Press9(new(.07f, .5f)); if (seenAt != Deer5) Press9(Loin9()); Still(20); } void Pull7(Vector2 a, Vector2 b, int many) { To(PointerEventKind.Down, a); for (int k = 1; k <= many; k++) { To(PointerEventKind.Move, Vector2.Lerp(a, b, k / (float)many)); Frame(); } Still(30); } void Down7(Vector2 to) { for (int k = 1; k <= 60; k++) { To(PointerEventKind.Move, Vector2.Lerp(pointed, to, .12f)); Frame(); } To(PointerEventKind.Up, pointed); Rest9(); Still(60); }
                 Vector2 Rock7() => Screen(new(-.16f, scene.BoardTop, .03f)); Vector2[] Rough7(Random any, double x, double t, double wide, double high, int round) { var bent = new Vector2(any.NextSingle() - .5f, any.NextSingle() - .5f) * .012f; int open = any.Next(6); return [.. Round6(x, t, wide * (.9 + .2 * any.NextDouble()), high * (.9 + .2 * any.NextDouble()), 22 + any.Next(50)).Select((q, k) => q + bent + new Vector2(MathF.Sin(k * .7f + round), MathF.Cos(k * .5f)) * .003f).SkipLast(open)]; }
+                Vector2[] Path7((double X, double T)[] c, int many) => [.. Enumerable.Range(0, many + 1).Select(k => { double u = k / (double)many * (c.Length - 1); int n = Math.Min(c.Length - 2, (int)u); u -= n; return On6(c[n].X + (c[n + 1].X - c[n].X) * u, c[n].T + (c[n + 1].T - c[n].T) * u); })];
+                int flowIndex = Array.IndexOf(args, "--flow");
+                int flowSeed = flowIndex >= 0 && flowIndex + 1 < args.Length && int.TryParse(args[flowIndex + 1], out int seedFlow) ? seedFlow : 0;
+                var handFlow = new Random(flowSeed);
+                Vector2 Jitter7(Random source, float radius) => new((source.NextSingle() - .5f) * radius, (source.NextSingle() - .5f) * radius * 1.7f);
+                bool Strip7()
+                {
+                    bool bare = args.Contains("--bare");
+                    string? album = flowIndex >= 0 ? "flow" : args.Contains("--socket") ? "socket" : null;
+                    int startFrame = frames, beforeCut = volume.CutLinks, beforeSkin = Left9(), drags = 0;
+                    Say2("the hunt starts with hide", HideStage6() && beforeSkin > 0 && Hint6()?.StartsWith("皮をはぐ") == true);
+                    var flap = bare ? Path7([(-.07, -1), (-.07, .10), (.05, .10), (.05, -1)], 60) :
+                                      Path7([(-.12, -1), (-.12, .05), (-.05, .05), (-.05, -1)], 60);
+                    if (flowSeed != 0) flap = [.. flap.Select(q => q + Jitter7(handFlow, .003f))];
+                    Way6(flap); Pic9("hide-line");
+                    Say2($"three sides of a flap stay open, hide only: {Names7()}", plan6 is { Closed: false, Hide: true } && Names7() == "皮を切る" && volume.CutLinks == beforeCut && Left9() == beforeSkin);
+                    bool opened = Push7("皮を切る"); Pic9("d08-hide");
+                    Say2($"only the hide opens: {cut6}, {Hint6()}", opened && cut6.Hide > 5 && volume.CutLinks == beforeCut && lesson6 is { Hide: true });
+                    while (HideStage6() && drags < 8)
+                    {
+                        if (PullLine6() is not [var fromEdge, var toEdge]) break;
+                        if (drags == 0 && bare) { fromEdge = On6(-.01, .04); toEdge = On6(-.01, -1.3) - new Vector2(.05f, 0); }
+                        int beforeDrag = Left9();
+                        if (drags >= 2 && args.Contains("--careless"))
+                        {
+                            // As a hand does it: a little short of the edge, on the bare flesh, and off to one side.
+                            var wide = new Vector2(16f / 9, 1);
+                            Vector2 go = (toEdge - fromEdge) * wide, short7 = Vector2.Normalize(go) * -.013f;
+                            float turn = drags % 2 == 0 ? .9f : -.9f;
+                            fromEdge += short7 / wide;
+                            toEdge = Vector2.Clamp(fromEdge + new Vector2(go.X * MathF.Cos(turn) - go.Y * MathF.Sin(turn), go.X * MathF.Sin(turn) + go.Y * MathF.Cos(turn)) / wide, new(.015f), new(.985f));
+                        }
+                        Pull7(fromEdge, toEdge, drags == 0 ? 50 : 60); drags++;
+                        if (drags == 1) Pic9("d09-peeling");
+                        To(PointerEventKind.Up, pointed); Frame();
+                        if (album is not null && drags is 1 or 3)
+                        {
+                            Still(5); Shot($"{album}-hide-{drags}-fall"); Still(7);
+                            Shot($"{album}-hide-{drags}");
+                        }
+                        else Rest9();
+                        Say2($"hide pull {drags}: {beforeDrag} to {Left9()}, meat cut {volume.CutLinks - beforeCut}", Left9() < beforeDrag && volume.CutLinks == beforeCut && !soft.LegOff && Bodies() == 0);
+                        if (drags != 1) continue;
+                        Pic9("d10-peeled");
+                        Say2($"drawn away from the cut, the hide comes: {beforeSkin} to {Left9()}", Left9() < beforeSkin - 40);
+                        if (args.Contains("--careless"))
+                        {
+                            Way6(Path7([(-.10, -.32), (-.07, -.48)], 20));
+                            Say2($"a line where no hide is left asks for nothing: {Hint6()}", plan6 is null && Choices6().Count == 0 && Hint6()?.StartsWith("そこはもう皮がない") == true && Left9() < beforeSkin);
+                        }
+                        if (bare)
+                        {
+                            Shot("b1-peeled"); Say2("the window is bare", Left9() < beforeSkin - 60 && skin9.Bare(MeatFlank.Place(-.01, -.35), .008f) && volume.CutLinks == beforeCut);
+                        }
+                        else if (flowIndex < 0 && !args.Any(a => a is "--ribs" or "--foretell" or "--socket" or "--wild" or "--rough" or "--places" or "--roots"))
+                        {
+                            // Keep the spacing and length. Move both lines only if the window reaches them.
+                            Vector2[] slit7 = [], along7 = [];
+                            bool covered7 = false;
+                            foreach (double dx in new[] { 0, .065, -.238 })
+                            {
+                                slit7 = Path7([(.02 + dx, .30), (.10 + dx, .30)], 29);
+                                along7 = Path7([(.03 + dx, .34), (.12 + dx, .36)], 29);
+                                covered7 = slit7.Concat(along7).All(q => Skin6(q) is { Hide: true });
+                                Console.WriteLine($"second slit offset {dx * 1000:F0} mm: covered {covered7}");
+                                if (covered7) break;
+                            }
+                            Say2("both strokes lie on intact hide", covered7);
+                            Way6(slit7);
+                            bool pressed7 = Push7("皮を切る");
+                            Say2($"the second slit is only in the hide: button {pressed7}, hide {cut6.Hide}, meat {volume.CutLinks - beforeCut}", pressed7 && cut6.Hide > 0 && volume.CutLinks == beforeCut);
+                            Way6(along7);
+                            Say2($"close along a cut a second line is drawn: {Names7()}", plan6 is not null && Names7() == "皮を切る");
+                            Press9(new(.10f, .85f));
+                        }
+                    }
+                    bool clear = skin9.Stripped && skin9.Drawn == 0 && Left9() == 0 && !HideStage6() && volume.CutLinks == beforeCut && !soft.LegOff && Hint6()?.StartsWith("肉を切る") == true;
+                    Say2($"hide: {drags} pulls, {frames - startFrame} frames, remaining {Left9()}, {Hint6()}", clear);
+                    if (flowIndex >= 0) Say2("hide within 4-8 pulls and 3600 frames", drags is >= 4 and <= 8 && frames - startFrame <= 3600);
+                    Pic9("hide-clear");
+                    return clear;
+                }
+                if (Flow6() && !Strip7()) return all;
+                if (Array.IndexOf(args, "--wild") is >= 0 and var chaos7) return Wild9(chaos7);
+                bool Compare7(string name, MeatSoft.Portion shown)
+                {
+                    int actual = soft.PieceOf(shown.Grain);
+                    double promised = Math.Max(1, Math.Round(shown.Grams)), weighed = actual >= 0 && Out5(actual) ? Grams(shown.Grain) : 0;
+                    double error = weighed > 0 ? Math.Abs(promised - weighed) / weighed : 1;
+                    int bones = weighed > 0 ? soft.RibsOf(actual).Count : 0;
+                    bool match = error <= .15 && bones == shown.Ribs && (!shown.Leg || soft.LegOff && actual == soft.PieceOf(soft.Thigh));
+                    Say2($"{name}: {shown.Label}, off {weighed:F1} g, error {error * 100:F1}%, ribs {bones}", match);
+                    return match;
+                }
+                if (Flow6() && flowIndex >= 0)
+                {
+                    // Keep following the same piece across both cuts, the grate and the dish.
+                    int first = Bodies();
+                    var loop = Round6(-.01, -.35, .042, .031, 44);
+                    if (flowSeed != 0) loop = [.. loop.SkipLast(handFlow.Next(1, 4)).Select(q => q + Jitter7(handFlow, .004f))];
+                    Way6(loop); Shot("flow-1-preview");
+                    Say2($"flow {flowSeed} meat: {Hint6()}", Names7() == "切る" && forecast6 is { Parts.Count: 1 } && Bodies() == first);
+                    if (forecast6?.Parts.FirstOrDefault() is not { } sliceFlow || !Push7("切る", "flow-2-fresh")) return false;
+                    Shot("flow-2-cut");
+                    var here = On6(-.01, -.35);
+                    Pull7(here, here + new Vector2(.22f, .06f), 70);
+                    Say2("holding the piece shown", held is { } carrying && soft.PieceOf(carrying.Grain) == soft.PieceOf(sliceFlow.Grain));
+                    Down7(Rock7()); Shot("flow-3-rock");
+                    if (!Compare7("flow deer", sliceFlow)) return false;
+                    int onStone = soft.PieceOf(sliceFlow.Grain);
+                    var centre = Mid5(onStone);
+                    Say2("one piece lies on the rock", Bodies() == first + 1 && Math.Abs(centre.X) < soft.BoardHalf.X && Math.Abs(centre.Z) < soft.BoardHalf.Y && Math.Abs(centre.Y - scene.BoardTop) < .09f);
+                    if (seenAt != Work5) Press9(new(.93f, .30f));
+                    Press9(Screen(new(.26f, scene.BoardTop, .13f))); Still(20);
+                    Say2("looking at the rock", seenAt == Rock5);
+                    var middle = Screen(Mid5(onStone) with { Y = scene.Target.Y });
+                    var acrossFlow = new Vector2(flowSeed == 0 ? 0 : (handFlow.NextSingle() - .5f) * .064f, .32f);
+                    int beforeRock = Bodies();
+                    Way6([.. Enumerable.Range(0, 41).Select(n => Vector2.Clamp(middle + acrossFlow * (n / 20f - 1) + (flowSeed == 0 ? default : Jitter7(handFlow, .002f)), new(.02f), new(.98f)))]);
+                    Shot("flow-4-board-preview");
+                    Say2($"rock: {Hint6()}", ready5 && Names7() == "切る" && Bodies() == beforeRock && forecast6 is { Parts.Count: 1 });
+                    if (forecast6?.Parts.FirstOrDefault() is not { } steak || !Push7("切る")) return false;
+                    Still(60); Shot("flow-5-chops");
+                    Say2($"cut on the rock: {beforeRock} to {Bodies()}", Bodies() > beforeRock);
+                    if (!Compare7("flow rock", steak)) return false;
+                    if (seenAt != Work5) Press9(new(.93f, .30f));
+                    var grateFlow = scene.Fire!; var dish = scene.Dish!;
+                    int cookedPiece = soft.PieceOf(steak.Grain);
+                    Vector2 Pick7()
+                    {
+                        var mid = Mid5(cookedPiece);
+                        for (int q = 0; q < 25; q++)
+                        {
+                            var p = Screen(mid + new Vector3(((q + 12) % 5 - 2) * .008f, .006f, ((q + 12) / 5 % 5 - 2) * .008f));
+                            if (scene.Pick(p) is { } g && soft.PieceOf(g.Grain) == cookedPiece) return p;
+                        }
+                        return Screen(mid);
+                    }
+                    float Hottest7() => steak.Own.Max(i => scene.Heat.Temperature[i]);
+                    float cold = Hottest7();
+                    Stroke9(Pick7(), Screen(new(grateFlow.NetMiddle.X, grateFlow.Top + .02f, grateFlow.NetMiddle.Y)), 50, 10);
+                    Still(60 * 12); Shot("flow-6-grate");
+                    Say2($"on the grate, {cold:F1} to {Hottest7():F1} C", grateFlow.OnNet(Mid5(cookedPiece), .03f) && Hottest7() > cold && held is null);
+                    if (seenAt != Work5) Press9(new(.93f, .30f));
+                    Stroke9(Pick7(), Screen(new(dish.Middle.X, dish.Floor + .02f, dish.Middle.Y)), 50, 10);
+                    Still(60); Shot("flow-7-plate");
+                    Say2("the same piece is on the plate", held is null && dish.Over(Mid5(soft.PieceOf(steak.Grain))));
+                    return all;
+                }
+                if (Flow6() && Array.IndexOf(args, "--foretell") is >= 0 and var fi7)
+                {
+                    int sample = int.Parse(args[fi7 + 1], System.Globalization.CultureInfo.InvariantCulture);
+                    var rng = new Random(sample);
+                    int matches = 0, negatives = 0;
+                    void Trial7(string name, Vector2[] path, Vector2 pick, bool expected)
+                    {
+                        int had = Bodies(), links = volume.CutLinks;
+                        Way6([.. path.Select(q => q + Jitter7(rng, .0025f))]);
+                        Shot($"foretell-{name}-before");
+                        var guess = forecast6; var part = guess?.Parts.FirstOrDefault();
+                        bool predicted = part is not null;
+                        Say2($"{name}, preview: {Hint6()}", Names7() == "切る" && guess is not null && (predicted ? guess.Parts.Count == 1 : guess.Joined is not null) && predicted == expected && volume.CutLinks == links && Bodies() == had);
+                        if (!Push7("切る")) { Say2($"{name}: missing button", false); return; }
+                        Shot($"foretell-{name}-after");
+                        Pull7(pick, pick + new Vector2(.29f, .105f), 100);
+                        bool taken = held is not null;
+                        if (part is not null) Say2($"{name}: the piece shown is in the hand", held is { } carrying && soft.PieceOf(carrying.Grain) == soft.PieceOf(part.Grain));
+                        if (taken) Down7(Rock7());
+                        else { To(PointerEventKind.Up, pointed); Frame(); Rest9(600); }
+                        if (part is not null)
+                        {
+                            if (Compare7(name, part) && Bodies() > had) matches++;
+                            Say2($"{name}: {had} to {Bodies()} pieces", Bodies() > had);
+                        }
+                        else
+                        {
+                            bool stayed = !taken && tug6 is null && raised6.Count == 0 && Bodies() == had && !soft.LegOff && held is null;
+                            Say2($"{name}: still attached after a pull", stayed);
+                            if (stayed) negatives++;
+                        }
+                        if (plan6 is not null) Press9(new(.10f, .85f));
+                        Deer7();
+                    }
+                    Trial7("1-short", Path7([(-.24, -.18), (-.195, -.18)], 26), On6(-.21, -.28), false);
+                    Trial7("2-open", Path7([(-.23, .28), (-.23, .68), (-.19, .68)], 40), On6(-.21, .46), false);
+                    Trial7("3-loin", Round6(-.009, -.46, .030 + rng.NextDouble() * .005, .022, 43), On6(-.009, -.46), true);
+                    Trial7("4-belly", Round6(-.021, .46, .025, .020 + rng.NextDouble() * .004, 39)[..^3], On6(-.021, .46), true);
+                    Trial7("5-ribs", Path7([(-.165, -.98), (-.087, -.98), (-.087, .98), (-.165, .98), (-.165, -.93)], 120), On6(-.126, 0), true);
+                    Trial7("6-hip", Root7(), On6(.19, .1), true);
+                    Say2($"foretell seed {sample}: {matches}/4 weights within 15%, {negatives}/2 stayed", matches == 4 && negatives == 2);
+                    return all;
+                }
+                if (Flow6() && args.Contains("--socket"))
+                {
+                    int had = Bodies(); Way6(Root7()); Shot("socket-line");
+                    Say2($"one leg: {Hint6()}", forecast6?.Parts.FirstOrDefault() is { Leg: true });
+                    if (!Push7("切る", "socket-root-cut")) return false;
+                    var start = On6(.19, .1); Pull7(start, new(.78f, .08f), 80);
+                    Say2("the hind leg comes away", soft.LegOff && Bodies() > had);
+                    if (!soft.LegOff) { To(PointerEventKind.Up, pointed); return false; }
+                    // Inspection cameras only. The game view is restored before the next event.
+                    void Pair7(string side, Vector3 centre, Quaternion turn, float sign)
+                    {
+                        var save = (scene.Target, scene.Yaw, scene.Pitch, scene.Distance);
+                        var outwards = Vector3.Transform(Vector3.Normalize(new Vector3(sign < 0 ? -.56f : .22f, sign, -.18f)), turn);
+                        scene.Yaw = MathF.Atan2(outwards.X, outwards.Z);
+                        scene.Pitch = MathF.Asin(outwards.Y);
+                        scene.Target = centre;
+                        scene.Distance = .53f; scene.Camera(); Shot($"socket-{side}-far");
+                        scene.Distance = .165f; scene.Camera(); Shot($"socket-{side}-near");
+                        (scene.Target, scene.Yaw, scene.Pitch, scene.Distance) = save; scene.Camera();
+                    }
+                    var joint = MeatFlank.JointAt.ToVector3(); var bone = soft.BoneIn(soft.PieceOf(soft.Thigh));
+                    Pair7("leg", bone.ToWorld(joint), bone.Pose.Turn, -1);
+                    Down7(Rock7()); Deer7(); Still(30);
+                    var fixedSide = k9.LoinSet;
+                    Pair7("deer", fixedSide.To + Vector3.Transform(joint - fixedSide.From, fixedSide.Turn), fixedSide.Turn, 1);
+                    return all;
+                }
                 if (Array.IndexOf(args, "--roots") is >= 0 and var o7)
                 {
                     // One line across the root of the leg that ends just inside the edge of the body, at it, or beyond it, on either side; each on a deer of its own.
@@ -2522,7 +3107,11 @@ bool CampCheck()
                     int seed7 = Array.IndexOf(args, "--ribs") + 1 < args.Length && int.TryParse(args[Array.IndexOf(args, "--ribs") + 1], out int s7) ? s7 : 0; var any7 = new Random(seed7); double Any7(double far) => seed7 == 0 ? 0 : (any7.NextDouble() * 2 - 1) * far;
                     double mid = -.135 + Any7(.025), wide7 = .042 + Any7(.012); (double X, double T)[] cr = [(mid - wide7 + Any7(.006), -.98 + Any7(.08)), (mid + wide7 + Any7(.006), -.98 + Any7(.08)), (mid + wide7 + Any7(.006), .98 + Any7(.08)), (mid - wide7 + Any7(.006), .98 + Any7(.08)), (mid - wide7 + Any7(.004), -.90)];
                     Vector2[] wayr = [.. Enumerable.Range(0, 121).Select(k => { double u = k / 120.0 * 4; int n = Math.Min(3, (int)u); u -= n; return On6(cr[n].X + (cr[n + 1].X - cr[n].X) * u + Any7(.0012), cr[n].T + (cr[n + 1].T - cr[n].T) * u); })];
-                    if (args.Contains("--skinned"))
+                    if (Flow6() && args.Contains("--skinned"))
+                    {
+                        Shot("r0-peeled"); Say2("bare over the ribs", skin9.Stripped && skin9.Bare(MeatFlank.Place(mid, 0), .006f));
+                    }
+                    if (!Flow6() && args.Contains("--skinned"))
                     {
                         // First the hide off that place, then the ribs.
                         (double X, double T)[] w = [(mid - wide7 - .014, -1.15), (mid - wide7 - .014, 1.15), (mid + wide7 + .014, 1.15), (mid + wide7 + .014, -1.15)]; Way6([.. Enumerable.Range(0, 91).Select(k => { double u = k / 90.0 * 3; int n = Math.Min(2, (int)u); u -= n; return On6(w[n].X + (w[n + 1].X - w[n].X) * u, w[n].T + (w[n + 1].T - w[n].T) * u); })]); Push7("皮だけ"); int left = Left9(), drags = 0; for (; drags < 6 && !(skin9.Bare(MeatFlank.Place(mid, -.9), .006f) && skin9.Bare(MeatFlank.Place(mid, .3), .006f) && skin9.Bare(MeatFlank.Place(mid + wide7, -.95), .006f) && skin9.Bare(MeatFlank.Place(mid - wide7, -.95), .006f)); drags++) { double from = 1.12; if (drags > 0) while (from > .2 && !skin9.Bare(MeatFlank.Place(mid, from), .005f)) from -= .02; while (from > -1.05 && skin9.Bare(MeatFlank.Place(mid, from), .005f)) from -= .02; from -= .05; /* the edge of the hide as it is now */ Pull7(On6(mid, from), On6(mid, from - 2.2) - new Vector2(.06f, 0), 60); To(PointerEventKind.Up, pointed); Frame(); Rest9(); Still(40); }
@@ -2537,15 +3126,17 @@ bool CampCheck()
                 }
                 if (args.Contains("--bare"))
                 {
-                    // As a deer is really taken apart: a window in the hide, the flap drawn back, a ring in the bare meat, and that drawn off.
-                    Vector2[] Path7((double X, double T)[] c, int many) => [.. Enumerable.Range(0, many + 1).Select(k => { double u = k / (double)many * (c.Length - 1); int n = Math.Min(c.Length - 2, (int)u); u -= n; return On6(c[n].X + (c[n + 1].X - c[n].X) * u, c[n].T + (c[n + 1].T - c[n].T) * u); })];
-                    Way6(Path7([(-.07, -1.0), (-.07, .10), (.05, .10), (.05, -1.0)], 60)); Push7("皮だけ"); int had = Left9(), links = volume.CutLinks; Pull7(On6(-.01, .04), On6(-.01, -1.3) - new Vector2(.05f, 0), 50); To(PointerEventKind.Up, pointed); Frame(); Rest9(); Still(60); Shot("b1-peeled"); Say2($"the hide is off there: {had} to {Left9()}, bare {skin9.Bare(MeatFlank.Place(-.01, -.35), .008f)}, meat cut {volume.CutLinks - links}", Left9() < had - 60 && skin9.Bare(MeatFlank.Place(-.01, -.35), .008f) && volume.CutLinks == links);
+                    // The local flap is needed only in the older mode.
+                    if (!Flow6())
+                    {
+                        Way6(Path7([(-.07, -1.0), (-.07, .10), (.05, .10), (.05, -1.0)], 60)); Push7("皮だけ"); int had = Left9(), links = volume.CutLinks; Pull7(On6(-.01, .04), On6(-.01, -1.3) - new Vector2(.05f, 0), 50); To(PointerEventKind.Up, pointed); Frame(); Rest9(); Still(60); Shot("b1-peeled"); Say2($"the hide is off there: {had} to {Left9()}, bare {skin9.Bare(MeatFlank.Place(-.01, -.35), .008f)}, meat cut {volume.CutLinks - links}", Left9() < had - 60 && skin9.Bare(MeatFlank.Place(-.01, -.35), .008f) && volume.CutLinks == links);
+                    }
                     Way6(Round6(-.01, -.35, .034, .026)); Shot("b2-line"); Say2($"on bare meat only one button: {Names7()}", Names7() == "切る"); int bodies = Bodies(); Push7("切る"); Shot("b3-cut"); Say2($"cut to the bone: {cut6}", scene.Pick(On6(-.01, -.35)) is { } g && soft.Bounded(g.Grain).Count > 60); Pull7(On6(-.01, -.35), On6(-.01, -.35) + new Vector2(.17f, .06f), 45); Down7(Rock7()); Shot("b4-rock"); Say2($"bare meat lies on the rock: {bodies} to {Bodies()}, hide on it {Lumps().Where(l => Out5(soft.PieceOf(l.Grain))).Sum(l => skin9.Stuck(soft.PieceOf(l.Grain)))}", Bodies() == bodies + 1); Deer7(); Still(30); Shot("b5-hole"); return all;
                 }
                 if (args.Contains("--places"))
                 {
                     // The same places of the picture that the check in the browser presses, one after the other.
-                    Vector2 At7(float x, float y) => new(x / 1920, y / 1080); void Tap7(float x, float y) { To(PointerEventKind.Move, At7(x, y)); To(PointerEventKind.Down, At7(x, y)); Still(4); To(PointerEventKind.Up, pointed); Still(200); } void Along7(int many, params Vector2[] q) { To(PointerEventKind.Move, q[0]); To(PointerEventKind.Down, q[0]); for (int k = 1; k <= many; k++) { float u = k / (float)many * (q.Length - 1); int n = Math.Min(q.Length - 2, (int)u); To(PointerEventKind.Move, Vector2.Lerp(q[n], q[n + 1], u - n)); Frame(); } To(PointerEventKind.Up, pointed); Still(30); }
+                    Vector2 At7(float x, float y) => new(x / 1920, y / 1080); void Tap7(float x, float y) { To(PointerEventKind.Move, At7(x, y)); To(PointerEventKind.Down, At7(x, y)); Still(4); To(PointerEventKind.Up, pointed); Still(200); } void Along7(int many, params Vector2[] q) { To(PointerEventKind.Move, q[0]); To(PointerEventKind.Down, q[0]); for (int k = 1; k <= many; k++) { float u = k / (float)many * (q.Length - 1); int n = Math.Min(q.Length - 2, (int)u); To(PointerEventKind.Move, Vector2.Lerp(q[n], q[n + 1], u - n)); Frame(); } To(PointerEventKind.Up, pointed); Still(30); if (solving6 is not null) Rest9(600); }
                     Along7(50, [.. Enumerable.Range(0, 33).Select(k => At7(930 + 62 * MathF.Cos(k / 32f * MathF.Tau), 660 + 62 * MathF.Sin(k / 32f * MathF.Tau)))]); Tap7(1150, 605); Along7(60, At7(930, 660), At7(1100, 640), At7(1500, 560)); Still(200); Say2($"the piece lies on the rock: {Bodies()}", Bodies() == 1); Tap7(140, 560); Say2($"the deer beside the rock is pressed: {seenAt}", seenAt == Deer5); Tap7(800, 320); Say2($"a press just beside it does not step back: {seenAt}", seenAt == Deer5);
                     Along7(60, At7(745, 478), At7(800, 474), At7(860, 470), At7(930, 468), At7(1000, 470), At7(1050, 474), At7(1105, 478)); Shot("p-root"); Say2($"the root of the leg can be cut then: {Names7()}, view {seenAt}, spent {hand.Spent}, looking {hand.Looking}, looked up {on6.Count}", plan6 is not null); Still(20); Tap7(1264, 415); Along7(60, At7(985, 280), At7(1200, 400), At7(1500, 560)); Still(240); Say2($"the leg is on the rock: {soft.LegOff}", soft.LegOff); Tap7(900, 850); Still(20); Along7(40, At7(1180, 100), At7(1040, 1000)); Still(20); int parts7 = Bodies(); Push7("切る"); Still(60); Shot("p-parted"); Say2($"and is parted there: {parts7} to {Bodies()}", Bodies() > parts7); return all;
                 }
@@ -2561,18 +3152,21 @@ bool CampCheck()
                     Say2($"{came} of {tries} rough rings came off at the first press", tries >= 3 && came >= tries - 1); Shot("rough-after"); return all;
                 }
                 int Links7() => volume.CutLinks; Still(30); Pic9("d01-hint"); Say2($"a hint: {Hint6()}", Hint6() is not null); int links0 = Links7(), hide0 = skin9.Points; var ring7 = Round6(.0, -.35, .040, .030);
-                Way6(ring7); Pic9("d02-line"); Say2($"a line alone cuts nothing: {Names7()}, closed {plan6?.Closed}", plan6 is { Closed: true, Hide: true } && Names7() == "切る/皮だけ" && Links7() == links0 && skin9.Points == hide0); Say2("the buttons stand clear of the line and inside the picture", Choices6().All(c => c.At.X >= 0 && c.At.X + c.At.Width <= 1920 && c.At.Y > 130 && c.At.Y + c.At.Height < 1080 && !ring7.Any(q => MeatWords.Inside(c.At, q))));
-                Press9(new(.10f, .85f)); Say2("a press beside the deer takes the line back, and one stays there", plan6 is null && seenAt == Deer5 && Links7() == links0);
+                Way6(ring7); Pic9("d02-line"); Say2($"a line alone cuts nothing: {Names7()}, closed {plan6?.Closed}", (Flow6() ? plan6 is { Closed: true, Hide: false } && Names7() == "切る" && forecast6 is { Parts.Count: > 0 } : plan6 is { Closed: true, Hide: true } && Names7() == "切る/皮だけ") && Links7() == links0 && skin9.Points == hide0); Say2("the buttons stand clear of the line and inside the picture", Choices6().All(c => c.At.X >= 0 && c.At.X + c.At.Width <= 1920 && c.At.Y > 130 && c.At.Y + c.At.Height < 1080 && !ring7.Any(q => MeatWords.Inside(c.At, q))));
+                Press9(new(.10f, .85f)); Say2("a press beside the deer takes the line back, and one stays there", plan6 is null && forecast6 is null && solving6 is null && seenAt == Deer5 && Links7() == links0);
                 Way6(Round6(.02, -.2, .02, .02)); Way6(ring7); Say2("a new line takes the place of the old", plan6 is { } q7 && Wide6(q7.Way[0], ring7[0]) < .01f); float yaw7 = scene.Yaw; Pull7(new(.12f, .7f), new(.26f, .7f), 20); To(PointerEventKind.Up, pointed); Frame(); Say2($"one walks round it, {yaw7:F2} to {scene.Yaw:F2}, and it stays", plan6 is not null && MathF.Abs(yaw7 - scene.Yaw) > .1f); Pic9("d03-turned");
                 int was7 = Bodies(); foreach (var c in Choices6()) if (c.Text == "切る") { To(PointerEventKind.Down, Middle7(c.At)); To(PointerEventKind.Up, pointed); break; } for (int n = 0; n < 200 && !(run6 is { At: > 25 }); n++) Frame(); Pic9("d04-cutting"); Rest9(600); Still(20); Pic9("d05-cut"); Say2($"one press cuts it loose down to the bone: {cut6}, {Hint6()}", scene.Pick(On6(0, -.35)) is { } g7 && soft.Bounded(g7.Grain).Count > 60 && lesson6 is { Hide: false } && yaw7 == scene.Yaw);
                 Pull7(On6(0, -.35), On6(0, -.35) + new Vector2(.17f, .06f), 40); Pic9("d06-drawn"); Down7(Rock7()); Pic9("d07-rock"); Say2($"it is drawn off and lies on the rock: {was7} to {Bodies()}", Bodies() == was7 + 1 && lesson6 is null);
-                Deer7(); links0 = Links7(); int left7 = Left9(); Way6([.. new (double X, double T)[] { (-.12, -1.0), (-.12, .05), (-.05, .05), (-.05, -1.0) } is var c7 ? Enumerable.Range(0, 61).Select(k => { double u = k / 20.0; int n = Math.Min(2, (int)u); u -= n; return On6(c7[n].X + (c7[n + 1].X - c7[n].X) * u, c7[n].T + (c7[n + 1].T - c7[n].T) * u); }) : []]); Say2($"three sides of a flap stay open: {plan6?.Closed}", plan6 is { Closed: false }); Push7("皮だけ"); Pic9("d08-hide"); Say2($"the second button opens only the hide: {cut6}, {Hint6()}", cut6.Hide > 5 && Links7() == links0 && lesson6 is { Hide: true });
-                Vector2 a7 = On6(-.085, .0), b7 = On6(-.085, -1.3) - new Vector2(.05f, 0); Pull7(a7, b7, 50); Pic9("d09-peeling"); To(PointerEventKind.Up, pointed); Frame(); Rest9(); Pic9("d10-peeled"); Say2($"drawn away from the cut, the hide comes: {left7} to {Left9()}", Left9() < left7 - 40);
-                { Vector2 a = On6(.02, .30), b = On6(.10, .30); Way6([.. Enumerable.Range(0, 30).Select(k => Vector2.Lerp(a, b, k / 29f))]); Push7("皮だけ"); Vector2 c = On6(.03, .34), d = On6(.12, .36); Way6([.. Enumerable.Range(0, 30).Select(k => Vector2.Lerp(c, d, k / 29f))]); Say2($"close along a cut a second line is drawn, not the hide: {Names7()}", plan6 is not null); Press9(new(.10f, .85f)); }
+                if (!Flow6())
+                {
+                    Deer7(); links0 = Links7(); int left7 = Left9(); Way6([.. new (double X, double T)[] { (-.12, -1.0), (-.12, .05), (-.05, .05), (-.05, -1.0) } is var c7 ? Enumerable.Range(0, 61).Select(k => { double u = k / 20.0; int n = Math.Min(2, (int)u); u -= n; return On6(c7[n].X + (c7[n + 1].X - c7[n].X) * u, c7[n].T + (c7[n + 1].T - c7[n].T) * u); }) : []]); Say2($"three sides of a flap stay open: {plan6?.Closed}", plan6 is { Closed: false }); Push7("皮だけ"); Pic9("d08-hide"); Say2($"the second button opens only the hide: {cut6}, {Hint6()}", cut6.Hide > 5 && Links7() == links0 && lesson6 is { Hide: true });
+                    Vector2 a7 = On6(-.085, .0), b7 = On6(-.085, -1.3) - new Vector2(.05f, 0); Pull7(a7, b7, 50); Pic9("d09-peeling"); To(PointerEventKind.Up, pointed); Frame(); Rest9(); Pic9("d10-peeled"); Say2($"drawn away from the cut, the hide comes: {left7} to {Left9()}", Left9() < left7 - 40);
+                    { Vector2 a = On6(.02, .30), b = On6(.10, .30); Way6([.. Enumerable.Range(0, 30).Select(k => Vector2.Lerp(a, b, k / 29f))]); Push7("皮だけ"); Vector2 c = On6(.03, .34), d = On6(.12, .36); Way6([.. Enumerable.Range(0, 30).Select(k => Vector2.Lerp(c, d, k / 29f))]); Say2($"close along a cut a second line is drawn, not the hide: {Names7()}", plan6 is not null); Press9(new(.10f, .85f)); }
+                }
                 foreach (var (sx, sy, ex, ey) in new[] { (745, 478, 1105, 478), (1130, 470, 750, 474), (760, 520, 1100, 440) }) { Deer7(); Still(20); scene.Yaw = View5(Deer5).Yaw; Still(2); Way6([.. Enumerable.Range(0, 60).Select(k => new Vector2(float.Lerp(sx, ex, k / 59f) / 1920, float.Lerp(sy, ey, k / 59f) / 1080))]); Say2($"begun in the air at {sx}, {sy} and ended there: {Names7()}, beside {beside6}, looked up {on6.Count}, body {OnSide6(new(sx / 1920f, sy / 1080f))}, view {seenAt}", plan6 is not null); Press9(new(.10f, .85f)); }
                 // The leg at one stroke, then the rock.
                 Vector2[] Root7() => [.. Enumerable.Range(0, 71).Select(k => On6(.060 + .008 * Math.Sin(k * .3), -1.7 + 3.4 * k / 70)).Select((p, k) => k < 4 ? p - new Vector2(.02f - k * .005f, 0) : k > 66 ? p + new Vector2((k - 66) * .005f, 0) : p)]; Deer7(); Still(20); int presses = 0; while (presses < 3 && soft.Limb().Count == 0) { presses++; Way6(Root7()); Push7("切る"); } Pic9("d11-root"); Say2($"the root of the leg is through after {presses} presses, {soft.Why}", soft.Limb().Count > 0 && presses == 1); was7 = Bodies(); Pull7(On6(.19, .1), On6(.19, .1) + new Vector2(.30f, .18f), 60); Down7(Screen(new(-.14f, scene.BoardTop, .02f))); Still(60); Pic9("d12-leg"); Say2($"the leg comes off: {was7} to {Bodies()}, {string.Join(", ", Lumps().Select(l => $"{Grams(l.Grain):F0} g at {Mid5(soft.PieceOf(l.Grain)) * 1000:F0}"))}", soft.LegOff && Bodies() > was7 && Lumps().Count(l => Grams(l.Grain) > 10) == 3);
-                if (seenAt != Work5) Go5(Work5); Rest9(); Press9(Screen(new(.26f, scene.BoardTop, .13f))); Say2($"a press on the rock looks closer: {seenAt}, {Hint6()}", seenAt == Rock5); Pic9("d13-over"); var bones7 = soft.LegBones()!.Value.Is; Vector3 way7 = Vector3.Normalize((bones7[1] - bones7[0]) with { Y = 0 }), side7 = new(-way7.Z, 0, way7.X); var m7 = bones7[0] + side7 * .034f; was7 = Bodies(); Vector2 e7 = Screen((m7 - way7 * .20f) with { Y = scene.Target.Y }), f7 = Screen((m7 + way7 * .20f) with { Y = scene.Target.Y }); e7 = Vector2.Clamp(e7, new(.02f), new(.98f)); f7 = Vector2.Clamp(f7, new(.02f), new(.98f)); if (Under(e7).Kind == What.Meat) (e7, f7) = (f7, e7); To(PointerEventKind.Down, e7); for (int k = 1; k <= 30; k++) { To(PointerEventKind.Move, Vector2.Lerp(e7, f7, k / 30f)); Frame(); } To(PointerEventKind.Up, f7); Frame(); Still(10); Pic9("d14-rockline"); Say2($"on the rock a line waits as well: {Names7()}, {Bodies()} lumps", ready5 && Names7().StartsWith("切る") && Bodies() == was7); Push7("切る"); Still(50); Pic9("d15-parted"); Say2($"and the button parts it: {was7} to {Bodies()}", Bodies() > was7);
+                if (seenAt != Work5) Go5(Work5); Rest9(); Press9(Screen(new(.26f, scene.BoardTop, .13f))); Say2($"a press on the rock looks closer: {seenAt}, {Hint6()}", seenAt == Rock5); Pic9("d13-over"); var bones7 = soft.LegBones()!.Value.Is; Vector3 way7 = Vector3.Normalize((bones7[1] - bones7[0]) with { Y = 0 }), side7 = new(-way7.Z, 0, way7.X); var m7 = bones7[0] + side7 * .034f; was7 = Bodies(); Vector2 e7 = Screen((m7 - way7 * .20f) with { Y = scene.Target.Y }), f7 = Screen((m7 + way7 * .20f) with { Y = scene.Target.Y }); e7 = Vector2.Clamp(e7, new(.02f), new(.98f)); f7 = Vector2.Clamp(f7, new(.02f), new(.98f)); if (Under(e7).Kind == What.Meat) (e7, f7) = (f7, e7); To(PointerEventKind.Down, e7); for (int k = 1; k <= 30; k++) { To(PointerEventKind.Move, Vector2.Lerp(e7, f7, k / 30f)); Frame(); } To(PointerEventKind.Up, f7); Frame(); Still(10); if (solving6 is not null) Rest9(600); Pic9("d14-rockline"); Say2($"on the rock a line waits as well: {Names7()}, {Bodies()} lumps", ready5 && Names7().StartsWith("切る") && Bodies() == was7); Push7("切る"); Still(50); Pic9("d15-parted"); Say2($"and the button parts it: {was7} to {Bodies()}", Bodies() > was7);
                 Press9(new(.92f, .08f)); Still(560); Pic9("d16-over"); Say2("the end waits for a press", Ended() && !leaving); return all;
             }
             Still(60); if (args.Contains("--say")) Console.WriteLine($"the knife lies on screen from {Screen(Lying().A)} to {Screen(Lying().B)}; drawn from .785 to .818");
@@ -2604,23 +3198,7 @@ bool CampCheck()
             int all8 = Left9(), tries8 = 0; for (; tries8 < 5 && Left9() > 0; tries8++) { var ribs = soft.RibsOf(soft.PieceOf(loin)); if (ribs.Count < 3) break; Vector3 tip8 = (ribs[1].B + ribs[2].B) / 2, back8 = (ribs[1].A + ribs[2].A) / 2; var hems = skin9.Loose5(soft.PieceOf(loin)).Select(q => Screen(q.At)).Where(q => Hide5(q) is not null).ToArray(); if (hems.Length == 0) break; var from8 = hems[hems.Length / 2]; int was8 = Left9(); Stroke9(from8, from8 + (Screen(back8) - Screen(tip8)) * 2.4f, 40, 40); Say2($"  a pull from {from8:F2}: {was8} to {Left9()}, with the knife {armed}", true); } Say2($"on the rock the hide comes off too: {all8} to {Left9()} at {tries8} pulls", Left9() == 0); Pic9("33-bare");
             Stroke9(Screen(Mid5(soft.PieceOf(loin)) + new Vector3(0, .006f, 0)), Screen(new(MeatKitchen.HuntDish.X, scene.BoardTop + .02f, MeatKitchen.HuntDish.Y)), 40, 10); Say2("raw and whole it can go to the plate", scene.Dish!.Over(Mid5(soft.PieceOf(loin)))); Pic9("34-plate"); Press9(new(.92f, .08f)); Still(560); Say2("the end waits for a press", Ended() && !leaving); Press9(new(.5f, MeatWords.AgainAt.Y / 1080 + .04f)); Say2("a press begins again", leaving && Next == MeatStage.Home); leaving = false; Next = null; foreach (var q in chat.Log) Say2($"{q.At / 60f:F1} s, {q.What}: {q.Text}", true); return all;
         }
-        if (Array.IndexOf(args, "--wild") is >= 0 and var w9)
-        {
-            // Any press and any stroke, anywhere: nothing breaks, nothing is lost, nothing stays stuck, and it can always be ended.
-            var any = new Random(int.Parse(args[w9 + 1], System.Globalization.CultureInfo.InvariantCulture)); var saw = new HashSet<string>(); Vector2 Somewhere() { int k = any.Next(9); var spot9 = k switch { 0 => Knife9(), 1 or 2 => Loin9(), 3 => Screen(new(scene.Dish!.Middle.X, scene.Dish.Floor, scene.Dish.Middle.Y)), 4 => Screen(new(scene.Fire!.NetMiddle.X, scene.Fire.Top, scene.Fire.NetMiddle.Y)), 5 or 6 when Lumps() is { Count: > 0 } l => Screen(Mid5(soft.PieceOf(l[any.Next(l.Count)].Grain))), _ => new(.03f + .94f * any.NextSingle(), .03f + .94f * any.NextSingle()) }; spot9 += new Vector2(any.NextSingle() - .5f, any.NextSingle() - .5f) * .10f; spot9 = Vector2.Clamp(spot9, new(.01f), new(.99f)); return MeatWords.Inside(EndAt, spot9) ? new(.5f, .5f) : spot9; }
-            for (int n = 0; n < 90; n++)
-            {
-                if (Drawn6() && any.Next(3) == 0)
-                {
-                    // Rings and buttons as well: straight strokes alone cut nothing loose.
-                    if (Choices6() is { Count: > 0 } can) { var c = can[any.Next(can.Count)]; saw.Add(c.Text); To(PointerEventKind.Down, new((c.At.X + c.At.Width * any.NextSingle()) / 1920, (c.At.Y + c.At.Height * any.NextSingle()) / 1080)); Still(any.Next(8)); To(PointerEventKind.Up, pointed); }
-                    else { var c = Somewhere(); float r = .03f + .05f * any.NextSingle(); int steps = 16 + any.Next(40); To(PointerEventKind.Down, c + new Vector2(r * .5625f, 0)); for (int k = 1; k <= steps; k++) { float t = MathF.Tau * k / steps; To(PointerEventKind.Move, Vector2.Clamp(c + new Vector2(MathF.Cos(t) * r * .5625f, MathF.Sin(t) * r), Vector2.Zero, Vector2.One)); Frame(); } To(PointerEventKind.Up, pointed); }
-                }
-                else if (any.Next(3) == 0) { To(PointerEventKind.Down, Somewhere()); Still(any.Next(40)); To(PointerEventKind.Up, pointed); } else { Vector2 a = Somewhere(), b = Somewhere(); int steps = 6 + any.Next(40); To(PointerEventKind.Down, a); for (int k = 1; k <= steps; k++) { To(PointerEventKind.Move, Vector2.Lerp(a, b, k / (float)steps)); Frame(); } Still(any.Next(20)); To(any.Next(12) == 0 ? PointerEventKind.Cancel : PointerEventKind.Up, b); } Still(any.Next(50));
-                saw.Add(armed ? "armed" : "bare hands"); saw.Add("view " + seenAt); saw.Add(InDeer() ? freed ? "loose" : "in the deer" : "out"); for (int i = 0; i < volume.Inside.Length; i += 211) if (volume.Inside[i] && soft.PieceOf(i) >= 0 && !(soft.At(i).Length() < 9)) { Say2($"a grain is lost at {soft.At(i)} after {n} strokes", false); return all; }
-            }
-            Rest9(600); var parts = Lumps().Select(l => soft.PieceOf(l.Grain)).Where(Out5).Distinct().ToArray(); int fallen9 = 0; foreach (int p in parts) if (Mid5(p).Y < scene.Fire!.Ground + .02f) fallen9++; Say2($"after 90 presses and strokes: {string.Join(", ", saw.Order())}; {parts.Length} lumps, {fallen9} on the ground", held is null && rounding < 0 && chop is null && flay is null && turning is null && run6 is null && trace6 is null); Say2($"lumps on the ground: {fallen9}; {string.Join(", ", Lumps().Where(l => Out5(soft.PieceOf(l.Grain))).Select(l => $"{Grams(l.Grain):F1} g at {Mid5(soft.PieceOf(l.Grain)) * 1000:F0}"))}", Lumps().All(l => !Out5(soft.PieceOf(l.Grain)) || Grams(l.Grain) < 5 /* a crumb of a cut may fall */ || Mid5(soft.PieceOf(l.Grain)).Y >= scene.Fire!.Ground + .02f)); Shot("41-after"); Press9(new(.92f, .08f)); Still(560); Say2("the end waits for a press", Ended() && !leaving); Press9(new(.5f, MeatWords.AgainAt.Y / 1080 + .04f)); Say2("a press begins again", leaving && Next == MeatStage.Home); leaving = false; Next = null; return all;
-        }
+        if (Array.IndexOf(args, "--wild") is >= 0 and var w9) return Wild9(w9);
         int all9 = Left9(), pulls = 0; for (; pulls < 8 && Left9() > 0; pulls++) { var from = Loin9() + new Vector2(.10f - .03f * pulls, 0); if (pulls == 0) { To(PointerEventKind.Down, from); for (int n = 1; n <= 40; n++) { To(PointerEventKind.Move, from - new Vector2(.012f * n * .6f, 0)); Frame(); } Still(30); Pic9("03-pull"); To(PointerEventKind.Up, pointed); Frame(); Still(60); Pic9("04-let-go"); } else Stroke9(from, from - new Vector2(.42f, .02f), 36, 45); } Rest9(); Say2($"the hide came off in {pulls} pulls, {all9} to {Left9()}", Left9() == 0); Pic9("05-bare");
         Press9(new(.07f, .5f)); Say2("a press beside it steps back", seenAt == All5); Press9(Knife9()); Say2("the knife is in the hand and the deer near", armed && seenAt == Deer5); Still(100); Pic9("06-knife");
         int round9 = 0; while (round9 < 4 && !freed) { round9++; Stroke9(Loin9() + new Vector2(-.13f, -.24f), Loin9() + new Vector2(-.12f, .24f), 24, 0, false); Still(40); Pic9("07-round"); Rest9(); } Say2($"strokes until the loin is loose: {round9}", round9 == 1 && freed && !armed && InDeer()); Pic9("08-loose");
@@ -3433,9 +4011,12 @@ void Play()
         void Draw(string name, Func<Vector2> from, Func<Vector2> to, int steps, int many) { Vector2 a = default, b = default; Row(name, many, n => { if (n == 10) { a = from(); b = to(); Touch(PointerEventKind.Down, a); } else if (n > 10 && n <= 10 + steps) Touch(PointerEventKind.Move, Vector2.Lerp(a, b, (n - 10) / (float)steps)); else if (n == 40 + steps) Touch(PointerEventKind.Up, b); }); }
         if (MeatFlank.On)
         {
-            // The free deer: the hide opened, folded back, meat cut round and drawn off, a piece with its hide on, the rock.
+            // Measure each gesture separately.
             for (int n = 0; n < 60; n++) Round(); var set6 = scene.Kitchen!.LoinSet; Vector2 On(double x, double turn) => Screen(set6.To + Vector3.Transform(MeatFlank.Place(x, turn) - set6.From, set6.Turn)); Vector2 Blade() { var l = Lying(); return Screen(Vector3.Lerp(l.A, l.B, .4f) + Flat5(l.Along)); }
-            void Way(string name, Func<Vector2[]> way, int still = 40) { Vector2[] w = []; Row(name, 70 + still + 10, n => { if (n == 10) { w = way(); Touch(PointerEventKind.Down, w[0]); } else if (n is > 10 and <= 70) Touch(PointerEventKind.Move, Along(w, (n - 10) / 60f)); else if (n == 71) Touch(PointerEventKind.Up, w[^1]); }); }
+            void Way(string name, Func<Vector2[]> way, int still = 40) { Vector2[] w = []; Row(name, 70 + still + 10, n => { if (n == 10) { w = way(); Touch(PointerEventKind.Down, w[0]); } else if (n is > 10 and <= 70) Touch(PointerEventKind.Move, Along(w, (n - 10) / 60f)); else if (n == 71) Touch(PointerEventKind.Up, w[^1]); });
+                if (solving6 is not null) Row("finishing the preview", 180, _ => { });
+                if (solving6 is not null) throw new InvalidOperationException("Preview still pending");
+            }
             static Vector2 Along(Vector2[] w, float s) { float at = s * (w.Length - 1); int n = Math.Min(w.Length - 2, (int)at); return Vector2.Lerp(w[n], w[n + 1], at - n); }
             Vector2[] Ring(double x, double turn, double wide, double high) => [.. Enumerable.Range(0, 41).Select(k => On(x + wide * Math.Cos(Math.Tau * k / 40), turn + high * Math.Sin(Math.Tau * k / 40) / .1))];
             Row("the whole deer", 100, _ => { }); Press("closer to the deer", () => Screen(set6.To)); Row("near the deer", 100, _ => { });
@@ -3445,7 +4026,15 @@ void Play()
             {
                 // As it is played: the line, the button, the knife along it, and what came loose.
                 void Button(string name, int which) => Row(name, 170, n => { if (n == 10 && Choices6() is var c && c.Count > which) Touch(PointerEventKind.Down, new((c[which].At.X + 40) / 1920, (c[which].At.Y + 40) / 1080)); if (n == 13) Touch(PointerEventKind.Up, hand.Last); });
-                Way("drawing a ring", () => Ring(-.01, -.35, .045, .035)); Button("the knife along it", 0); Way("drawing the piece off", () => [On(-.01, -.35), new(.75f, .45f)], 90); Press("closer", () => Screen(set6.To)); Way("drawing a flap", () => [On(-.14, -1.0), On(-.14, .05), On(-.07, .05), On(-.07, -1.0)]); Button("the knife through the hide", 1); Way("drawing the hide off", () => [On(-.105, 0), On(-.105, -1.3) - new Vector2(.05f, 0)], 90);
+                if (Flow6())
+                {
+                    Way("opening the hide", () => [On(-.14, -1), On(-.14, .05), On(-.07, .05), On(-.07, -1)]);
+                    Button("the knife through the hide", 0);
+                    for (int n = 1; n <= 8 && HideStage6() && PullLine6().Length == 2; n++) Way($"drawing the hide off {n}", PullLine6, 60);
+                    if (HideStage6()) throw new InvalidOperationException($"Hide remains: {scene.Skin!.Drawn}");
+                    Mem("after the hide");
+                }
+                Way("drawing a ring", () => Ring(-.01, -.35, .045, .035)); Button("the knife along it", 0); Way("drawing the piece off", () => [On(-.01, -.35), new(.75f, .45f)], 90); Press("closer", () => Screen(set6.To)); if (!Flow6()) { Way("drawing a flap", () => [On(-.14, -1.0), On(-.14, .05), On(-.07, .05), On(-.07, -1.0)]); Button("the knife through the hide", 1); Way("drawing the hide off", () => [On(-.105, 0), On(-.105, -1.3) - new Vector2(.05f, 0)], 90); }
                 if (args.Contains("--rack"))
                 {
                     // Three ribs out of the side, bones and all.

@@ -24,7 +24,59 @@ public readonly record struct P3(double X, double Y, double Z)
 public sealed class MeatVolume
 {
     /// <summary>Where the surface crosses one link, seen from one end. T runs from the low grain (0) to the high grain (1).</summary>
-    internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut; }
+    internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut, Rounded; }
+
+    // A private overlay for one stroke. No mesh, dirty bit or real link changes until confirmation.
+    internal sealed class Stroke(int count)
+    {
+        internal readonly List<(int Low, int Axis, Crossing Face)> Edges = [];
+        private readonly Paged<byte> mask = new(count);
+        internal List<int>? Retained;
+        internal bool Cuts(int i, int axis) => (mask[i] & 1 << axis) != 0;
+        // The lower three bits are the severed axes. Deduplicate both lips once per stroke.
+        internal IEnumerable<int> TraceBanks(MeatVolume meat, List<int> banks)
+        {
+            void Point(int i)
+            {
+                if ((uint)i >= meat.Inside.Length || !meat.Inside[i] || (mask[i] & 8) != 0) return;
+                mask[i] |= 8; banks.Add(i);
+            }
+            void Bank(int i)
+            {
+                if ((mask[i] & 16) != 0) return;
+                mask[i] |= 16; Point(i);
+                for (int a = 0; a < 3; a++) { int s = meat.Step(a); Point(i - s); Point(i + s); }
+            }
+            for (int k = 0; k < Edges.Count; k++)
+            {
+                var (low, axis, face) = Edges[k];
+                if (face.IsCut) { Bank(low); Bank(low + meat.Step(axis)); }
+                if ((k & 2047) == 2047) yield return k;
+            }
+        }
+        internal bool Add(int i, int axis, double t, P3 g, bool blade)
+        {
+            if (Cuts(i, axis)) return false;
+            mask[i] |= (byte)(1 << axis);
+            Edges.Add((i, axis, new() { T = (float)t, Nx = (float)g.X, Ny = (float)g.Y, Nz = (float)g.Z, IsCut = blade }));
+            return true;
+        }
+    }
+    internal Stroke? Recording;
+    internal bool DrawnHunt;
+    internal void Apply(Stroke stroke)
+    {
+        Severed.Clear();
+        foreach (var (i, axis, c) in stroke.Edges)
+        {
+            if (!Linked(i, axis) || !Inside[i + Step(axis)]) continue;
+            int slot = NewSlot(i, axis);
+            crossings[slot] = c;
+            crossings[slot + 1] = c.IsCut ? c : c with { Nx = -c.Nx, Ny = -c.Ny, Nz = -c.Nz };
+            Bladed |= c.IsCut; CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny));
+            Severed.Add((i, axis));
+        }
+    }
 
     public const int Block = 8;
     public readonly int Nx, Ny, Nz;
@@ -101,9 +153,11 @@ public sealed class MeatVolume
     internal bool Unseam(int i, int axis)
     {
         int j = i + Step(axis); if (Kind is null || !Linked(i, axis) || !Inside[j] || Kind[i] == Kind[j]) return false;
+        if (Recording is { } log && (log.Cuts(i, axis) || Allow is not null && (!Allow(i) || !Allow(j)))) return false;
         int x = i % Nx, y = i / Nx % Ny, z = i / (Nx * Ny), a = Kind[i], b = Kind[j]; P3 p = Position(x, y, z), way = Axis(axis) * H; double lo = 0, hi = 1;
         for (int n = 0; n < 14; n++) { double m = (lo + hi) / 2; if (Between(a, b, p + way * m) < 0) lo = m; else hi = m; }
         double t = Math.Clamp((lo + hi) / 2, .02, .98); var g = MeatLeg.Slope(q => Between(a, b, q), p + way * t); if (Get(g, axis) <= 0) g = Axis(axis);
+        if (Recording is { } stroke) return stroke.Add(i, axis, t, g, false);
         int slot = NewSlot(i, axis); Set(slot, t, g, false); Set(slot + 1, t, g * -1, false); CutLinks++; MarkDirty(x, y, z); return true;
     }
 
@@ -117,12 +171,57 @@ public sealed class MeatVolume
         } }
         return best < double.MaxValue;
     }
-    /// <summary>Parts two grains whatever they are, half way between them.</summary>
-    internal bool Sever(int i, int axis)
+    // The last fibres torn by the pull follow the local boundary of the chosen grains.
+    // Centre weights keep the zero crossing on this link. Membership never changes.
+    private void PartHip(int i, int j, int axis, HashSet<int> own)
+    {
+        bool low = own.Contains(i);
+        int Sign(int n) => own.Contains(n) == low ? -1 : 1;
+        int a = -8, b = 8;
+        P3 slope = default;
+        for (int k = 0; k < 3; k++)
+        {
+            int step = Step(k);
+            int l = Sign(i - step), r = Sign(i + step), u = Sign(j - step), v = Sign(j + step);
+            a += l + r; b += u + v;
+            slope += Axis(k) * (r - l + v - u + (k == axis ? 1 : 0));
+        }
+        double t = a / (double)(a - b);
+        var normal = slope.Unit();
+        int slot = NewSlot(i, axis);
+        Set(slot, t, normal, false); Set(slot + 1, t, normal * -1, false);
+        crossings[slot].Rounded = crossings[slot + 1].Rounded = true;
+    }
+    internal bool Sever(int i, int axis, HashSet<int>? hipSide = null)
     {
         int j = i + Step(axis); if (!Linked(i, axis) || !Inside[j]) return false; if (Unseam(i, axis)) return true;
+        if (DrawnHunt && IsBone(i) && IsBone(j))
+        {
+            P3 lo = Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), hi = lo + Axis(axis) * H;
+            bool hip = MeatFlank.LegBone(lo) != MeatFlank.LegBone(hi);
+            Func<P3, double> split = hip ? MeatFlank.HipSplit : MeatFlank.Joint;
+            double from = split(lo), to = split(hi);
+            if (from > 0 == to > 0) return false;
+            double u = Math.Clamp(from / (from - to), .02, .98);
+            var normal = MeatLeg.Slope(split, lo + Axis(axis) * (H * u));
+            if (Get(normal, axis) < 0) normal *= -1;
+            int face = NewSlot(i, axis); Set(face, u, normal, false); Set(face + 1, u, normal * -1, false);
+            if (hip) crossings[face].Rounded = crossings[face + 1].Rounded = true;
+            CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true;
+        }
         if (IsBone(i) && MeatFlank.On) { P3 p = Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), q = p + Axis(axis) * H; double a = MeatFlank.Joint(p), b = MeatFlank.Joint(q); if (a > 0 != b > 0) { /* a rib leaves its joint along one smooth face */ var g = MeatLeg.Slope(MeatFlank.Joint, p); if (Get(g, axis) < 0) g *= -1; double t = Math.Clamp(a / (a - b), .02, .98); int at = NewSlot(i, axis); Set(at, t, g, false); Set(at + 1, t, g * -1, false); CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true; } }
+        if (Recording is { } stroke) return stroke.Add(i, axis, .5, Axis(axis), true);
+        if (DrawnHunt && hipSide is not null)
+        {
+            PartHip(i, j, axis, hipSide);
+            CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true;
+        }
         int slot = NewSlot(i, axis); Set(slot, .5, Axis(axis), true); Set(slot + 1, .5, Axis(axis), true); CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true;
+    }
+    // The board plane crosses the deformed link here, with its normal in rest space.
+    internal bool Across(int i, int axis, float fraction, Vector3 normal)
+    {
+        return Sever(i % Nx, i / Nx % Ny, i / (Nx * Ny), axis, Math.Clamp(fraction, .002f, .998f), P3.From(normal), -1);
     }
     /// <summary>A knife has cut into the meat itself.</summary>
     internal bool Bladed { get; private set; }
@@ -199,12 +298,14 @@ public sealed class MeatVolume
     {
         int i = Index(x, y, z), j = i + Step(axis); if (!Inside[i] && !Inside[j]) return false;
         bool low = Inside[i] && (only < 0 || Piece[i] == only) && (Allow is null || Allow(i)), high = Inside[j] && (only < 0 || Piece[j] == only) && (Allow is null || Allow(j)); if (!low && !high) return false;
+        if (Recording is not null && (!low || !high || !Linked(i, axis))) return false;
         if (Kind is not null && (Kind[i] == MeatLeg.Bone || Kind[j] == MeatLeg.Bone))
         {
             // No blade goes through bone. Between bone and meat it slides along the bone.
-            if (Kind[i] == Kind[j] || !Unseam(i, axis)) return false; if (Allow is not null) Severed.Add((i, axis)); return true;
+            if (Kind[i] == Kind[j] || !Unseam(i, axis)) return false; if (Allow is not null && Recording is null) Severed.Add((i, axis)); return true;
         }
         if (Get(normal, axis) < 0) normal *= -1; // from the low grain towards the high grain
+        if (Recording is { } stroke) return stroke.Add(i, axis, t, normal, true);
         int slot = link[i * 3 + axis]; bool fresh = slot == 0;
         Bladed = true; if (fresh) { slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; if (Allow is not null) Severed.Add((i, axis)); }
         else

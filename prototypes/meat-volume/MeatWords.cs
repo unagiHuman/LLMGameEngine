@@ -76,6 +76,18 @@ internal sealed class MeatWords
     }
     /// <summary>One short line below, on what the finger can do.</summary>
     public UiLayer Hint(string text) { var canvas = new UiCanvas(Width, Height); float wide = text.Length * 32 + 56; canvas.AddPanel(new((Width - wide) / 2, 964, wide, 66), new(.012f, .008f, .006f, .72f)); Middle(canvas, text, 32, 972, Pale, 1); return canvas.Build(); }
+    // Keep just the current weight label. A gram value may never be shown again.
+    private string? huntText;
+    private UiLayer? huntHint;
+    internal UiLayer HuntHint(string text)
+    {
+        if (text == huntText && huntHint is { } same) return same;
+        huntText = text;
+        var layer = Hint(text);
+        if (text.EndsWith('g')) made.Remove((text, 32));
+        huntHint = layer;
+        return layer;
+    }
     /// <summary>A shining line through places of the picture.</summary>
     public UiLayer Shine(IReadOnlyList<Vector2> way, bool closed, float strong = 1, float thick = 4)
     {
@@ -202,6 +214,53 @@ internal sealed class MeatWords
         var canvas = new UiCanvas(Width, Height); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, .7f));
         void Bar(Vector2 p, Vector2 q, float wide) { var d = Vector2.Normalize(q - p); var s = new Vector2(-d.Y, d.X) * (wide / 2); canvas.AddImageQuad(White, new(p - s, q - s, q + s, p + s), new(Gold, 1)); }
         var c = new Vector2(r.X + r.Width * .43f, r.Y + r.Height * .41f); float big = r.Width * .22f; for (int n = 0; n < 28; n++) { var (s0, c0) = MathF.SinCos(n * MathF.Tau / 28); var (s1, c1) = MathF.SinCos((n + 1.25f) * MathF.Tau / 28); Bar(c + new Vector2(c0, s0) * big, c + new Vector2(c1, s1) * big, 6); } var way = new Vector2(.7071f, .7071f); Bar(c + way * big, c + way * (big + r.Width * .24f), 10); return canvas.Build();
+    }
+    // Keep a blocked cut distinct from a place to grab.
+    private (Vector2 At, UiLayer? Layer) joined;
+    public UiLayer Joined(Vector2 at)
+    {
+        if (joined.Layer is { } cached && joined.At == at) return cached;
+        var canvas = new UiCanvas(Width, Height);
+        var p = at * new Vector2(Width, Height);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var ink = pass == 0 ? new Vector4(.055f, .008f, .004f, .85f) : new Vector4(1, .80f, .44f, 1);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var d = new Vector2(1, side) * (pass == 0 ? 9 : 8);
+                var w = new Vector2(side, -1) * (pass == 0 ? 2 : 1);
+                canvas.AddImageQuad(White, new(p - d + w, p + d + w, p + d - w, p - d - w), ink);
+            }
+        }
+        var layer = canvas.Build(); joined = (at, layer); return layer;
+    }
+    private (Vector2 At, Vector2 Pull, UiLayer? Layer) grip;
+    public UiLayer Grip(Vector2 at, Vector2 pull)
+    {
+        if (grip.Layer is { } cached && grip.At == at && grip.Pull == pull) return cached;
+        var size = new Vector2(Width, Height);
+        var canvas = new UiCanvas(Width, Height);
+        var centre = at * size;
+        var direction = pull * size;
+        bool arrow = direction.LengthSquared() > 1;
+        float angle = arrow ? MathF.Atan2(direction.Y, direction.X) : 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var ink = pass == 0 ? new Vector4(.055f, .008f, .004f, .78f) : new Vector4(1, .87f, .54f, 1);
+            float half = pass == 0 ? 2.3f : 1.15f;
+            Vector2 Rim(int n)
+            {
+                var (s, c) = MathF.SinCos(angle + n * MathF.Tau / 24);
+                return new Vector2(c, s) * (arrow && n % 24 == 0 ? 15 : 10);
+            }
+            for (int n = 0; n < 24; n++)
+            {
+                Vector2 a = Rim(n), b = Rim(n + 1);
+                float outer = 1 + half * .10f, inner = 1 - half * .10f;
+                canvas.AddImageQuad(White, new(centre + a * inner, centre + a * outer, centre + b * outer, centre + b * inner), ink);
+            }
+        }
+        var layer = canvas.Build(); grip = (at, pull, layer); return layer;
     }
     /// <summary>For films: where the pointer is, and whether its button is down.</summary>
     public UiLayer Dot(Vector2 at, bool down) { var canvas = new UiCanvas(Width, Height); var t = Side(down ? "●" : "○", 44); Put(canvas, t, at.X * Width - 23, at.Y * Height - t.Height / 2f, down ? Gold : Pale, 1); return canvas.Build(); }

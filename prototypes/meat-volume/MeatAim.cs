@@ -20,6 +20,31 @@ internal sealed class MeatAim
         for (int i = 0; i < shape.Length; i++) { if (!shape[i] || group[i] != 0) continue; group[i] = ++groups; queue.Enqueue(i); int many = 0; while (queue.TryDequeue(out int k)) { many++; foreach (int d in near) if (shape[k + d] && group[k + d] == 0) { group[k + d] = groups; queue.Enqueue(k + d); } } if (many > most) (best, most) = (groups, many); }
         if (most < 3) return; for (int i = 0; i < on.Length; i++) on[i] = group[i] == best; Outline = Trace();
     }
+    // Prefer a point well inside the loop, even for an uneven or concave stroke.
+    internal static Vector2 Interior(Vector2[] line)
+    {
+        var aspect = new Vector2(16f / 9, 1);
+        Vector2 low = line[0], high = low;
+        foreach (var p in line) { low = Vector2.Min(low, p); high = Vector2.Max(high, p); }
+        Vector2 best = (low + high) * .5f;
+        float far = 0;
+        for (int y = 1; y < 16; y++) for (int x = 1; x < 16; x++)
+        {
+            Vector2 p = low + (high - low) * new Vector2(x, y) / 16;
+            float nearest = float.MaxValue; bool inside = false;
+            Vector2 a = line[^1];
+            foreach (Vector2 b in line)
+            {
+                if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < float.Lerp(a.X, b.X, (p.Y - a.Y) / (b.Y - a.Y))) inside = !inside;
+                var v = (b - a) * aspect; var d = (p - a) * aspect;
+                nearest = Math.Min(nearest, (d - v * Math.Clamp(Vector2.Dot(v, d) / Math.Max(1e-12f, v.LengthSquared()), 0, 1)).LengthSquared());
+                a = b;
+            }
+            if (inside && nearest > far) (far, best) = (nearest, p);
+        }
+        return best;
+    }
+
     private static bool[] Grow(bool[] from, bool more, (int X0, int Y0, int X1, int Y1) box) { var to = new bool[from.Length]; for (int y = box.Y0; y <= box.Y1; y++) for (int x = box.X0; x <= box.X1; x++) { int i = y * Nx + x; to[i] = more ? from[i] || from[i - 1] || from[i + 1] || from[i - Nx] || from[i + Nx] : from[i] && from[i - 1] && from[i + 1] && from[i - Nx] && from[i + Nx]; } return to; }
     private static Vector2 At(Vector2 cell) => new((cell.X - Rim) / Wide, (cell.Y - Rim) / High);
     /// <summary>Walks along the edges between cells, the shape always on the right hand.</summary>

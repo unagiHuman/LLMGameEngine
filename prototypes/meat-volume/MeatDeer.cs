@@ -147,6 +147,24 @@ internal sealed partial class MeatKitchen
         for (int i = first; i < end; i += 3)
         {
             for (int j = 0; j < 3; j++) { int at = (int)s.I[i + j]; face[j] = new(s.V[at].Position, depth[at - start]); }
+            // The inward wall of the open hip meets the muscle, not the colour of the coat.
+            bool hip = MeatFlank.Socket && face[0].Y * HuntSize > FlankHigh + .005f &&
+                Math.Max(face[0].W, Math.Max(face[1].W, face[2].W)) > top;
+            if (hip)
+            {
+                for (int j = 0; j < 3; j++)
+                {
+                    int at = (int)s.I[i + j]; var q = Point(face[j]);
+                    float grain = Spot(q * new Vector3(170, 55, 100));
+                    var dark = Mix(new(.044f, .005f, .009f), new(.139f, .020f, .023f), grain);
+                    if (face[j].W <= top)
+                    {
+                        // Split the colour at the turn without staining the outer coat.
+                        s.I[i + j] = (uint)s.V.Count; s.V.Add(s.V[at]); s.C.Add(new(dark, 1));
+                    }
+                    else s.C[at] = new(dark, 1);
+                }
+            }
             int n = Clip(face[..3], strip, top, false);
             if (n < 3) continue;
             n = Clip(strip[..n], face, top + LipThickness, true);
@@ -162,7 +180,7 @@ internal sealed partial class MeatKitchen
             {
                 var q = Point(face[j]);
                 s.V.Add(new(q + radial * .00032f, shade, new(Gloss(.54f), 0)));
-                { var pale = Mix(new(.46f, .315f, .250f), new(.69f, .565f, .456f), Spot(q * 134)); s.C.Add(new(Hunt ? Mix(DeerColour(q) * .6f, pale, .06f) : pale, 1)); }
+                { var pale = Mix(new(.46f, .315f, .250f), new(.69f, .565f, .456f), Spot(q * 134)); s.C.Add(new(hip ? new Vector3(.105f, .017f, .020f) : Hunt ? Mix(DeerColour(q) * .6f, pale, .06f) : pale, 1)); }
                 if (j >= 2) s.I.AddRange([k, k + (uint)j - 1, k + (uint)j]);
             }
             for (int j = 0; j < n; j++)

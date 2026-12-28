@@ -164,6 +164,10 @@ public struct Matrix4x4(float a, float b, float c, float d, float e, float f, fl
 {
     public float M11 = a, M12 = b, M13 = c, M14 = d, M21 = e, M22 = f, M23 = g, M24 = h, M31 = i, M32 = j, M33 = k, M34 = l, M41 = m, M42 = n, M43 = o, M44 = p;
     public static Matrix4x4 Identity => new(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    public static bool operator ==(Matrix4x4 a, Matrix4x4 b) => a.M11 == b.M11 && a.M12 == b.M12 && a.M13 == b.M13 && a.M14 == b.M14 && a.M21 == b.M21 && a.M22 == b.M22 && a.M23 == b.M23 && a.M24 == b.M24 && a.M31 == b.M31 && a.M32 == b.M32 && a.M33 == b.M33 && a.M34 == b.M34 && a.M41 == b.M41 && a.M42 == b.M42 && a.M43 == b.M43 && a.M44 == b.M44;
+    public static bool operator !=(Matrix4x4 a, Matrix4x4 b) => !(a == b);
+    public override readonly bool Equals(object? other) => other is Matrix4x4 m && this == m;
+    public override readonly int GetHashCode() => HashCode.Combine(M11, M22, M33, M41, M42, M43);
     public Vector3 Translation { readonly get => new(M41, M42, M43); set => (M41, M42, M43) = (value.X, value.Y, value.Z); }
     public static Matrix4x4 CreateTranslation(Vector3 v) => CreateTranslation(v.X, v.Y, v.Z);
     public static Matrix4x4 CreateTranslation(float x, float y, float z) => new(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1);
