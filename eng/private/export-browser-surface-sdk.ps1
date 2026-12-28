@@ -2,6 +2,7 @@
 function Export-SdkPipelinePayload([string]$taskSurfaceFixed){
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/effects.comp.spv') 'shaders/effects.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/fsr1-upscale.comp.spv') 'shaders/fsr1-upscale.comp.spv'
+    Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/fsr1-compact.comp.spv') 'shaders/fsr1-compact.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/nis-upscale.comp.spv') 'shaders/nis-upscale.comp.spv'
     # Public compute geometry, transient validation, images, explicit HDR and neural paths
     # resolve these fixed products beside effects.comp.spv. Do not silently export a partial SDK.
@@ -52,6 +53,15 @@ function Export-SdkPipelinePayload([string]$taskSurfaceFixed){
     foreach($taskSource in @('assets/shaders/w66-forward/forward.slang','assets/shaders/pipeline/hdr.slang','assets/shaders/pipeline/effects.slang')){Copy-SdkFile (Join-Path $taskRoot $taskSource) ($taskCookPrefix+$taskSource)}
     foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot '.tools/slang-2026.19/bin') -File){Copy-SdkFile $taskFile.FullName ($taskCookPrefix+'.tools/slang-2026.19/bin/'+$taskFile.Name)}
     Copy-SdkFile (Join-Path $taskRoot '.tools/slang-2026.19/LICENSE') 'notices/slang/LICENSE'
+    Assert-SdkPipelineShaders $taskSurfaceFixed
+}
+
+# The lists above are written by hand: a shader that is built but on none of them would only be missed by the game that asks for it.
+function Assert-SdkPipelineShaders([string]$taskSurfaceFixed){
+    $taskBuilt=@(Get-ChildItem -LiteralPath (Join-Path $taskSurfaceFixed 'a') -Filter '*.spv' -File)
+    if($taskBuilt.Count-eq0){throw ('SDK_FIXED_SHADER_MISSING: no shaders in '+$taskSurfaceFixed)}
+    $taskLeft=@($taskBuilt|Where-Object{-not(Test-Path -LiteralPath (Join-Path $script:SdkOutput ('shaders/'+$_.Name)) -PathType Leaf)}|ForEach-Object{$_.Name})
+    if($taskLeft.Count-gt0){throw ('SDK_FIXED_SHADER_NOT_EXPORTED: '+($taskLeft -join ', ')+'; add it to Export-SdkPipelinePayload')}
 }
 
 # Cook at SDK export; consumers load only owned binaries and shader products.

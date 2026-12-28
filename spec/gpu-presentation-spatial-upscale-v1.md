@@ -30,6 +30,8 @@ Live では `ENGINE_SHOWCASE_RENDER_SCALE` に 0.5〜1.0 の有限値、`ENGINE_
 
 指定なし、従来 `Bilinear`／`EdgeAware` の経路と固定 effects shader の認証は変えない。新方式は固定 shader `fsr1-upscale.comp.spv`／`nis-upscale.comp.spv` の hash を照合し、一致しない場合は `GPU_PRESENT_SPATIAL_SHADER_UNSUPPORTED` を返す。新しい shader は SDK の `shaders/` に同梱され、対応する MIT notice と取得元は `notices/` にある。
 
+`CompactUpscale = true`（`Fsr1` と標準 effects だけ。既定は無効）は、出力の大きさの RGBA32F 2 枚を各色 10 bit の 1 枚に替える。shader は `fsr1-compact.comp.spv`。`Fsr1` 以外は `GPU_PRESENT_COMPACT_UPSCALE_MODE`、作者の pass や色の計画との併用は `GPU_PRESENT_COMPACT_UPSCALE_STANDARD_ONLY` で拒否する。Windows の 1280×720 → 1920×1080 では、確保量が 172.7 → 117.3 MiB、GPU の合計が 1.31 → 0.92 ms。丸めの誤差を輪郭の強調が広げるので、細かい市松とノイズの絵では、通常の `Fsr1` との差が鋭さ 0.5 で最大 4/255、1.0 で最大 17/255 だった（2026-12-28）。NativeAOT と別の GPU では未確認。
+
 ```csharp
 var settings = new RenderPipelineSettings(1440, 810, 1920, 1080);
 var effects = new RenderPipelineShaderPaths(effectsPath) {

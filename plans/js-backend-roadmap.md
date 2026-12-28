@@ -269,6 +269,8 @@
   それまでは最初の dispatch で 1 個ずつ作り、ジャングルのゲームの初回起動で約 1.2 秒かかっていた。既存のゲームは NativeAOT の製品を作り直すだけで効く。測定値は統合 commit に記す。
 - **2026-12-28 裏でのリンクと、部品に分けた pipeline**：`KHR_parallel_shader_compile` を出し、`linkProgram` から GLSL の変換・反映・頂点側と画素側の pipeline の部品（`VK_EXT_graphics_pipeline_library`）を別スレッドで作る。描画時は結合だけ（約 0.01 ms）で、最適化した版が後で替わる。`compileAsync` は本当に用意ができてから終わる。必須の shader package（iPhone）、一覧 `pipelines.txt` にあるプログラム、拡張の無い GPU は今までの経路。
   ジャングル、一覧なし、driver が知らない exe 名の初回：操作できるまで 9.9〜12.5 秒 → engine だけで 5.9 秒、ゲームが `compileAsync` を少しずつ呼ぶと 4.0〜4.7 秒。描画時の生成 6.6〜8.6 秒 → 1 ms。絵は 3 場面で全画素一致、WebGL2 のページ 49 件合格。macOS・iPhone・他社 GPU・Vulkan の検証層は未確認。
+- **2026-12-28 シェーダーの先読み `prepare`**：`js/engine/prepare.js`（[仕様](../spec/js-prepare-v1.md)）。three.js の `compileAsync` を物 1 つずつに分けて頼み、読み込みの絵を動かし続ける。WebGLRenderer と WebGPURenderer、engine とブラウザで同じ。ひな形 `js-three`・`js-three-parts` は最初から使う。
+  22 種類の材質の試験ページで、engine の最初の 1 枚 0.43 秒 → 0.03 秒、Chrome（WebGPU）の初回の表示 1.8 秒 → 0.8〜1.0 秒。影と全画面の pass は最初の 1 枚で作る。
 
 ### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）
 - **J17a 済**（2026-12-18）：原因は WebGL2 の層が新しい深度を 0 で始めていた事（WebGL は 1.0）。`engine` の `4b0d30cc` に統合・push、SDK `20261218-090750-4b0d30c` を公開（`artifacts/js-envlight/report.md`）。
