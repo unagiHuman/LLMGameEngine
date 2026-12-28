@@ -229,7 +229,7 @@ internal sealed class MeatCamp(MeatFire fire)
             } else if (kind < 6.5) {
                 materialMetallic = 1.0; rough = 1.0; // the last light between the trees
                 // Every layer is turned against the last, so that no grid shows. Far off and out of focus, crowns have no hard edge.
-                vec2 a = vec2(p.x + p.z, p.y), b = vec2(0.80 * a.x - 0.60 * a.y, 0.60 * a.x + 0.80 * a.y), d = vec2(0.36 * a.x + 0.93 * a.y, -0.93 * a.x + 0.36 * a.y), g = vec2(0.62 * a.x - 0.78 * a.y, 0.78 * a.x + 0.62 * a.y);
+                vec2 a = vec2(vUv.y > 1.0 ? vUv.y : p.x + p.z, p.y), b = vec2(0.80 * a.x - 0.60 * a.y, 0.60 * a.x + 0.80 * a.y), d = vec2(0.36 * a.x + 0.93 * a.y, -0.93 * a.x + 0.36 * a.y), g = vec2(0.62 * a.x - 0.78 * a.y, 0.78 * a.x + 0.62 * a.y);
                 float high = clamp((p.y + 0.2) / 2.2, 0.0, 1.0), crowns = 0.44 * fast(vec3(b * 1.7, 1.0)) + 0.28 * fast(vec3(d * 4.1, 2.0)) + 0.18 * fast(vec3(g * 9.3, 3.0)) + 0.10 * fast(vec3(b * 21.0, 4.0)), leaves = smoothstep(0.24, 0.70, crowns + 0.40 * abs(high - 0.16));
                 e = mix(vec3(0.024, 0.030, 0.044), vec3(0.007, 0.014, 0.034), smoothstep(0.0, 0.7, high)) * (1.0 - 0.88 * leaves) * smoothstep(-0.05, 0.36, p.y + 0.22 * crowns); // undergrowth hides the last light near the ground
             } else if (kind < 7.5) {

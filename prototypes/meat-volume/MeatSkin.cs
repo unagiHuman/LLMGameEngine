@@ -752,8 +752,8 @@ public sealed class MeatSkin
         {
             int k = ids[i] - 1; var n = normals[k].LengthSquared() > 1e-16f ? Vector3.Normalize(normals[k]) : up[i];
             var p = rest[i].Position; sum += x[i];
-            vertices[k] = new(x[i] + n * Thin, n, new(MeatKitchen.CoatAt(p) + Deer, 2));
-            vertices[k + count] = new(x[i] - n * Thin, -n, new(1, 3));
+            vertices[k] = new(x[i] + n * (Thin + Leather0 * .8f), n, new(MeatKitchen.CoatAt(p) + Deer, 2));
+            vertices[k + count] = new(x[i] - n * (Thin + Fat * .8f), -n, new(1, 3));
             tint[k] = tint[k + count] = new(MeatFlank.Packed(p) / tissue.Volume.ColourScale + new Vector3(.5f), 1);
         }
         centreOfFold = sum / count; droppedAt = tick;
@@ -1274,6 +1274,14 @@ public sealed class MeatSkin
         return many;
     }
 
+    /// <summary>What the hide of a deer in autumn is made of: two millimetres of leather and below it a layer of fat, thicker over the rump and the back than at the belly. Metres above and below the sheet that is reckoned with.</summary>
+    private const float Leather0 = .0028f, Fat = .0058f; private float[] thickness = []; private int fatOf = -1;
+    /// <summary>How thick it is at a place, 0 to 1.4: nothing at the border to the drawn deer, so that no step shows there.</summary>
+    private void Fatten()
+    {
+        fatOf = knitted; int had = thickness.Length; if (had > x.Count) had = 0; Array.Resize(ref thickness, x.Count);
+        for (int n = had; n < x.Count; n++) { var p = rest[n].Position; float end = Math.Clamp(((float)MeatFlank.Long / 2 - MathF.Abs(p.X)) / .016f, 0, 1), side = Math.Clamp((p.Y - (float)MeatFlank.Core - .017f) / .016f, 0, 1), low = end * side; thickness[n] = low * low * (3 - 2 * low) * (.72f + .55f * MeatJuice.Patch(p, 38) + .22f * Math.Clamp(p.X / .20f, 0, 1)); }
+    }
     private ForwardMesh[]? lastPelt; private bool[] loosened = []; private float peltScale;
     private float[] seenSinge = []; private bool pulling;
     /// <summary>Every cut leaves points behind that no triangle uses any more. They are not drawn, or many cuts would overfill the mesh.</summary>
@@ -1287,7 +1295,7 @@ public sealed class MeatSkin
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        bool rack = Combed; float half = SkinFirst ? Thin : rack ? PeltHalf : .0011f; int count = x.Count, edge = count * 2, part = rack ? RackGroup * (MeatFlank.On && MeatFlank.Long > .42 ? 2 : 1) : 320;
+        bool rack = Combed, fat = SkinFirst && MeatFlank.On; float half = SkinFirst ? Thin : rack ? PeltHalf : .0011f; if (fat && fatOf != knitted) Fatten(); int count = x.Count, edge = count * 2, part = rack ? RackGroup * (MeatFlank.On && MeatFlank.Long > .42 ? 2 : 1) : 320;
         if (coatOf != knitted) { shades = new float[count]; for (int n = 0; n < count; n++) shades[n] = (rack || MeatFlank.On) && MeatKitchen.Hunt ? MeatKitchen.CoatAt(rest[n].Position) : CoatTone(rest[n].Position, rack); }
         Span<(int Free, int Fixed)> threads = stackalloc (int, int)[MaxThreads];
         int strands = rack && Holding ? PeelFront(threads) : 0;
@@ -1298,13 +1306,14 @@ public sealed class MeatSkin
         {
             float l = normal[n].Length(); var up = ups[n] = l > 1e-12f ? normal[n] / l : Vector3.UnitY; float loose = stuck[n] ? 0 : 1;
             float burnt = Singe(n), tone = burnt > .02f ? -Math.Min(1, burnt * 1.3f) : shades[n] + Deer;
-            vertices[n] = new(x[n] + up * half, up, new(tone, 2)); vertices[n + count] = new(x[n] - up * half, -up, new(loose, 3)); tint[n] = tint[n + count] = Place(rest[n].Position);
+            vertices[n] = new(x[n] + up * (fat ? half + Leather0 * thickness[n] : half), up, new(tone, 2)); vertices[n + count] = new(x[n] - up * (fat ? half + Fat * thickness[n] : half), -up, new(loose, 3)); tint[n] = tint[n + count] = Place(rest[n].Position);
         }
         for (int f = 0; f < faces.Count; f++) { var (a, b, c) = faces[f]; int i = f * 6; indices[i] = (uint)a; indices[i + 1] = (uint)b; indices[i + 2] = (uint)c; indices[i + 3] = (uint)(a + count); indices[i + 4] = (uint)(c + count); indices[i + 5] = (uint)(b + count); }
+        var sides = fat ? new Vector3[count] : []; if (fat) foreach (var (a, b) in border) { var s = Vector3.Cross(x[b] - x[a], ups[a]); sides[a] += s; sides[b] += s; }
         for (int k = 0; k < border.Count; k++)
         {
             var (a, b) = border[k]; int o = edge + k * 4, i = faces.Count * 6 + k * 6; var side = Vector3.Cross(x[b] - x[a], ups[a]); side = side.LengthSquared() > 1e-14f ? Vector3.Normalize(side) : Vector3.UnitY;
-            vertices[o] = new(x[a] - ups[a] * half, side, new(1, 3)); vertices[o + 1] = new(x[b] - ups[b] * half, side, new(1, 3)); vertices[o + 2] = new(x[b] + ups[b] * half, side, new(1, 3)); vertices[o + 3] = new(x[a] + ups[a] * half, side, new(1, 3)); tint[o] = tint[o + 3] = Place(rest[a].Position); tint[o + 1] = tint[o + 2] = Place(rest[b].Position);
+            var (sideA, sideB) = fat ? (Sure(sides[a]), Sure(sides[b])) : (side, side); float skin = fat ? 4 : 3, fatty = fat ? 5 : 3; vertices[o] = new(vertices[a + count].Position, sideA, new(1, fatty)); vertices[o + 1] = new(vertices[b + count].Position, sideB, new(1, fatty)); vertices[o + 2] = new(vertices[b].Position, sideB, new(1, skin)); vertices[o + 3] = new(vertices[a].Position, sideA, new(1, skin)); tint[o] = tint[o + 3] = Place(rest[a].Position); tint[o + 1] = tint[o + 2] = Place(rest[b].Position);
             indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2; indices[i + 3] = (uint)o; indices[i + 4] = (uint)o + 2; indices[i + 5] = (uint)o + 3;
         }
         for (int j = 0; j < strands; j++)
@@ -1597,6 +1606,15 @@ public sealed class MeatSkin
                 }
                 if (tone < 0.0) color = mix(color, vec3(0.026, 0.015, 0.010), min(1.0, -1.5 * tone));
                 materialRoughness = 0.66;
+            } else if (vUv.y > 3.5) {
+                // The cut edge: a dark line of leather, and under it the fat in small lobes.
+                float down1 = vUv.y - 4.0, lobe = fast(p * vec3(420.0, 420.0, 420.0) + 5.0), soft1 = fast(p * vec3(150.0, 150.0, 150.0) + 17.0);
+                vec3 fat = mix(vec3(0.430, 0.300, 0.190), vec3(0.700, 0.570, 0.390), smoothstep(0.25, 0.70, lobe)) * (0.90 + 0.16 * soft1);
+                vec3 leather = vec3(0.560, 0.430, 0.360);
+                color = mix(vec3(0.150, 0.090, 0.055), leather, smoothstep(0.03, 0.10, down1));
+                color = mix(color, fat, smoothstep(0.24, 0.34, down1 + 0.08 * (soft1 - 0.5)));
+                color = mix(color, vec3(0.700, 0.400, 0.340), 0.45 * smoothstep(0.86, 1.0, down1));
+                materialRoughness = 0.34 + 0.10 * lobe;
             } else {
                 // Milk, cool film and a few faint vessels.
                 float veinTint = 0.20, liningContrast = 2.8;
@@ -1604,6 +1622,9 @@ public sealed class MeatSkin
                 color = vec3(0.74, 0.63, 0.60) + vec3(0.17, -0.014, -0.13) * (liningContrast * (cloud - 0.5));
                 color = mix(color, vec3(0.93, 0.87, 0.80), 0.73 * web * web);
                 color = mix(color, vec3(0.520, 0.225, 0.210), veinTint * vein);
+                // Fat in lobes, yellowish white, with thin pink seams between them.
+                float lobe = 0.6 * fast(p * vec3(110.0, 150.0, 150.0) + 5.0) + 0.4 * fast(p * vec3(300.0, 340.0, 340.0) + 11.0), patch1 = smoothstep(0.30, 0.62, cloud);
+                color = mix(color, mix(vec3(0.560, 0.400, 0.290), vec3(0.780, 0.660, 0.490), smoothstep(0.25, 0.60, lobe)), 0.35 + 0.55 * patch1); color *= 0.62 + 0.38 * smoothstep(0.20, 0.65, 0.5 * lobe + 0.5 * web);
                 materialRoughness = 0.32 + 0.08 * cloud;
             }
             materialBaseColor = color / max(vColor.rgb, vec3(0.05));

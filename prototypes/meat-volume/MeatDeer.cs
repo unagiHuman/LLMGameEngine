@@ -222,7 +222,7 @@ internal sealed partial class MeatKitchen
         }
     }
 
-    private static void DeerHair(CampShape s, int many, Func<float, float, Vector3> at, int seed, float length, float direction, bool body = false)
+    private static void DeerHair(CampShape s, int many, Func<float, float, Vector3> at, int seed, float length, float direction, bool body = false, bool far = false)
     {
         var random = new Random(seed);
         float Next() => random.NextSingle();
@@ -230,7 +230,7 @@ internal sealed partial class MeatKitchen
         for (int n = 0, tries = 0; n < many && tries < many * 8; tries++)
         {
             float u = Next(), v = Next(), facing = MathF.Sin(u * MathF.Tau - DeerTurn);
-            if (facing < -.20f) continue;
+            if (far ? facing >= -.10f : facing < -.20f) continue; // the side that one sees first, or the other one
             var (p, up, du, dv) = Sheet(at, turn, u, v);
             float sweep = .54f * (Spot(p * 27) - .5f) + .22f * (Next() - .5f);
             var way = Vector3.Normalize(Vector3.Normalize(dv) * direction + Vector3.Normalize(du) * sweep);
@@ -281,13 +281,15 @@ internal sealed partial class MeatKitchen
 
     /// <summary>The near hind leg can be a part of its own, as it may leave the deer.</summary>
     private static bool Apart => Hunt && MeatFlank.On && MeatFlank.Hip;
-    private static void Limbs(CampShape s, bool shank = false)
+    private static void Limbs(CampShape s, bool shank = false, bool loop = false)
     {
         foreach (int side in new[] { 1, -1 })
         {
+            if (loop) { if (side < 0) continue; goto Loop; }
             if (Apart && shank != (side > 0)) { if (!shank) { DeerSkin(s, Front(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
             DeerSkin(s, HindDrawn(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false); if (!shank) DeerSkin(s, Front(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false);
             Hooves(s, new(.034f, 1.694f, side * .125f), 1); if (!shank) Hooves(s, new(.148f, .104f, side * .056f), -1);
+            Loop: if (shank && !loop) continue; // the loop it hangs by is a part of its own: off the bar it is gone
             var tendon = Loft((-.026f, 1.375f, side * .111f, .010f, .008f), (-.047f, 1.414f, side * .114f, .007f, .006f),
                 (-.060f, BarY, side * .117f, .0045f, .005f), (-.040f, 1.493f, side * .120f, .005f, .004f),
                 (-.006f, 1.539f, side * .122f, .006f, .004f));
@@ -321,6 +323,7 @@ internal sealed partial class MeatKitchen
         }
         yield return ("deer-legs", s => On(s, () => Limbs(s)));
         if (Apart) yield return ("deer-shank", s => On(s, () => { Limbs(s, true); DeerHair(s, 520, HindDrawn(1), 52, .0145f, 1); }));
+        if (Apart) yield return ("deer-loop", s => On(s, () => Limbs(s, true, true)));
         yield return ("deer-leg-coat", s => On(s, () =>
         {
             foreach (int side in new[] { 1, -1 })
@@ -330,15 +333,23 @@ internal sealed partial class MeatKitchen
             }
             DeerHair(s, TailTufts, Brush, 84, .015f, 1);
         }));
-        yield return ("deer-tree", s =>
+        if (Hunt) for (int lot = 0; lot < 2; lot++) { int seed = 215 + lot; yield return ($"deer-far-{lot}", s => On(s, () => DeerHair(s, 2230, Hull, seed, BodyHair, -1, true, true))); }
+        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); DeerHair(s, 300, Front(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
+        if (Hunt) yield return ("deer-trunk", Stem);
+        void Stem(CampShape s)
         {
             var foot = new Vector3(TreeAt.X - .02f, ground, TreeAt.Y - .10f); s.Rod(foot - new Vector3(0, .03f, 0), foot + new Vector3(-.05f, 2.3f, -.08f), Hunt ? .084f : .120f, 38, 1, .30f, 40, 91, new(.02f, 0, .01f), .20f); for (int n = 0; n < 7; n++) { float a = n * .9f, l = .20f + .05f * (n % 3); var way = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); s.Rod(foot + way * .060f + new Vector3(0, .090f, 0), foot + way * l - new Vector3(0, .012f, 0), .046f, 16, 1, .30f, 7, n + 93, new(0, -.012f, 0), .62f); }
+        }
+        yield return ("deer-tree", s =>
+        {
+            var foot = new Vector3(TreeAt.X - .02f, ground, TreeAt.Y - .10f); if (!Hunt) Stem(s);
             // A branch above the hooves, with the stretcher through the two tendon loops.
             Vector3 top = DeerFoot + new Vector3(0, 1.72f * Small, 0), a0 = foot + new Vector3(-.01f, 1.30f, -.02f);
             var a1 = top + new Vector3(-.085f, .080f, 0); var a2 = top + new Vector3(.40f, .035f, .16f);
             s.Rod(a0, a1, .042f, 22, 1, .30f, 12, 101, new(0, .015f, 0), .12f);
             s.Rod(a1, a2, .037f, 22, 1, .30f, 12, 101, new(0, .008f, 0), .2f);
             Sawn(s, a2, Vector3.Normalize(a2 - a1), .0290f, 5);
+            if (Hunt) Sawn(s, a0, Vector3.Normalize(a0 - a1), .041f, 5); // seen while the trunk is left out of the picture
             Vector3 OnBar(float z) => Vector3.Transform(new Vector3(BarX, BarY, z), world);
             var bar = Vector3.Normalize(OnBar(1) - OnBar(0)); var limb = Vector3.Normalize(a2 - a1);
             s.Rod(OnBar(-.175f), OnBar(.175f), .0069f, 16, 1, .16f, 14, 17, default, .08f);

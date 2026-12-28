@@ -53,7 +53,16 @@ internal sealed partial class MeatKitchen
     /// <summary>The drawn end of the near leg as it hangs: where it leaves the real meat, and the hoof.</summary>
     internal (Vector3 A, Vector3 B) ShankLine { get { var hind = Hind(1); var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); return (Vector3.Transform(new Vector3(-.005f, (FlankHigh + (float)MeatFlank.Long / 2) / HuntSize, .102f), world), Vector3.Transform(new Vector3(.034f, 1.70f, .125f), world)); } }
     /// <summary>The near leg as it is drawn: thin and out of sight where the real meat is.</summary>
-    private static Func<float, float, Vector3> HindDrawn(int side) { var hind = Hind(side); if (!Hunt || !MeatFlank.On || !MeatFlank.Hip || side < 0) return hind; return (u, v) => { var p = hind(u, v); float top = (FlankHigh + (float)MeatFlank.Long / 2 - .007f) / HuntSize; if (p.Y >= top) return p; var middle = (hind(0, v) + hind(.5f, v)) / 2; return Vector3.Lerp(p, middle, .992f * Ease((top - p.Y) / .012f)); }; }
+    private static Func<float, float, Vector3> HindDrawn(int side) { var hind = Hind(side); if (!Hunt || !MeatFlank.On || !MeatFlank.Hip || side < 0) return hind; float top = HindTop; Vector3 Middle(float v) => (hind(0, v) + hind(.5f, v)) / 2; float lo = 0, hi = 1; bool up = Middle(1).Y > Middle(0).Y; for (int n = 0; n < 24; n++) { float v = (lo + hi) / 2; if (Middle(v).Y > top - .012f == up) hi = v; else lo = v; } var end = Middle(lo);
+        return (u, v) => { var p = hind(u, v); if (p.Y >= top) return p; float t = (top - p.Y) / .012f; return t >= 1 ? end : Vector3.Lerp(p, Vector3.Lerp(Middle(v), end, t), Ease(t)); }; } // it closes there: drawn on as a thin line it would hang from the leg like a thread
+    private static float HindTop => (FlankHigh + (float)MeatFlank.Long / 2 - .007f) / HuntSize;
+    /// <summary>The drawn end of the near leg as it hangs, as balls from the real meat to the hoof: it lies on things like the rest of the leg.</summary>
+    internal (Vector3 At, float Wide)[] ShankBalls()
+    {
+        var hind = Hind(1); var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); var all = new List<(Vector3, float)>(); float last = -9;
+        foreach (float v in Enumerable.Range(0, 401).Select(n => n / 400f).OrderBy(v => hind(0, v).Y)) { var middle = (hind(0, v) + hind(.5f, v) + hind(.25f, v) + hind(.75f, v)) / 4; if (middle.Y < HindTop || middle.Y - last < .028f) continue; last = middle.Y; all.Add((Vector3.Transform(middle, world), Math.Min(Vector3.Distance(hind(0, v), hind(.5f, v)), Vector3.Distance(hind(.25f, v), hind(.75f, v))) / 2 * HuntSize)); }
+        all.Add((ShankLine.B, .010f)); return [.. all];
+    }
     /// <summary>Below the real meat the drawn body gives way.</summary>
     private static (Vector3 At, float Depth) Sunk(Vector3 p)
     {
@@ -197,11 +206,11 @@ internal sealed partial class MeatKitchen
         yield return ("grate", s => fire.Camp.Grate(s));
         // The grip of the knife: wood, a little thicker than the steel in it.
         yield return ("grip", s => { var (tip0, tip1, back) = HuntKnife; var way = Vector3.Normalize(tip1 - tip0); var c = tip0 + way * .034f - back * .0175f + new Vector3(0, .0014f, 0); Skin(s, 20, 24, (a, b) => { var (sn, cs) = MathF.SinCos(a * MathF.Tau / 20); float t = b / 12f - 1, wide = MathF.Pow(Math.Max(0, 1 - MathF.Pow(MathF.Abs(t), 7)), .5f) * (1 - .10f * MathF.Sin((t + 1) * 2.6f)); return c + way * (t * .0365f) + back * (cs * .0172f * wide) + Vector3.UnitY * (sn * .0088f * wide); }, Gloss(.48f), (_, _, p) => Mix(new(.060f, .028f, .013f), new(.170f, .088f, .042f), Spot(new Vector3(Vector3.Dot(p, way) * 24, Vector3.Dot(p, back) * 330, p.Y * 200))), true, p => p - c); });
-        yield return ("ground", Floor);
+        yield return ("ground", Floor); for (int part = 0; part < 3; part++) { int own = part; yield return ($"wood-{part}", s => Wood(s, own)); }
     }
     private void Floor(CampShape s)
     {
-        var m = HuntAt; var burns = new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1); s.Face(3, burns, new(m.X - 4, ground, m.Z - 5), new(m.X - 4, ground, m.Z + 2), new(m.X + 4, ground, m.Z + 2), new(m.X + 4, ground, m.Z - 5));
+        var m = HuntAt; var burns = new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1); s.Face(3, burns, new(m.X - 5, ground, m.Z - 5), new(m.X - 5, ground, m.Z + 5), new(m.X + 5, ground, m.Z + 5), new(m.X + 5, ground, m.Z - 5));
         bool Clear(float x, float z) => MathF.Abs(x - RockAt.X) < RockWide * 1.03f && MathF.Abs(z - RockAt.Z) < RockDeep * 1.05f || Vector2.Distance(new(x, z), fire.Middle) < .19f || Vector2.Distance(new(x, z), TreeAt) < .13f;
         for (int n = 0; n < 270; n++)
         {
@@ -212,10 +221,32 @@ internal sealed partial class MeatKitchen
         for (int n = 0; n < 11; n++) { float a = .3f + n * MathF.Tau / 11; s.Stone(new(fire.Middle.X + MathF.Cos(a) * .185f, ground + .010f, fire.Middle.Y + MathF.Sin(a) * .195f), new Vector3(.040f, .028f, .034f) * R(.8f, 1.2f), n, 3.2f); }
         for (int n = 0; n < 22; n++) { float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle(), w = R(.035f, .090f); s.Rod(new(x, ground - .02f, z), new(x + R(-.12f, .12f), ground + 2.4f, z), w, 12, 1, .25f, 5, n + 20); }
     }
+    /// <summary>The wood behind whoever stands before the deer: one sees it when one walks round.</summary>
+    private void Wood(CampShape s, int part)
+    {
+        var m = HuntAt; var dice = new Random(400 + part); float Any(float a, float b) => a + (b - a) * dice.NextSingle();
+        for (int n = 0; n < 13; n++)
+        {
+            // Three parts of a ring: right, before the deer, left.
+            float a = (-.62f + part * 1.45f + n * 1.45f / 13 + Any(0, .08f)), far = Any(2.7f, 4.4f); var at = new Vector2(m.X + MathF.Cos(a) * far, m.Z + MathF.Sin(a) * far);
+            s.Rod(new(at.X, ground - .02f, at.Y), new(at.X + Any(-.12f, .12f), ground + 2.6f, at.Y), Any(.040f, .100f), 12, 1, .25f, 5, n + 60 + part * 20);
+        }
+        // The last light between the trees, all the way round.
+        for (int n = 0; n < 6; n++) { Vector3 On(int k, float up) { float a = (part * 6 + k) * MathF.Tau / 18; return new(m.X + MathF.Cos(a) * 4.7f, ground - .1f + up, m.Z + MathF.Sin(a) * 4.7f); } int first = s.V.Count; s.Face(6, Vector4.One, On(n + 1, 0), On(n + 1, 4.5f), On(n, 4.5f), On(n, 0)); for (int k = 0; k < 4; k++) s.V[first + k] = s.V[first + k] with { Uv = new(6, 9 + (part * 6 + (k < 2 ? n + 1 : n)) * 1.21f) }; }
+        for (int n = 0; n < 60; n++)
+        {
+            float a = -.62f + part * 1.45f + Any(0, 1.45f), far = Any(.9f, 2.6f); var at = new Vector3(m.X + MathF.Cos(a) * far, ground + Any(.001f, .008f), m.Z + MathF.Sin(a) * far); if (MathF.Abs(at.X - RockAt.X) < RockWide * 1.03f && MathF.Abs(at.Z - RockAt.Z) < RockDeep * 1.05f) continue;
+            float size = Any(.012f, .030f), turn = Any(0, 6.28f), curl = Any(.1f, .55f), dry = dice.NextSingle(); var u = new Vector3(MathF.Cos(turn), Any(-.25f, .25f), MathF.Sin(turn)) * size; var w = new Vector3(-MathF.Sin(turn), Any(-.3f, .3f), MathF.Cos(turn)) * size * Any(.35f, .6f); var tone = Vector3.Lerp(new(.105f, .050f, .024f), new(.25f, .165f, .085f), dry * dry) * Any(.6f, 1.1f);
+            s.Smooth(2, 5, (i, b) => { float t = b / 5f, wide = b is 0 or 5 ? 0 : MathF.Sin(MathF.PI * t); return at + u * (2 * t - 1) + w * (wide * (i - 1)) + new Vector3(0, size * curl * ((2 * t - 1) * (2 * t - 1) * .7f + wide * .8f * MathF.Abs(i - 1)), 0); }, 5, new(tone, 1), false);
+        }
+    }
+    /// <summary>The trunk the deer hangs from, for the eye that walks round: where it stands and how thick it is.</summary>
+    internal (Vector2 At, float Wide) Stem => (TreeAt + new Vector2(-.02f, -.10f), .10f);
     /// <summary>Lamps for the camera: a warm white one from the upper left, a weaker one from the right, so that the shape of the deer and its hair can be read.</summary>
     internal IEnumerable<RenderLight> HuntLights()
     {
         var m = HuntAt; yield return RenderLight.Point("hunt-key", m + new Vector3(-.62f, 1.10f, .95f), new(1, .95f, .87f), 3.5f, 5); yield return RenderLight.Point("hunt-fill", m + new Vector3(.95f, .75f, 1.05f), new(1, .88f, .74f), .85f, 4);
         yield return RenderLight.Point("hunt-rim", m + new Vector3(.45f, 1.05f, -.80f), new(1, .66f, .36f), 1.1f, 3); yield return RenderLight.Point("hunt-wood", m + new Vector3(-.2f, 1.2f, -1.2f), new(.55f, .70f, 1), .9f, 4);
+        yield return RenderLight.Point("hunt-behind", m + new Vector3(.25f, 1.15f, -1.35f), new(1, .93f, .84f), 2.2f, 4);
     }
 }

@@ -1188,6 +1188,7 @@ public sealed class MeatSoft
             {
                 ref readonly var s = ref samples[n]; keys[n] = Key(s.At); if (cells[s.Cell].Asleep) { marks[n] = 0; continue; } byte mark = 1;
                 if (s.At.Y < (pulled ? high : high - .038f + Math.Min(.038f, 1.5f * StepTime * MathF.Abs(Blend(v, s.Cell, s.Lo, s.Hi).Y)))) mark |= 2; // nothing higher comes down this far in one step
+                else if (Dish is { } bowl && s.At.Y < bowl.Base + MeatDish.Rim + .012f + Math.Min(.038f, 1.5f * StepTime * MathF.Abs(Blend(v, s.Cell, s.Lo, s.Hi).Y)) && bowl.Over(s.At, .004f)) mark |= 2; // the rim of the plate stands higher than the board
                 else if (Larder is { } larder && s.At.Y < larder.Rim + .02f && MathF.Abs(s.At.X - larder.Pot.X) < .11f && MathF.Abs(s.At.Z - larder.Pot.Z) < .11f) mark |= 2;
                 if (Knife is { } k && s.Cut && Vector3.DistanceSquared(s.At, k.A) + Vector3.DistanceSquared(s.At, k.B) < 1.2f * Vector3.DistanceSquared(k.A, k.B) + .01f) mark |= 4; marks[n] = mark;
             }
@@ -1289,6 +1290,10 @@ public sealed class MeatSoft
         for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep && wet.Contains(cells[n].Piece)) for (int k = 0; k < 8; k++) v[corners[n * 8 + k]] *= keep;
     }
 
+    /// <summary>The drawn foot as balls, in the places of the uncut meat, and how deep the deepest of them lies in something.</summary>
+    internal (Vector3 At, float Wide)[] Foot = [];
+    internal float FootDeep() => Foot.Length == 0 || !LegOff || BoneOf(Shin) is not { } b ? 0 : Foot.Max(f => Under(b.ToWorld(f.At) - Vector3.UnitY * f.Wide).Deep);
+
     /// <summary>The bone takes the place that fits its cells best, and stops on the board as one body.</summary>
     private void SettleBone(float h)
     {
@@ -1296,6 +1301,11 @@ public sealed class MeatSoft
         {
             if (cells[samples[n].Cell].Bone == 0) continue; var bone = Bones[Several ? boneOf[samples[n].Cell] : 0]; if (bone.Idle || bone.Held is not null) continue; var p = bone.ToWorld(samples[n].Rest); var (deep, way) = Under(p); if (deep <= 0) continue; ref readonly var s = ref samples[n]; var was = Blend(before, s.Cell, s.Lo, s.Hi); var slide = p - was; float stop = Math.Min(deep, Math.Max(0, -Vector3.Dot(slide, way))); slide -= way * Vector3.Dot(slide, way); float l = slide.Length();
             var move = way * stop; if (l > 1e-9f) move -= slide * Math.Min(Grip, BoardFriction * stop / l); bone.Push(p, move);
+        }
+        // The foot is drawn only, but it lies on rock and plate like the rest: the bone it belongs to is lifted by it.
+        if (Foot.Length > 0 && Several && LegOff && Bones[boneOf[grainCell[Shin]]] is { Idle: false, Held: null } foot) for (int round = 0; round < 2; round++) foreach (var (ball, wide) in Foot)
+        {
+            var p = foot.ToWorld(ball) - Vector3.UnitY * wide; var (deep, way) = Under(p); if (deep > 0) foot.Push(p, way * Math.Min(deep, .0012f));
         }
         foreach (var b in Bones) b.From = b.Pose; foreach (int n in onBoard) { if (cells[samples[n].Cell].Bone == 0) continue; var bone = Bones[Several ? boneOf[samples[n].Cell] : 0]; if (bone.Idle || bone.Held is not null) continue; var p = bone.ToWorld(samples[n].Rest); var (deep, way) = Under(p); if (deep > 0) bone.Push(p, way * (Math.Min(deep, .001f) * .2f)); }
         if (Several) foreach (var b in Bones) if (!b.Idle) b.Stay(held.Count == 0 && Knife is null && !Braced && wet.Contains(cells[b.Cell].Piece), .0003f);
