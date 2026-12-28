@@ -145,6 +145,13 @@ internal sealed class MeatWords
         var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(48, 44, 196, 60), new(.03f, .025f, .02f, .72f)); canvas.AddPanel(new(68, 66, 16, 16), new(.90f, .10f, .07f, 1)); Put(canvas, Side("配信中", 30), 100, 44, Pale, 1);
         for (int n = 0; n < said.Length; n++) { float y = 1000 - (said.Length - n) * 74; canvas.AddPanel(new(48, y, 40 + said[n].Length * 34, 62), new(.02f, .016f, .013f, .58f)); Put(canvas, Side(said[n], 34), 66, y - 2, Pale, 1); } return canvas.Build();
     }
+    /// <summary>After the broadcast: that it is over, and the way to a new deer.</summary>
+    public static readonly UiBounds AgainAt = new(740, 560, 440, 100);
+    public UiLayer Over(Vector2 pointer)
+    {
+        var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(.008f, .006f, .005f, .45f)); Middle(canvas, "配信を終了しました", 52, 420, Pale, 1); bool on = Inside(AgainAt, pointer);
+        canvas.AddPanel(AgainAt, new(on ? new Vector3(.30f, .16f, .03f) : new(.13f, .070f, .022f), .92f)); canvas.AddPanel(new(AgainAt.X, AgainAt.Y, 8, AgainAt.Height), new(Gold, 1)); Middle(canvas, "もう一度さばく", 40, AgainAt.Y + 20, Pale, 1); return canvas.Build();
+    }
     /// <summary>The first page: the restaurant large, and below it what was built on the way.</summary>
     public UiLayer Stages(IReadOnlyList<MeatStage> list, Vector2 pointer, bool begun)
     {

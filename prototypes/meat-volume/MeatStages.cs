@@ -9,7 +9,7 @@ internal sealed record MeatStage(string Start, string Name, string About)
     [
         new("camp", "ワイルドレストラン", "鹿肉・きのこ・野草を好きに料理して、お客に出す"),
         new("hunt", "鹿をさばく", "鹿一頭から切り出して、焼いて、盛り付ける"),
-        new("hunt --anywhere 55 --hip", "鹿を自由に切る", "試作：胴と後ろ脚を好きな線で切り、皮をはいで外す"),
+        new(Home, "鹿を自由に切る", "試作：胴と後ろ脚を好きな線で切り、皮をはいで外す"),
         new("night", "キャンプの夜", "火起こしから一皿まで、案内付き"),
         new("play --leg --hide --fire", "鹿の脚をさばく", "毛皮をはぎ、骨から肉を外して焼く"),
         new("play --fire", "焚き火の網", "塊の肉を切り、網で焼く"),
@@ -17,6 +17,8 @@ internal sealed record MeatStage(string Start, string Name, string About)
         new("play --skin", "膜をはがす", "肉をおおう薄い膜を切って、はがす"),
         new("play --kindle", "火起こし", "弓ぎりで火種を作り、炎にする"),
     ];
+    /// <summary>What a player gets: the deer, straight away. The others are what was tried on the way; "menu" still lists them, for whoever builds the game.</summary>
+    public const string Home = "hunt --anywhere 55 --hip";
     /// <summary>So many of them stand large at the top.</summary>
     public const int Main = 3;
     public string[] Words => Start.Split(' ');

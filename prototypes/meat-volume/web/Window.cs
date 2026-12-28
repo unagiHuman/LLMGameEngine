@@ -68,7 +68,7 @@ internal static unsafe class WebMain
 #if FREE_DEER
             ["hunt", "--anywhere", "34"] // the trial alone, see build.sh
 #else
-            ["menu"]
+            MeatVolumePrototype.MeatStage.Home.Split(' ')
 #endif
             ); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear); return 0;
     }
@@ -83,7 +83,7 @@ internal static unsafe class WebMain
     {
         // Before the first picture the sounds are made, a few in every turn, so that the page can show that it is alive.
         if (sounds is not null) try { GC.Collect(); long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 12) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return 2; } catch (Exception e) { sounds = null; Console.WriteLine(e); return 2; }
-        try { if (MeatProgram.Once!()) { Task.Catch(); return 0; } Task.Catch(); Start(MeatProgram.Next is { } next ? next.Split(' ') : ["menu"]); return 1; }
+        try { if (MeatProgram.Once!()) { Task.Catch(); return 0; } Task.Catch(); Start(MeatProgram.Next is { } next ? next.Split(' ') : MeatVolumePrototype.MeatStage.Home.Split(' ')); return 1; }
         catch (Exception e) { Console.WriteLine("STOPPED " + e); return -1; }
     }
 }
