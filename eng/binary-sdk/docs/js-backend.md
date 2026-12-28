@@ -401,6 +401,27 @@ limbs.letGo('leftHand');                                // back to the clip
 - After it: `Ragdoll`, `Cloth`, `Sway`, a sword in the hand that is not a child of its bone. 100 people on uneven ground take about 2 ms a frame.
 - Not there: fingers, a back that bends to reach further, hands on walls and rails he only walks past (`hold`), the four legs of animals together with the back. The example `js-character` has its own older feet. Check: `node eng/verify-js-limbs.mjs`; samples: the pages `limbs`, `climb`, `push`.
 
+### The camera behind somebody: `FollowCamera`
+
+`import {FollowCamera} from '../js/engine/follow.js'`. Do not write `camera.position.lerp(...)` with an offset, and no `OrbitControls` on a moving target: such a camera stands in walls, over roofs and behind corners, and shakes on steps.
+
+```js
+const follow = new FollowCamera(camera, hero, {element: renderer.domElement});   // hero: a Character
+// each frame:
+const right = keys.has('KeyD') - keys.has('KeyA'), ahead = keys.has('KeyW') - keys.has('KeyS');
+hero.update(seconds, {...follow.way(right, ahead), run});       // keys or a stick as the camera sees them. Then anim, limbs
+follow.update(seconds);                                         // then Shake, Cutscene, render
+```
+
+- Nothing to tell about the level: it is that of the `Character`, with all that moves in it and the boxes of `physics`. In front of a wall at once, slowly back; nearer where a corner hides a shoulder; lower instead of nearer under a roof; not nearer for what is thin (posts, rails, rungs). What will be in the way in a moment is met slowly. With his back to the wall he is not drawn, but his shadow is (`hide: false`: always drawn). Over water with a swimmer, under it with a diver.
+- Input: mouse (a click takes the pointer, `lock: false`: only while a button is held), wheel (`nearest`, `farthest`), a finger on the right 55% of the picture (`stick: .45` leaves the left to a stick of the game, `0`: all of it), the right stick of a gamepad. `speed`, `invert`, `up` and `down` (how far it goes down and up, radians: -0.6, 1.3). `follow.enabled = false` in a menu. Your own: `follow.turn(right, down)` in radians.
+- Until a mouse turns it, it comes round behind him by itself while he walks (`behind: 1.2`; `0`: never).
+- **Aiming**: `follow.aim = true` while the button is down: nearer, over the shoulder (`aimDistance`, `aimShoulder`, `aimFov`), and he keeps facing where the camera looks, so walk sideways with `values.x`, `values.z` (`move: {Left: [-1.4, 0], ...}` of `Animator`). `const {point, object} = follow.look(100, enemies)` is what the middle of the picture shows: shoot from the hand to `point`, not along the camera. Without aiming the middle of the picture is his head; `shoulder: .5` keeps the camera beside him always.
+- **Locked on**: `follow.lock(enemy)`: both stay in the picture and he faces the enemy; `follow.lock(null)`, or the enemy leaves the scene: free.
+- `follow.cut(heading)`: at once behind him, for a respawn; `hero.teleport` farther than 3 m is noticed. `follow.heading`: where it looks, as `hero.heading`. `distance: 4.2`, `height` (of the place looked at), `shoulder` can be changed at any time; `distance: 0` is first person.
+- Something else than a `Character` (a car, a ball): `new FollowCamera(camera, car, {level: scene, distance: 8, behind: 3})`. Without `level` nothing is in its way.
+- About 0.03 ms a frame. Not there: seeing through walls or fading them, two players in one picture, rails and fixed cameras (`Cutscene`), other people (they are not in its way), an `OrthographicCamera`. Through a doorway with a low lintel it still jumps by up to half a metre. Check: `node eng/verify-js-follow.mjs`; sample: the page `follow` (`?live=1` to walk about).
+
 ### A cutscene: `Cutscene`
 
 `import {Cutscene} from '../js/engine/cutscene.js'`. Do not write a chain of `await` or timers: a skip in the middle would leave the door half open. Here everything that would have

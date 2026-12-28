@@ -2141,6 +2141,36 @@ A setting is unknown or its value cannot be used.
 
 ## Animation of models
 
+### FOLLOW_CAMERA
+
+The first argument is not a `PerspectiveCamera`.
+
+**Fix:** `new FollowCamera(camera, hero, {element: renderer.domElement})`.
+
+### FOLLOW_TARGET
+
+There is nobody to follow or to lock on.
+
+**Fix:** Pass a `Character` or an `Object3D`; `lock(null)` ends the lock.
+
+### FOLLOW_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message. The canvas is given by name: `{element: renderer.domElement}`.
+
+### FOLLOW_LEVEL
+
+`level` is not something that can be in the way, or it was given with a `Character`.
+
+**Fix:** Leave it out with a `Character`, which has its level; else pass a group, a mesh, the scene, or a list of them.
+
+### FOLLOW_INPUT
+
+A number is missing or is `NaN`.
+
+**Fix:** `way(right, ahead)` and `turn(right, down)` need two numbers, `update(seconds)` the time since the last frame.
+
 ### LIMBS_MODEL
 
 No bones, no arms and legs that can be told apart, or a bone that does not exist.
