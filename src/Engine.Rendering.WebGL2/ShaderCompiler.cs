@@ -18,9 +18,13 @@ unsafe sealed class ShaderCompiler : IDisposable {
     public SpirvPackage Package => package;
     /// <summary>Shaders translated here get their package name too: this run writes a package and the list of its pipelines.</summary>
     public bool NamesAll;
-    uint[] Keep(string key, uint[] words) { if (NamesAll) names[words] = SpirvPackage.Key(key); return cache[key] = words; }
+    uint[] Keep(string key, uint[] words) { string name = NamesAll ? SpirvPackage.Key(key) : null; lock (cache) { if (name != null) names[words] = name; return cache[key] = words; } }
+    /// <summary>It translates GLSL; false: it only reads a package that must have them all.</summary>
+    public bool Translates => package == null || packageOptional;
     /// <summary>What a shader from <see cref="Compile"/> is called in the package, null when it did not come from there.</summary>
-    public string PackageName(uint[] words) => names.GetValueOrDefault(words);
+    public string PackageName(uint[] words) => Locked(() => names.GetValueOrDefault(words));
+    T Locked<T>(Func<T> read) { lock (cache) return read(); }
+    readonly HashSet<string> translating = new(); // by one thread; another that wants the same shader waits for it
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
     readonly SpirvDiskCache disk;
@@ -48,7 +52,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
         });
     }
 
-    void WaitForTranslator() { if (warming is { } w) { w.GetAwaiter().GetResult(); warming = null; } }
+    void WaitForTranslator() => warming?.GetAwaiter().GetResult();
 
     void StartTranslator() {
         sc = Shaderc.GetApi();
@@ -62,7 +66,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
         sc.CompileOptionsSetOptimizationLevel(options, OptimizationLevel.Zero);
     }
 
-    // Returns SPIR-V words or throws with the compiler log.
+    // Returns SPIR-V words or throws with the compiler log. Any thread.
     public uint[] Compile(string source, bool vertex, out double ms, out string rewrite, bool compute = false) {
         rewrite = null;
         string src = source;
@@ -90,14 +94,22 @@ unsafe sealed class ShaderCompiler : IDisposable {
         }
         var t = Stopwatch.GetTimestamp();
         string key = (compute ? "c:" : vertex ? "v:" : "f:") + src;
-        if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
+        lock (cache) {
+            while (!cache.ContainsKey(key) && translating.Contains(key)) Monitor.Wait(cache);
+            if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
+            translating.Add(key);
+        }
+        try { return Translate(src, key, vertex, compute, t, out ms); }
+        finally { lock (cache) { translating.Remove(key); Monitor.PulseAll(cache); } }
+    }
+    uint[] Translate(string src, string key, bool vertex, bool compute, long t, out double ms) {
         ms = 0;
         if (package != null) {
-            if (package.Find(key, out string name) is { } packed) { PackageHits++; names[packed] = name; cache[key] = packed; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return packed; }
+            if (package.Find(key, out string name) is { } packed) { lock (cache) { PackageHits++; names[packed] = name; cache[key] = packed; } ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return packed; }
             if (!packageOptional) throw SpirvPackage.Missing(key, vertex, package.Path);
-            PackageMisses++;
+            Interlocked.Increment(ref PackageMisses);
         }
-        if (disk?.TryRead(key) is { } stored) { Keep(key, stored); ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
+        if (Stored(key) is { } stored) { Keep(key, stored); ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
         WaitForTranslator();
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
@@ -113,14 +125,14 @@ unsafe sealed class ShaderCompiler : IDisposable {
             fixed (uint* d = words) Buffer.MemoryCopy(sc.ResultGetBytes(r), d, (long)len, (long)len);
             // WebGL's zero-initialized locals and, where asked for, unfused float arithmetic (SpirvWebGlRules)
             words = SpirvWebGlRules.Apply(words, unfused, out var rules);
-            ZeroInitialized += rules.ZeroInitialized; NoContraction += rules.NoContraction;
             ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
-            TotalMs += ms; Compiled++;
+            lock (cache) { ZeroInitialized += rules.ZeroInitialized; NoContraction += rules.NoContraction; TotalMs += ms; Compiled++; }
             Keep(key, words);
-            disk?.Write(key, words);
+            if (disk != null) lock (disk) disk.Write(key, words);
             return words;
         } finally { sc.ResultRelease(r); }
     }
+    uint[] Stored(string key) { if (disk == null) return null; lock (disk) return disk.TryRead(key); }
     /// <summary>The GLSL ES 3.00 text as the compiler sees it: without #if, #define and the like.</summary>
     public string Preprocess(string source, bool vertex) {
         if (package != null && !packageOptional) throw new ShaderError("a shader package has no preprocessor");
@@ -151,7 +163,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     }
     static string Marshal_PtrToString(byte* p) { if (p == null) return ""; int n = 0; while (p[n] != 0) n++; return Encoding.UTF8.GetString(p, n); }
     /// <summary>Adds every shader used so far to a package file. Returns the number of shaders in it.</summary>
-    public int WritePackage(string path) => SpirvPackage.Write(path, unfused, cache);
+    public int WritePackage(string path) => Locked(() => SpirvPackage.Write(path, unfused, cache));
     public void Dispose() { try { WaitForTranslator(); } catch (Exception) { return; } if (sc == null) return; sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
 }
 sealed class ShaderError(string m) : Exception(m);

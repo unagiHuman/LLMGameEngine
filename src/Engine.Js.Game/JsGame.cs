@@ -1106,7 +1106,7 @@ internal sealed class JsGameHost : IDisposable
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
-            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineList"] = backend.PipelineListSummary, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["shaderPackage"] = backend.ShaderPackageSummary(), ["unfusedArithmetic"] = backend.UnfusedArithmetic,
+            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineList"] = backend.PipelineListSummary, ["pipelineParts"] = backend.PipelinePartsSummary, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["shaderPackage"] = backend.ShaderPackageSummary(), ["unfusedArithmetic"] = backend.UnfusedArithmetic,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets, ["backendMemoryBytes"] = backend.LedgerBytes,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };

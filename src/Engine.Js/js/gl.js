@@ -58,7 +58,17 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   class Obj { constructor(kind) { this.id = nextId++; this.kind = kind; } }
   const store = new Map([[GL.UNPACK_ALIGNMENT, 4], [GL.PACK_ALIGNMENT, 4], [GL.UNPACK_COLORSPACE_CONVERSION_WEBGL, GL.BROWSER_DEFAULT_WEBGL], [GL.UNPACK_FLIP_Y_WEBGL, false], [GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false],
     ...[GL.UNPACK_ROW_LENGTH, GL.UNPACK_IMAGE_HEIGHT, GL.UNPACK_SKIP_PIXELS, GL.UNPACK_SKIP_ROWS, GL.UNPACK_SKIP_IMAGES, GL.PACK_ROW_LENGTH, GL.PACK_SKIP_PIXELS, GL.PACK_SKIP_ROWS].map(k => [k, 0])]);
-  function linkInfo(prog) { return prog.info; }
+  // What linkProgram gave. With info.parallelLink the program is made on other threads: whoever asks first waits for it, and only
+  // then the render thread gets it, so everything that uses a program comes through here.
+  function linkInfo(prog) {
+    if (prog.ticket) { const ticket = prog.ticket; prog.ticket = 0; linked(prog, host.endLink(ticket)); }
+    return prog.info;
+  }
+  function linked(prog, info) {
+    syncCalls++; prog.info = JSON.parse(info); prog.locs = new Map();
+    for (const [name, loc] of Object.entries(prog.info.locs)) prog.locs.set(name, {id: loc, name, program: prog});
+    w1(OP.LINK_PROGRAM, prog.id);
+  }
 
   const limits = info.params;
   const extensions = {
@@ -68,6 +78,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     EXT_float_blend: {},
     EXT_texture_filter_anisotropic: {TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF},
   };
+  if (info.parallelLink) extensions.KHR_parallel_shader_compile = {COMPLETION_STATUS_KHR: 0x91B1};
   // J23: the compressed texture extensions of the device's BC formats (as Chrome on Windows offers them).
   const compressedFamilies = new Set((info.compressed || '').split(',').filter(Boolean));
   const COMPRESSED = {
@@ -352,17 +363,16 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (prog.deleted) return;
       const cs = prog.shaders.find(s => s.type === extensions.ENGINE_compute.COMPUTE_SHADER);
       const vs = prog.shaders.find(s => s.type === GL.VERTEX_SHADER), fs = prog.shaders.find(s => s.type === GL.FRAGMENT_SHADER);
-      // GLSL -> SPIR-V and reflection run now on this (game) thread in C#; the render thread makes the Vulkan objects.
-      syncCalls++;
-      prog.info = JSON.parse(cs ? host.linkCompute(prog.id, cs.source) : host.link(prog.id, vs.source, fs.source));
+      if (prog.ticket) linkInfo(prog); // linked again before anybody asked
       prog.sources = cs ? null : [vs.source, fs.source]; prog.motion = undefined; // as linked, also when the shaders are taken off or changed afterwards
-      prog.locs = new Map();
-      for (const [name, loc] of Object.entries(prog.info.locs)) prog.locs.set(name, {id: loc, name, program: prog});
-      w1(OP.LINK_PROGRAM, prog.id);
+      // GLSL -> SPIR-V and reflection in C#: on other threads, or now on this one. The render thread makes what is missing.
+      if (info.parallelLink) { prog.ticket = cs ? host.beginLink(prog.id, cs.source) : host.beginLink(prog.id, vs.source, fs.source); if (prog === current) linkInfo(prog); }
+      else linked(prog, cs ? host.linkCompute(prog.id, cs.source) : host.link(prog.id, vs.source, fs.source));
     },
-    deleteProgram(prog) { if (!prog || prog.deleted) return; prog.deleted = true; w1(OP.DELETE_PROGRAM, prog.id); },
-    useProgram(prog) { if (prog && prog.deleted && prog !== current) return; /* INVALID_VALUE */ current = prog; w1(OP.USE_PROGRAM, id(prog)); },
+    deleteProgram(prog) { if (!prog || prog.deleted) return; if (prog.ticket) linkInfo(prog); prog.deleted = true; w1(OP.DELETE_PROGRAM, prog.id); },
+    useProgram(prog) { if (prog && prog.deleted && prog !== current) return; /* INVALID_VALUE */ if (prog && prog.ticket) linkInfo(prog); current = prog; w1(OP.USE_PROGRAM, id(prog)); },
     getProgramParameter(prog, pname) {
+      if (pname === 0x91B1 /*COMPLETION_STATUS_KHR*/) return !prog.ticket || host.linkReady(prog.ticket);
       const i = linkInfo(prog);
       if (pname === GL.LINK_STATUS) return i.ok;
       if (pname === GL.ACTIVE_UNIFORMS) return i.uniforms.length;
@@ -371,7 +381,6 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (pname === GL.VALIDATE_STATUS) return true;
       if (pname === GL.DELETE_STATUS) return false;
       if (pname === GL.ATTACHED_SHADERS) return prog.shaders.length;
-      if (pname === 0x91B1 /*COMPLETION_STATUS_KHR*/) return true;
       unknown.add('getProgramParameter:' + pname); return 0;
     },
     getProgramInfoLog: prog => linkInfo(prog).log,
@@ -384,7 +393,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     getActiveUniformBlockName(prog, k) { const b = linkInfo(prog).blocks[k]; return b ? b[0] : null; },
     getActiveUniformBlockParameter(prog, k, pname) { if (pname === GL.UNIFORM_BLOCK_DATA_SIZE) return linkInfo(prog).blocks[k][1]; unknown.add('getActiveUniformBlockParameter:' + pname); return null; },
     // A block the linker dropped has no index: WebGL reports INVALID_VALUE and goes on.
-    uniformBlockBinding(prog, k, point) { if (k === GL.INVALID_INDEX || prog.deleted && prog !== current) return; bufferPoint(GL.UNIFORM_BUFFER, point); w3(OP.UNIFORM_BLOCK_BINDING, prog.id, k, point); },
+    uniformBlockBinding(prog, k, point) { if (k === GL.INVALID_INDEX || prog.deleted && prog !== current) return; linkInfo(prog); bufferPoint(GL.UNIFORM_BUFFER, point); w3(OP.UNIFORM_BLOCK_BINDING, prog.id, k, point); },
     // vertex arrays
     createVertexArray() { const o = new Obj('vao'); w1(OP.CREATE_VAO, o.id); return o; },
     deleteVertexArray(o) { if (o) w1(OP.DELETE_VAO, o.id); },
