@@ -2171,6 +2171,36 @@ A number is missing or is `NaN`.
 
 **Fix:** `way(right, ahead)` and `turn(right, down)` need two numbers, `update(seconds)` the time since the last frame.
 
+### BODY_LEVEL
+
+`level` is not something to walk on.
+
+**Fix:** `new Body(model, {level})` with a group, a mesh, the scene, or a list of them.
+
+### BODY_MODEL
+
+There is no model.
+
+**Fix:** `new Body(hero)` with a Character, or `new Body(gltf.scene, {level})`.
+
+### BODY_POSE
+
+A part of the body or one of its movements has another name, or a value is not a number.
+
+**Fix:** The message lists what there is: `body.pose.chest.turn = .4`, `body.act([[.2, {rightUpperArm: {forward: 1.5}}], [.3]])`.
+
+### BODY_SETTING
+
+An option of Body does not exist or is out of its range.
+
+**Fix:** The message lists the options and what they take.
+
+### BODY_TARGET
+
+`look()` or `hit()` got something that is no place or no direction.
+
+**Fix:** `look(object)`, `look(vector)`, `look(() => vector)`, `look(null)`; `hit(direction, strength)` with a Vector3 that is not zero.
+
 ### HUMAN_BONES
 
 A part of the body was not found in the skeleton, or `bones` names something that is not there.
@@ -2194,6 +2224,24 @@ Clips alone were given; how their model stands at rest is not known from them.
 A model is missing.
 
 **Fix:** `retarget(file, gltf.scene)`, `new Human(gltf.scene)`.
+
+### LEGS_LEVEL
+
+`level` is not something to walk on.
+
+**Fix:** `new Legs(model, {level})` with a group, a mesh, the scene, or a list of them.
+
+### LEGS_MODEL
+
+No legs were found: a leg is a chain of joints that ends on the floor while the model stands.
+
+**Fix:** Name the ends: `new Legs(model, {feet: ['Paw_FL', 'Paw_FR', ...]})`; the message lists the bones.
+
+### LEGS_SETTING
+
+An option of Legs does not exist or is out of its range.
+
+**Fix:** The message lists the options.
 
 ### LIMBS_MODEL
 

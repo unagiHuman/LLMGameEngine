@@ -8,6 +8,7 @@
 import {Box3, MathUtils, Matrix4, Quaternion, Vector3} from 'three';
 import {Figure} from './animator.js';
 import {Character, Ground} from './character.js';
+import {did, undo, walking} from './human.js';
 
 const fail = (code, text) => { const e = new Error(`${code}: ${text}`); e.code = code; throw e; };
 const known = (given, defaults, what) => { if (given === null || typeof given !== 'object' || Array.isArray(given)) fail('LIMBS_SETTING', `${what} needs an object with settings, not ${given}`); for (const k in given) if (!(k in defaults)) fail('LIMBS_SETTING', `${what} has no '${k}'. It has: ${Object.keys(defaults).join(', ')}`); return {...defaults, ...given}; };
@@ -65,7 +66,7 @@ export class Limbs {
   update(seconds, {grounded = true} = {}) {
     if (!Number.isFinite(seconds) || seconds < 0) fail('LIMBS_SETTING', `update(seconds): seconds is a number from 0, not ${seconds}`); const dt = Math.min(seconds, .1), hero = this.character, model = this.object;
     // A mixer writes a bone only when its clip's value changes: what still is as it was left here gets the clip's value back.
-    for (const w of this.own) { const {bone} = w; if (w.madeTurn && bone.quaternion.equals(w.madeTurn)) bone.quaternion.copy(w.turn); else w.turn.copy(bone.quaternion); if (w.madePlace && bone.position.equals(w.madePlace)) bone.position.copy(w.place); else w.place.copy(bone.position); w.madeTurn = w.madePlace = null; }
+    for (const w of this.own) undo(w);
     if (this.world) { if (!hero) { this._seenAt ??= -1; this._wide ??= new Box3(); this._some ??= []; this.world.look(this); } this.world.who = hero ?? this; }
     model.updateWorldMatrix(true, false); model.updateMatrixWorld(true); (this.inverse ??= new Matrix4()).copy(model.matrixWorld).invert(); const e = model.matrixWorld.elements, size = Math.hypot(e[4], e[5], e[6]); this.size = size; const face = this.face ??= new Vector3(); const heading = hero ? hero.heading : Math.atan2(e[8], e[10]); face.set(Math.sin(heading), 0, Math.cos(heading));
     this.base = hero ? hero.position.y : e[13]; this.tall = hero ? hero._tall : this._figure.height * size * 1.08; const below = hero ? hero.below : 0;
@@ -73,7 +74,7 @@ export class Limbs {
     const doing = hero?.doing ?? null; if (doing !== this.kind) { this.since = 0; if (!(this.kind === 'hang' && doing === 'mount') && !(this.kind === 'climb' && doing === 'mount')) for (const l of this.list) { l.grip = l.step = null; l.group = undefined; } this.kind = doing; } else this.since += dt;
     this.move.set(0, 0, 0); let toWall = 0, lift = 0; const stands = hero ? hero.grounded && !doing : grounded;
     if (doing === 'climb') toWall = this._ladder(dt); else if (doing === 'hang') { toWall = this._edge(dt); lift = this.liftWant; } else if (doing === 'mount') { toWall = this._over(); lift = this.liftWant; } else if (stands && hero && (hero.values.pushing || hero.holding)) { toWall = this._push(); lift = this.liftWant; } else for (const l of this.list) l.room = Infinity;
-    for (const l of this.list) if (l.want > 0) l.key = doing ?? 'push'; this._floor(dt, stands && this.feet && !!this.world); const k = near(dt, .09); this.toWall += (toWall - this.toWall) * k; this.lift += (lift - this.lift) * k; this.move.addScaledVector(this.wall, -this.toWall); this.move.y += this.lift;
+    for (const l of this.list) if (l.want > 0) l.key = doing ?? 'push'; this._floor(dt, stands && this.feet && !!this.world && !walking.has(model)); const k = near(dt, .09); this.toWall += (toWall - this.toWall) * k; this.lift += (lift - this.lift) * k; this.move.addScaledVector(this.wall, -this.toWall); this.move.y += this.lift;
     for (const l of this.list) if (l.user) { const {target, turn, fade} = l.user, p = typeof target === 'function' ? target() : target; if (!p?.isVector3 && !p?.isObject3D) fail('LIMBS_TARGET', `the function for '${l.name}' gave ${p}`); if (p.isObject3D) { p.updateWorldMatrix(true, false); placeOf(p, l.goal); l.lay = turn ? p : null; } else l.goal.copy(p); l.want = 1; l.time = fade; l.key = l.user; l.poleWant = 0; l.flat = null; l.level = !l.hand && !turn; } else if (l.fade !== undefined) { l.time = l.fade; if (l.weight < .01) delete l.fade; }
     if (this.hips && this.move.lengthSq() > 1e-12) { const parent = this.hips.parent; _u.setFromMatrixPosition(this.hips.matrixWorld).add(this.move); parent.worldToLocal(_u); this.hips.position.copy(_u); this.hips.updateMatrixWorld(true); }
     for (const l of this.list) {
@@ -83,7 +84,7 @@ export class Limbs {
       if (l.key === 'floor') { l.weighing = 0; l.weight = Math.max(this.on, l.blend); l.poled += (0 - l.poled) * near(dt, .06); if (l.easy && !l.blend) continue; this._reachFor(l); continue; }
       if (l.time > 0 && !this.fresh) l.weight = clamp(soft(l.weight, l.want, l, 'weighing', l.time, dt), 0, 1); else { l.weight = l.want; l.weighing = 0; } if (l.want === 1 && l.weight > .999) l.weight = 1; l.poled += (l.poleWant - l.poled) * near(dt, .06); if (l.weight > 1e-3) this._reachFor(l);
     }
-    for (const w of this.own) { const {bone} = w; if (!bone.quaternion.equals(w.turn)) w.madeTurn = bone.quaternion.clone(); if (!bone.position.equals(w.place)) w.madePlace = bone.position.clone(); } this.fresh = false; return this;
+    for (const w of this.own) did(w); this.fresh = false; return this;
   }
 
   /** Upper, middle and end so that the end is where it shall be. */

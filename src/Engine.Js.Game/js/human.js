@@ -106,8 +106,9 @@ export class Human {
 /** A copy of the bones alone, to play a clip on without anybody seeing it. */
 function copyOf(root) { const twin = new Map(), copy = o => { const c = new Object3D(); c.name = o.name; if (o !== root) { c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale); } twin.set(o, c); for (const k of o.children) c.add(copy(k)); return c; }; return {root: copy(root), twin}; }
 
-/** One clip of `a` for `b`. */
-function convert(clip, a, b) {
+/** One clip of `a` for `b`; mirrored: left and right changed about. */
+function convert(clip, a, b, mirrored = false) {
+  const other = p => !mirrored ? p : p.startsWith('left') ? 'right' + p.slice(4) : p.startsWith('right') ? 'left' + p.slice(5) : p, flip = q => mirrored ? q.set(q.x, -q.y, -q.z, q.w) : q, over = v => { if (mirrored) v.x = -v.x; return v; };
   const actor = copyOf(a.root), known = t => { try { const n = PropertyBinding.parseTrackName(t.name); return ['position', 'quaternion', 'scale'].includes(n.propertyName) ? n.nodeName || n.objectIndex || '' : null; } catch { return null; } };
   const tracks = []; for (const t of clip.tracks) { const n = known(t); if (n === null) continue; const node = PropertyBinding.findNode(actor.root, n); if (!node || node === actor.root) continue; const copy = t.clone(); tracks.push(copy); } if (!tracks.length) fail('HUMAN_CLIP', `the clip '${clip.name}' moves nothing in the model it came with`);
   const mixer = new AnimationMixer(actor.root), action = mixer.clipAction(new AnimationClip(clip.name, clip.duration, tracks)); action.play(); action.timeScale = 0;
@@ -116,10 +117,10 @@ function convert(clip, a, b) {
   const times = new Float32Array(stamps), frames = times.length - 1;
   const ratio = b.leg / a.leg, A = a.bones, B = b.bones, pose = new Map(), order = b._rest.nodes, want = new Map(), out = new Map(), hold = (bone, by) => { if (bone) want.set(bone, by); }, turned = bone => pose.get(bone);
   // Which bone of b follows which of a.
-  const pairs = []; const pair = p => { if (A[p] && B[p]) for (const bone of [B[p], ...b.extras.get(p) ?? []]) pairs.push([A[p], bone]); }; pair('hips'); for (const s of SIDES) { for (const l of LIMBS) pair(s + l); for (const f of FINGERS) for (let i = 1; i < 4; i++) pair(s + f + i); }
+  const pairs = []; const pair = p => { const q = other(p); if (A[q] && B[p]) for (const bone of [B[p], ...b.extras.get(p) ?? []]) pairs.push([A[q], bone]); }; pair('hips'); for (const s of SIDES) { for (const l of LIMBS) pair(s + l); for (const f of FINGERS) for (let i = 1; i < 4; i++) pair(s + f + i); }
   const blends = []; b.lines.forEach((line, n) => line.bones.forEach((bone, i) => { if (i === 0) return; const from = a.lines[n], t = line.at[i]; let k = 0; while (k < from.at.length - 2 && from.at[k + 1] < t) k++; const k2 = Math.min(k + 1, from.bones.length - 1), span = from.at[k2] - from.at[k]; blends.push([from.bones[k], from.bones[k2], span > 0 ? Math.min(1, Math.max(0, (t - from.at[k]) / span)) : 1, bone]); }));
   for (const [, bone] of pairs) out.set(bone, {turn: new Float32Array(4 * (frames + 1))}); for (const x of blends) out.set(x[3], {turn: new Float32Array(4 * (frames + 1))}); out.get(B.hips).place = new Float32Array(3 * (frames + 1)); for (const s of SIDES) if (b.sides[s].loose) out.get(B[s + 'Foot'])?.turn && (out.get(B[s + 'Foot']).place = new Float32Array(3 * (frames + 1)));
-  const inA = (bone, v) => v.setFromMatrixPosition(actor.twin.get(bone).matrixWorld).applyQuaternion(a._back), needed = new Set([...pairs.map(p => p[0]), ...blends.flatMap(x => [x[0], x[1]])]), sources = [...needed].map(bone => ({bone, node: actor.twin.get(bone), free: a.canonical.get(bone).clone().invert(), q: new Quaternion()})); for (const s of sources) pose.set(s.bone, s.q);
+  const inA = (bone, v) => over(v.setFromMatrixPosition(actor.twin.get(bone).matrixWorld).applyQuaternion(a._back)), needed = new Set([...pairs.map(p => p[0]), ...blends.flatMap(x => [x[0], x[1]])]), sources = [...needed].map(bone => ({bone, node: actor.twin.get(bone), free: a.canonical.get(bone).clone().invert(), q: new Quaternion()})); for (const s of sources) pose.set(s.bone, s.q);
   const world = new Map(order.map(o => [o, {q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1)}])), dead = new Vector3(), lift = {left: new Vector3(), right: new Vector3()}, legA = {}; for (const s of SIDES) legA[s] = {end: A[s + 'Foot'] ?? null};
   // a turn away from the common pose, in the common frame -> the bone's turn in the space of b's root
   const turnOf = (bone, by, q) => q.copy(b.frame).multiply(by).multiply(b.canonical.get(bone)), solve = (o, q, p) => { const w = world.get(o), up = world.get(o.parent); w.q.copy(q ?? _q.copy(up.q).multiply(o.quaternion)); w.p.copy(p ?? _c.copy(o.position).multiply(up.s).applyQuaternion(up.q).add(up.p)); w.s.copy(up.s).multiply(o.scale); };
@@ -127,13 +128,13 @@ function convert(clip, a, b) {
   const walk = () => { for (const o of order) { if (o === b.root) continue; const g = goals.get(o); solve(o, g ?? null, o === B.hips ? hipsGoal : null); } };
   for (let f = 0; f <= frames; f++) {
     action.time = times[f]; mixer.update(0); actor.root.updateMatrixWorld(true);
-    for (const s of sources) { s.node.matrixWorld.decompose(_a, _q, _b); s.q.copy(a._back).multiply(_q).multiply(s.free); }
+    for (const s of sources) { s.node.matrixWorld.decompose(_a, _q, _b); flip(s.q.copy(a._back).multiply(_q).multiply(s.free)); }
     for (const [from, to] of pairs) turnOf(to, turned(from), goals.get(to)); for (const [p, q, t, to] of blends) turnOf(to, _r.copy(turned(p)).slerp(turned(q), t), goals.get(to));
     // The hips as high over the ankles, and the way as long, as the legs are.
-    const by = turned(A.hips), sole = (a.sides.left.ankle.y + a.sides.right.ankle.y) / 2 - a.floor, soleB = (b.sides.left.ankle.y + b.sides.right.ankle.y) / 2 - b.floor; inA(A.hips, hips); hips.y -= a.floor + sole; hips.multiplyScalar(ratio).add(_a.copy(a.socket).multiplyScalar(ratio).sub(b.socket).applyQuaternion(by)); hips.y += b.floor + soleB; hipsGoal.copy(hips).applyQuaternion(b.frame); walk();
+    const by = turned(A.hips), sole = (a.sides.left.ankle.y + a.sides.right.ankle.y) / 2 - a.floor, soleB = (b.sides.left.ankle.y + b.sides.right.ankle.y) / 2 - b.floor; inA(A.hips, hips); hips.y -= a.floor + sole; hips.multiplyScalar(ratio).add(over(_a.copy(a.socket)).multiplyScalar(ratio).sub(b.socket).applyQuaternion(by)); hips.y += b.floor + soleB; hipsGoal.copy(hips).applyQuaternion(b.frame); walk();
     for (const side of SIDES) { // two joints to the place where the ankle was
-      const sa = a.sides[side], sb = b.sides[side], U = B[side + 'UpperLeg'], L = B[side + 'LowerLeg'], F = B[side + 'Foot'], goal = ankles[side]; if (A[side + 'Foot'] && !sa.loose) inA(A[side + 'Foot'], goal); else { goal.copy(sa.ankle).sub(sa.knee).applyQuaternion(_q.copy(a._back).multiply(actor.twin.get(A[side + 'LowerLeg']).getWorldQuaternion(_r)).multiply(_r.copy(a._rest.place.get(A[side + 'LowerLeg']).turn).invert()).multiply(a.frame)).add(inA(A[side + 'LowerLeg'], _a)); }
-      goal.y -= a.floor + (sa.ankle.y - a.floor); goal.multiplyScalar(ratio); goal.y += sb.ankle.y; goal.add(_a.set(sb.hip.x - b.middle.x - b.socket.x - ratio * (sa.hip.x - a.middle.x - a.socket.x), 0, 0).applyQuaternion(by)); goal.applyQuaternion(b.frame);
+      const from = other(side), sa = a.sides[from], sb = b.sides[side], U = B[side + 'UpperLeg'], L = B[side + 'LowerLeg'], F = B[side + 'Foot'], goal = ankles[side]; if (A[from + 'Foot'] && !sa.loose) inA(A[from + 'Foot'], goal); else { over(goal.copy(sa.ankle).sub(sa.knee).applyQuaternion(_q.copy(a._back).multiply(actor.twin.get(A[from + 'LowerLeg']).getWorldQuaternion(_r)).multiply(_r.copy(a._rest.place.get(A[from + 'LowerLeg']).turn).invert()).multiply(a.frame))).add(inA(A[from + 'LowerLeg'], _a)); }
+      goal.y -= a.floor + (sa.ankle.y - a.floor); goal.multiplyScalar(ratio); goal.y += sb.ankle.y; goal.add(_a.set(sb.hip.x - b.middle.x - b.socket.x - ratio * (mirrored ? -1 : 1) * (sa.hip.x - a.middle.x - a.socket.x), 0, 0).applyQuaternion(by)); goal.applyQuaternion(b.frame);
       const top = world.get(U).p, knee = world.get(L).p, l1 = top.distanceTo(knee), l2 = sb.lower, d = _d.copy(goal).sub(top), far = Math.min(d.length(), (l1 + l2) * .9995); if (far < 1e-6) continue; d.normalize(); const was = _a.copy(knee).sub(top).normalize(), x = Math.min(1, Math.max(-1, (l1 * l1 + far * far - l2 * l2) / (2 * l1 * far)));
       // The knee stays on the side it was on: the bend it has, or else the front of the shin.
       const shin = _b.copy(sb.ankle).sub(sb.knee).applyQuaternion(b.frame).applyQuaternion(_q.copy(goals.get(L)).multiply(_r.copy(b._rest.place.get(L).turn).invert())).normalize(), pole = _n.copy(was).sub(shin); pole.addScaledVector(d, -pole.dot(d)); if (pole.length() < .06) pole.add(_c.copy(b.front).applyQuaternion(_q.copy(goals.get(L)).multiply(_r.copy(b._rest.place.get(L).turn).invert())).multiplyScalar(.12)).addScaledVector(d, -pole.dot(d)); pole.normalize();
@@ -161,4 +162,28 @@ export function retarget(from, to, {bones = {}} = {}) {
   for (const k in bones) if (k !== 'from' && k !== 'to') fail('HUMAN_BONES', `bones is {from: {...}, to: {...}}, not '${k}'`); const a = figure(file.root, bones.from), b = figure(to, bones.to);
   return file.clips.map(clip => { let made = done.get(clip); if (!made) done.set(clip, made = new Map()); const key = a.key + '\n>\n' + b.key; if (!made.has(key)) made.set(key, convert(clip, a, b)); return made.get(key); });
 }
+/** The same clip with left and right changed about, for the model it is made for. */
+export function mirror(clip, model, name = clip?.name) {
+  if (!clip?.tracks) fail('HUMAN_CLIP', `mirror() needs an AnimationClip, not ${clip}`); model = model?.scene ?? model; if (!model?.isObject3D) fail('HUMAN_MODEL', 'mirror(clip, model): the model the clip moves, e.g. gltf.scene');
+  const h = figure(model); let made = done.get(clip); if (!made) done.set(clip, made = new Map()); const key = 'mirror\n' + h.key; if (!made.has(key)) made.set(key, convert(clip, h, h, true)); const m = made.get(key); if (name === m.name) return m; const named = m.clone(); named.name = name; return named;
+}
+
+// ---- Several that change bones one after the other in a frame: first a clip, then Body, then Limbs ----
+// A mixer writes a bone only when its clip's value changes. So before the next frame's changes everybody gets back what was there before their own.
+// entry: {bone, turn, place, madeTurn, madePlace}, one for each who changes a bone.
+const changes = new WeakMap();
+/** What this one, and those after it, did to the bone is taken back, unless something else has been written since. */
+export function undo(entry) {
+  const {bone} = entry, list = changes.get(bone), i = list ? list.indexOf(entry) : -1; if (i >= 0) { for (let k = list.length - 1; k >= i; k--) { const e = list[k]; if (e.madeTurn && bone.quaternion.equals(e.madeTurn)) bone.quaternion.copy(e.turn); if (e.madePlace && bone.position.equals(e.madePlace)) bone.position.copy(e.place); } list.length = i; }
+  entry.turn.copy(bone.quaternion); entry.place.copy(bone.position); entry.madeTurn = entry.madePlace = null;
+}
+/** After the change. */
+export function did(entry) {
+  const {bone} = entry; if (!bone.quaternion.equals(entry.turn)) entry.madeTurn = (entry._turn ??= new Quaternion()).copy(bone.quaternion); if (!bone.position.equals(entry.place)) entry.madePlace = (entry._place ??= new Vector3()).copy(bone.position);
+  if (entry.madeTurn || entry.madePlace) { let list = changes.get(bone); if (!list) changes.set(bone, list = []); if (!list.includes(entry)) list.push(entry); }
+}
+/** Models whose feet are put on the ground by Body: Limbs then leaves them alone. */
+export const walking = new WeakSet();
+/** The body in a model, found once. */
+export const humanOf = (root, bones) => figure(root, bones);
 Human.prototype[Symbol.for('engine.part')] = true;

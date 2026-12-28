@@ -396,6 +396,41 @@ const anim = new Animator(hero.scene, [...hero.animations, soldier], {move: {Idl
 - By hand: `import {retarget, Human} from '../js/engine/human.js'`; `retarget(soldier, hero.scene)` gives the clips. Where a bone is not found: `retarget(a, b, {bones: {from: {leftHand: 'Wrist_01'}, to: {...}}})`. `new Human(model).bones.leftHand` is the bone, in any model.
 - Not there: hands on the place where they were (clapping with shorter arms: `Limbs.hold`), faces, clothes and weapons with bones of their own, animals, fingers where one of the two has none. Check: `node eng/verify-js-human.mjs`; sample: the page `borrow`.
 
+### People without clips: `Body`
+
+Standing, walking, running, stairs, jumps, crouching and swimming are worked out from how the model moves. Any human model will do, whatever its bones are called; feet stand where they were put and do not slide.
+
+```js
+import {Body} from '../js/engine/body.js';
+const body = new Body(hero);                       // a Character; or a model you move yourself: new Body(gltf.scene, {level})
+// each frame, after hero.update(seconds, input):
+body.update(seconds);
+
+body.look(lamp);                                   // an Object3D, a Vector3, a function; null lets go
+body.hit(direction, 1);                            // a blow, the way it goes: he gives way and comes back
+body.pose.chest.turn = .4;                         // stays until it is 0 again; body.pose.chest = {} clears it
+body.act([[.14, {rightUpperArm: {forward: -.5}, rightLowerArm: {bend: 2.1}, chest: {turn: -.45}}],     // drawn back in .14 s
+          [.08, {rightUpperArm: {forward: 1.5}, rightLowerArm: {bend: .1}, chest: {turn: .5}}],        // the punch
+          [.25]], {mirror: false});                // and back to what he was doing
+```
+
+- Radians, all 0 when he stands with hanging arms; the same for left and right. `hips`, `spine`, `chest`, `neck`, `head`: `turn` (to his left), `bend` (forward), `lean` (to his left). `leftUpperArm`, `leftUpperLeg`: `forward`, `raise` (away from the body), `twist`. `LowerArm`, `LowerLeg`: `bend`. `Hand`: `bend`, `turn`, `grip` (0..1 closes the fingers). `Shoulder`: `raise`, `forward`. `Foot`: `raise`, `turn`. `hips.down`: 0..1 leg length, a squat with the feet where they are.
+- `pose` is added to what he does; `keep: 0` in a part leaves out what he does with it. `act` takes the parts it names over until its end; a pose with only a time lets go.
+- Manner: `new Body(hero, {armSwing: 1.4, bounce: 1.5, lean: .5, lively: 0, stride: 1.8})`; 1 is usual (`stride` 2.3).
+- Over clips: `new Body(hero, {walk: false})`, then every frame `anim.update`, `body.update`, `limbs.update`. With `walk` (usual) no Animator is needed, and Limbs only does the hands: ladders, edges, boxes, `hold`.
+- A clip with left and right changed about: `anim.play('Punch', {mirror: true})`, for a blend `mirror(clip, model, 'StrafeRight')` from `human.js`.
+- Not there: falling over and getting up (`Ragdoll` is the falling), dancing, fighting styles: what has character of its own is better as a clip. Eyes that move by themselves.
+
+### Anything with legs: `Legs`
+
+```js
+import {Legs} from '../js/engine/legs.js';
+const legs = new Legs(spider, {level});            // the model standing; legs are the chains of bones that end on the floor
+spider.position.z += speed * seconds;   legs.update(seconds);      // you move it, the legs follow
+```
+
+Two legs or twenty, any number of joints, bones or plain groups. The trunk rises and tilts with the ground. `feet: ['Paw_FL', ...]` where they cannot be found; `stepHeight` (metres), `stride`, `sway`. Not there: gallop, tails and heads (`Sway`, `hold`). Check for both: `node eng/verify-js-body.mjs`; sample: the page `legs`.
+
 ### Hands and feet on things: `Limbs`
 
 `import {Limbs} from '../js/engine/limbs.js'`. Do not bend arms and legs with `CCDIKSolver` or by hand: it needs targets, limits and bones added to the model, and says nothing of where the ground is.
