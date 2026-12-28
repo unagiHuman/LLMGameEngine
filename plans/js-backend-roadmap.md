@@ -271,6 +271,7 @@
 - **2026-12-28 裏でのリンクと、部品に分けた pipeline**：`KHR_parallel_shader_compile` を出し、`linkProgram` から GLSL の変換・反映・頂点側と画素側の pipeline の部品（`VK_EXT_graphics_pipeline_library`）を別スレッドで作る。描画時は結合だけ（約 0.01 ms）で、最適化した版が後で替わる。`compileAsync` は本当に用意ができてから終わる。必須の shader package（iPhone）、一覧 `pipelines.txt` にあるプログラム、拡張の無い GPU は今までの経路。
   ジャングル、一覧なし、driver が知らない exe 名の初回：操作できるまで 9.9〜12.5 秒 → engine だけで 5.9 秒、ゲームが `compileAsync` を少しずつ呼ぶと 4.0〜4.7 秒。描画時の生成 6.6〜8.6 秒 → 1 ms。絵は 3 場面で全画素一致、WebGL2 のページ 49 件合格。macOS・iPhone・他社 GPU・Vulkan の検証層は未確認。
 - **2026-12-28 シェーダーの先読み `prepare`**：`js/engine/prepare.js`（[仕様](../spec/js-prepare-v1.md)）。three.js の `compileAsync` を物 1 つずつに分けて頼み、読み込みの絵を動かし続ける。WebGLRenderer と WebGPURenderer、engine とブラウザで同じ。ひな形 `js-three`・`js-three-parts` は最初から使う。
+- **2026-12-28 空気の中で見える光 `VolumetricLight`**：`js/engine/volumetric.js`（[仕様](../spec/js-volumetric-v1.md)）。太陽・スポットライト・点光源の光の筋を、three.js の影の絵を使って半分の大きさで計算する。WebGLRenderer のみ。Mac・iPhone は未確認。
   22 種類の材質の試験ページで、engine の最初の 1 枚 0.43 秒 → 0.03 秒、Chrome（WebGPU）の初回の表示 1.8 秒 → 0.8〜1.0 秒。影と全画面の pass は最初の 1 枚で作る。
 
 ### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）

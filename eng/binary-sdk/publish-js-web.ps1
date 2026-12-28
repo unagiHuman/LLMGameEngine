@@ -109,7 +109,7 @@ try{
     if(Test-Path -LiteralPath (Join-Path $game 'public')){Write-Warning "JS_WEB_PUBLIC_FOLDER: the folder 'public' of the game is in no build (not in a product either); put its files into src."}
     # The engine's helpers that also run in a browser: all, when a page names their folder ('../js/engine/targets.js').
     if($scripts.Contains('js/engine/')){
-        foreach($helper in 'animator.js','brain.js','character.js','cloth.js','cloth-solve.js','cover.js','cutscene.js','distort.js','film.js','follow.js','human.js','body.js','legs.js','fracture.js','fracture-cut.js','fracture-solve.js','impact.js','instances.js','language.js','limbs.js','navigation.js','occlusion.js','ocean.js','outdoor.js','particles.js','parts.js','plants.js','prepare.js','ragdoll.js','ragdoll-solve.js','river.js','room.js','save.js','sky.js','targets.js','terrain.js','world.js'){Copy-One (Join-Path $from "js/engine/$helper") "js/engine/$helper"}
+        foreach($helper in 'animator.js','brain.js','character.js','cloth.js','cloth-solve.js','cover.js','cutscene.js','distort.js','film.js','follow.js','human.js','body.js','legs.js','fracture.js','fracture-cut.js','fracture-solve.js','impact.js','instances.js','language.js','limbs.js','navigation.js','occlusion.js','ocean.js','outdoor.js','particles.js','parts.js','plants.js','prepare.js','ragdoll.js','ragdoll-solve.js','river.js','room.js','save.js','sky.js','targets.js','terrain.js','volumetric.js','world.js'){Copy-One (Join-Path $from "js/engine/$helper") "js/engine/$helper"}
     }
 
     # 'three' is the same file as on the engine, whatever else a page imports; both builds stand on three.core.js, so their classes are the same.

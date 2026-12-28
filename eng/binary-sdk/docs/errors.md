@@ -2173,6 +2173,30 @@ There would be more copies than `max`.
 
 **Fix:** A larger `spacing`, narrower rules, or a larger `max`.
 
+### VOLUMETRIC_SETTING
+
+A setting of `VolumetricLight` is unknown, or `wind` is not `[x, y, z]`.
+
+**Fix:** Use a name of the message.
+
+### VOLUMETRIC_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### VOLUMETRIC_RENDERER
+
+`VolumetricLight` was given something else than a `WebGLRenderer`, or one with a logarithmic or reversed depth buffer.
+
+**Fix:** `new THREE.WebGLRenderer({antialias: true})`. For `WebGPURenderer` use three.js's `VolumeNodeMaterial`.
+
+### VOLUMETRIC_DEPTH
+
+`over()` needs a render target with a `depthTexture`, and cannot write into the target it reads.
+
+**Fix:** `target.depthTexture = new THREE.DepthTexture(width, height)`, then `renderer.setRenderTarget(null)` or another target before `over()`.
+
 ### SKY_SETTING
 
 A setting is unknown.

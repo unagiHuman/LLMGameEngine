@@ -653,6 +653,25 @@ sky.update(camera, seconds);
 - Metal and glass: `scene.environment = sky.environment(renderer)`, again when the light has changed much. `renderer.toneMapping = THREE.ACESFilmicToneMapping` or AgX suits it.
 - Not there: clouds with a body that one flies through, shadows of clouds on the land, rainbows. Check: `node eng/verify-js-sky.mjs`.
 
+### Light in the air: `VolumetricLight`
+
+Sun shafts between trees (god rays), the beam of a torch or headlight, a fire's glow in mist. Whatever throws a shadow cuts through it.
+
+```js
+import {VolumetricLight} from '../js/engine/volumetric.js';
+const air = new VolumetricLight(renderer, {density: .02});
+// each frame, in place of renderer.render(scene, camera):
+air.render(scene, camera);
+```
+
+- **Every `DirectionalLight`, `SpotLight` and `PointLight` that is on is seen**, with the shadow map three.js has made for it (`castShadow`; no further shadows are drawn). Without a shadow the light goes through walls. `light.userData.volumetric = 0` leaves one out, `2` is twice as strong.
+- `density`: .005 clear air, .02 haze, .1 mist; with a strong lamp start at .01: too much makes the whole picture pale. `height: 2, ground: 0`: thinner upwards. `forward` 0..0.95: brighter towards the light. `uneven: .6, scale: 3, wind: [.3, 0, .1]`: drifts that move with `air.update(seconds)`. `reach: 60` metres. `strength` 0..1 fades it. All may be changed at any time.
+- It only adds light. What is far away grows dim by `scene.fog`, as before.
+- **The scene is drawn into a target of its own** (`air.target`, half float, 4 samples like the canvas), then tone mapped. As with every effect of the whole picture in three.js, `scene.fog`, a plain background colour and `toneMapped: false` are now tone mapped too and look a little different. With `prepare` pass `{target: air.target}`.
+- A game with passes of its own: `air.over(target, scene, camera)` reads a target with a `depthTexture` and writes it and the light into the target that is set. `render` treats the samples of an edge one by one; `over` cannot, so edges may show a thin line.
+- Cost at 1920 x 1080: one fire with drifts 2 ms of GPU time on a fast card, and 210 MB for the targets. Cheaper: `size: .35` (of the picture, .5), `steps: 16` (32), `uneven: 0`, `samples: 0`.
+- `WebGLRenderer` only (`WebGPURenderer`: three.js's `VolumeNodeMaterial`); not with `logarithmicDepthBuffer`; no `RectAreaLight`, no pictures of a `SpotLight.map`; transparent things have the light in front of what is behind them. Check: `node eng/verify-js-volumetric.mjs`.
+
 ### Rivers and waterfalls
 
 ```js
