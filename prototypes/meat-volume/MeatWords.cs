@@ -234,10 +234,10 @@ internal sealed class MeatWords
         }
         var layer = canvas.Build(); joined = (at, layer); return layer;
     }
-    private (Vector2 At, Vector2 Pull, UiLayer? Layer) grip;
-    public UiLayer Grip(Vector2 at, Vector2 pull)
+    private (Vector2 At, Vector2 Pull, float Large, UiLayer? Layer) grip;
+    public UiLayer Grip(Vector2 at, Vector2 pull, float large = 1)
     {
-        if (grip.Layer is { } cached && grip.At == at && grip.Pull == pull) return cached;
+        if (grip.Layer is { } cached && grip.At == at && grip.Pull == pull && grip.Large == large) return cached;
         var size = new Vector2(Width, Height);
         var canvas = new UiCanvas(Width, Height);
         var centre = at * size;
@@ -251,16 +251,16 @@ internal sealed class MeatWords
             Vector2 Rim(int n)
             {
                 var (s, c) = MathF.SinCos(angle + n * MathF.Tau / 24);
-                return new Vector2(c, s) * (arrow && n % 24 == 0 ? 15 : 10);
+                return new Vector2(c, s) * (arrow && n % 24 == 0 ? 15 : 10) * large;
             }
             for (int n = 0; n < 24; n++)
             {
                 Vector2 a = Rim(n), b = Rim(n + 1);
-                float outer = 1 + half * .10f, inner = 1 - half * .10f;
+                float outer = 1 + half * .10f / MathF.Sqrt(large), inner = 1 - half * .10f / MathF.Sqrt(large);
                 canvas.AddImageQuad(White, new(centre + a * inner, centre + a * outer, centre + b * outer, centre + b * inner), ink);
             }
         }
-        var layer = canvas.Build(); grip = (at, pull, layer); return layer;
+        var layer = canvas.Build(); grip = (at, pull, large, layer); return layer;
     }
     /// <summary>For films: where the pointer is, and whether its button is down.</summary>
     public UiLayer Dot(Vector2 at, bool down) { var canvas = new UiCanvas(Width, Height); var t = Side(down ? "●" : "○", 44); Put(canvas, t, at.X * Width - 23, at.Y * Height - t.Height / 2f, down ? Gold : Pale, 1); return canvas.Build(); }

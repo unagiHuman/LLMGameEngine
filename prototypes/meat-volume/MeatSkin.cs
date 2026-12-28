@@ -737,21 +737,66 @@ public sealed class MeatSkin
         }
     }
 
+    /// <summary>The open edge nearest to something, of those that face the eye.</summary>
+    internal (Vector3 At, int Sheet, int Point, float Far)? Nearest(Func<Vector3, float> far, Vector3 eye)
+    {
+        int best = -1; float least = float.MaxValue;
+        for (int i = 0; i < x.Count; i++) if (Lip(i) && Vector3.Dot(eye - x[i], up[i]) > 0)
+            if (far(x[i]) is var f && f < least) (best, least) = (i, f);
+        return best < 0 ? null : (x[best], sheet[best], best, least);
+    }
+    /// <summary>The edge itself on both sides of one of its points, as far as given.</summary>
+    internal Vector3[] Along(int point, float reach)
+    {
+        var next = new Dictionary<int, List<int>>();
+        foreach (var (a, b) in border) { Put(a, b); Put(b, a); }
+        void Put(int a, int b) { if (!next.TryGetValue(a, out var l)) next[a] = l = []; l.Add(b); }
+        if (!next.TryGetValue(point, out var sides)) return [];
+        var way = new List<Vector3> { x[point] }; var seen = new HashSet<int> { point };
+        for (int k = 0; k < Math.Min(2, sides.Count); k++)
+        {
+            int at = point, to = sides[k]; float gone = 0;
+            while (Lip(to) && seen.Add(to) && (gone += Vector3.Distance(place[at], place[to])) <= reach)
+            {
+                if (k == 0) way.Add(x[to]); else way.Insert(0, x[to]);
+                at = to; to = next[at].Find(n => !seen.Contains(n)); if (seen.Contains(to)) break;
+            }
+        }
+        return [.. way];
+    }
+    /// <summary>Turns a corner of the edge up and back, large enough to be seen and taken.</summary>
+    internal Vector3 Raise(int point)
+    {
+        var back = Over(point); back -= up[point] * Vector3.Dot(up[point], back);
+        if (back.LengthSquared() < 1e-8f) return x[point];
+        back = Vector3.Normalize(back); var root = place[point]; const float wide = .026f, deep = .016f;
+        for (int i = 0; i < x.Count; i++) if (drawn[i] && sheet[i] == sheet[point])
+        {
+            var d = place[i] - root; float inward = Vector3.Dot(d, back), side = (d - back * inward).Length();
+            if (inward < -.004f || inward > deep || side > wide) continue;
+            float s = MathF.Cos(side / wide * MathF.PI / 2), t = 1 - Math.Max(0, inward) / deep;
+            x[i] += (up[point] * .012f * MathF.Sin(t * MathF.PI * .62f) + back * .015f * t * t) * s;
+        }
+        changed = true; return x[point];
+    }
+
     // On a new slit, prefer the bank leading into the flap enclosed by the stroke.
     internal (Vector3 At, Vector3 Over, int Point)? Handle(Vector3 eye, Vector3 near, bool fresh)
     {
         var size = new int[x.Count];
         for (int n = 0; n < x.Count; n++) if (drawn[n]) size[sheet[n]]++;
-        int best = -1; float score = float.MinValue;
+        var all = new PriorityQueue<int, float>();
         for (int i = 0; i < x.Count; i++) if (Lip(i))
         {
             var ray = Vector3.Normalize(eye - x[i]);
             float facing = Vector3.Dot(ray, up[i]);
             var d = near - place[i]; d -= up[i] * Vector3.Dot(up[i], d);
             float inside = fresh ? Vector3.Dot(d, bank[i]) / Math.Max(.016f, d.Length()) : 0;
-            float value = Math.Min(1, size[sheet[i]] / 400f) + facing * 2 - Vector3.Distance(x[i], near) * 5 + inside * 1.25f;
-            if (value > score) { best = i; score = value; }
+            float value = Math.Min(1, size[sheet[i]] / 400f) + facing * 2 - Vector3.Distance(x[i], near) * 5 + inside * 1.25f; all.Enqueue(i, -value);
         }
+        // The end of a slit has hide all round and no side to draw it to.
+        int best = all.Count > 0 ? all.Peek() : -1;
+        for (int k = 0; k < 60 && all.TryDequeue(out int i, out _); k++) if (Over(i).Length() >= .0045f) { best = i; break; }
         return best < 0 ? null : (x[best], Over(best), best);
     }
     private readonly HashSet<int> slit = [];
