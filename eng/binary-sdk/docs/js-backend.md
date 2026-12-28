@@ -124,6 +124,10 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
   Collecting takes as long as its runs. To check a product again and again, leave it out with `build-game.ps1 -Runtime NativeAOT
   -SkipShaderPackage`: everything else is the same, only the first start takes longer. `-DeliveryBuild` refuses it.
+  A run can be short: with `--collect-scenes` (beside `--shader-package-out`, and `--self-test` or `--capture`) each picture in which a
+  scene has something new is drawn with everything in that scene, hidden, out of view and far away too. It has to reach every scene, and
+  what the game adds to one later (a boss, the lights of the night), not every thing in it. The iPhone package is made this way
+  (`eng/ios/build-js-game-package.sh`). `--shader-cache <folder>` keeps the translations: the next run translates only new and changed ones.
 - The same runs also write `pipelines.txt` beside `shaders.pkg`: the pipelines (a shader pair with its blending, depth, vertex layout and
   target format) that they drew with, and those of the GPU compute kernels that they ran. The game then makes them on several threads while
   the page loads, instead of one by one at the draw or dispatch that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not

@@ -34,7 +34,7 @@ unsafe sealed partial class Executor {
             var vs = (uint[])vs0.Clone(); var fs = (uint[])fs0.Clone();
             BuildProgram(p, vs, fs, notes);
             p.VsWords = vs; p.FsWords = fs;
-            if (compiler.PackageName(vs0) is { } vn && compiler.PackageName(fs0) is { } fn) p.PackageName = vn + " " + fn;
+            if (compiler.PackageName(vs0) is { } vn && compiler.PackageName(fs0) is { } fn && !SpirvPackage.SharesNumbered(vsSrc, fsSrc)) p.PackageName = vn + " " + fn;
             p.UsesWindowY = UsesWindowY(fs);
             (p.FsOutputs, p.FsNotFloat) = new Spirv(fs).FragmentOutputs();
             if (p.UsesWindowY) {
