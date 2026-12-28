@@ -267,6 +267,7 @@ public sealed class MeatSoft
     private const int Watch = 10; private const float Calm = .0005f, Shove = .25f, Slip = .002f;
     private bool[] still = []; private int sinceLook; private Vector3[] seen = []; private int seenVersion = -1;
     private readonly Dictionary<int, int> calm = [], tired = []; private readonly Dictionary<int, (int Grain, Vector3 At)[]> props = [];
+    public bool AllAsleep => order.Length == 0;
     public int AsleepCells { get { int count = 0; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep) count++; return count; } }
     public bool Asleep(int cell) => cell < 0 || cells[cell].Asleep;
     private Vector3 Middle(Vector3[] of, int cell) { Vector3 m = default; for (int k = 0; k < 8; k++) m += of[corners[cell * 8 + k]]; return m / 8; }
@@ -845,7 +846,7 @@ public sealed class MeatSoft
             if (same) foreach (var (piece, (sum, count)) in moved)
             {
                 double step = Math.Sqrt(sum / count); int shaking = tired[piece] = piece != holding && step < 3 * Calm ? tired.GetValueOrDefault(piece) + 1 : 0; // what only trembles for seconds may stop sooner
-                int quiet = piece != holding && step < Calm * Math.Min(3, 1 + shaking / 12f) ? calm.GetValueOrDefault(piece) + 1 : 0; calm[piece] = quiet; if (quiet < 30 / Watch) continue;
+                int quiet = piece != holding && step < Calm * Math.Min(3, 1 + shaking / (Patient ? 5f : 12f)) ? calm.GetValueOrDefault(piece) + 1 : 0; calm[piece] = quiet; if (quiet < 30 / Watch) continue;
                 var near = new List<(int, Vector3)>(); float deepest = 0;
                 foreach (var (a, b) in pairs)
                 {
@@ -1616,11 +1617,15 @@ public sealed class MeatSoft
     public (Vector3 Position, Vector3 Normal) Deform(in Hook hook, Vector3 normal) => Deform(shown, hook, normal);
     /// <summary>The same with the nodes as they are now. Not while a step runs. The hide needs it: a blade may score it after the meat moved on from the last picture.</summary>
     public (Vector3 Position, Vector3 Normal) DeformNow(in Hook hook, Vector3 normal) => Deform(x, hook, normal);
-    private (Vector3 Position, Vector3 Normal) Deform(Vector3[] nodes, in Hook hook, Vector3 normal)
+    private (Vector3 Position, Vector3 Normal) Deform(Vector3[] nodes, in Hook hook, Vector3 normal) { var (p, n, _) = Deform(nodes, hook, normal, default, false); return (p, n); }
+    /// <summary>Two directions at one place, for the price of little more than one.</summary>
+    internal (Vector3 Position, Vector3 Normal, Vector3 Way) Deform(in Hook hook, Vector3 normal, Vector3 way) => Deform(shown, hook, normal, way, true);
+    private (Vector3, Vector3, Vector3) Deform(Vector3[] nodes, in Hook hook, Vector3 normal, Vector3 way, bool two)
     {
         var p = Blend(nodes, hook.Cell, hook.Lo, hook.Hi); Vector3 t0 = default, t1 = default, t2 = default; int c = hook.Cell * 8;
         for (int k = 0; k < 8; k++) { int t = corners[c + k] * 3; float q = Math.Max(0, k < 4 ? hook.Lo[k] : hook.Hi[k - 4]); t0 += tilt[t] * q; t1 += tilt[t + 1] * q; t2 += tilt[t + 2] * q; }
-        var n = t0 * normal.X + t1 * normal.Y + t2 * normal.Z; float l = n.Length(); return (p, l > 1e-9f ? n / l : normal);
+        Vector3 Turned(Vector3 u) { var n = t0 * u.X + t1 * u.Y + t2 * u.Z; float l = n.Length(); return l > 1e-9f ? n / l : u; }
+        return (p, Turned(normal), two ? Turned(way) : default);
     }
     public Vector3 At(int grain) => grainCell[grain] < 0 ? throw new InvalidOperationException("The grain is gone.") : GrainAt(grainCell[grain], grain % volume.Nx % Side, grain / volume.Nx % volume.Ny % Side, grain / (volume.Nx * volume.Ny) % Side);
     public int CellOf(int grain) => grainCell[grain];

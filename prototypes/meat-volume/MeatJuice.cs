@@ -123,9 +123,12 @@ internal void Hanging(Action<Vector3, float, float> see)
 
     // The film as it is drawn: millimetres of juice on the points of the meat's own lattice. "damp" stays behind where juice has been.
     private float[]? film, damp; /* whole, not Paged: every drawn point reads them in every picture, and that cost frames */ private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
+    /// <summary>How often the film was made anew. In between it stays the same on every point of the uncut shape.</summary>
+    internal int Spreads { get; private set; }
     /// <summary>Spreads the beads out as a film. Call once per picture.</summary>
     public void Spread()
     {
+        Spreads++;
         if (film is null || damp is null)
         {
             film = new float[volume.Inside.Length]; damp = new float[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
