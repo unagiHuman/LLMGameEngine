@@ -74,7 +74,7 @@ unsafe sealed class Gpu {
         PhysicalDeviceMemoryProperties mp; vk.GetPhysicalDeviceMemoryProperties(Phys, &mp); mem = mp;
         DeviceName = Silk.NET.Core.Native.SilkMarshal.PtrToString((nint)p.DeviceName);
         Driver = $"{p.DriverVersion >> 22}.{(p.DriverVersion >> 14) & 0xFF} api {p.ApiVersion >> 22}.{(p.ApiVersion >> 12) & 0x3FF}.{p.ApiVersion & 0xFFF}";
-        Core14 = renderer.RecorderPushDescriptorCore; Divisors = renderer.RecorderDivisors; Uint8Indices = renderer.RecorderUint8Indices;
+        Core14 = renderer.RecorderPushDescriptorCore; Divisors = renderer.RecorderDivisors; Uint8Indices = renderer.RecorderUint8Indices; PipelineLibraries = renderer.RecorderPipelineLibraries;
         if (!Core14 && !vk.TryGetDeviceExtension(Instance, Device, out pushKhr)) throw new Exception("VK_KHR_push_descriptor entry points");
     }
     public static void Check(Result r) { if (r != Result.Success) throw new Exception("Vulkan " + r); }
@@ -213,6 +213,8 @@ unsafe sealed class Gpu {
         else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
     }
     public double PipelineMs; public bool UsesDriverCache;
+    /// <summary>Pipelines can be made in parts (ProgramParts).</summary>
+    public bool PipelineLibraries; public int PartsMade, PartsLinked, PartsWaited, PartsOptimized; public double PartsWaitedMs;
     /// <summary>counted: the render thread. Others may call it at the same time; their time is not part of a frame.</summary>
     public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci, bool counted = true) {
         Pipeline pipe;

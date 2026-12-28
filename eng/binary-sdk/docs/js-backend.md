@@ -127,6 +127,13 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   the page loads, instead of one by one at the draw or dispatch that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not
   in the list is made when it is drawn, as without it. `--stats` shows `pipelineList` (made, taken, waited for, failed) and
   `pipelineCreateMs`, the time still spent at draws. To see a first start, give `--storage` a new empty folder.
+- Shaders are translated and compiled on other threads from `linkProgram` on (Windows, macOS; `KHR_parallel_shader_compile`), with or without
+  the two files above. A page gains most when it asks for all its materials before it draws them: `renderer.compileAsync(scene, camera)`, the
+  standard three.js call, which resolves when they can be drawn without a stop, on the engine and in browsers. Call it for a few
+  visible objects per frame, and go on drawing a loading picture: building the shader text itself stays on the page's thread. Do not `await` it at
+  the top of the entry module: frames begin only after the module has run. In a browser with WebGPU a shader that it refuses never
+  resolves in three.js r174: look at the console. `--stats` shows `pipelineParts` (Windows with VK_EXT_graphics_pipeline_library;
+  elsewhere the last step still happens at the first draw).
 - `--gpu-markers` (or the environment variable `ENGINE_GPU_MARKERS=1`, for a game that a debugger starts) names the passes, uploads and
   resolves of a frame, and each draw by its material's type and name, in Nsight Graphics and RenderDoc. Name a material (`material.name`) to
   find it. It is for looking, not for timing: the names cost CPU time.

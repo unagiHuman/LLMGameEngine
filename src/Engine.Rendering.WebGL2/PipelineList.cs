@@ -68,6 +68,10 @@ unsafe sealed class PipelineList : IDisposable
             Done(e, pipe.Handle != 0);
         }
     }
+    /// <summary>The list has pipelines of this program (its stages' names in the package).</summary>
+    public bool Has(string program) => program != null && programs.ContainsKey(program);
+    /// <summary>All of them are made, or were needed before that.</summary>
+    public bool Ready(string program) => !programs.TryGetValue(program, out var s) || Volatile.Read(ref s.Left) == 0;
     /// <summary>true: no thread begins another one until false. The draw that needs one makes it itself.</summary>
     public void Hold(bool hold) { if (hold && !stop) run.Reset(); else run.Set(); }
     private void Done(Entry e, bool made)

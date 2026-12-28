@@ -103,6 +103,8 @@ sealed class GlProgram {
     public string Material;
     /// <summary>The names of its stages in the shader package (PipelineList), null without one.</summary>
     public string PackageName;
+    /// <summary>Made in the background since it was linked; null when it was linked at once (WebGl2Backend.Link).</summary>
+    public ProgramParts Parts; public bool ComputeUsed;
     /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
     public int FsOutputs, FsNotFloat;
     /// <summary>Its own number, also when a program is linked again under the same id: pipelines and vertex layouts are kept by it.</summary>
@@ -386,7 +388,7 @@ unsafe sealed partial class Executor : IDisposable {
                     var p = linked(id);
                     if (programs.GetValueOrDefault(id) == p) break; // linked twice since the last frame: the first command took the newest already
                     if (programs.Remove(id, out var old)) { old.Replaced = true; Release(old); }
-                    if (p.Ok) CreateProgramObjects(p);
+                    if (p.Ok) { if (p.Parts is { } parts) parts.Objects.Run(); else CreateProgramObjects(p); }
                     programs[id] = p; if (old != null && program == old) program = p;
                     break;
                 }
