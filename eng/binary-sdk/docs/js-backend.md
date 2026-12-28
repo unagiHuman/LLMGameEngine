@@ -999,6 +999,8 @@ prepare(renderer, scene, camera, {progress: k => { bar.style.width = `${k * 100}
   full-screen passes are made at the first picture, as before; textures go to the GPU then too.
 - It resolves to `{kinds, seconds, failed}`. A shader that the graphics system refuses is named on the console (`PREPARE_FAILED`) and the rest goes
   on; with `WebGLRenderer` three.js names it itself at the first picture.
+- iPhone app: it makes the first picture lighter, but not the one long stop (1.5 to 4 seconds) of the first start after installing, when the
+  phone builds its own pipelines. Later starts do not have it.
 - In runs with fixed steps (`--capture`, `--self-test`) it waits for nothing, so that every run begins at the same frame.
 
 ### Render targets that share memory: `discardTarget`
