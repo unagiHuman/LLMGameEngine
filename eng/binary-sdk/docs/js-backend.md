@@ -122,6 +122,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   Choose runs that draw every material. The game uses the file by itself: a shader that is not in it is translated at that moment, as
   without the file, and a file that cannot be used is named by `JS_GAME_SHADER_PACKAGE_NOT_USED`. `--stats` shows `shaderPackage`
   (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
+  Collecting takes as long as its runs. To check a product again and again, leave it out with `build-game.ps1 -Runtime NativeAOT
+  -SkipShaderPackage`: everything else is the same, only the first start takes longer. `-DeliveryBuild` refuses it.
 - The same runs also write `pipelines.txt` beside `shaders.pkg`: the pipelines (a shader pair with its blending, depth, vertex layout and
   target format) that they drew with, and those of the GPU compute kernels that they ran. The game then makes them on several threads while
   the page loads, instead of one by one at the draw or dispatch that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not
