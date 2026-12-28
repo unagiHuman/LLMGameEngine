@@ -92,7 +92,7 @@ internal sealed class MeatScene
         table = Slab("table", new(-3f, low - .065f, -5f), new(3f, low - .025f, 1.5f));
         walls = [Slab("wall-back", new(-3, low - .03f, -5.1f), new(3, 2.5f, -5)), Slab("wall-front", new(-3, low - .03f, 1.5f), new(3, 2.5f, 1.6f)), Slab("wall-left", new(-3.1f, low - .03f, -5), new(-3, 2.5f, 1.5f)), Slab("wall-right", new(3, low - .03f, -5), new(3.1f, 2.5f, 1.5f))];
         board = Slab("board", new(-.27f, low - .025f, -soft.BoardHalf.Y), new(.27f, low, soft.BoardHalf.Y));
-        if (free && MeatKitchen.Hunt) soft.BoardHalf = MeatKitchen.HuntBoard; soft.PlateMiddle = free && MeatKitchen.Hunt ? MeatKitchen.HuntFire : new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; if (byHand) soft.Dish = Dish = new(low, low - MeatFire.Deep) { Seat = free && !MeatKitchen.Hunt ? MeatKitchen.On ? MeatKitchen.Guest : new(.530f, .452f) : null }; Heat = new(volume, soft) { Even = MeatKitchen.Hunt }; Smoke = new(Heat); Juice = new(volume, soft, Heat);
+        if (free && MeatKitchen.Hunt) soft.BoardHalf = MeatKitchen.HuntBoard; soft.PlateMiddle = free && MeatKitchen.Hunt ? MeatKitchen.HuntFire : new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; soft.Patient = MeatKitchen.Hunt; if (byHand) soft.Dish = Dish = new(low, low - MeatFire.Deep) { Seat = free && !MeatKitchen.Hunt ? MeatKitchen.On ? MeatKitchen.Guest : new(.530f, .452f) : null }; Heat = new(volume, soft) { Even = MeatKitchen.Hunt }; Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Knife();
         if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand, Net = byHand && (Net || free), Open = free }; if (free) soft.Bed = Fire.Bed; if (Fire.Net) soft.Net = (Fire.NetMiddle, MeatFire.NetHalf); soft.TableTop = Fire.Ground; if (spit && MeatKitchen.Hunt) soft.PlateOpen = true; else if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n) { Eager = free })]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; if (free && Dish is not null) soft.Larder = Fire.Camp.Larder = Larder = new(Fire, Dish); camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (free && MeatKitchen.On) { kitchen = new(Fire); if (MeatKitchen.Hunt) Fire.Hunt = kitchen.HuntLights; Fire.Extra.AddRange(kitchen.Flames()); } if (kindle) Kindle = new(Fire); }
@@ -295,7 +295,7 @@ internal sealed class MeatScene
     public bool InTurns; private readonly List<Piecewise> uncoloured = [];
     private void Colour()
     {
-        cool++; if (looked != Heat.Version) { cool = 0; bool soon = looked < 0 || uncoloured.Count > 0; /* pictures come more slowly than heat: do not begin again with the same third */ looked = Heat.Version; uncoloured.Clear(); uncoloured.AddRange(meshes.Values); if (soon || !InTurns) share = uncoloured.Count; else share = (uncoloured.Count + 2) / 3; }
+        cool++; if (looked != Heat.Version && !(MeatKitchen.Hunt && InTurns && looked >= 0 && uncoloured.Count > 0)) /* on the deer the meshes keep their turn, however slow the pictures */ { cool = 0; bool soon = looked < 0 || uncoloured.Count > 0; /* pictures come more slowly than heat: do not begin again with the same third */ looked = Heat.Version; uncoloured.Clear(); uncoloured.AddRange(meshes.Values); if (soon || !InTurns) share = uncoloured.Count; else share = MeatKitchen.Hunt ? (uncoloured.Count + 5) / 6 : (uncoloured.Count + 2) / 3; }
         if (uncoloured.Count == 0) return; var list = uncoloured[..Math.Min(share, uncoloured.Count)]; uncoloured.RemoveRange(0, list.Count); var work = new List<(Piecewise Mesh, int From, Vector4[] Color, Vector2[] Tissue)>();
         foreach (var m in list)
         {
@@ -409,7 +409,11 @@ internal sealed class MeatScene
     /// <summary>Mushrooms, herbs and the pot, in the free camp.</summary>
     public MeatLarder? Larder { get; private set; }
     /// <summary>Lets cooking time pass.</summary>
-    public void Cook(float seconds) { Heat.Advance(seconds); Juice.Take(seconds); }
+    public void Cook(float seconds) { CookOn(true); Heat.Advance(seconds); Juice.Take(seconds); }
+    private float cooks;
+    /// <summary>The same, spread over the calls of <see cref="CookOn"/> that follow.</summary>
+    public void CookSlowly(float seconds) { CookOn(true); Heat.Begin(cooks = seconds); }
+    public void CookOn(bool all = false) { if (!Heat.Busy) return; do Heat.Go(); while (all && Heat.Busy); if (!Heat.Busy) Juice.Take(cooks); }
     /// <summary>Moves what floats and flows. Call after the meat moved, in real time.</summary>
     public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt, Heat, Larder); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); Larder?.Step(Fire, Soft, Smoke, dt); } Smoke.Step(dt, Juice); }
 

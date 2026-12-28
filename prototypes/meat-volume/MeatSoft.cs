@@ -250,6 +250,7 @@ public sealed class MeatSoft
     /// <summary>Lists the awake cells. Cells of one colour share no corner; copies in one place may, so they stay together in one batch.</summary>
     private void Schedule()
     {
+        metIn = -1;
         still = new bool[nodeCount]; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep) for (int k = 0; k < 8; k++) { int c = corners[n * 8 + k]; still[c] = true; v[c] = default; }
         order = new int[CellCount]; int at = 0;
         for (int colour = 0; colour < 8; colour++)
@@ -1178,6 +1179,7 @@ public sealed class MeatSoft
     }
 
     /// <summary>Finds, once per step, which points may touch the board, the blade or other meat.</summary>
+    private int metIn = -1, metOf; // the version and the number of points the last search was made for, if the next step may use it again
     private void FindContacts(bool all = false)
     {
         Place(); pairs.Clear(); onBoard.Clear(); onBlade.Clear(); if (partner.Length < sampleCount) { gridItem = new int[samples.Length]; partner = new int[samples.Length]; keys = new int[samples.Length]; marks = new byte[samples.Length]; spots = new Spot[samples.Length]; }
@@ -1196,7 +1198,8 @@ public sealed class MeatSoft
         Array.Clear(gridStart); Array.Clear(stirring); for (int n = 0; n < sampleCount; n++) { int key = keys[n], mark = marks[n]; gridStart[key + 1]++; if (mark == 0) continue; stirring[key] = true; if ((mark & 2) != 0) onBoard.Add(n); if ((mark & 4) != 0) onBlade.Add(n); }
         for (int n = 1; n < gridStart.Length; n++) gridStart[n] += gridStart[n - 1];
         Array.Copy(gridStart, gridNext, gridNext.Length); for (int n = 0; n < sampleCount; n++) { int k = gridNext[keys[n]]++; gridItem[k] = n; ref readonly var s = ref samples[n]; spots[k] = new(s.At, s.Cell, s.Facing, n); }
-        Team.Each((sampleCount + 255) / 256, part => { for (int n = part * 256; n < Math.Min(sampleCount, part * 256 + 256); n++) partner[n] = Partner(n, all); });
+        // On the deer what lies nearest is looked up at every second step: in a sixtieth of a second nothing let go or carried passes another skin.
+        if (Patient && !all && Knife is null && metIn == Version && metOf == sampleCount) metIn = -1; else { metIn = all ? -1 : Version; metOf = sampleCount; Team.Each((sampleCount + 255) / 256, part => { for (int n = part * 256; n < Math.Min(sampleCount, part * 256 + 256); n++) partner[n] = Partner(n, all); }); }
         if (SelfContact) for (int n = 0; n < sampleCount; n++) if (partner[n] >= 0) pairs.Add((n, partner[n]));
         static int Key(Vector3 p) => Hash((int)MathF.Floor(p.X / Cube), (int)MathF.Floor(p.Y / Cube), (int)MathF.Floor(p.Z / Cube));
     }
@@ -1534,13 +1537,15 @@ public sealed class MeatSoft
     // ---- cooking ---------------------------------------------------------------------------------------------------
 
     private readonly HashSet<int> restless = [];
+    /// <summary>In a large lump on the fire some cell shrinks at every moment. Set: the lump stirs only when a tenth of its warm cells changed, and rests in between.</summary>
+    public bool Patient; private readonly Dictionary<int, (int Cells, int Moved)> stirred = []; private readonly List<(int Cell, float Sum)> untold = [];
     internal void Shape(int cell, Vector3 rest, Vector3 across, Vector3 along, float stiff)
     {
         if (cells[cell].Bone > 0) return; ref var f = ref forms[cell]; f.Size = rest; f.Across = across; f.Along = along; f.Stiff = stiff; f.Bent = across != default || along != default;
-        float sum = rest.X + rest.Y + rest.Z + across.X + across.Y + across.Z + along.Y + along.Z; if (MathF.Abs(sum - f.Told) > .006f) { f.Told = sum; restless.Add(cells[cell].Piece); }
+        float sum = rest.X + rest.Y + rest.Z + across.X + across.Y + across.Z + along.Y + along.Z; if (Patient) { int piece = cells[cell].Piece; var m = stirred.GetValueOrDefault(piece); bool news = MathF.Abs(sum - f.Told) > .006f; stirred[piece] = (m.Cells + 1, m.Moved + (news ? 1 : 0)); if (news) untold.Add((cell, sum)); } else if (MathF.Abs(sum - f.Told) > .006f) { f.Told = sum; restless.Add(cells[cell].Piece); }
     }
     /// <summary>Wakes lumps whose rest shape moved noticeably.</summary>
-    internal void ShapesChanged() { bool any = false; foreach (int piece in restless) any |= Wake(piece); restless.Clear(); if (any) Schedule(); }
+    internal void ShapesChanged() { if (Patient) { foreach (var (piece, m) in stirred) if (m.Moved > 0 && m.Moved * 10 >= m.Cells) restless.Add(piece); foreach (var (cell, sum) in untold) if (restless.Contains(cells[cell].Piece)) forms[cell].Told = sum; stirred.Clear(); untold.Clear(); } bool any = false; foreach (int piece in restless) any |= Wake(piece); restless.Clear(); if (any) Schedule(); }
     /// <summary>Every point of the skin that hangs between two heights.</summary>
     internal void Below(float low, float high, Action<Vector3, int> see) { for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y > low && p.Y < high) see(p, cells[samples[n].Cell].Piece); } }
     internal void Below(float low, float high, Action<Vector3> see) { for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y > low && p.Y < high) see(p); } }

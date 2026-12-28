@@ -86,11 +86,17 @@ public sealed class MeatHeat
     }
 
     /// <summary>Lets the given cooking time pass. Call it after the meat moved.</summary>
-    public void Advance(float seconds) => Team.During(() => Pass(seconds));
-    private void Pass(float seconds)
+    public void Advance(float seconds) { while (Busy) Go(); Team.During(() => { foreach (bool _ in Pass(seconds)) { } }); }
+    private IEnumerator<bool>? going;
+    /// <summary>A step begun with <see cref="Begin"/> is not finished yet.</summary>
+    public bool Busy => going is not null;
+    /// <summary>The same step as <see cref="Advance"/>, but in five parts, so that a large lump on the fire does not hold up one picture. Each call of <see cref="Go"/> does one part.</summary>
+    public void Begin(float seconds) { while (Busy) Go(); going = Pass(seconds).GetEnumerator(); }
+    public void Go() => Team.During(() => { if (going is { } g && !g.MoveNext()) going = null; });
+    private IEnumerable<bool> Pass(float seconds)
     {
-        if (seconds <= 0) return; Seconds += seconds; Watch(); if (active.Length == 0) { Vents = []; return; } Measure(); Mark();
-        float calm = .8f * HeatPerVolume * (float)(volume.H * volume.H) / (6 * Conductivity * easiest * 2); int steps = (int)MathF.Ceiling(seconds); /* only the way inward needs the short steps, not the skin */ for (int n = 0; n < steps; n++) Step(seconds / steps, (int)MathF.Ceiling(seconds / steps / Math.Clamp(calm, .1f, 1f)));
+        if (seconds <= 0) yield break; Seconds += seconds; Watch(); if (active.Length == 0) { Vents = []; yield break; } yield return true; Measure(); Mark(); yield return true;
+        float calm = .8f * HeatPerVolume * (float)(volume.H * volume.H) / (6 * Conductivity * easiest * 2); int steps = (int)MathF.Ceiling(seconds); /* only the way inward needs the short steps, not the skin */ for (int n = 0; n < steps; n++) { Inside(seconds / steps, (int)MathF.Ceiling(seconds / steps / Math.Clamp(calm, .1f, 1f))); yield return true; Skins(seconds / steps); yield return true; }
         Tell(); Count(seconds); Version++;
     }
 
@@ -205,7 +211,8 @@ public sealed class MeatHeat
     private static float Vapour(float t) { t = Math.Min(t, 100); return 1.323f * MathF.Exp(Cool * t / (t + Shift)) / (t + 273) ; }
     private static float Ease(float low, float high, float t) { t = Math.Clamp((t - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); }
 
-    private void Step(float whole, int fine = 1)
+    /// <summary>Heat on its way through the meat. What it comes to waits in the second list until the skin is done.</summary>
+    private void Inside(float whole, int fine = 1)
     {
         float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h); int sy = volume.Step(1), sz = volume.Step(2); Paged<float> now = Temperature, then = next;
         for (int pass = 0; pass < fine; pass++)
@@ -226,6 +233,14 @@ public sealed class MeatHeat
             }
         });
         }
+    }
+
+    private void Keep() { var (now, then) = (Temperature, next); Team.Each((active.Length + 4095) / 4096, part => { for (int n = part * 4096; n < Math.Min(active.Length, part * 4096 + 4096); n++) now[active[n]] = then[active[n]]; }); }
+
+    /// <summary>What passes through the skin, and what the heat does to every grain.</summary>
+    private void Skins(float whole)
+    {
+        float h = (float)volume.H; Paged<float> now = Temperature, then = next;
         // Faces of one grain lie next to each other in the list, so a part may start only at a new grain.
         int parts = Math.Max(1, faces.Length / 1024); Team.Each(parts, part =>
         {
@@ -282,7 +297,6 @@ public sealed class MeatHeat
             }
         });
         Keep();
-        void Keep() => Team.Each((active.Length + 4095) / 4096, part => { for (int n = part * 4096; n < Math.Min(active.Length, part * 4096 + 4096); n++) now[active[n]] = then[active[n]]; });
         int Edge(int part) { if (part >= parts) return faces.Length; int n = (int)((long)faces.Length * part / parts); while (n > 0 && n < faces.Length && faces[n].Grain == faces[n - 1].Grain) n++; return n; }
     }
 
