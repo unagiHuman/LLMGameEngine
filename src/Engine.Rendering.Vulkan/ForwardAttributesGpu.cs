@@ -22,7 +22,11 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<ulong, DescriptorSet> _attributeFrameSets = [];
     private readonly Dictionary<ulong, DescriptorSet> _localShadowAttributeSets = [];
     private NativeBuffer? _attributeStorage;
+    // Only the first _uploadedAttributeCount entries are uploaded values; the array may be longer.
     private Vector4[] _uploadedAttributeStorage = [];
+    private int _uploadedAttributeCount;
+    // Kept between frames: with many vertex attributes a new list every frame is megabytes of garbage.
+    private readonly List<Vector4> _attributeValues = [];
     private AttributeOffsets[] _activeAttributeOffsets = [];
     private RetainedAttributeValidation? _retainedViewAttributeValidation;
     private RetainedAttributeUpload? _retainedViewAttributeUpload;
@@ -289,6 +293,7 @@ public sealed unsafe partial class ForwardRenderer
         _attributeStorageDeviceLocal = IsDeviceLocal(next, properties);
         _profileAttributeMemory = null;
         _uploadedAttributeStorage = [];
+        _uploadedAttributeCount = 0;
 
         NativeBuffer Allocate()
         {
@@ -353,7 +358,9 @@ public sealed unsafe partial class ForwardRenderer
         IReadOnlyList<ForwardInstance> source = retained is null ? instances : scene.Instances;
         var offsets = new AttributeOffsets[source.Count];
         var pairs = new Dictionary<(int Mesh, int Material), AttributeOffsets>();
-        var values = new List<Vector4>(bytes / 16);
+        var values = _attributeValues;
+        values.Clear();
+        if (values.Capacity < bytes / 16) values.Capacity = bytes / 16 * 5 / 4;
 #if SHADER_DEVELOPMENT_WORKER
         int[]? storageOrder = MatchDevelopmentAttributePackingOrder(source);
 #endif
@@ -454,7 +461,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void UploadAttributeValues(ReadOnlySpan<Vector4> next, ForwardAttributeLayout?[] layouts)
     {
-        var previousBytes = MemoryMarshal.AsBytes(_uploadedAttributeStorage.AsSpan());
+        var previousBytes = MemoryMarshal.AsBytes(_uploadedAttributeStorage.AsSpan(0, _uploadedAttributeCount));
         var followingBytes = MemoryMarshal.AsBytes(next);
         if (!followingBytes.SequenceEqual(previousBytes))
         {
@@ -480,7 +487,12 @@ public sealed unsafe partial class ForwardRenderer
                 _cpuAttributeUploads++;
                 _cpuAttributeUploadBytes += (last - first) * 16;
             }
-            _uploadedAttributeStorage = next.ToArray();
+            // A retained upload is recognised by its array, so that one may not be written again.
+            // Room to grow: a mesh that is being cut changes the length every frame.
+            if (_retainedViewAttributeUpload is not null || _uploadedAttributeStorage.Length < next.Length)
+                _uploadedAttributeStorage = new Vector4[next.Length + next.Length / 8];
+            next.CopyTo(_uploadedAttributeStorage);
+            _uploadedAttributeCount = next.Length;
         }
     }
 
@@ -627,6 +639,7 @@ public sealed unsafe partial class ForwardRenderer
             Destroyed();
         }
         _uploadedAttributeStorage = [];
+        _uploadedAttributeCount = 0;
         _activeAttributeOffsets = [];
         _retainedViewAttributeValidation = null;
         _retainedViewAttributeUpload = null;
