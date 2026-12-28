@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
-      [switch]$DetailedOutput,[switch]$DeliveryBuild)
+      [switch]$DetailedOutput,[switch]$DeliveryBuild,[switch]$SkipShaderPackage)
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($EmsdkRoot){$EmsdkRoot=Resolve-SdkPath $EmsdkRoot}
 if($CookedDirectory){$CookedDirectory=Resolve-SdkPath $CookedDirectory}
@@ -13,6 +13,7 @@ if(($Runtime -eq 'Wasm') -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot
     throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'
 }
 if($DeliveryBuild -and ($Runtime -cne 'NativeAOT' -or $Development)){throw 'Delivery requires a NativeAOT product.'}
+if($DeliveryBuild -and $SkipShaderPackage){throw 'DELIVERY_NEEDS_SHADER_PACKAGE: -SkipShaderPackage is for checking a build, not for a product that players get. Leave it out.'}
 $buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
 function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
 function Open-AuthorIdentity([string]$generated,[string]$gameDirectory){
@@ -325,7 +326,9 @@ try {
         # Shaders translated now instead of at each start: the finished product runs hidden through the pages that
         # shader-package.json names and keeps what it translated in shaders.pkg (docs/js-backend.md). Needs the GPU.
         $shaderRuns=Join-Path $gameRoot 'shader-package.json'
-        if($manifest.templateId -like 'js-*' -and $Runtime -ceq 'NativeAOT' -and [IO.File]::Exists($shaderRuns)){
+        if($manifest.templateId -like 'js-*' -and $Runtime -ceq 'NativeAOT' -and [IO.File]::Exists($shaderRuns) -and $SkipShaderPackage){
+            Write-Output 'JS_GAME_SHADER_PACKAGE_SKIPPED: the shaders of shader-package.json were not collected (-SkipShaderPackage); the first start takes longer. Build without it for players.'
+        }elseif($manifest.templateId -like 'js-*' -and $Runtime -ceq 'NativeAOT' -and [IO.File]::Exists($shaderRuns)){
             $runs=@((Get-Content -LiteralPath $shaderRuns -Raw | ConvertFrom-Json).runs)
             if(-not $runs.Count){throw 'JS_SHADER_PACKAGE_FAILED: shader-package.json needs "runs": [{"query":"","frames":120}].'}
             foreach($run in $runs){

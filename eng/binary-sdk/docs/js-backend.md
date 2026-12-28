@@ -122,6 +122,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   Choose runs that draw every material. The game uses the file by itself: a shader that is not in it is translated at that moment, as
   without the file, and a file that cannot be used is named by `JS_GAME_SHADER_PACKAGE_NOT_USED`. `--stats` shows `shaderPackage`
   (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
+  Collecting takes as long as its runs. To check a product again and again, leave it out with `build-game.ps1 -Runtime NativeAOT
+  -SkipShaderPackage`: everything else is the same, only the first start takes longer. `-DeliveryBuild` refuses it.
 - The same runs also write `pipelines.txt` beside `shaders.pkg`: the pipelines (a shader pair with its blending, depth, vertex layout and
   target format) that they drew with, and those of the GPU compute kernels that they ran. The game then makes them on several threads while
   the page loads, instead of one by one at the draw or dispatch that first needs each, which can stop a frame. Choose runs that also show what appears later (enemies, effects, menus): one that is not
@@ -129,10 +131,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   `pipelineCreateMs`, the time still spent at draws. To see a first start, give `--storage` a new empty folder.
 - Shaders are translated and compiled on other threads from `linkProgram` on (Windows, macOS; `KHR_parallel_shader_compile`), with or without
   the two files above. A page gains most when it asks for all its materials before it draws them: `renderer.compileAsync(scene, camera)`, the
-  standard three.js call, which resolves when they can be drawn without a stop, on the engine and in browsers. Call it for a few
-  visible objects per frame, and go on drawing a loading picture: building the shader text itself stays on the page's thread. Do not `await` it at
-  the top of the entry module: frames begin only after the module has run. In a browser with WebGPU a shader that it refuses never
-  resolves in three.js r174: look at the console. `--stats` shows `pipelineParts` (Windows with VK_EXT_graphics_pipeline_library;
+  standard three.js call, which resolves when they can be drawn without a stop, on the engine and in browsers.
+  [`prepare`](#every-shader-before-the-first-picture-prepare) asks for them one after the other, so that a loading picture goes on moving. `--stats` shows `pipelineParts` (Windows with VK_EXT_graphics_pipeline_library;
   elsewhere the last step still happens at the first draw).
 - `--gpu-markers` (or the environment variable `ENGINE_GPU_MARKERS=1`, for a game that a debugger starts) names the passes, uploads and
   resolves of a frame, and each draw by its material's type and name, in Nsight Graphics and RenderDoc. Name a material (`material.name`) to
@@ -829,6 +829,30 @@ Then render as always. The test is made for the camera of each picture on the CP
 stay. It leaves out only what `frustumCulled` may (same rule for shaders that move vertices: a larger `boundingSphere` or `frustumCulled = false`).
 A shape that sticks out of what is drawn makes visible things vanish: compare the picture with `occlusion.enabled = false`. `occlusion.stats` has
 `tested`, `hidden`, `triangles`, `ms`; `trees.hidden` the copies. Hiders must be opaque (`JS_OCCLUSION_SEE_THROUGH`: give `geometry`).
+
+### Every shader before the first picture: `prepare`
+
+A shader is made when it is first drawn, and the picture stands still meanwhile: at the start, and again when an enemy, an effect or a
+menu is seen for the first time. The templates begin with this call; in a browser it is what shortens the first visit most.
+
+```js
+import {prepare} from '../js/engine/prepare.js';
+prepare(renderer, scene, camera, {progress: k => { bar.style.width = `${k * 100}%`; }}).then(() => {
+  loading.remove(); renderer.setAnimationLoop(draw);
+});
+```
+
+- **Everything in the scene is made**, also what is hidden or behind the camera. So put enemies and effects into the scene at the start with
+  `visible = false`. A light that is out does not count: switching on another number of lights makes three.js build every lit material anew.
+- **Do not render the scene before it resolves.** The page's HTML goes on moving; a picture of another scene may be drawn.
+- **`target`: where the scene is drawn, when that is not the canvas.** Another target is another shader. `composer.readBuffer` with an
+  `EffectComposer`, the render target of your own pass, or the TSL `pass(scene, camera)` itself, with its `mrt`.
+- **`also: [[object, material], ...]`**: materials that things put on later (hit, chosen, seen from afar).
+- It is three.js's `compileAsync`, for `WebGLRenderer` and `WebGPURenderer`, on the engine and in browsers. Shaders for shadows and for
+  full-screen passes are made at the first picture, as before; textures go to the GPU then too.
+- It resolves to `{kinds, seconds, failed}`. A shader that the graphics system refuses is named on the console (`PREPARE_FAILED`) and the rest goes
+  on; with `WebGLRenderer` three.js names it itself at the first picture.
+- In runs with fixed steps (`--capture`, `--self-test`) it waits for nothing, so that every run begins at the same frame.
 
 ### Render targets that share memory: `discardTarget`
 

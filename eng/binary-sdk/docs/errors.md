@@ -2495,6 +2495,38 @@ The room server is from an older SDK.
 
 **Fix:** Take `rooms.mjs` of this SDK.
 
+## Shaders before the first picture (`prepare`)
+
+### PREPARE_RENDERER
+
+The first argument is not a renderer of three.js.
+
+**Fix:** `prepare(renderer, scene, camera)`.
+
+### PREPARE_SCENE
+
+The second argument is not a `Scene`.
+
+**Fix:** Pass the scene that is drawn, not a group in it: lights and fog are part of a shader.
+
+### PREPARE_CAMERA
+
+The third argument is not a camera.
+
+**Fix:** Pass the camera the scene is drawn with.
+
+### PREPARE_SETTING
+
+A setting is unknown or its value cannot be used.
+
+**Fix:** Follow the message. `target` is a render target or a TSL pass node, `also` a list of `[object, material]`.
+
+### PREPARE_FAILED
+
+A shader was refused, or it was not ready ten seconds after the last one. The game goes on, and the thing named is not drawn or is wrong.
+
+**Fix:** Mend the material of the thing named; the graphics system's own message stands before it on the console.
+
 ## Saved games (`Save`)
 
 ### SAVE_NAME
