@@ -2119,6 +2119,126 @@ The thing cannot float, or floats already.
 
 **Fix:** Pass an Object3D, or a cannon-es Body after `addShape()`, once.
 
+### TERRAIN_SETTING
+
+A setting is unknown.
+
+**Fix:** Use one of the names in the message.
+
+### TERRAIN_NUMBER
+
+A setting is not a number, or out of its range; or there are too many points, squares, or objects that tread.
+
+**Fix:** Follow the message; a larger `spacing` makes fewer points.
+
+### TERRAIN_HEIGHT
+
+`height`, or the function given to `shape()`, does not give a height.
+
+**Fix:** Give `(x, z) => metres`, a number, or `{data, width}` with `width * width` finite numbers.
+
+### TERRAIN_LAYER
+
+`layers` cannot be used, or there is no layer of that name.
+
+**Fix:** 1 to 8 layers, the first without rules; at most 4 with `where` or `painted`, at most 8 pictures.
+
+### TERRAIN_CAMERA
+
+`update()` got no camera.
+
+**Fix:** `land.update(camera, seconds)` with the camera that is rendered with.
+
+### TERRAIN_BODY
+
+`body()` got no cannon-es.
+
+**Fix:** `import * as CANNON from 'cannon-es'` and `land.body(CANNON)`.
+
+### PLANT_OBJECT
+
+What was given to `plant()` cannot be copied: no mesh in it, or a skinned one.
+
+**Fix:** Give an Object3D with plain meshes, or a list of them.
+
+### PLANT_KIND
+
+There is no such tree.
+
+**Fix:** Use a `kind` of the message, or a model of yours.
+
+### PLANT_COUNT
+
+There would be more copies than `max`.
+
+**Fix:** A larger `spacing`, narrower rules, or a larger `max`.
+
+### SKY_SETTING
+
+A setting is unknown.
+
+**Fix:** Use one of the names in the message.
+
+### SKY_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### SKY_WEATHER
+
+There is no weather of that name.
+
+**Fix:** Use a name of the message, or numbers such as `{rain: .3}`.
+
+### SKY_CAMERA
+
+The camera, or the renderer for `environment()`, is missing.
+
+**Fix:** `sky.update(camera, seconds)`; `sky.environment(renderer)`.
+
+### SKY_OBJECT
+
+`soak()` or `setShelter()` got something else than Object3Ds, or more than 16 shelters.
+
+**Fix:** Give Object3Ds; put small roofs into one Group.
+
+### RIVER_SETTING
+
+A setting is unknown.
+
+**Fix:** Use one of the names in the message.
+
+### RIVER_NUMBER
+
+A setting is not a number, or out of its range.
+
+**Fix:** Pass a number as the message says.
+
+### RIVER_LAND
+
+The first argument is not a Terrain.
+
+**Fix:** `new River(land, options)` with a `Terrain` of `terrain.js`.
+
+### RIVER_PATH
+
+There is no way for the water, or both `from` and `path` were given.
+
+**Fix:** Give one of them; a spring lies on the land, above the sea.
+
+### RIVER_UPHILL
+
+The water would have to run uphill, deep under the ground.
+
+**Fix:** Order the points from the top down, lead the river round the hill, or raise `cut`.
+
+### RIVER_FLOAT
+
+`float()` got no Object3D.
+
+**Fix:** `river.float(object)`.
+
 ## Somebody who walks
 
 ### CHARACTER_MODEL

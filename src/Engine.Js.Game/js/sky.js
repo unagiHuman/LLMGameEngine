@@ -55,7 +55,7 @@ void main() {
   c += sunlight * sunny * (smoothstep(.99988, .99993, s) * 26. + pow(max(s, 0.), 1800.) * 1.4) * smoothstep(-.012, .004, up);
   float over = sky.x; vec3 dull = haze * mix(.72, 1.05, clamp(up, 0., 1.)) * mix(1., .62, grey); c = mix(c, dull, smoothstep(.75, 1., over) * .96);
   if (over > .01 && up > .0) { vec2 p = d.xz / (up + .09) * 9.; float edge = mix(.72, .3, over), k = cloudAt(p), thick = smoothstep(edge, edge + .2, k); if (thick > .001) {
-    vec2 to = normalize(sunward.xz + 1e-4) * .9; float shade = clamp((cloudAt(p + to) - edge) * 3.2, 0., 1.) * .75 + thick * .25, near = pow(max(s, 0.), 6.); vec3 light = sunlight * (.24 + .5 * near * (1. - thick * .75)) + moonlight * .1 + haze * .62, dark = haze * mix(.66, .42, grey) + sunlight * .035; vec3 cloud = mix(light, dark, shade * mix(.8, 1., grey)); c = mix(c, cloud, thick * smoothstep(.0, .16, up) * .96); } }
+    vec2 to = normalize(sunward.xz + 1e-4) * .9; float shade = clamp((cloudAt(p + to) - edge) * 3.2, 0., 1.) * .75 + thick * .25, near = pow(max(s, 0.), 6.); vec3 light = sunlight * mix(1., .3, smoothstep(.7, 1., over)) * (.24 + .5 * near * (1. - thick * .75)) + moonlight * .1 + haze * .62, dark = haze * mix(.66, .42, grey) + sunlight * .035; vec3 cloud = mix(light, dark, shade * mix(.8, 1., grey)); c = mix(c, cloud, thick * smoothstep(.0, .16, up) * .96); } }
   c = mix(c, haze, clamp(exp(-max(up, 0.) * mix(22., 1.2, sky.z)) + sky.z * sky.z * .9, 0., 1.)); if (up < 0.) c = haze; c += sky.w * vec3(.7, .8, 1.) * (.35 + .5 * over); gl_FragColor = vec4(c, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

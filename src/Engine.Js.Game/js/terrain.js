@@ -54,12 +54,14 @@ ${WEATHERED}
 /** A picture laid so that its repeating is not seen (after I. Quilez). */
 vec4 strewn(sampler2D s, vec2 uv) { float k = texture2D(grains, uv * .031).x * 8., i = floor(k), f = fract(k); vec2 dx = dFdx(uv), dy = dFdy(uv); vec4 a = textureGrad(s, uv + sin(vec2(3., 7.) * i), dx, dy), b = textureGrad(s, uv + sin(vec2(3., 7.) * (i + 1.)), dx, dy); return mix(a, b, smoothstep(.2, .8, f - .1 * dot(a.xyz - b.xyz, vec3(1.)))); }
 void landLook(inout vec3 color) {
-  vec3 n = normalAt(slopeAt(vLand.xz).xy); coverAt(vLand.xz, vLand.y, n); vec2 p = vLand.xz; vec3 sum = vec3(0.), bend = vec3(0.); float rough = 0., wide = texture2D(grains, p * .0043).x, middle = texture2D(grains, p * .037).x;
+  vec4 lie = slopeAt(vLand.xz); vec3 n = normalAt(lie.xy); coverAt(vLand.xz, vLand.y, n); vec2 p = vLand.xz; vec3 sum = vec3(0.), bend = vec3(0.); float rough = 0., wide = texture2D(grains, p * .0043).x, middle = texture2D(grains, p * .037).x;
   vec3 side = pow(abs(n), vec3(5.)); side /= side.x + side.y + side.z; vec3 t = vec3(0., 0., 1.), s = vec3(1., 0., 0.); vec2 uv; vec3 c; vec2 b; vec4 g;
 ${layers.map((l, i) => { const steep = !!l.rules.steeper, planes = steep ? [['p.zy * vec2(1., 1.)', 'side.x', 'vec3(0., b.y, b.x)', 'vLand.zy'], ['p', 'side.y', 'vec3(b.x, 0., b.y)', 'vLand.xz'], ['p', 'side.z', 'vec3(b.x, b.y, 0.)', 'vLand.xy']] : [['p', '1.', 'vec3(b.x, 0., b.y)', 'vLand.xz']];
     return `  if (cover[${i}] > .003) { vec3 seen = vec3(0.), turn = vec3(0.); ${planes.map(([, w, to, at]) => `if (${w} > .02) { uv = ${at} * manners[${i}].z; ${l.normalMap ? `b = -(strewn(bump${i}, uv).xy * 2. - 1.) * manners[${i}].w;` : `b = (texture2D(grains, uv * .31).ba + texture2D(grains, uv * 1.7 + .37).ba - 1.) * -manners[${i}].y;`}
       ${l.map ? `c = strewn(map${i}, uv).rgb * (.72 + .56 * wide) * colors[${i}];` : `g = texture2D(grains, uv * .31); c = mix(colors[${i}], others[${i}], clamp((wide + middle - 1.) * 1.3 + .4 + (g.y - .5) * .9, 0., 1.)) * (.7 + .6 * texture2D(grains, uv * 1.7 + .37).y);`} seen += c * ${w}; turn += ${to} * ${w}; }`).join(' ')}
     sum += seen * cover[${i}]; bend += turn * cover[${i}]; rough += manners[${i}].x * cover[${i}]; }`; }).join('\n')}
+  if (lie.z > .003) { vec4 s1 = texture2D(grains, p * .33), s2 = texture2D(grains, p * .9 + .3); float edge = smoothstep(.25, .75, lie.z + (s1.y - .5) * .5); sum = mix(sum, mix(vec3(.16, .15, .13), vec3(.34, .32, .28), smoothstep(.35, .7, s1.y * .6 + s2.y * .4)), edge); bend = mix(bend, vec3(s1.z + s2.z - 1., 0., s1.w + s2.w - 1.) * -1.3, edge); } // the bed of a river (river.js)
+  sum *= 1. - .38 * lie.w; rough = mix(rough, .45, lie.w * .8);
   color *= sum; landNormal = normalize(n + bend * .55); weathered(color, rough, landNormal.y, (wide + middle) * .5);
   landPool = wet > .3 ? smoothstep(.0, .06, (wet - .3) * .32 + .26 - texture2D(grains, p * .031 + .2).x) * smoothstep(.985, .998, n.y) * (1. - snowed)${layers.map((l, i) => l.grass ? ` * (1. - cover[${i}])` : '').join('')} : 0.; color *= 1. - .55 * landPool; landRough = mix(rough, .05, landPool); landNormal = normalize(mix(landNormal, vec3(0., 1., 0.), landPool)); // water stands where it is level
 }`;
@@ -88,7 +90,7 @@ export class Terrain extends Object3D {
     // A whole number of the largest pieces fits on a side.
     const wanted = o.size / (o.spacing === null ? Math.max(.5, o.size / 1024) : number(o.spacing, 'spacing', .05)); if (wanted > 4096) fail('TERRAIN_NUMBER', `size ${o.size} with spacing ${o.spacing} makes ${Math.round(wanted)} points on a side; at most 4096: make spacing larger`);
     this.top = Math.max(0, Math.floor(Math.log2(Math.max(1, wanted / PATCH / 4)))); const unit = PATCH << this.top, cells = this.cells = Math.max(unit, Math.round(wanted / unit) * unit), n = this.points = cells + 1; this.spacing = o.size / cells; this.half = o.size / 2; this.size = o.size;
-    this.heights = new Float32Array(n * n); this.version = 0; this._eye = new Vector3(); this._box = _box; this._plants = []; this._listeners = [];
+    this.heights = new Float32Array(n * n); this.version = 0; this._eye = new Vector3(); this._box = _box; this._plants = []; this._listeners = []; this._rivers = [];
     const layers = (o.layers ?? [{kind: 'grass'}, {kind: 'rock', steeper: [30, 42]}]); if (!Array.isArray(layers) || !layers.length || layers.length > 8) fail('TERRAIN_LAYER', 'layers is a list of 1 to 8 layers'); let channels = 0, maps = 0;
     this.kinds = layers.map((given, i) => {
       const l = known(given, LAYER, `layer ${i}`), kind = KINDS[l.kind] ?? fail('TERRAIN_LAYER', `layer ${i}: kind is one of ${Object.keys(KINDS).join(', ')}`), who = `layer ${i}`; for (const k of ['map', 'normalMap']) if (l[k] && !l[k].isTexture) fail('TERRAIN_LAYER', `${who}: ${k} is a Texture`);
@@ -133,7 +135,7 @@ export class Terrain extends Object3D {
     for (let l = 1; l < levels.length; l++) { const {w, low, high} = levels[l], p = levels[l - 1]; for (let b = 0; b < w; b++) for (let a = 0; a < w; a++) { const k = 2 * b * p.w + 2 * a, all = [k, k + 1, k + p.w, k + p.w + 1]; low[b * w + a] = Math.min(...all.map(i => p.low[i])); high[b * w + a] = Math.max(...all.map(i => p.high[i])); } }
     const last = levels.at(-1); this.lowest = last.low.reduce((a, b) => Math.min(a, b)); this.highest = last.high.reduce((a, b) => Math.max(a, b)); this.version++; this._shape = null; for (const k of ['heights', 'slopes', 'painted']) this.uniforms[k].value.needsUpdate = true;
   }
-  _grow(p) { this._plants.push(p); this.add(p); this._shape = null; return p; }
+  _grow(p) { this._plants.push(p); this.add(p); this._shape = null; if (p.solid) for (const r of this._rivers) r.refresh(); return p; }
   /** Copies of an Object3D, or of a list of them, `spacing` metres apart wherever the rules hold (the words of a layer: steeper, flatter, above, below, where; on: names of layers). See PLANT in plants.js. */
   plant(things, options) { return this._grow(new Plants(this, things, options)); }
   /** Grass gives way to this Object3D, `radius` metres round it. At most 8 of them; radius 0 ends it. */

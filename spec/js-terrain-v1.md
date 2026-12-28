@@ -1,0 +1,21 @@
+# js-three の広い地形と草木 v1（`terrain.js`・`plants.js`・共通部 `outdoor.js`）
+
+2026-12-28。使い方は [js-backend.md](../eng/binary-sdk/docs/js-backend.md) の「Wide land with grass and trees」、見本は `src/Samples.ThreeJs/js/pages/land`。
+
+## 方式
+- **高さは 1 枚の格子**。描画、足元、ray、物理、海の岸が同じ格子を読む。`heightAt()` は GPU と同じ三角形の上の高さ。
+- **網**：32×32 の板を並べた四分木。細かさは「カメラからの x の距離、z の距離、地面からの目の高さ」の最大で決め、届く範囲の .8→.98 で粗い網へ動かす。隣と段が 1 つ違う時も、すき間ができない。
+- **地面の層**：最大 8。傾きと高さの条件、関数、塗りで重さを決め、上の層ほど優先する。
+- **草**：6 m の板ごとに instancing。遠いほど葉の数を減らし、残りを太くする。
+- **草木**：木・岩は `InstancedLod` を通す。形が 1 つだけの model には、三角形を減らした形を作る。幹は葉（`alphaTest`・透明）を除いて測り、柱として当たる。
+- **当たり**：`land.solid` は、必要な所の三角形だけをその場で作る。Character・Ragdoll・Cloth・Sight・Occlusion・Ocean は地形をそのまま受け取る。
+
+## 確認
+- `node eng/verify-js-terrain.mjs`（GPU なし）。
+
+## 黙って違う所・無い物
+- 洞窟、せり出し、終わりの無い地形は無い。
+- `scene.overrideMaterial` を使う pass（`GTAOPass` の法線など）は、地形の頂点計算を通らず平らに見る。深さだけは `customDepthMaterial` がある。
+- `NavMesh` は 1 辺 400 マスまで。木の形の切り替わりは見える。
+- 画質（近景・遠景とも）は未受理。
+

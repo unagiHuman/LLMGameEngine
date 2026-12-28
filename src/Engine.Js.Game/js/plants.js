@@ -28,8 +28,8 @@ export class Grass extends Object3D {
 attribute vec4 blade; attribute vec4 tile; uniform vec4 fade; uniform vec3 looker, treads[8]; varying vec3 vBlade; ${GUST} ${code}`).replace('#include <beginnormal_vertex>', `
   vec2 turn = tile.w < 1. ? vec2(1., 0.) : tile.w < 2. ? vec2(0., 1.) : tile.w < 3. ? vec2(-1., 0.) : vec2(0., -1.), c = blade.xy - .5; vec2 root = tile.xy + (vec2(c.x * turn.x - c.y * turn.y, c.x * turn.y + c.y * turn.x) + .5) * ${TILE}.;
   float ground = heightAt(root), far = distance(vec3(root.x, ground, root.y), looker), part = min(1., fade.x / far), rank = tile.z * position.z; // part: how many of the blades are left here
-  vec3 land3 = normalAt(slopeAt(root).xy); coverAt(root, ground, land3); float lot = blade.z, much = cover[${index}], wide = textureLod(grains, root * .0043, 0.).x, clump = textureLod(grains, root * .09, 0.).x;
-  float grown = smoothstep(.45, .8, much) * (1. - smoothstep(part * .8, part, rank)) * (1. - smoothstep(fade.y * .75, fade.y, far)) * step(max(abs(root.x), abs(root.y)), land.x), tall = fade.z * (.55 + .6 * lot) * (.45 + 1.1 * clump) * grown, h = position.y, angle = blade.w * 6.2832;
+  vec4 lie = slopeAt(root); vec3 land3 = normalAt(lie.xy); coverAt(root, ground, land3); float lot = blade.z, much = cover[${index}], wide = textureLod(grains, root * .0043, 0.).x, clump = textureLod(grains, root * .09, 0.).x;
+  float grown = smoothstep(.45, .8, much) * (1. - smoothstep(.02, .3, lie.z)) * (1. - smoothstep(part * .8, part, rank)) * (1. - smoothstep(fade.y * .75, fade.y, far)) * step(max(abs(root.x), abs(root.y)), land.x), tall = fade.z * (.55 + .6 * lot) * (.45 + 1.1 * clump) * grown, h = position.y, angle = blade.w * 6.2832;
   vec2 face = vec2(cos(angle), sin(angle)), lean = vec2(-face.y, face.x) * (.25 + .35 * lot), air = wind.xy * (gustAt(root) * 1.1 - .05) + vec2(sin(landTime * (2.4 + lot * 2.) + angle), cos(landTime * 2.1 + angle * 2.)) * .05 * min(1., wind.z * .3); float low = 1.;
   for (int i = 0; i < 8; i++) { vec2 d = root - treads[i].xy; float r = abs(treads[i].z), k = r > 0. ? 1. - smoothstep(r * .4, r, length(d)) : 0.; air += normalize(d + 1e-4) * k * 1.4; low = min(low, 1. - .55 * k); }
   vec2 bend = (lean + air) * h * h; float drop = 1. / sqrt(1. + dot(bend, bend)); float across = fade.w * min(5., pow(1. / part, .85)) * (1. - h * .85) * step(.02, grown);
@@ -76,7 +76,7 @@ export function simpler(geometry, share) {
 }
 
 // ---------------------------------------------------------------- copies that stand on the land
-const PLANT = {spacing: 8, ...RULES, on: null, scale: [.8, 1.25], distance: 0, pixels: null, shadow: 120, sway: null, solid: null, lean: 0, sink: 0, tint: .12, clear: 0, seed: 1, max: 60000};
+const PLANT = {spacing: 8, ...RULES, on: null, scale: [.8, 1.25], distance: 0, pixels: null, shadow: 120, sway: null, solid: null, lean: 0, sink: 0, tint: .12, clear: 0, water: false, seed: 1, max: 60000};
 /** The meshes of a thing as [geometry in its space, material]. */
 function meshesOf(thing) {
   const out = []; thing.updateMatrixWorld(true); const back = thing.matrixWorld.clone().invert(); thing.traverse(o => {
@@ -112,7 +112,7 @@ export class Plants extends Object3D {
     return {thing, forms, whole, tall, high: tall, sway, solid: shape, reach: post === 'shape' ? wide : foot, lods: []};
   }
   _allowed(x, z, y, slope, random) {
-    const o = this.settings, l = this.land; let a = ruled(this.rules, y, slope); if (a > 0 && o.where) { const w = o.where(x, z, y, slope); if (!Number.isFinite(+w)) fail('TERRAIN_NUMBER', `plant(): where gave ${w}`); a *= clamp(+w, 0, 1); } if (!(a > random)) return false; const e = l.matrixWorld.elements, X = x + e[12], Z = z + e[14];
+    const o = this.settings, l = this.land; let a = ruled(this.rules, y, slope); if (a > 0 && o.where) { const w = o.where(x, z, y, slope); if (!Number.isFinite(+w)) fail('TERRAIN_NUMBER', `plant(): where gave ${w}`); a *= clamp(+w, 0, 1); } if (!(a > random)) return false; const e = l.matrixWorld.elements, X = x + e[12], Z = z + e[14]; if (!o.water) for (const r of l._rivers) if (r.heightAt(X, Z) > -Infinity) return false;
     if (o.on !== null) { let most = 0; for (const n of [o.on].flat()) most = Math.max(most, l.layerAt(n, X, Z)); return most > .5; } for (let i = 1; i < l.kinds.length; i++) if (l.kinds[i].painted) { const r = o.clear; for (const [dx, dz] of r ? [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]] : [[0, 0]]) if (l.layerAt(i, X + dx, Z + dz) > .3) return false; } return true; // not on a painted road
   }
   _place() {

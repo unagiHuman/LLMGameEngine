@@ -441,7 +441,7 @@ class Thing {
 }
 
 export class Ground {
-  constructor(level, physics) { this.level = level; this.physics = physics; this.things = new Map(); this.movers = []; this.turn = new Set(); this.list = []; this.ignored = new Set(); this.round = 0; this.climbs = 0; this.waters = []; this.sea = null; }
+  constructor(level, physics) { this.level = level; this.physics = physics; this.things = new Map(); this.movers = []; this.turn = new Set(); this.list = []; this.ignored = new Set(); this.round = 0; this.climbs = 0; this.waters = []; this.sea = null; this.streams = []; }
   /** Once a frame, with the first character that comes a second time: what is there, and what has moved. */
   look(who) {
     if (this.turn.size && !this.turn.has(who)) { this.turn.add(who); return; } this.turn.clear(); this.turn.add(who); this.round++; this.climbs = 0; this.waters.length = 0; let changed = false, climb = null;
@@ -450,7 +450,7 @@ export class Ground {
       t.climb = climb; if (t.to(matrix)) this.movers.push(t); return t;
     };
     const go = (o, seen, way) => {
-      if (o.visible && (o.isOcean || o.userData.water)) { this.waters.push(o); o.updateWorldMatrix(false, false); return; } if (o.userData.climb !== undefined) way = o.userData.climb ? o : null; climb = way; if (way) this.climbs++;
+      if (o.visible && (o.isOcean || o.isRiver || o.userData.water)) { this.waters.push(o); o.updateWorldMatrix(false, false); return; } if (o.userData.climb !== undefined) way = o.userData.climb ? o : null; climb = way; if (way) this.climbs++;
       if (!o.visible || people.has(o) || this.ignored.has(o) || o.userData.solid === false) return; seen = o.userData.sight ?? seen; o.updateWorldMatrix(false, false);
       if (o.isMesh && !o.isSkinnedMesh && (seen !== false || o.userData.solid === true) && o.geometry.attributes.position && !this._pictured(o)) {
         if (o.isBatchedMesh) fail('CHARACTER_LEVEL', `'${o.name}': a BatchedMesh cannot be walked on. Give plain meshes or an InstancedMesh, or set userData.solid = false`); const shape = shapeOf(o.geometry);
@@ -460,7 +460,7 @@ export class Ground {
       for (const c of o.children) go(c, seen, way);
     };
     for (const s of this.level) { s.parent?.updateWorldMatrix(true, false); let way = null; for (let o = s.parent; o && !way; o = o.parent) if (o.userData.climb !== undefined) { way = o.userData.climb ? o : null; break; } go(s, undefined, way); }
-    climb = null; if (this.round % 30 === 1 && this.level.length) { let top = this.level[0]; while (top.parent) top = top.parent; this.sea = null; top.traverse(o => { if (o.isOcean) this.sea ??= o; }); } if (this.sea?.visible && this.sea.parent && !this.waters.includes(this.sea)) this.waters.push(this.sea); // a sea beside the level
+    climb = null; if (this.round % 30 === 1 && this.level.length) { let top = this.level[0]; while (top.parent) top = top.parent; this.sea = null; this.streams = []; top.traverse(o => { if (o.isOcean) this.sea ??= o; if (o.isRiver) this.streams.push(o); }); } for (const r of this.streams) if (r.visible && r.parent && !this.waters.includes(r)) this.waters.push(r); if (this.sea?.visible && this.sea.parent && !this.waters.includes(this.sea)) this.waters.push(this.sea); // a sea beside the level
     if (this.physics) for (const b of this.physics.bodies) {
       if (b.collisionResponse === false || b.isTrigger || !b.shapes.length || this.ignored.has(b)) continue; const shape = solidOf(b), dynamic = b.type === 1 && b.mass > 0; _m.compose(_p.copy(b.position), _q.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w), one); const t = see(b, 0, shape, _m, dynamic ? b : null);
       if (dynamic) { const s = shape.box.getSize(_r); t.small = Math.max(s.x, s.y, s.z) <= .45; }
@@ -497,7 +497,7 @@ export class Ground {
   water(x, z, y) {
     let high = -Infinity;
     for (const w of this.waters) {
-      if (w.isOcean) { if (w.depthAt(x, z) > 0) high = Math.max(high, w.heightAt(x, z)); continue; }
+      if (w.isOcean || w.isRiver) { if (w.depthAt(x, z) > 0) high = Math.max(high, w.heightAt(x, z)); continue; }
       if (!w.isMesh) { w.updateWorldMatrix(true, true); _box.setFromObject(w); } else { w.geometry.boundingBox ?? w.geometry.computeBoundingBox(); _box.copy(w.geometry.boundingBox).applyMatrix4(w.matrixWorld); }
       if (x < _box.min.x || x > _box.max.x || z < _box.min.z || z > _box.max.z) continue; if (_box.max.y - _box.min.y > .05 && y < _box.min.y - .3) continue; high = Math.max(high, _box.max.y); // a flat one has no bottom but the floor, a box ends below
     }
