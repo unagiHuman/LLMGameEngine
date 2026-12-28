@@ -456,6 +456,7 @@ export class Ground {
         if (o.isBatchedMesh) fail('CHARACTER_LEVEL', `'${o.name}': a BatchedMesh cannot be walked on. Give plain meshes or an InstancedMesh, or set userData.solid = false`); const shape = shapeOf(o.geometry);
         if (!o.isInstancedMesh) see(o, 0, shape, o.matrixWorld, null); else { const stamp = `${o.instanceMatrix.version},${o.count}`, of = this.things.get(o); if (of && of.stamp === stamp && of.at.equals(o.matrixWorld) && of.list[0]?.shape === shape && of.list[0].climb === climb) of.round = this.round; else { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); see(o, i, shape, _m.premultiply(o.matrixWorld), null); } const now = this.things.get(o); if (now) { if (now.list.length > o.count) { now.list.length = o.count; changed = true; } now.stamp = stamp; now.at = o.matrixWorld.clone(); } } }
       }
+      if (o.isTerrain && seen !== false) see(o, 0, o.solid, o.matrixWorld, null); // terrain.js: triangles made when they are asked for
       for (const c of o.children) go(c, seen, way);
     };
     for (const s of this.level) { s.parent?.updateWorldMatrix(true, false); let way = null; for (let o = s.parent; o && !way; o = o.parent) if (o.userData.climb !== undefined) { way = o.userData.climb ? o : null; break; } go(s, undefined, way); }

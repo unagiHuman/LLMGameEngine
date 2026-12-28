@@ -52,19 +52,19 @@ const seeThrough = m => !!m && (m.transparent && m.opacity < 1 || m.transmission
 /** What hides: the meshes of a level. `blocked(a, b)`: whether something is between two places. */
 export class Sight {
   /** @param level an Object3D or a list. See-through materials do not hide; userData.sight = false (or true) on a mesh or a group decides instead. */
-  constructor(level = []) { this.meshes = new Map(); this.shapes = new WeakMap(); this.top = null; this.list = []; this.rays = 0; this.add(...[].concat(level)); }
+  constructor(level = []) { this.lands = new Set(); this.meshes = new Map(); this.shapes = new WeakMap(); this.top = null; this.list = []; this.rays = 0; this.add(...[].concat(level)); }
   /** More of the level; also after something in it has moved (a door). A SkinnedMesh never hides. */
   add(...objects) {
     for (const object of objects) {
       if (!object?.isObject3D) fail('JS_BRAIN_LEVEL', 'needs an Object3D'); object.updateWorldMatrix(true, true);
       let how; for (let o = object; o && how === undefined; o = o.parent) how = o.userData.sight;
-      const visit = (o, how) => { how = o.userData.sight ?? how; this.meshes.delete(o); if (o.isMesh && !o.isSkinnedMesh && how !== false && o.geometry.attributes.position) { if (o.isBatchedMesh) fail('JS_BRAIN_LEVEL', `'${o.name}': a BatchedMesh cannot hide; set userData.sight = false, or give a simple Mesh`); const list = this._mesh(o, how === true); if (list.length) this.meshes.set(o, list); } for (const c of o.children) visit(c, how); };
+      const visit = (o, how) => { how = o.userData.sight ?? how; this.meshes.delete(o); this.lands.delete(o); if (o.isTerrain && how !== false) this.lands.add(o); if (o.isMesh && !o.isSkinnedMesh && how !== false && o.geometry.attributes.position) { if (o.isBatchedMesh) fail('JS_BRAIN_LEVEL', `'${o.name}': a BatchedMesh cannot hide; set userData.sight = false, or give a simple Mesh`); const list = this._mesh(o, how === true); if (list.length) this.meshes.set(o, list); } for (const c of o.children) visit(c, how); };
       visit(object, how);
     }
     this.top = null; return this;
   }
   refresh(...objects) { return this.add(...objects); }
-  remove(...objects) { for (const o of objects) o.traverse(e => this.meshes.delete(e)); this.top = null; return this; }
+  remove(...objects) { for (const o of objects) o.traverse(e => { this.meshes.delete(e); this.lands.delete(e); }); this.top = null; return this; }
 
   _shape(o, all) { // the triangles in the mesh's own space, once for each geometry
     const g = o.geometry, many = Array.isArray(o.material); if (!all && (many ? o.material.every(seeThrough) : seeThrough(o.material))) return null;
@@ -88,8 +88,8 @@ export class Sight {
     return out;
   }
   _cast(ox, oy, oz, dx, dy, dz, any) {
-    if (!this.top) { this.list = [...this.meshes.values()].flat(); this.top = treeOf(this.list.flatMap(e => e.box)); } this.rays++; const {list} = this;
-    return along(this.top, ox, oy, oz, dx, dy, dz, 1, (k, max) => {
+    if (!this.top) { this.list = [...this.meshes.values()].flat(); this.top = treeOf(this.list.flatMap(e => e.box)); } this.rays++; const {list} = this; let clear = 1; for (const l of this.lands) { clear = Math.min(clear, l.sight(ox, oy, oz, dx, dy, dz)); if (any && clear < 1) return clear; }
+    return along(this.top, ox, oy, oz, dx, dy, dz, clear, (k, max) => {
       const {shape, back: m} = list[k], p = shape.points, x = m[0] * ox + m[4] * oy + m[8] * oz + m[12], y = m[1] * ox + m[5] * oy + m[9] * oz + m[13], z = m[2] * ox + m[6] * oy + m[10] * oz + m[14], a = m[0] * dx + m[4] * dy + m[8] * dz, b = m[1] * dx + m[5] * dy + m[9] * dz, c = m[2] * dx + m[6] * dy + m[10] * dz;
       return along(shape.tree, x, y, z, a, b, c, max, (i, max) => {
         i *= 9; const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2], qx = b * vz - c * vy, qy = c * vx - a * vz, qz = a * vy - b * vx, det = ux * qx + uy * qy + uz * qz; if (det === 0) return max;

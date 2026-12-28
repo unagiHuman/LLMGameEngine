@@ -137,6 +137,7 @@ export class Occlusion {
   }
   /** What hides: a Mesh or InstancedMesh, or a simpler shape for it that lies inside it (geometry, in the space of the object). */
   add(object, {geometry = null} = {}) {
+    if (object?.isTerrain) geometry ??= object.hider;
     if (!object?.isObject3D || !geometry && !object.isMesh) throw Error('JS_OCCLUSION_OBJECT: a Mesh or InstancedMesh, or any object with {geometry}');
     if (!geometry) {
       if (object.isSkinnedMesh || object.isBatchedMesh) throw Error('JS_OCCLUSION_OBJECT: a SkinnedMesh or BatchedMesh needs {geometry}');
