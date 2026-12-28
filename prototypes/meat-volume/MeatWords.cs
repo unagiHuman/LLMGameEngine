@@ -152,7 +152,7 @@ internal sealed class MeatWords
         for (int n = 0; n < list.Count; n++)
         {
             var r = MeatStage.Place(n); bool on = Inside(r, pointer), main = n < MeatStage.Main; canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : main ? new(.13f, .070f, .022f) : new(.045f, .036f, .028f), .90f)); canvas.AddPanel(new(r.X, r.Y, main ? 8 : 5, r.Height), new(Gold, on || main ? 1 : .5f));
-            Put(canvas, Side(list[n].Name, main ? 52 : 34), r.X + 28, r.Y + (main ? 26 : 18), Pale, 1); string about = n == 0 && begun ? "続きから料理する" : list[n].About; int per = main ? 24 : 17; for (int k = 0; k * per < about.Length; k++) Put(canvas, Side(about.Substring(k * per, Math.Min(per, about.Length - k * per)), main ? 26 : 23), r.X + 28, r.Y + (main ? 108 + k * 38 : 82 + k * 38), new(.74f, .69f, .62f), 1);
+            Put(canvas, Side(list[n].Name, main ? 44 : 34), r.X + 28, r.Y + (main ? 26 : 18), Pale, 1); string about = n == 0 && begun ? "続きから料理する" : list[n].About; int per = main ? 15 : 17; for (int k = 0; k * per < about.Length; k++) Put(canvas, Side(about.Substring(k * per, Math.Min(per, about.Length - k * per)), main ? 26 : 23), r.X + 28, r.Y + (main ? 100 + k * 38 : 82 + k * 38), new(.74f, .69f, .62f), 1);
         }
         return canvas.Build();
     }
