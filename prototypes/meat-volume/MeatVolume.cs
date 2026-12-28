@@ -301,8 +301,8 @@ public sealed class MeatVolume
         if (Recording is not null && (!low || !high || !Linked(i, axis))) return false;
         if (Kind is not null && (Kind[i] == MeatLeg.Bone || Kind[j] == MeatLeg.Bone))
         {
-            // No blade goes through bone. Between bone and meat it slides along the bone.
-            if (Kind[i] == Kind[j] || !Unseam(i, axis)) return false; if (Allow is not null && Recording is null) Severed.Add((i, axis)); return true;
+            // No blade goes through bone, unless the bone itself is to be parted. Between bone and meat it slides along the bone.
+            if (Kind[i] == Kind[j] ? !Sawing : !Unseam(i, axis)) return false; if (Kind[i] != Kind[j]) { if (Allow is not null && Recording is null) Severed.Add((i, axis)); return true; }
         }
         if (Get(normal, axis) < 0) normal *= -1; // from the low grain towards the high grain
         if (Recording is { } stroke) return stroke.Add(i, axis, t, normal, true);
@@ -318,7 +318,10 @@ public sealed class MeatVolume
     }
 
     /// <summary>When set, only grains it accepts are cut. The low ends of freshly severed links are collected in <see cref="Severed"/>.</summary>
-    internal Func<int, bool>? Allow; internal readonly List<(int Low, int Axis)> Severed = [];
+    internal Func<int, bool>? Allow;
+    /// <summary>While set, a cut right across a bone parts it too.</summary>
+    internal bool Sawing;
+    internal readonly List<(int Low, int Axis)> Severed = [];
 
     internal void Remove(int i) { if (!Inside[i]) return; Inside[i] = false; GrainCount--; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); }
 

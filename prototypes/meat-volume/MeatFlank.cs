@@ -70,6 +70,14 @@ public static class MeatFlank
         var q = p - new P3(0, Core, 0); double own = 1, pin = 1; for (int n = 0; n < rods.Length; n++) { var (a, b, ra, rb) = rods[n]; var way = b - a; double t = Math.Clamp(P3.Dot(q - a, way) / P3.Dot(way, way), 0, 1), d = (q - a - way * t).Length - (ra + (rb - ra) * t); if (n == 0) pin = d; else own = Math.Min(own, d); }
         return Math.Min(.003 - own, pin + (p.X - JointAt.X) * .5 - own);
     }
+    /// <summary>For the look of a cut: how far a place in the uncut side lies from the axis of thigh and shin, in shares of their thickness. Below 1 it is bone.</summary>
+    internal static string Glsl()
+    {
+        if (!Hip) return "float legBone(vec3 p) { return 9.0; }\n";
+        static string F(double v) => v.ToString("0.0#####", System.Globalization.CultureInfo.InvariantCulture);
+        var body = string.Concat(rods.Skip(1).Select(r => { var w = r.B - r.A; return $"  a = p - vec3({F(r.A.X)}, {F(r.A.Y + Core)}, {F(r.A.Z)}); w = vec3({F(w.X)}, {F(w.Y)}, {F(w.Z)}); t = clamp(dot(a, w) / dot(w, w), 0.0, 1.0); d = min(d, length(a - w * t) / mix({F(r.Item3)}, {F(r.Item4)}, t));\n"; }));
+        return "float legBone(vec3 p) {\n  vec3 a; vec3 w; float t; float d = 9.0;\n" + body + "  return d;\n}\n";
+    }
     internal static P3[] LegMarks => [ThighAt, (rods[2].A + rods[2].B) * .5 + new P3(0, Core, 0), rods[3].A * .75 + rods[3].B * .25 + new P3(0, Core, 0)];
     internal static P3 JointAt => rods[0].B + new P3(0, Core, 0); internal static P3 ThighAt => (rods[1].A + rods[1].B) * .5 + new P3(0, Core, 0);
     /// <summary>Flesh that clearly belongs to the trunk: a leg that still holds on to it does not come off.</summary>

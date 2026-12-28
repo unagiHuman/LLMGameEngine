@@ -553,6 +553,11 @@ internal sealed class MeatScene
     /// <summary>How far the drawn end of the leg went since the deer was whole.</summary>
     internal Matrix4x4 Shank()
     {
+        if (Soft.LegOff && Soft.BoneOf(Soft.Shin) is { } shin)
+        {
+            var hung = kitchen!.LoinSet; Matrix4x4.Invert(Matrix4x4.CreateTranslation(-hung.From) * Matrix4x4.CreateFromQuaternion(hung.Turn) * Matrix4x4.CreateTranslation(hung.To), out var uncut);
+            return uncut * Matrix4x4.CreateFromQuaternion(shin.Pose.Turn) * Matrix4x4.CreateTranslation(shin.ToWorld(Vector3.Zero));
+        }
         if (Soft.LegBones() is not { } b) return Matrix4x4.Identity; var set = kitchen!.LoinSet; static Matrix4x4 Of(Vector3 h, Vector3 k, Vector3 s) { var x = Vector3.Normalize(s - h); var y = k - (h + s) / 2; y = Vector3.Normalize(y - x * Vector3.Dot(x, y)); var z = Vector3.Cross(x, y); return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, s.X, s.Y, s.Z, 1); }
         Vector3 Hung(int k) => set.To + Vector3.Transform(b.Was[k] - set.From, set.Turn); Matrix4x4.Invert(Of(Hung(0), Hung(1), Hung(2)), out var back); return back * Of(b.Is[0], b.Is[1], b.Is[2]);
     }
@@ -857,7 +862,7 @@ internal static class MeatGlsl
                 float tendon = smoothstep(-0.118, -0.158, p.x + 0.016 * (strand - 0.5) + 0.018 * (cloud - 0.5)); color = mix(color, vec3(0.560, 0.430, 0.360) * (0.72 + 0.5 * strand), 0.85 * tendon);
             """ + s[to..];
         s = s.Replace("vec3 p = (vColor.rgb - 0.5) * 0.4;", FormattableString.Invariant($"bool rack = vColor.g > 0.66; vec3 p = (vColor.rgb - 0.5) * 0.48; if (rack) p.y -= {MeatRib.ColourTag * MeatLeg.Scale:0.0#####};")).Replace("float brown = cut > 0.5 ? vUv.y : vUv.x, membrane = cut > 0.5 ? 0.0 : vUv.y;", "float brown = cut > 0.5 ? vUv.y : vUv.x, membrane = cut > 0.5 ? 0.0 : clamp(vUv.y, 0.0, 1.0);");
-        s = s.Replace("void main() {", MeatLeg.Glsl() + MeatRib.Glsl() + "void main() {").Replace("// Cooking: the red turns pink", """
+        s = s.Replace("void main() {", MeatLeg.Glsl() + MeatRib.Glsl() + MeatFlank.Glsl() + "void main() {").Replace("// Cooking: the red turns pink", """
             float parted = (1.0 - cut) * (1.0 - bone) * smoothstep(0.78, 0.90, membrane);
                 if (parted > 0.0) {
                     // Reuse the broad fields for the fine web on a parted muscle.
@@ -894,6 +899,17 @@ internal static class MeatGlsl
                 color = mix(color, ivory, bone);
                 dome = mix(dome, 0.000065 * uneven, bone);
                 crust *= 1.0 - bone;
+            }
+            float sawn = 0.0;
+            if (cut > 0.5 && !rack) {
+                // A bone of the leg that was parted: a hard pale ring round dark red marrow.
+                float deepIn = legBone(p), edge1 = 0.03 + 60.0 * pixel; sawn = (1.0 - hip) * (1.0 - smoothstep(1.0 - edge1, 1.0 + edge1, deepIn));
+                if (sawn > 0.0) {
+                    float core1 = 1.0 - smoothstep(0.50, 0.66, deepIn + 0.10 * (uneven - 0.5));
+                    vec3 ring = mix(vec3(0.560, 0.470, 0.390), vec3(0.720, 0.630, 0.530), uneven), pith = mix(vec3(0.300, 0.060, 0.045), vec3(0.460, 0.170, 0.120), cloud);
+                    vec3 end1 = mix(ring, pith, core1); end1 = mix(end1, vec3(0.400, 0.260, 0.150) * (0.7 + 0.5 * uneven), 0.7 * cooked); end1 = mix(end1, vec3(0.022, 0.015, 0.012), smoothstep(1.2, 2.6, brown) * cooked);
+                    color = mix(color, end1, sawn); dome = mix(dome, 0.00006 * uneven, sawn); crust *= 1.0 - sawn;
+                }
             }
             // Bumps fade
             """.TrimEnd()).Replace("float shift = 0.0007 * uneven;", "if (rack) many *= mix(mix(vec2(0.38), vec2(0.15, 0.36), cut), vec2(1.0), cooked) * (1.0 - bone); float shift = 0.0007 * uneven;")

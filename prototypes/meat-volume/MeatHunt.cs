@@ -14,15 +14,17 @@ internal sealed partial class MeatKitchen
     internal static bool Hunt => Deer == 3;
     private const float Lift = .115f, HeadTufts = 650, HuntSize = .84f;
     /// <summary>The rock is where the board of the other stages is, so that everything that falls and rolls there goes by the same rules. The fire stands behind it to the right.</summary>
-    internal static readonly Vector2 HuntBoard = new(.330f, .148f), HuntFire = new(.100f, -.645f), HuntDish = new(.212f, .004f);
-    private static readonly Vector2 HuntStand = new(-.500f, -.225f);
+    internal static readonly Vector2 HuntBoard = new(.735f, .345f), HuntFire = new(.100f, -.645f), HuntDish = new(.545f, .020f);
+    /// <summary>The part of the rock on which meat is laid: all of it but the side where the plate stands.</summary>
+    internal static readonly (Vector2 Middle, Vector2 Half) HuntLay = (new(-.135f, 0), new(.545f, .295f));
+    private static readonly Vector2 HuntStand = new(-.500f, -.520f);
     private Vector3 HuntFoot => new(HuntStand.X, ground + Lift, HuntStand.Y);
     internal Vector3 HuntAt => HuntFoot - new Vector3(0, Lift, 0);
     private Vector2 TreeAt => Hunt ? new(HuntFoot.X - .62f, HuntFoot.Z - .12f) : Tree;
-    private const float RockWide = .345f, RockDeep = .158f, RockHigh = MeatFire.Deep;
+    private const float RockWide = .755f, RockDeep = .360f, RockHigh = MeatFire.Deep;
     private Vector3 RockAt => new(0, ground, 0);
     /// <summary>The knife on the rock: the handle, the tip and the way its back lies.</summary>
-    internal (Vector3 A, Vector3 B, Vector3 Along) HuntKnife { get { var at = RockAt + new Vector3(-.190f, RockHigh + .0022f, -.112f); var way = Vector3.Normalize(new Vector3(-1, 0, -.10f)); return (at - way * .110f, at + way * .110f, new(-way.Z, 0, way.X)); } }
+    internal (Vector3 A, Vector3 B, Vector3 Along) HuntKnife { get { var at = RockAt + new Vector3(-.190f, RockHigh + .0022f, -.235f); var way = Vector3.Normalize(new Vector3(-1, 0, -.10f)); return (at - way * .110f, at + way * .110f, new(-way.Z, 0, way.X)); } }
 
     // ---- the loin in the deer ----------------------------------------------------------------------------------------
     /// <summary>In the deer, scaled: the middle of the loin's own place, the way out of the body and the way from the spine round to the belly. Reckoned so that the top of the loin and the round of the back lie closest.</summary>
@@ -191,7 +193,7 @@ internal sealed partial class MeatKitchen
         foreach (var part in DeerParts()) yield return part;
         var world = Matrix4x4.CreateScale(Small) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(DeerFoot);
         yield return ("deer-head", s => { int from = s.V.Count; Head(s); HeadHair(s, (int)HeadTufts, .0105f); Place(s, from, world); });
-        yield return ("rock", s => { int from = s.V.Count; s.Table(RockWide, RockDeep, RockHigh, 0); Place(s, from, Matrix4x4.CreateRotationY(-.10f) * Matrix4x4.CreateTranslation(RockAt)); });
+        yield return ("rock", s => { int from = s.V.Count; s.Table(RockWide, RockDeep, RockHigh, 0, new(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1)); Place(s, from, Matrix4x4.CreateRotationY(-.03f) * Matrix4x4.CreateTranslation(RockAt)); });
         yield return ("grate", s => fire.Camp.Grate(s));
         // The grip of the knife: wood, a little thicker than the steel in it.
         yield return ("grip", s => { var (tip0, tip1, back) = HuntKnife; var way = Vector3.Normalize(tip1 - tip0); var c = tip0 + way * .034f - back * .0175f + new Vector3(0, .0014f, 0); Skin(s, 20, 24, (a, b) => { var (sn, cs) = MathF.SinCos(a * MathF.Tau / 20); float t = b / 12f - 1, wide = MathF.Pow(Math.Max(0, 1 - MathF.Pow(MathF.Abs(t), 7)), .5f) * (1 - .10f * MathF.Sin((t + 1) * 2.6f)); return c + way * (t * .0365f) + back * (cs * .0172f * wide) + Vector3.UnitY * (sn * .0088f * wide); }, Gloss(.48f), (_, _, p) => Mix(new(.060f, .028f, .013f), new(.170f, .088f, .042f), Spot(new Vector3(Vector3.Dot(p, way) * 24, Vector3.Dot(p, back) * 330, p.Y * 200))), true, p => p - c); });

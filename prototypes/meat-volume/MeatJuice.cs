@@ -47,7 +47,7 @@ internal void Hanging(Action<Vector3, float, float> see)
 
     public MeatJuice(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     {
-        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, .004f, false); if (soft.Dish is { } dish) Dish = new(dish.Middle - new Vector2(MeatDish.Level), dish.Middle + new Vector2(MeatDish.Level), .0022f, false, true);
+        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, soft.BoardHalf.X > .5f ? .006f : .004f, false); if (soft.Dish is { } dish) Dish = new(dish.Middle - new Vector2(MeatDish.Level), dish.Middle + new Vector2(MeatDish.Level), .0022f, false, true);
     }
 
     /// <summary>Call after every <see cref="MeatHeat.Advance"/> with the same seconds.</summary>

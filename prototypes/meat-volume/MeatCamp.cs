@@ -62,10 +62,10 @@ internal sealed class CampShape
         Smooth(fine, fine * 2 / 3, (a, b) => { var (sb, cb) = MathF.SinCos(b * MathF.PI / (fine * 2 / 3)); var (sa, ca) = MathF.SinCos(a * MathF.Tau / fine); var d = new Vector3(sb * ca, cb, sb * sa); float block = MathF.Pow(MathF.Pow(MathF.Abs(d.X), power) + MathF.Pow(MathF.Abs(d.Y), power) + MathF.Pow(MathF.Abs(d.Z), power), -1 / power); return at + d * half * block * (1 + .6f * (MeatJuice.Patch(d * 1.2f + new Vector3(seed * 3.7f, 0, 0), 1) - .5f)); }, 2, Vector4.One, true);
     }
     /// <summary>A rock with a level top, wide enough to work on.</summary>
-    public void Table(float halfX, float halfZ, float top, float ground)
+    public void Table(float halfX, float halfZ, float top, float ground, Vector4? burnt = null)
     {
         var rings = new (float Out, float Down)[] { (0, 0), (.5f, 0), (.93f, 0), (.985f, .0015f), (1.005f, .007f), (1.02f, .022f), (1.0f, .045f), (1.03f, .075f), (1.02f, .110f), (1.05f, .160f) };
-        Smooth(96, rings.Length - 1, (a, b) => { var (s, c) = MathF.SinCos(a * MathF.Tau / 96); float r = MathF.Pow(MathF.Pow(MathF.Abs(c), 9) + MathF.Pow(MathF.Abs(s), 9), -1 / 9f); var (o, d) = rings[b]; float chip = b < 2 ? 0 : (MeatJuice.Patch(new Vector3(c * 5, d * 28, s * 5), 1) - .5f) * (c > .75f ? .022f : .05f) * Math.Min(1, b / 4f) + (MeatJuice.Patch(new Vector3(c * 17, d * 60, s * 17), 1) - .5f) * .016f * Math.Min(1, b / 4f); return new(c * r * halfX * (o + chip), Math.Max(ground - .02f, top - d), s * r * halfZ * (o + chip)); }, 2, Vector4.One, true);
+        Smooth(96, rings.Length - 1, (a, b) => { var (s, c) = MathF.SinCos(a * MathF.Tau / 96); float r = MathF.Pow(MathF.Pow(MathF.Abs(c), 9) + MathF.Pow(MathF.Abs(s), 9), -1 / 9f); var (o, d) = rings[b]; float chip = b < 2 ? 0 : (MeatJuice.Patch(new Vector3(c * 5, d * 28, s * 5), 1) - .5f) * (c > .75f ? .022f : .05f) * Math.Min(1, b / 4f) + (MeatJuice.Patch(new Vector3(c * 17, d * 60, s * 17), 1) - .5f) * .016f * Math.Min(1, b / 4f); return new(c * r * halfX * (o + chip), Math.Max(ground - .02f, top - d), s * r * halfZ * (o + chip)); }, 2, burnt ?? Vector4.One, true);
     }
     public ForwardMesh Mesh(string id, string hash) => new(id, [.. V], [.. I], hash, "MeatCamp") { VertexColors = [.. C] };
 }

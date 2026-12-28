@@ -436,6 +436,20 @@ public sealed class MeatSoft
     private sbyte[] legs = []; private int[][] pegs = [];
     /// <summary>A grain in the middle of the thigh bone, and whether the leg is off the body.</summary>
     public int Thigh { get { Pegs(); return pegs[0].Length == 0 ? -1 : pegs[0][0]; } } public bool LegOff => MeatFlank.On && MeatFlank.Hip && nailed >= 0 && Thigh is >= 0 and var t && PieceOf(t) != PieceOf(nailed);
+    private int shin = -1;
+    /// <summary>The end of the shin bone, where the drawn foot goes on: with it goes the foot, wherever the leg was parted.</summary>
+    public int Shin
+    {
+        get
+        {
+            if (shin >= 0) return shin; float far = -9; var end = new List<int>();
+            for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i) && Uncut(i) is var p && MeatFlank.LegBone(p)) far = Math.Max(far, (float)p.X);
+            for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i) && Uncut(i) is var p && MeatFlank.LegBone(p) && p.X > far - .006) end.Add(i);
+            if (end.Count == 0) return -1; var mean = end.Aggregate(Vector3.Zero, (s, i) => s + Uncut(i).ToVector3()) / end.Count; return shin = end.MinBy(i => Vector3.Distance(Uncut(i).ToVector3(), mean));
+        }
+    }
+    /// <summary>The stiff lump of bone a grain of bone belongs to.</summary>
+    internal MeatBone? BoneOf(int grain) => grain >= 0 && grainCell[grain] is >= 0 and var c && c < boneOf.Length && boneOf[c] is >= 0 and var b && b < Bones.Count ? Bones[b] : null;
     private void Pegs() { if (pegs.Length > 0) return; var all = new[] { new List<int>(), new List<int>(), new List<int>() }; var at = MeatFlank.LegMarks; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i)) for (int k = 0; k < 3; k++) if ((Uncut(i) - at[k]).Length < .008) all[k].Add(i); pegs = [.. all.Select(l => l.ToArray())]; }
     /// <summary>Three places of the leg bones, as they were and as they are now. What is only drawn of the leg goes with them.</summary>
     public (Vector3[] Was, Vector3[] Is)? LegBones() { Pegs(); var was = new Vector3[3]; var now = new Vector3[3]; for (int k = 0; k < 3; k++) { int many = 0; foreach (int i in pegs[k]) if (grainCell[i] >= 0) { was[k] += Uncut(i).ToVector3(); now[k] += At(i); many++; } if (many == 0) return null; was[k] /= many; now[k] /= many; } return (was, now); }
@@ -461,6 +475,8 @@ public sealed class MeatSoft
         internal Vector3? Joined;
         internal string Reason = "この線では取れない　ぐるっと囲む";
         internal string Label = "";
+        /// <summary>The cut goes through a bone of the leg as well.</summary>
+        internal bool Sawn;
     }
 
     internal Portion Weigh(HashSet<int> own, int grain, bool leg = false)
@@ -471,6 +487,11 @@ public sealed class MeatSoft
         string name = leg ? "後ろ脚（骨ごと）" : ribs > 0 ? $"あばら（骨ごと{ribs}本）"
             : mid.X > .13 ? "後ろ脚の肉" : mid.X > .035 ? "腰の肉"
             : MeatFlank.TurnOf(mid) > .35 ? "お腹の肉" : MeatFlank.TurnOf(mid) < -.35 ? "背中の肉" : "わき腹の肉";
+        if (!leg && ribs == 0 && MeatFlank.Hip)
+        {
+            int bones = 0; foreach (int i in own) if (volume.IsBone(i) && MeatFlank.LegBone(Uncut(i)) && ++bones > 200) break;
+            if (bones > 200) name = own.Contains(Shin) ? "すね（骨ごと）" : "もも（骨ごと）";
+        }
         return new() { Grain = grain, Leg = leg, Ribs = ribs, Own = own, Name = name, Grams = own.Count * volume.H * volume.H * volume.H * 1.06e6 };
     }
 
@@ -615,7 +636,21 @@ public sealed class MeatSoft
     }
 
     // On the board the plane is fixed when the finger lifts. Only the cut pieces move.
-    private IEnumerable<int> Through(Vector3 a, Vector3 b, bool[] chosen, List<int>? selected, float? stop)
+    /// <summary>Whether a line leads right across a bone of the leg, from one side of it to the other. Along the bone the knife only bares it.</summary>
+    private bool Crosses(Vector3 a, Vector3 b, List<int> selected)
+    {
+        if (!MeatFlank.On || !MeatFlank.Hip) return false;
+        var way = Vector3.Normalize((b - a) with { Y = 0 }); var side = new Vector3(-way.Z, 0, way.X);
+        float length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 }), low = 9, high = -9; int many = 0;
+        foreach (int i in selected)
+        {
+            if (!volume.IsBone(i) || grainCell[i] < 0) continue; var d = At(i) - a;
+            if (MathF.Abs(Vector3.Dot(d, side)) > .004f || !MeatFlank.LegBone(Uncut(i))) continue;
+            float along = Vector3.Dot(d, way); low = Math.Min(low, along); high = Math.Max(high, along); many++;
+        }
+        return many > 20 && low > .003f && high < length - .003f && high - low < .060f;
+    }
+    private IEnumerable<int> Through(Vector3 a, Vector3 b, bool[] chosen, List<int>? selected, float? stop, bool saw = false)
     {
         var way = Vector3.Normalize((b - a) with { Y = 0 });
         var side = new Vector3(-way.Z, 0, way.X);
@@ -626,7 +661,7 @@ public sealed class MeatSoft
         int Index(int at) => selected is null ? at : selected[at];
         void Project(int i)
         {
-            if (!chosen[i] || !volume.Inside[i] || grainCell[i] < 0 || volume.IsBone(i)) return;
+            if (!chosen[i] || !volume.Inside[i] || grainCell[i] < 0 || volume.IsBone(i) && !(saw && MeatFlank.LegBone(Uncut(i)))) return;
             var d = At(i) - a;
             float along = Vector3.Dot(d, way), o = Vector3.Dot(d, side);
             if ((stop is null || d.Y + a.Y >= stop.Value) && along > 0 && along < length && MathF.Abs(o) < .015f) off[i] = o;
@@ -701,13 +736,14 @@ public sealed class MeatSoft
             if ((i & 65535) == 65535) yield return i;
         }
         // No scratch recorder may survive a pause or cancellation.
-        using (var cut = Through(a, b, chosen, selected, stop).GetEnumerator())
+        bool saw = plan.Sawn = Crosses(a, b, selected);
+        using (var cut = Through(a, b, chosen, selected, stop, saw).GetEnumerator())
         {
             while (true)
             {
-                volume.Recording = plan.Stroke;
+                volume.Recording = plan.Stroke; volume.Sawing = saw;
                 try { if (!cut.MoveNext()) break; }
-                finally { volume.Recording = null; }
+                finally { volume.Recording = null; volume.Sawing = false; }
                 yield return cut.Current;
             }
         }
@@ -772,7 +808,7 @@ public sealed class MeatSoft
                     if (hard || offset > 0 != Vector3.Dot(At(j) - a, side) > 0) { (best, plan.Joined) = (far, q); break; }
                 }
             }
-            plan.Reason = bone ? "骨で刃が止まります" : "まだ肉がつながっています";
+            plan.Reason = bone ? MeatFlank.On && MeatFlank.Hip ? "骨で刃が止まります　骨を横切る線なら切れる" : "骨で刃が止まります" : "まだ肉がつながっています";
             plan.Joined ??= (a + b) * .5f;
         }
     }
