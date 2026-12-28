@@ -70,15 +70,39 @@ public static class MeatFlank
     private static double Edge(P3 p) => Math.Max(Math.Abs(p.X) - Long / 2, Core + .006 - p.Y);
     /// <summary>The same once the leg is off: its own bones alone, or what is left of the trunk.</summary>
     internal static double ToSide(P3 p, bool leg) { double all = ToBone(p); if (all > .004) return all; return LegBone(p) == leg ? all : Math.Max(all, .004); }
+    /// <summary>The same for a lump of bone that is made of some regions only: -1 the leg, 0 spine and cage, else ribs.</summary>
+    internal static double ToSome(P3 p, HashSet<int> of) { double all = ToBone(p); if (all > .004) return all; return of.Contains(LegBone(p) ? -1 : Region(p, false)) ? all : Math.Max(all, .004); }
+    // ---- ribs, each a bone of its own: between the joints at the spine and the gristle at the belly there is flesh from one to the next ----
+    /// <summary>The ribs come off with the meat on them.</summary>
+    public static bool Racks = true; internal const byte Gap = 2; internal const double RibLow = -.75, RibHigh = .75; private const double RibTail = -.030, Pitch = .024, Slant = .012, RibThick = .0080, RibHalf = .0062;
+    /// <summary>How far inside the part where the ribs are single bones; below 0 outside.</summary>
+    private static double Window(double x, double turn) => Hip && Racks ? Math.Min(Math.Min((turn - RibLow) * .095, (RibHigh - turn) * .095), RibTail - x) : -1;
+    internal static double Joint(P3 p) => Window(p.X, At(p).Turn);
+    private static double Hollow(double window) => Shell - .002 + .0010 * Math.Clamp(window / .010, 0, 1);
+    private static double Crown(P3 p, double off, double turn) => off + Thick(p.X, turn) - .0016;
+    /// <summary>To which rib a place in bone belongs, 0 for the spine and all else that stays; for the flesh between ribs the lower one of the two.</summary>
+    internal static int Region(P3 p, bool gap) { var (_, turn) = At(p); if (Window(p.X, turn) <= 0) return 0; double k = (p.X + Slant * turn) / Pitch; return 100 + (int)(gap ? Math.Floor(k) : Math.Round(k)); }
+    /// <summary>Ribs that lie whole in the part which can be cut.</summary>
+    internal static bool Entire(int rib) { if (rib < 50 || !Racks || !Hip) return false; double x = (rib - 100) * Pitch; return x - .012 > -Long / 2 + .010 && x + .012 < RibTail - .006; }
+    internal static double TurnOf(P3 p) => At(p).Turn;
+    /// <summary>The two ends of a rib in the uncut shape.</summary>
+    internal static (Vector3 A, Vector3 B) RibLine(int rib) { Vector3 On(double turn) { double x = (rib - 100) * Pitch - Slant * turn; var (a, b, off) = Half(x); double c = Math.Cos(turn), s = Math.Sin(turn), r = 1 / Math.Sqrt(c * c / (a * a) + s * s / (b * b)) - Thick(x, turn) - RibThick / 2; return new((float)x, (float)(Core + r * c), (float)(off + r * s)); } return (On(RibLow), On(RibHigh)); }
+    private static double Bar(P3 p, double off, double turn, double window)
+    {
+        const double round = .0030; double k = (p.X + Slant * turn) / Pitch, u = Math.Abs(k - Math.Round(k)) * Pitch - RibHalf + round, v = Math.Abs(Crown(p, off, turn) + RibThick / 2) - RibThick / 2 + round;
+        double d = Math.Sqrt(Math.Max(u, 0) * Math.Max(u, 0) + Math.Max(v, 0) * Math.Max(v, 0)) + Math.Min(Math.Max(u, v), 0) - round; return Math.Max(d, -window - .004);
+    }
+    /// <summary>Changes its sign where the meat ends and the flesh between the ribs begins; negative there.</summary>
+    internal static double ToGap(P3 p) { var (off, turn) = At(p); return Math.Max(Crown(p, off, turn) + .0015, -Window(p.X, turn)); }
     /// <summary>The cage below the flesh: a shell with a rib every 24 mm.</summary>
-    public static double ToBone(P3 p) { var (off, turn) = At(p); double ridge = .0016 * Math.Cos(Math.Tau * (p.X + .012 * turn) / .024) * Math.Clamp((.10 - p.X - (Hip ? MeatKitchen.HipHigher : 0)) / .03, 0, 1), top = off + Thick(p.X, turn) - ridge, cage = Math.Max(top, -Shell - top); return Math.Max(Hip ? Math.Min(cage, Rods(p)) : cage, Edge(p)); }
+    public static double ToBone(P3 p) { var (off, turn) = At(p); double ridge = .0016 * Math.Cos(Math.Tau * (p.X + .012 * turn) / .024) * Math.Clamp((.10 - p.X - (Hip ? MeatKitchen.HipHigher : 0)) / .03, 0, 1), top = off + Thick(p.X, turn) - ridge, cage = Math.Max(top, -Shell - top); if (Window(p.X, turn) is var w && w > -.02) cage = Math.Min(Bar(p, off, turn, w), Math.Max(cage, w)); return Math.Max(Hip ? Math.Min(cage, Rods(p)) : cage, Edge(p)); }
     public static double Outer(P3 p)
     {
-        var (off, turn) = At(p); if (Hip) { double hollow = -(off + Thick(p.X, turn) + Shell - .002); return Math.Max(Math.Max(Whole(p) + .0015, hollow), Edge(p)); }
+        var (off, turn) = At(p); if (Hip) { double w = Window(p.X, turn), hollow = -(off + Thick(p.X, turn) + Hollow(w)); if (w > 0) hollow = Math.Min(hollow, Bar(p, off, turn, w)); /* inside the cage the ribs stand out of the flesh between them */ return Math.Max(Math.Max(Whole(p) + .0015, hollow), Edge(p)); }
         return Math.Max(Math.Max(off + .0015, -(off + Thick(p.X, turn) + Shell - .002)), Edge(p));
     }
     /// <summary>The inside of the cage, which nobody ever sees.</summary>
-    internal static bool Inner(Vector3 q) { var p = P3.From(q); var (off, turn) = At(p); return off + Thick(p.X, turn) < -Shell + .0035; }
+    internal static bool Inner(Vector3 q) { var p = P3.From(q); var (off, turn) = At(p); return off + Thick(p.X, turn) < (Hip && Racks ? .0015 - Hollow(Window(p.X, turn)) : -Shell + .0035); }
     /// <summary>The way from a place straight towards the bone.</summary>
     internal static Vector3 Inward(Vector3 q) { var p = P3.From(q); if (Hip) { var g = MeatLeg.Slope(Whole, p); return Vector3.Normalize(new Vector3(-(float)g.X * .5f, -(float)g.Y, -(float)g.Z)); } var (a, b, c) = Half(p.X); return Vector3.Normalize(new Vector3(0, -(float)((p.Y - Core) / (a * a)), -(float)((p.Z - c) / (b * b)))); }
     /// <summary>Where a line of sight, given in the uncut shape, meets the whole body as it was before any cut.</summary>
@@ -88,7 +112,7 @@ public static class MeatFlank
         for (int n = 1; n <= 60; n++) { float t = from + n * .01f; double now = Off(t); if (now < 0) { float a = last, b = t; for (int k = 0; k < 14; k++) { float m = (a + b) / 2; if (Off(m) < 0) b = m; else a = m; } var p = eye + way * b; return Math.Abs(p.X) < Long / 2 && p.Y > Core + .006 ? b : null; } (last, before) = (t, now); }
         return null;
     }
-    public static byte Kind(P3 p) => ToBone(p) < 0 ? MeatLeg.Bone : (byte)1;
+    public static byte Kind(P3 p) => ToBone(p) < 0 ? MeatLeg.Bone : Hip && Racks && ToGap(p) < 0 ? Gap : (byte)1;
     /// <summary>Here the flesh goes on into the rest of the deer, so nothing comes loose by itself. Along the spine and the belly it simply ends.</summary>
     internal static bool Goes(P3 p) => Math.Abs(p.X) - Long / 2 > -.0045;
     /// <summary>A place on the outside, by how far along the back and how far round.</summary>

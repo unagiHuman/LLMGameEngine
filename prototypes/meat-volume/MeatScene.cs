@@ -138,6 +138,8 @@ internal sealed class MeatScene
     private const float CutRipple = .28f, FilmRipple = .68f;
     private bool IsRack(int grain) => volume.Ribs && volume.Kind![grain] is MeatRib.Loin or MeatLeg.Bone;
 
+    /// <summary>A lump came off the deer: from now on its inner side can be seen too. The next <see cref="Refresh"/> draws it.</summary>
+    public void Uncover(int grain) { int piece = Soft.PieceOf(grain); foreach (var (k, patch) in surface.Patches) if (patch.Vertices.Any(c => Soft.PieceOf(c.Anchor) == piece)) surface.Undrawn.Add(k); }
     /// <summary>Gathers the points of blocks that a cut changed.</summary>
     public void Refresh(bool all = false) { long lag = Lag.Now; Team.During(() => Gather(all)); Lag.Lap("refresh", ref lag); }
     private void Gather(bool all)
@@ -145,7 +147,7 @@ internal sealed class MeatScene
         int cx = (volume.Bx + Chunk - 1) / Chunk, cy = (volume.By + Chunk - 1) / Chunk;
         int Key((int Block, int Piece) k) => k.Block % volume.Bx / Chunk + cx * (k.Block / volume.Bx % volume.By / Chunk + cy * (k.Block / (volume.Bx * volume.By) / Chunk));
         var dirty = (all ? surface.Patches.Keys : surface.Undrawn.AsEnumerable()).Select(Key).ToHashSet(); surface.Undrawn.Clear(); if (dirty.Count == 0) return;
-        var parts = new Dictionary<int, List<SurfacePatch>>(); foreach (var (k, patch) in surface.Patches) { int key = Key(k); if (!dirty.Contains(key) || MeatFlank.On && patch.Vertices.All(c => !c.IsCut && MeatFlank.Inner(c.Position))) continue; if (!parts.TryGetValue(key, out var list)) parts[key] = list = []; list.Add(patch); }
+        var parts = new Dictionary<int, List<SurfacePatch>>(); foreach (var (k, patch) in surface.Patches) { int key = Key(k); if (!dirty.Contains(key) || MeatFlank.On && patch.Vertices.All(c => !c.IsCut && MeatFlank.Inner(c.Position) && (!MeatFlank.Racks || Soft.NailedPiece < 0 || Soft.PieceOf(c.Anchor) == Soft.NailedPiece))) continue; if (!parts.TryGetValue(key, out var list)) parts[key] = list = []; list.Add(patch); }
         foreach (int key in dirty) if (!parts.ContainsKey(key)) meshes.Remove(key);
         // The lattice keeps its old IDs. Only the moving pieces distinguish a freed rib.
         HashSet<int>? covered = null;
@@ -262,7 +264,7 @@ internal sealed class MeatScene
     /// <summary>The second half: works out every drawn point.</summary>
     public void Follow()
     {
-        long t = Stopwatch.GetTimestamp(); Vector3? tuck = Soft.Nailed ? Vector3.Transform(Vector3.UnitZ, kitchen!.LoinSet.Turn) : null; float deep = Soft.BoardHalf.Y; float floor = BoardTop + .0001f; Parallel.For(0, moving.Count, at =>
+        long t = Stopwatch.GetTimestamp(); Vector3? tuck = Soft.Nailed && volume.Ribs /* the tips of the rack in the deer, not the ribs of its side */ ? Vector3.Transform(Vector3.UnitZ, kitchen!.LoinSet.Turn) : null; float deep = Soft.BoardHalf.Y; float floor = BoardTop + .0001f; Parallel.For(0, moving.Count, at =>
         {
             var (m, from) = moving[at]; int to = Math.Min(m.Rest.Length, from + Bundle); if (m.Loose) for (int n = from; n < to; n++) m.Hooks[n] = Soft.Attach(m.Rest[n]);
             var vertices = m.Points!; var shown = m.Shown ?? m.Tissue; var tint = m.Tint;

@@ -58,7 +58,7 @@ public static class MeatLeg
         if (MeatFlank.On) return MeatFlank.Kind(p); if (ToBone(p) < 0) return Bone; int best = 1; double near = double.MaxValue; for (int n = 1; n <= Muscles; n++) if (Muscle(n, p) is var d && d < near) { near = d; best = n; } return (byte)best;
     }
     /// <summary>Changes its sign where one kind meets the other; negative in the first.</summary>
-    public static double Between(int a, int b, P3 p) => a == Bone ? ToBone(p) : b == Bone ? -ToBone(p) : Muscle(a, p) - Muscle(b, p);
+    public static double Between(int a, int b, P3 p) => a == Bone ? ToBone(p) : b == Bone ? -ToBone(p) : MeatFlank.On ? a == MeatFlank.Gap ? MeatFlank.ToGap(p) : -MeatFlank.ToGap(p) : Muscle(a, p) - Muscle(b, p);
     public static P3 Slope(Func<P3, double> f, P3 p) { const double e = 2e-4; return new P3(f(p + new P3(e, 0, 0)) - f(p - new P3(e, 0, 0)), f(p + new P3(0, e, 0)) - f(p - new P3(0, e, 0)), f(p + new P3(0, 0, e)) - f(p - new P3(0, 0, e))).Unit(); }
 
     // ---- the leg after the butcher: four pieces, each off the bone and apart from the others, still at the place it had in the leg ----

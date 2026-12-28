@@ -121,6 +121,7 @@ public sealed class MeatVolume
     internal bool Sever(int i, int axis)
     {
         int j = i + Step(axis); if (!Linked(i, axis) || !Inside[j]) return false; if (Unseam(i, axis)) return true;
+        if (IsBone(i) && MeatFlank.On) { P3 p = Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), q = p + Axis(axis) * H; double a = MeatFlank.Joint(p), b = MeatFlank.Joint(q); if (a > 0 != b > 0) { /* a rib leaves its joint along one smooth face */ var g = MeatLeg.Slope(MeatFlank.Joint, p); if (Get(g, axis) < 0) g *= -1; double t = Math.Clamp(a / (a - b), .02, .98); int at = NewSlot(i, axis); Set(at, t, g, false); Set(at + 1, t, g * -1, false); CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true; } }
         int slot = NewSlot(i, axis); Set(slot, .5, Axis(axis), true); Set(slot + 1, .5, Axis(axis), true); CutLinks++; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); return true;
     }
     /// <summary>A knife has cut into the meat itself.</summary>

@@ -314,6 +314,14 @@ public sealed class MeatSkin
         while (way.TryDequeue(out int n, out float gone)) { if (!done.Add(n)) continue; if (gone > .05f) break; if (Lip(n)) return (x[n], sheet[n], Vector3.Distance(x[n], at), n); if (next.TryGetValue(n, out var beside)) foreach (int m in beside) if (!done.Contains(m)) way.Enqueue(m, gone + Vector3.Distance(x[n], x[m])); }
         return null;
     }
+    /// <summary>From a point of a lip over the hide that hangs on it: never across the cut.</summary>
+    public Vector3 Over(int point)
+    {
+        var next = new Dictionary<int, List<int>>(); foreach (var (a, b, c) in faces) if (Vector3.DistanceSquared(x[a], x[point]) < .04f * .04f) { Join(a, b); Join(b, c); Join(c, a); }
+        void Join(int a, int b) { if (!next.TryGetValue(a, out var one)) next[a] = one = []; one.Add(b); if (!next.TryGetValue(b, out var two)) next[b] = two = []; two.Add(a); }
+        var way = new PriorityQueue<int, float>(); var done = new HashSet<int>(); way.Enqueue(point, 0); var sum = Vector3.Zero; while (way.TryDequeue(out int n, out float gone)) { if (!done.Add(n)) continue; if (gone > .025f) break; sum += x[n] - x[point]; if (next.TryGetValue(n, out var beside)) foreach (int m in beside) if (!done.Contains(m)) way.Enqueue(m, gone + Vector3.Distance(x[n], x[m])); }
+        return done.Count < 3 ? default : sum / done.Count;
+    }
     private static Vector3 Closest(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
     {
         Vector3 ab = b - a, ac = c - a, normal = Vector3.Cross(ab, ac); float whole = normal.LengthSquared();

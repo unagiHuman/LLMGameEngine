@@ -12,9 +12,9 @@ internal sealed class MeatBone
     private Vector3 centre; private Quaternion turn = Quaternion.Identity; private bool placed;
     public bool Any => node.Length > 0;
     /// <summary>The ribs it is made of; none for the bones of the leg. One of its cells, and whether that sleeps.</summary>
-    public int[] Ribs = []; public int Side; /* -1 the leg alone, -2 the trunk alone, 0 all there is */ public int Cell; public bool Idle; public (Vector3 Centre, Quaternion Turn) From;
+    public int[] Ribs = []; /* of the side of the deer: which regions of bone, if ribs can come off it */ public HashSet<int>? Of; public int Side; /* -1 the leg alone, -2 the trunk alone, 0 all there is */ public int Cell; public bool Idle; public (Vector3 Centre, Quaternion Turn) From;
     /// <summary>How far an uncut place lies from this bone.</summary>
-    public double To(P3 p) { if (Side != 0) return MeatFlank.ToSide(p, Side == -1); if (Ribs.Length == 0) return MeatLeg.ToBone(p); double d = 1; foreach (int n in Ribs) d = Math.Min(d, MeatRib.ToRib(n, p)); return d; }
+    public double To(P3 p) { if (Of is not null) return MeatFlank.ToSome(p, Of); if (Side != 0) return MeatFlank.ToSide(p, Side == -1); if (Ribs.Length == 0) return MeatLeg.ToBone(p); double d = 1; foreach (int n in Ribs) d = Math.Min(d, MeatRib.ToRib(n, p)); return d; }
     /// <summary>About how it lies, to begin looking from.</summary>
     public void Begin(Quaternion about) => turn = about;
     /// <summary>Where the bone is held, if a hand holds it.</summary>

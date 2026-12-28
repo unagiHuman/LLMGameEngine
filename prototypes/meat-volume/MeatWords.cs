@@ -64,6 +64,18 @@ internal sealed class MeatWords
         if (list.Count == 0) return null; var canvas = new UiCanvas(Width, Height); foreach (var (text, r) in list) { bool on = Inside(r, pointer); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f)); Put(canvas, Side(text, 28), r.X + 24, r.Y + (r.Height - 52) / 2, on ? Pale : Gold, 1); } return canvas.Build();
     }
     public static bool Inside(UiBounds r, Vector2 at) => at.X * Width >= r.X && at.X * Width < r.X + r.Width && at.Y * Height >= r.Y && at.Y * Height < r.Y + r.Height;
+    /// <summary>What to do with the line just drawn: large enough for a thumb, the first the brightest.</summary>
+    public UiLayer Confirm(IReadOnlyList<(string Text, UiBounds At)> list, Vector2 pointer)
+    {
+        var canvas = new UiCanvas(Width, Height); for (int n = 0; n < list.Count; n++)
+        {
+            var (text, r) = list[n]; bool on = Inside(r, pointer); canvas.AddPanel(new(r.X - 3, r.Y - 3, r.Width + 6, r.Height + 6), new(0, 0, 0, .5f)); canvas.AddPanel(r, new(n == 0 ? on ? new Vector3(1, .62f, .16f) : new(.72f, .36f, .05f) : on ? new Vector3(.30f, .16f, .03f) : new(.06f, .045f, .035f), .95f));
+            var t = Side(text, 42); Put(canvas, t, r.X + (r.Width - text.Length * 42) / 2, r.Y + (r.Height - t.Height) / 2f, Pale, 1);
+        }
+        return canvas.Build();
+    }
+    /// <summary>One short line below, on what the finger can do.</summary>
+    public UiLayer Hint(string text) { var canvas = new UiCanvas(Width, Height); float wide = text.Length * 32 + 56; canvas.AddPanel(new((Width - wide) / 2, 964, wide, 66), new(.012f, .008f, .006f, .72f)); Middle(canvas, text, 32, 972, Pale, 1); return canvas.Build(); }
     /// <summary>A shining line through places of the picture.</summary>
     public UiLayer Shine(IReadOnlyList<Vector2> way, bool closed, float strong = 1, float thick = 4)
     {
