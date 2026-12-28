@@ -10,7 +10,10 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Spatial reconstruction for an explicitly scaled GPU presentation. No temporal samples are used.</summary>
 public enum RenderSpatialUpscale { Bilinear, EdgeAware, Fsr1, Nis }
 public sealed record RenderPipelineShaderPaths(string EffectsCompute,string? NeuralCompute=null)
-{public PostShaderPackage? AuthoredPost{get;init;} public ColorPipelinePlan? ColorPipeline{get;init;} public string? ImagePackingCompute{get;init;} public string? TransientValidationCompute{get;init;} public string? GeometryValidationCompute{get;init;} public string? DevelopmentNonfiniteCompute{get;init;} public bool UpscaleBeforeDisplay{get;init;} public RenderSpatialUpscale? PresentationUpscale{get;init;} public float PresentationSharpness{get;init;}=0.5f; public string? Fsr1Compute{get;init;} public string? NisCompute{get;init;} internal SpirvAsset? OwnedFsr1{get;init;} internal SpirvAsset? OwnedNis{get;init;} internal SpirvAsset? OwnedGeometryValidation{get;init;} internal SpirvAsset? OwnedTransientValidation{get;init;} internal SpirvAsset? OwnedImagePacking{get;init;} internal SpirvAsset? OwnedEffects{get;init;}}
+{public PostShaderPackage? AuthoredPost{get;init;} public ColorPipelinePlan? ColorPipeline{get;init;} public string? ImagePackingCompute{get;init;} public string? TransientValidationCompute{get;init;} public string? GeometryValidationCompute{get;init;} public string? DevelopmentNonfiniteCompute{get;init;} public bool UpscaleBeforeDisplay{get;init;} public RenderSpatialUpscale? PresentationUpscale{get;init;} public float PresentationSharpness{get;init;}=0.5f; public string? Fsr1Compute{get;init;} public string? NisCompute{get;init;}
+    /// <summary>With Fsr1: one 32-bit word per pixel between the passes, and sharpening, UI and the final pack in one pass.
+    /// The full-size float planes "fsr-easu" and "scaled" are not made and cannot be read back. Needs fsr1-compact.comp.spv and the standard effects.</summary>
+    public bool CompactUpscale{get;init;} public string? Fsr1CompactCompute{get;init;} internal SpirvAsset? OwnedFsr1{get;init;} internal SpirvAsset? OwnedNis{get;init;} internal SpirvAsset? OwnedGeometryValidation{get;init;} internal SpirvAsset? OwnedTransientValidation{get;init;} internal SpirvAsset? OwnedImagePacking{get;init;} internal SpirvAsset? OwnedEffects{get;init;}}
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -141,9 +144,9 @@ public sealed unsafe partial class ForwardRenderer
         ConfigureComputeReuse();
         if(_neuralModel is null)
         {
-            if(UsesFsr1Upscale){AddEffect("fsr-easu-pass",last,"fsr-easu",4);last="fsr-easu";}
+            if(UsesFsr1Upscale){AddEffect("fsr-easu-pass",last,"fsr-easu",4,channels:UsesCompactUpscale?1:4);last="fsr-easu";}
             if (fusedOutputPack is not null) AllocateEffectBuffer("scaled",4,4,null);
-            else if (_nativeSizeOutputPackInput is null && !UpscaleBeforeDisplay) AddEffect("scale-pass",last,"scaled",4);
+            else if (_nativeSizeOutputPackInput is null && !UpscaleBeforeDisplay && !UsesCompactUpscale) AddEffect("scale-pass",last,"scaled",4);
         }
         else
         {
@@ -163,7 +166,7 @@ public sealed unsafe partial class ForwardRenderer
         else if (fusedOutputPack is not null)
             AddEffect(FusedOutputPackPass,last,"packed",5,channels:1);
         else
-            AddEffect("ui-pack-pass",_nativeSizeOutputPackInput ?? (UpscaleBeforeDisplay ? last : "scaled"),"packed",5,
+            AddEffect("ui-pack-pass",_nativeSizeOutputPackInput ?? (UpscaleBeforeDisplay || UsesCompactUpscale ? last : "scaled"),"packed",5,
                 channels:CompactDeferredAllocations || _nativeSizeOutputPackInput is not null ||
                     effectShader.Sha256 == StandardEffectsSha256 ? 1 : 4);
         ConfigureFusedPostEffects(effectShader);
@@ -202,7 +205,8 @@ public sealed unsafe partial class ForwardRenderer
             _fusedOutputPackPipeline=ComputePipeline(fusedOutputPack,_effectLayout);
             _fusedOutputPackHash=fusedOutputPack.Sha256;
         }
-        if(UsesFsr1Upscale||UsesNisUpscale)
+        if(UsesCompactUpscale)CreateCompactUpscale();
+        else if(UsesFsr1Upscale||UsesNisUpscale)
         {
             bool fsr=UsesFsr1Upscale;var asset=(fsr?_pipelinePaths.OwnedFsr1:_pipelinePaths.OwnedNis)??SpirvAsset.Read((fsr?_pipelinePaths.Fsr1Compute:_pipelinePaths.NisCompute)??Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute)!,fsr?"fsr1-upscale.comp.spv":"nis-upscale.comp.spv"),5);
             _spatialShaderHash=asset.Sha256;string expected=fsr?"ff1097aa8ac522f2f8e362bbd8da9a6c814fb9486b0faaa6e5cee1d8e5c77a32":"f808b681160bde0f5a2f5305328c8b3ead6a6bc8515f855fbab59366263871be";
@@ -389,7 +393,7 @@ public sealed unsafe partial class ForwardRenderer
             if (step.Id == _displayPackPass)
                 accesses = [..accesses, new("ui", "compute-read"), new("packed", "compute-write")];
             bool authored=step.Mode==2&&_pipelinePaths!.AuthoredPost is not null;
-            passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==15?"ForwardRenderer.RecordPremultipliedLayer":step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9 or 15?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale)?_spatialShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
+            passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==15?"ForwardRenderer.RecordPremultipliedLayer":step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9 or 15?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale)||IsCompactPack(step)?_spatialShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
         }
         string lastEffect = _effectSteps[^1].Id == FusedOutputPackPass ? "ui-pack-pass" : _effectSteps[^1].Id;
         foreach(var h in _colorHistories.Values)passes.Add(new("history-store-"+h.Id,"Previous completed frame cache",[new(h.Source,"transfer-read"),new(h.NextResource,"transfer-write")],[lastEffect],"ColorPipelineBuilder.StoreHistory",""));
@@ -1403,7 +1407,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DispatchEffect(EffectStep step,uint uiCount,DescriptorSet? preparedSet=null,SharedGpuPublication? display=null,bool sceneImage=false)
     {
-        var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=step.ResizedExtent??BufferExtent(_pipelinePaths?.ColorPipeline, step.Output, s)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=PackingImage(_pipelinePaths!.ColorPipeline!, step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=display.HasValue?ColorShaderAuthoring.DisplayImageMode:step.Id==_displayPackPass?ColorShaderAuthoring.DisplayPackMode:rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)PackingImage(_pipelinePaths!.ColorPipeline!, step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(PackedOutput(_pipelinePaths!.ColorPipeline!, step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=preparedSet??FrameEffectSet(step.Id);
+        var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale)||IsCompactPack(step);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=step.ResizedExtent??BufferExtent(_pipelinePaths?.ColorPipeline, step.Output, s)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=PackingImage(_pipelinePaths!.ColorPipeline!, step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=display.HasValue?ColorShaderAuthoring.DisplayImageMode:step.Id==_displayPackPass?ColorShaderAuthoring.DisplayPackMode:rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)PackingImage(_pipelinePaths!.ColorPipeline!, step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(PackedOutput(_pipelinePaths!.ColorPipeline!, step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=preparedSet??FrameEffectSet(step.Id);
         if (sceneImage) p.Mode = ColorShaderAuthoring.DisplaySceneMode;
         if (step.Custom?.Shader?.UsesFragmentStage == true)
         {
@@ -1496,7 +1500,7 @@ public sealed unsafe partial class ForwardRenderer
                 ? DecodeColorTensor(encoded, IsHalfTensor(resource))
                 : texture.SubmittedValues!.ToArray();
         }
-        if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.ContainsKey(resource))throw new RenderContractException("PIPELINE_TENSOR_ID");
+        if(_pipelineGraph is null||id is "dummy" or "packed"||UsesCompactUpscale&&id=="fsr-easu"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.ContainsKey(resource))throw new RenderContractException("PIPELINE_TENSOR_ID");
         if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
         RequireEffectOutputs();
         EnsureThreeDisplayTensors();

@@ -193,6 +193,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if (upscale is RenderSpatialUpscale.Fsr1 or RenderSpatialUpscale.Nis &&
             (!float.IsFinite(paths.PresentationSharpness) || paths.PresentationSharpness is < 0 or > 1))
             throw new RenderContractException("GPU_PRESENT_UPSCALE_SHARPNESS", "expected a finite value from 0 to 1");
+        ValidateCompactUpscale(paths, upscale);
     }
     private static RenderContractException PipelineArguments(RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths) =>
         new("PIPELINE_ARGUMENTS",$"settings={(settings is null?"null":"provided")}; pipelinePaths={(pipelinePaths is null?"null":"provided")}; required=both provided or both null. Use ForwardRenderer.CreateDefault(paths, gpuPresentation: true), or CreatePipeline(paths, settings, pipelinePaths). See SDK docs/getting-started.md#renderer-construction.");

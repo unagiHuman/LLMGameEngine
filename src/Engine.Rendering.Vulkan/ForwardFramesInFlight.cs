@@ -247,6 +247,7 @@ public sealed unsafe partial class ForwardRenderer
             _transformScratch = null;
             _uploadedRigidMotion = null;
             _uploadedAttributeStorage = [];
+            _uploadedAttributeCount = 0;
             foreach(var material in _materials.Values)material.ValueDigest=null;
             slot.Finish = null; slot.Pipeline = null; slot.FailTicket(error);slot.MeshCopies=null;slot.MaterialCopies=null;
             if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }

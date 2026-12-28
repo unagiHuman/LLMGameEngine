@@ -79,7 +79,7 @@ SOFTWARE.
     )
     # The scene-window family's shader set (game-three and the C# templates) has the FSR 1 and NIS upscale passes.
     $native=@(
-        @('AMD FidelityFX Super Resolution 1 (compiled into shaders/fsr1-upscale.comp.spv)','MIT','shaders/fsr1-upscale.comp.spv',@('notices/amd-fidelityfx-fsr1-1.0.2/LICENSE.md')),
+        @('AMD FidelityFX Super Resolution 1 (compiled into shaders/fsr1-upscale.comp.spv and shaders/fsr1-compact.comp.spv)','MIT','shaders/fsr1-upscale.comp.spv',@('notices/amd-fidelityfx-fsr1-1.0.2/LICENSE.md')),
         @('NVIDIA Image Scaling (compiled into shaders/nis-upscale.comp.spv)','MIT','shaders/nis-upscale.comp.spv',@('notices/nvidia-image-scaling-1.0.3/LICENSE.md'))
     )
     $js=@(

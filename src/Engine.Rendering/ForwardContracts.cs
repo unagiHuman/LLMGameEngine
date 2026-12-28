@@ -31,7 +31,7 @@ public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint
     public bool FixedTopologyMotion {get;init;}
     public void Validate()=>Validate(null);
     public void Validate(RenderBudgetPolicy? policy)=>ValidateForBounds(policy,null);
-    internal void ValidateForBounds(RenderBudgetPolicy? policy,Action<ForwardVertex>? observe)
+    internal ConservativeMeshProof.Bounds? ValidateForBounds(RenderBudgetPolicy? policy,Action<ForwardVertex>? observe)
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshValidation);
         if (string.IsNullOrEmpty(Id) || Vertices is null || Indices is null)
@@ -61,9 +61,13 @@ public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint
             }
         }
         ValidateVertexStreams(policy);
+        var bounds=observe is null?VertexScreening.Mesh(Vertices,1e-8f):null;
+        if(bounds is null)
         foreach(var vertex in Vertices){if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");observe?.Invoke(vertex);}
+        if(!VertexScreening.Indices(Indices,Vertices.Length))
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
+        return bounds;
     }
 }
 /// <summary>Forward raster composition. Additive sums linear HDR RGB after opaque draws, preserves destination alpha and opaque depth/identity, and cannot cast shadows.</summary>
@@ -367,7 +371,18 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null,
         Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool>? proveBounds=null)
     {
-        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);ValidateMaterials();}
+        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);
+            // Without a caller's own proof, take the reach of each mesh from this very pass over its vertices.
+            var bounds=reuseVertices is null&&reuseMesh is null&&proveBounds is null?new ConservativeMeshProof.Bounds?[Meshes.Length]:null;
+            for(int i=0;i<Meshes.Length;i++)
+            {
+                if(reuseMesh?.Invoke(Meshes[i])==true)continue;
+                var reach=Meshes[i].ValidateForBounds(DeviceBudget,null);
+                if(bounds is not null)bounds[i]=reach;
+            }
+            if(bounds is not null)proveBounds=(instance,clip,lightClip,normal)=>instance.LodCrossfade is null
+                &&bounds[instance.MeshIndex] is {} reach&&ConservativeMeshProof.Proves(reach,instance.World,Camera,clip,lightClip,normal);
+            ValidateMaterials();}
         ValidateDynamicCore(true,reuseVertices,proveBounds);
     }
     internal void ValidateMaterials()
@@ -469,6 +484,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     private static void ValidateVertices(ForwardVertex[] vertices, ForwardInstance instance, ForwardCamera camera,
         Matrix4x4 clip, Matrix4x4 lightClip, Matrix4x4 normal)
     {
+        if (VertexScreening.Derived(vertices, instance.World, clip, lightClip, normal, camera.Eye, camera.Orthographic, MinimumWorldNormalSquared)) return;
         foreach (var vertex in vertices)
         {
             var position = new Vector4(vertex.Position, 1);
