@@ -6,6 +6,7 @@
 //   anim.play('Punch', {part: 'upper'});   anim.on('Punch', .25, () => hit());
 // Underneath is an AnimationMixer (anim.mixer): cutscenes, ragdolls, cloth work on it as on any other.
 import {AnimationClip, AnimationMixer, AnimationUtils, Matrix4, Object3D, PropertyBinding, Quaternion, Vector3} from 'three';
+import {fileOf, mirror, retarget} from './human.js';
 
 const fail = (code, text) => { const e = new Error(`${code}: ${text}`); e.code = code; throw e; };
 const known = (given, defaults, what) => {
@@ -118,16 +119,18 @@ class Play {
   stop(fade = this.fade) { number(fade, 'fade'); if (this._last && this._out > 0) this._last = false; if (this._out === null) { this._out = 0; this._outTime = fade; this._from = this._in; } return this; }
 }
 
-const STATE = {clip: undefined, blend: undefined, by: undefined, when: undefined, fade: .2, speed: 1, once: false, whole: false, motion: false, smooth: .1};
-const PLAY = {part: undefined, fade: .15, speed: 1, loop: false, hold: false, weight: 1, add: false, motion: false, from: 0, end: undefined};
+const STATE = {clip: undefined, blend: undefined, by: undefined, when: undefined, fade: .2, speed: 1, once: false, whole: false, motion: false, smooth: .1, mirror: false};
+const PLAY = {part: undefined, fade: .15, speed: 1, loop: false, hold: false, weight: 1, add: false, motion: false, from: 0, end: undefined, mirror: false};
 
 export class Animator {
   /**
-   * object: the model; clips: its animations. move: {clip: speed it is made for} or {clip: [x, z]}, the state when no other is wanted.
+   * object: the model; clips: its animations, and with them whole files of other human models, whose clips are made to fit. move: {clip: speed it is made for} or {clip: [x, z]}, the state when no other is wanted.
    * states: {name: 'clip' | {clip | blend, by, when, once, whole, fade, speed, motion, smooth}}: the first whose `when(values)` holds is played. speed: a number, or values => number (0 stands still, below 0 goes back).
    */
   constructor(object, clips, options = {}) {
-    if (!object?.isObject3D) fail('ANIMATOR_TARGET', 'needs the model, e.g. gltf.scene'); if (!Array.isArray(clips) || !clips.length) fail('ANIMATOR_CLIP', 'needs the clips of the model, e.g. gltf.animations: there are none');
+    if (!object?.isObject3D) fail('ANIMATOR_TARGET', 'needs the model, e.g. gltf.scene'); if (clips && !Array.isArray(clips)) clips = [clips]; if (!clips?.length) fail('ANIMATOR_CLIP', 'needs the clips of the model, e.g. gltf.animations: there are none');
+    clips = clips.flat().flatMap(c => c?.tracks ? c : fileOf(c) ? retarget(c, object) : fail('ANIMATOR_CLIP', `the clips are AnimationClips, or whole files of other models as their loader gave them, not ${c}`)); // another body's clips, made to fit
+    const have = new Map(); object.traverse(n => { have.set(n.name, n); have.set(n.uuid, n); }); const foreign = clips.filter(c => c.tracks.length && !c.tracks.some(t => { const n = target(t.name); return !n.nodeName || have.has(n.nodeName); })); if (foreign.length) fail('ANIMATOR_FOREIGN', `${foreign.map(c => `'${c.name}'`).join(', ')}: made for another model, nothing here has these names (${target(foreign[0].tracks[0].name).nodeName}, ...). Give the whole file instead of its animations: [...gltf.animations, other], not other.animations`);
     const o = known(options, {move: undefined, states: {}, fade: undefined}, 'new Animator()'); if (o.fade !== undefined) number(o.fade, 'fade');
     this.object = object; this.mixer = new AnimationMixer(object); this.clips = clips; this.values = {}; this.motion = new Vector3(); this.state = null;
     this._stack = []; this._voices = new Map(); this._events = []; this._parts = new Map(); this._states = new Map(); this._warned = new Set(); this._rest = null; this._fired = []; this._new = [];
@@ -136,7 +139,7 @@ export class Animator {
     for (const [name, given] of Object.entries(states)) {
       const s = known(typeof given === 'string' ? {clip: given} : given, STATE, `the state '${name}'`); s.name = name; if (given.fade === undefined && o.fade !== undefined) s.fade = o.fade; number(s.fade, 'fade'); number(s.smooth, 'smooth');
       if (!!s.clip === !!s.blend) fail('ANIMATOR_STATE', `the state '${name}' needs either a clip or a blend`); if (s.when !== undefined && typeof s.when !== 'function') fail('ANIMATOR_STATE', `when of '${name}' is a function of the values, e.g. v => !v.grounded`);
-      if (s.whole) s.once = true; if (s.clip) s.clip = this.clip(s.clip); else this._blend(s); if (!s.when) this._rest ??= name; this._states.set(name, s);
+      if (s.whole) s.once = true; if (s.clip) s.clip = this._sided(this.clip(s.clip), s.mirror); else if (s.mirror) fail('ANIMATOR_STATE', `mirror in '${name}' is for a clip, not for a blend: give the blend clips made by mirror() of human.js`); else this._blend(s); if (!s.when) this._rest ??= name; this._states.set(name, s);
     }
     if (this._states.size && this._rest === null) fail('ANIMATOR_STATE', 'every state has a `when`: one without it is needed for when none of them holds');
   }
@@ -147,6 +150,8 @@ export class Animator {
     const plain = s => String(s).toLowerCase().replace(/^.*\|/, ''); const c = this.clips.find(c => c.name === name) ?? this.clips.find(c => plain(c.name) === plain(name));
     return c ?? fail('ANIMATOR_CLIP', `there is no clip '${name}'. There are: ${this.clips.map(c => `'${c.name}'`).join(', ')}`);
   }
+  /** The clip itself, or with left and right changed about. */
+  _sided(clip, mirrored) { if (!mirrored) return clip; const m = this.clip(mirror(clip, this.object)); this._sides ??= new Map(); this._sides.set(m, clip); return m; }
   get _figure() { return this._body ??= new Figure(this.object); }
 
   _blend(s) {
@@ -185,9 +190,9 @@ export class Animator {
     const clip = new AnimationClip(voice.clip.name, voice.source.duration, tracks, voice.source.blendMode); a = this.mixer.clipAction(clip); a.timeScale = 0; a.play(); return voice.actions[g] = a;
   }
 
-  /** Plays a clip once over what the body does. {part: 'upper' | 'lower' | 'head' | 'leftArm' | 'rightArm' | bone, fade, speed, loop, hold, weight, add, motion, from, end} */
+  /** Plays a clip once over what the body does. {part: 'upper' | 'lower' | 'head' | 'leftArm' | 'rightArm' | bone, fade, speed, loop, hold, weight, add, motion, from, end, mirror: left and right changed about} */
   play(name, options = {}) {
-    const o = known(options, PLAY, 'play()'), clip = this.clip(name); number(o.fade, 'fade'); number(o.speed, 'speed', 1e-6); number(o.weight, 'weight'); number(o.from, 'from'); if (o.end !== undefined && typeof o.end !== 'function') fail('ANIMATOR_SETTING', 'end is a function');
+    const o = known(options, PLAY, 'play()'), clip = this._sided(this.clip(name), o.mirror); number(o.fade, 'fade'); number(o.speed, 'speed', 1e-6); number(o.weight, 'weight'); number(o.from, 'from'); if (o.end !== undefined && typeof o.end !== 'function') fail('ANIMATOR_SETTING', 'end is a function');
     const part = this._part(o.part), covers = new Set(clip.tracks.map(t => t.name).filter(n => !part || part.has(n))); if (!covers.size) fail('ANIMATOR_PART', `the clip '${clip.name}' does not move anything in that part`);
     const travel = travels(clip, this.object, this._figure.height); if (o.motion && !travel) fail('ANIMATOR_MOTION', `motion: the clip '${clip.name}' stays on the spot`);
     if (travel && !o.motion && !part && !o.loop && !this._warned.has(clip)) { this._warned.add(clip); console.warn(`ANIMATOR_TRAVELS: '${clip.name}' goes ${(travel.moved.length() * this._scale()).toFixed(2)} away and then back at once. With {motion: true}, move the character by anim.motion instead.`); }
@@ -236,7 +241,7 @@ export class Animator {
       for (const v of p.voices) { const e = v.entry, d = v.clip.duration; if (e.steps) { v.from = (was + e.shift) / e.rounds * d; v.to = (p.round + e.shift) / e.rounds * d; } else { v.from = before; v.to = p.time; } v.loop = true; }
     } else { p.time += dt * p.speed; const v = p.voices[0]; v.from = before; v.to = p.loop ? p.time : Math.min(p.time, p.length); v.loop = p.loop; }
     let first = p.voices[0]; for (const v of p.voices) if (v.share > first.share) first = v;
-    if (fires) for (const e of this._events) if (e.clip === first.clip) { const {from, to} = first, d = first.clip.duration; if (!first.loop) { if ((e.at > from || (e.at === 0 && from === 0)) && e.at <= to && to > from) this._fired.push(e.call); } else if (d > 0 && to > from) for (let n = Math.floor((to - e.at) / d) - Math.floor((from - e.at) / d); n > 0; n--) this._fired.push(e.call); }
+    if (fires) for (const e of this._events) if (e.clip === first.clip || e.clip === this._sides?.get(first.clip)) { const {from, to} = first, d = first.clip.duration; if (!first.loop) { if ((e.at > from || (e.at === 0 && from === 0)) && e.at <= to && to > from) this._fired.push(e.call); } else if (d > 0 && to > from) for (let n = Math.floor((to - e.at) / d) - Math.floor((from - e.at) / d); n > 0; n--) this._fired.push(e.call); }
     if (!p.loop && !p.ended && p.time >= p.length) { p.ended = true; if (p.layer && fires && p.end) this._fired.push(() => p.end(p)); }
   }
 

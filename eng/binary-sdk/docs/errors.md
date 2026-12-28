@@ -1067,6 +1067,12 @@ An iPhone cannot translate shaders.
 
 **Fix:** Make the package on a Mac and set `WebGl2BackendOptions.ShaderPackage`.
 
+### WEBGL2_SHADER_PACKAGE_SPIRV
+
+A translated shader is damaged, so it cannot be put into `shaders.pkg`.
+
+**Fix:** Delete the folder given with `--shader-cache` and collect the shaders again.
+
 ### WEBGL2_SHADER_NOT_PACKAGED
 
 The app (iPhone) needs a shader that was not seen when its package was made.
@@ -2171,6 +2177,78 @@ A number is missing or is `NaN`.
 
 **Fix:** `way(right, ahead)` and `turn(right, down)` need two numbers, `update(seconds)` the time since the last frame.
 
+### BODY_LEVEL
+
+`level` is not something to walk on.
+
+**Fix:** `new Body(model, {level})` with a group, a mesh, the scene, or a list of them.
+
+### BODY_MODEL
+
+There is no model.
+
+**Fix:** `new Body(hero)` with a Character, or `new Body(gltf.scene, {level})`.
+
+### BODY_POSE
+
+A part of the body or one of its movements has another name, or a value is not a number.
+
+**Fix:** The message lists what there is: `body.pose.chest.turn = .4`, `body.act([[.2, {rightUpperArm: {forward: 1.5}}], [.3]])`.
+
+### BODY_SETTING
+
+An option of Body does not exist or is out of its range.
+
+**Fix:** The message lists the options and what they take.
+
+### BODY_TARGET
+
+`look()` or `hit()` got something that is no place or no direction.
+
+**Fix:** `look(object)`, `look(vector)`, `look(() => vector)`, `look(null)`; `hit(direction, strength)` with a Vector3 that is not zero.
+
+### HUMAN_BONES
+
+A part of the body was not found in the skeleton, or `bones` names something that is not there.
+
+**Fix:** The message lists the bones of the model: `retarget(a, b, {bones: {to: {head: 'Skull'}}})`, `from` for the model the clips come from. Animals are not human bodies.
+
+### HUMAN_CLIP
+
+The file has no clips, or a clip moves nothing in the model it came with.
+
+**Fix:** Pass the file the clips are in, with its own model.
+
+### HUMAN_FILE
+
+Clips alone were given; how their model stands at rest is not known from them.
+
+**Fix:** Pass what the loader gave: `retarget(soldier, hero.scene)`, not `soldier.animations`.
+
+### HUMAN_MODEL
+
+A model is missing.
+
+**Fix:** `retarget(file, gltf.scene)`, `new Human(gltf.scene)`.
+
+### LEGS_LEVEL
+
+`level` is not something to walk on.
+
+**Fix:** `new Legs(model, {level})` with a group, a mesh, the scene, or a list of them.
+
+### LEGS_MODEL
+
+No legs were found: a leg is a chain of joints that ends on the floor while the model stands.
+
+**Fix:** Name the ends: `new Legs(model, {feet: ['Paw_FL', 'Paw_FR', ...]})`; the message lists the bones.
+
+### LEGS_SETTING
+
+An option of Legs does not exist or is out of its range.
+
+**Fix:** The message lists the options.
+
 ### LIMBS_MODEL
 
 No bones, no arms and legs that can be told apart, or a bone that does not exist.
@@ -2236,6 +2314,12 @@ A state or a blend is not of the form that is needed.
 The part is not to be found in this skeleton, or the clip does not move it.
 
 **Fix:** Give the bone it begins at, e.g. `{part: 'Spine'}`; the message lists the bones.
+
+### ANIMATOR_FOREIGN
+
+A clip moves none of the bones of this model: it was made for another one.
+
+**Fix:** Give the whole file among the clips: `new Animator(hero.scene, [...hero.animations, soldier], ...)`, not `...soldier.animations`.
 
 ### ANIMATOR_MOTION
 
