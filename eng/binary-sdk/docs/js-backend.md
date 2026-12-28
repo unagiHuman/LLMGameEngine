@@ -653,6 +653,25 @@ sky.update(camera, seconds);
 - Metal and glass: `scene.environment = sky.environment(renderer)`, again when the light has changed much. `renderer.toneMapping = THREE.ACESFilmicToneMapping` or AgX suits it.
 - Not there: clouds with a body that one flies through, shadows of clouds on the land, rainbows. Check: `node eng/verify-js-sky.mjs`.
 
+### Light that surfaces give back: `Bounce`
+
+Global illumination: a red wall reddens the floor beside it, a room is lit by its window and its lamps, under a roof it is dark, a glowing panel (`emissive`) lights the room.
+
+```js
+import {Bounce} from '../js/engine/bounce.js';
+const bounce = new Bounce(renderer, scene); // when the scene has been built
+// each frame, before renderer.render(scene, camera):
+bounce.update(camera);
+```
+
+- **Write the scene as always.** Nothing is baked, no material is changed, no second UV set. `AmbientLight`, `HemisphereLight`, `LightProbe` and `scene.environment` stay and become the sky: their light now comes only from where nothing stands in the way. In the open a scene looks as before, but for the colour that the ground gives back.
+- **Inside a house it gets as dark as it would be in a photograph of the garden.** Too dark for the game: put a lamp there, or `keep: .2` leaves a fifth of the flat light everywhere. `strength: 1.5` makes the bounced light stronger than it is.
+- Lamps, the sun and the sky may change at any time, and things may be added, removed and moved: the light follows: in a room nine tenths of it within 1.3 s in the exe, but 14 s in a browser (`budget: 96` there is four times as quick and costs four times the script time). What moves is lit, but gives no light back and shuts none out until it has stood still for half a second: a door counts when it has shut. `bounce.settle()` works everything out at once, for a cut to another place.
+- What counts is the colour with its `map`, `emissive`, `alphaTest`; a `MeshBasicMaterial` glows in its colour; glass and what writes no depth lets light through; a `ShaderMaterial` is grey. `mesh.userData.bounce = {color: 0x884422, glow: 0x000000}` says it otherwise, `false` leaves the mesh or lamp out. After painting a texture anew or bending a shape call `bounce.changed()`.
+- The points stand `bounce.spacing` metres apart: .5 in a room; over a scene too large for `points: 4608` every 2 m around the camera (about 46 m wide), further away the flat light goes on. `spacing: 1` is finer and reaches less far. Walls thinner than the distance do not leak, but shadows of the bounced light are as coarse as the points: small things want ambient occlusion (`GTAOPass`) besides.
+- Only one `Bounce` at a time: a new one takes the place of the old. `Terrain` gives its colours back; plants of `land.plant()`, `InstancedLod`, water, characters and `BatchedMesh` are lit but give nothing back; no `RectAreaLight`; reflections are dimmed where it is dark but show no walls. `WebGLRenderer` only.
+- Cost: once 0.4 to 0.6 s at the first `update()` in the exe, 1.5 to 3 s in a browser (`points: 1500` is quicker). Then about half a millisecond of script while light is worked out (in the exe it is done behind the picture, in a browser 5 ms), nothing when all is at rest; 1 to 2 ms of GPU time at 1920 x 1080 on a fast card. One more texture for each lit material. Check: `node eng/verify-js-bounce.mjs`.
+
 ### Light in the air: `VolumetricLight`
 
 Sun shafts between trees (god rays), the beam of a torch or headlight, a fire's glow in mist. Whatever throws a shadow cuts through it.
