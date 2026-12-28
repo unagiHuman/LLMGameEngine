@@ -170,6 +170,7 @@ export class Ocean extends Mesh {
 
   /** The bottom and the shore: read once into a grid of heights; again when the ground has changed. */
   setGround(ground, size = 400) {
+    this._ground = [ground, size];
     const u = this.uniforms, n = CELLS, heights = new Float32Array(n * n); let box = null;
     if (ground?.isTerrain) { ground.updateWorldMatrix(true, false); const e = ground.matrixWorld.elements, s = ground.size; box = [e[12] - s / 2, e[14] - s / 2, s, s]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) heights[j * n + i] = ground.heightAt(box[0] + (i + .5) / n * s, box[1] + (j + .5) / n * s); }
     else if (typeof ground === 'function' || typeof ground === 'number') { this.updateWorldMatrix(true, false); const e = this.matrixWorld.elements; box = [e[12] - size / 2, e[14] - size / 2, size, size]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const y = typeof ground === 'number' ? ground : ground(box[0] + (i + .5) / n * size, box[1] + (j + .5) / n * size); heights[j * n + i] = Number.isFinite(y) ? y : -1e3; } }
