@@ -103,6 +103,7 @@ try{
     Copy-One (Join-Path $from 'js/engine/compute.js') 'engine/compute.js'
     Copy-One (Join-Path $from 'js/engine/motion.js') 'engine/motion.js'
     Copy-One (Join-Path $from 'js/engine/lamps.js') 'js/engine/lamps.js'
+    Copy-One (Join-Path $from 'js/engine/lamp-shadows.js') 'js/engine/lamp-shadows.js'
 
     $sources=@(Get-ChildItem -LiteralPath (Join-Path $output 'src') -File -Recurse -Include '*.js','*.mjs','*.html')
     $scripts=($sources | ForEach-Object {[IO.File]::ReadAllText($_.FullName)}) -join "`n"

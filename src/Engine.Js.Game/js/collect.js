@@ -23,8 +23,8 @@ export function collectShaders(global) {
     const back = [], set = (o, name, value) => { const old = o[name]; if (old !== value) { back.push(() => { o[name] = old; }); o[name] = value; } };
     scene.traverse(o => { set(o, 'visible', !dark.has(o)); if (o.isLOD) set(o, 'autoUpdate', false); });
     for (const o of things) { set(o, 'frustumCulled', false); set(o.layers, 'mask', o.layers.mask | camera.layers.mask); }
-    busy = true; stats.pictures++;
-    const end = () => { if (busy) { busy = false; while (back.length) back.pop()(); } };
+    busy = global.__engineCollects = true; stats.pictures++; // lamp-shadows.js then draws the shadows of lamps out of view too
+    const end = () => { if (busy) { busy = global.__engineCollects = false; while (back.length) back.pop()(); } };
     queueMicrotask(end); return end; // render() ends in onAfterRender; compileAsync() never calls it
   };
   const watch = scene => {

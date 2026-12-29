@@ -8,6 +8,7 @@
 // The scene is drawn into a target of its own, the light is worked out at half its size and added to it, then come tone mapping and colours of the canvas. For a game with its own passes: `over(target, scene, camera)`.
 // WebGLRenderer; plain three.js: the same in a browser. Docs: spec/js-volumetric-v1.md.
 import {BufferAttribute, BufferGeometry, Camera, Color, CustomBlending, AddEquation, Data3DTexture, DepthTexture, GreaterEqualDepth, Group, HalfFloatType, LessDepth, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OneFactor, RedFormat, RepeatWrapping, ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4, VSMShadowMap, WebGLRenderTarget} from 'three';
+import {shadowOf} from './lamp-shadows.js';
 import {discardTarget} from './targets.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
@@ -28,6 +29,16 @@ ${RAY}
 varying vec2 at; uniform vec3 color, place, axis, wind; uniform float density, reach, ground, height, forward, uneven, waves, range, decay, cone, inner, now; uniform float steps;
 #ifdef SHADOWED
 uniform sampler2D shadowMap; uniform mat4 shadowMatrix; uniform vec4 shadowInfo; // bias, near, far, one texel of a cube's side
+#ifdef TILED
+uniform float tileSize; uniform vec2 tiles[6]; // one picture for the shadows of many lamps (lamp-shadows.js); a corner below 0: nothing there that casts
+float depthAt(vec2 p) {
+  vec2 corner = tiles[0];
+#if KIND == 2
+  p *= vec2(4., 2.); vec2 c = clamp(floor(p), vec2(0.), vec2(3., 1.)); p -= c; corner = tiles[c.y > .5 ? int(c.x) : c.x > 1.5 ? 5 : 4];
+#endif
+  if (corner.x < 0.) return 2.; return unpackRGBAToDepth(texelFetch(shadowMap, ivec2(corner + clamp(floor(p * tileSize), vec2(0.), vec2(tileSize - 1.))), 0));
+}
+#else
 float depthAt(vec2 p) {
 #ifdef VSM
   return unpackRGBATo2Half(texture2D(shadowMap, p)).x;
@@ -35,6 +46,7 @@ float depthAt(vec2 p) {
   return unpackRGBAToDepth(texture2D(shadowMap, p));
 #endif
 }
+#endif
 #endif
 #if KIND == 2
 vec2 cubeToUV(vec3 v, float texel) { // as three.js lays the six sides out
@@ -248,14 +260,14 @@ export class VolumetricLight {
   _draw(material) { this._mesh.material = material; this.renderer.render(this._mesh, this._camera); }
 
   _of(light) {
-    const kind = kindOf(light), {shadow} = light, map = this.renderer.shadowMap.enabled && light.castShadow && shadow?.map ? shadow.map.texture : null, vsm = !!map && kind < 2 && this.renderer.shadowMap.type === VSMShadowMap, key = kind + (map ? 's' : '') + (vsm ? 'v' : '');
-    let m = this._made.get(key); if (!m) this._made.set(key, m = this._screen(MARCH, Object.fromEntries(Object.entries({color: new Color(), place: new Vector3(), axis: new Vector3(), wind: this.wind, grain: grain(), density: 0, reach: 0, ground: 0, height: 0, forward: 0, uneven: 0, waves: 0, range: 0, decay: 2, cone: 0, inner: 1, now: 0, steps: 8, shadowMap: null, shadowMatrix: null, shadowInfo: [0, 0, 1, 0]}).map(([k, value]) => [k, {value}])),
-      {defines: {KIND: kind, ...map && {SHADOWED: ''}, ...vsm && {VSM: ''}}, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor}));
+    const kind = kindOf(light), {shadow} = light, casts = this.renderer.shadowMap.enabled && light.castShadow, tiled = casts && kind ? shadowOf(light) : undefined, map = tiled ? tiled.size ? tiled.texture : null : casts && shadow?.map ? shadow.map.texture : null, vsm = !!map && kind < 2 && this.renderer.shadowMap.type === VSMShadowMap, key = kind + (map ? 's' : '') + (vsm ? 'v' : '') + (map && tiled ? 't' : '');
+    let m = this._made.get(key); if (!m) this._made.set(key, m = this._screen(MARCH, Object.fromEntries(Object.entries({color: new Color(), place: new Vector3(), axis: new Vector3(), wind: this.wind, grain: grain(), density: 0, reach: 0, ground: 0, height: 0, forward: 0, uneven: 0, waves: 0, range: 0, decay: 2, cone: 0, inner: 1, now: 0, steps: 8, shadowMap: null, shadowMatrix: null, shadowInfo: [0, 0, 1, 0], tileSize: 1, tiles: null}).map(([k, value]) => [k, {value}])),
+      {defines: {KIND: kind, ...map && {SHADOWED: ''}, ...vsm && {VSM: ''}, ...map && tiled && {TILED: ''}}, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor}));
     const u = m.uniforms; for (const k of ['density', 'reach', 'ground', 'height', 'forward', 'uneven', 'now']) u[k].value = this[k]; u.waves.value = 1 / this.scale; u.wind.value = this.wind; u.steps.value = kind ? Math.max(4, Math.round(this.steps * (map ? .4 : .25))) : Math.round(this.steps);
     u.color.value.copy(light.color).multiplyScalar(light.intensity * (light.userData.volumetric ?? 1)); u.place.value.setFromMatrixPosition(light.matrixWorld);
     if (kind < 2) u.axis.value.copy(_v.setFromMatrixPosition(light.target.matrixWorld)).sub(_w.setFromMatrixPosition(light.matrixWorld)).normalize(); // the way the light goes
     if (kind) { u.range.value = light.distance; u.decay.value = light.decay; } if (kind === 1) { u.cone.value = Math.cos(light.angle); u.inner.value = Math.max(Math.cos(light.angle * (1 - light.penumbra)), u.cone.value + 1e-4); }
-    if (map) { u.shadowMap.value = map; u.shadowMatrix.value = shadow.matrix; u.shadowInfo.value = [shadow.bias, shadow.camera.near, shadow.camera.far, 1 / (shadow.mapSize.y * 2)]; } m.uniformsNeedUpdate = true; return m;
+    if (map) { u.shadowMap.value = map; u.shadowMatrix.value = shadow.matrix; u.shadowInfo.value = [shadow.bias, shadow.camera.near, shadow.camera.far, 1 / (shadow.mapSize.y * 2)]; if (tiled) { u.tileSize.value = tiled.size; u.tiles.value = tiled.at.flatMap(a => a < 0 ? [-1, -1] : [a % 65536, Math.floor(a / 65536)]); u.shadowInfo.value = [shadow.bias, tiled.near, tiled.far, 1 / (tiled.size * 2)]; } } m.uniformsNeedUpdate = true; return m;
   }
   dispose() { this.target.depthTexture.dispose(); for (const t of [this.target, this._raw, this._even]) t.dispose(); for (const m of [...this._made.values(), this._join, this._over, ...this._into]) m.dispose(); this._mesh.geometry.dispose(); }
 }
