@@ -233,6 +233,24 @@ public sealed class MeatVolume
         double t = Math.Clamp(a / (a - b), .02, .98); int slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; MarkDirty(x, y, z); return true;
     }
 
+    /// <summary>Along the middle of the back and the belly the flesh of one side only lies against that of the other. The bone goes on.</summary>
+    internal void Seam(int axis, double at)
+    {
+        (SeamAxis, SeamAt) = (axis, at);
+        int s = Step(axis); for (int i = 0; i + s < Inside.Length; i++)
+        {
+            if (!Inside[i] || !Inside[i + s] || !Linked(i, axis) || IsBone(i) && IsBone(i + s)) continue; double a = Get(Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), axis) - at; if (a >= 0 || a + H < 0) continue;
+            double t = Math.Clamp(-a / H, .02, .98); int slot = NewSlot(i, axis); Set(slot, t, Axis(axis), false); Set(slot + 1, t, Axis(axis) * -1, false);
+        }
+    }
+    internal int SeamAxis = -1; private double SeamAt;
+    /// <summary>Whether the two sides still lie against each other here: both hang on the bone, and no blade went through the grains beside the place. Nobody can see in there.</summary>
+    internal bool Shut(int i, int axis)
+    {
+        if (axis != SeamAxis || !Crossed(i, axis)) return false; double low = Get(Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), axis) - SeamAt; if (low >= 0 || low + H < 0) return false; int j = i + Step(axis); if (!Inside[i] || !Inside[j] || Piece[i] != Piece[j]) return false;
+        foreach (int g in stackalloc[] { i, j }) for (int a = 0; a < 3; a++) { if (a == axis) { if (g == j ? Crossed(j, a) && Inside[j + Step(a)] : Crossed(i - Step(a), a) && Inside[i - Step(a)]) return false; continue; } if (g + Step(a) < Inside.Length && Inside[g + Step(a)] && Crossed(g, a)) return false; if (g - Step(a) >= 0 && Inside[g - Step(a)] && Crossed(g - Step(a), a)) return false; }
+        return true;
+    }
     internal int Index(int x, int y, int z) => x + Nx * (y + Ny * z);
     /// <summary>Metres: how thick a lump is, measured across its flattest way whatever way it was cut. Exact for a slice with parallel faces.</summary>
     internal float Thick(IReadOnlyList<int> grains)

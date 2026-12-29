@@ -235,7 +235,7 @@ internal sealed partial class MeatKitchen
             float sweep = .54f * (Spot(p * 27) - .5f) + .22f * (Next() - .5f);
             var way = Vector3.Normalize(Vector3.Normalize(dv) * direction + Vector3.Normalize(du) * sweep);
             float span = length;
-            if (!body && Hunt && MeatFlank.On && MeatFlank.Hip && direction > 0 && p.Z > 0 && p.X > -.066f && p.Y < (FlankHigh + (float)MeatFlank.Long / 2 - .004f) / HuntSize) continue;
+            if (!body && Hunt && MeatFlank.On && MeatFlank.Hip && direction > 0 && (p.Z > 0 || MeatFlank.Both) && p.X > -.066f && p.Y < (FlankHigh + (float)MeatFlank.Long / 2 - .004f) / HuntSize) continue;
             if (body && Hunt && Bedded(Trunk1(u, v)).Depth > 0) continue; if (body && Deer == 2)
             {
                 if (Bed(u, p).Depth > 0) continue;
@@ -281,12 +281,13 @@ internal sealed partial class MeatKitchen
 
     /// <summary>The near hind leg can be a part of its own, as it may leave the deer.</summary>
     private static bool Apart => Hunt && MeatFlank.On && MeatFlank.Hip;
-    private static void Limbs(CampShape s, bool shank = false, bool loop = false)
+    private static void Limbs(CampShape s, bool shank = false, bool loop = false, int only = 1)
     {
         foreach (int side in new[] { 1, -1 })
         {
-            if (loop) { if (side < 0) continue; goto Loop; }
-            if (Apart && shank != (side > 0)) { if (!shank) { DeerSkin(s, Front(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
+            if (loop) { if (side != only) continue; goto Loop; }
+            bool real = side > 0 || MeatFlank.Both; if (shank && side != only) continue;
+            if (Apart && shank != real) { if (!shank) { DeerSkin(s, Front(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
             DeerSkin(s, HindDrawn(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false); if (!shank) DeerSkin(s, Front(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false);
             Hooves(s, new(.034f, 1.694f, side * .125f), 1); if (!shank) Hooves(s, new(.148f, .104f, side * .056f), -1);
             Loop: if (shank && !loop) continue; // the loop it hangs by is a part of its own: off the bar it is gone
@@ -322,19 +323,21 @@ internal sealed partial class MeatKitchen
             yield return ($"deer-coat-{lot}", s => On(s, () => DeerHair(s, Hunt ? 2230 : CoatLot, Hunt ? Hull : Trunk1, seed, BodyHair, -1, true)));
         }
         yield return ("deer-legs", s => On(s, () => Limbs(s)));
-        if (Apart) yield return ("deer-shank", s => On(s, () => { Limbs(s, true); DeerHair(s, 520, HindDrawn(1), 52, .0145f, 1); }));
+        if (Apart) yield return ("deer-shank", s => On(s, () => { Limbs(s, true); DeerHair(s, 520, HindDrawn(1), 52, .0145f, 1); if (MeatFlank.Both) DeerHair(s, 420, HindDrawn(1), 152, .0145f, 1, false, true); }));
+        if (Apart && MeatFlank.Both) yield return ("deer-shank-far", s => On(s, () => { Limbs(s, true, false, -1); DeerHair(s, 420, HindDrawn(-1), 50, .0145f, 1); DeerHair(s, 520, HindDrawn(-1), 150, .0145f, 1, false, true); }));
+        if (Apart && MeatFlank.Both) yield return ("deer-loop-far", s => On(s, () => Limbs(s, true, true, -1)));
         if (Apart) yield return ("deer-loop", s => On(s, () => Limbs(s, true, true)));
         yield return ("deer-leg-coat", s => On(s, () =>
         {
             foreach (int side in new[] { 1, -1 })
             {
-                if (!Apart || side < 0) DeerHair(s, Hunt ? 520 : HindTufts, HindDrawn(side), 51 + side, .0145f, 1);
+                if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, Hunt ? 520 : HindTufts, HindDrawn(side), 51 + side, .0145f, 1);
                 DeerHair(s, Hunt ? 380 : FrontTufts, Front(side), 63 + side, .0125f, 1);
             }
             DeerHair(s, TailTufts, Brush, 84, .015f, 1);
         }));
         if (Hunt) for (int lot = 0; lot < 2; lot++) { int seed = 215 + lot; yield return ($"deer-far-{lot}", s => On(s, () => DeerHair(s, 2230, Hull, seed, BodyHair, -1, true, true))); }
-        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); DeerHair(s, 300, Front(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
+        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); DeerHair(s, 300, Front(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
         if (Hunt) yield return ("deer-trunk", Stem);
         void Stem(CampShape s)
         {

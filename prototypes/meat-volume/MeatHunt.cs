@@ -51,9 +51,10 @@ internal sealed partial class MeatKitchen
         return [(At(-.012f, 1.105f, .040f), At(-.010f, 1.110f, .058f), .0120, .0135), (At(-.010f, 1.110f, .058f), At(.020f, 1.262f, .086f), .0095, .0100), (At(.020f, 1.262f, .086f), At(.022f, 1.282f, .094f), .0150, .0140), (At(.020f, 1.285f, .095f), At(-.014f, 1.400f, .112f), .0100, .0080)];
     }
     /// <summary>The drawn end of the near leg as it hangs: where it leaves the real meat, and the hoof.</summary>
-    internal (Vector3 A, Vector3 B) ShankLine { get { var hind = Hind(1); var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); return (Vector3.Transform(new Vector3(-.005f, (FlankHigh + (float)MeatFlank.Long / 2) / HuntSize, .102f), world), Vector3.Transform(new Vector3(.034f, 1.70f, .125f), world)); } }
+    internal (Vector3 A, Vector3 B) ShankLine => ShankOf(MeatFlank.Near);
+    internal (Vector3 A, Vector3 B) ShankOf(int side) { { var hind = Hind(side); var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); return (Vector3.Transform(new Vector3(-.005f, (FlankHigh + (float)MeatFlank.Long / 2) / HuntSize, side * .102f), world), Vector3.Transform(new Vector3(.034f, 1.70f, side * .125f), world)); } }
     /// <summary>The near leg as it is drawn: thin and out of sight where the real meat is.</summary>
-    private static Func<float, float, Vector3> HindDrawn(int side) { var hind = Hind(side); if (!Hunt || !MeatFlank.On || !MeatFlank.Hip || side < 0) return hind; float top = HindTop; Vector3 Middle(float v) => (hind(0, v) + hind(.5f, v)) / 2; float lo = 0, hi = 1; bool up = Middle(1).Y > Middle(0).Y; for (int n = 0; n < 24; n++) { float v = (lo + hi) / 2; if (Middle(v).Y > top - .012f == up) hi = v; else lo = v; } var end = Middle(lo);
+    private static Func<float, float, Vector3> HindDrawn(int side) { var hind = Hind(side); if (!Hunt || !MeatFlank.On || !MeatFlank.Hip || side < 0 && !MeatFlank.Both) return hind; float top = HindTop; Vector3 Middle(float v) => (hind(0, v) + hind(.5f, v)) / 2; float lo = 0, hi = 1; bool up = Middle(1).Y > Middle(0).Y; for (int n = 0; n < 24; n++) { float v = (lo + hi) / 2; if (Middle(v).Y > top - .012f == up) hi = v; else lo = v; } var end = Middle(lo);
         return (u, v) => { var p = hind(u, v); if (p.Y >= top) return p; float t = (top - p.Y) / .012f; return t >= 1 ? end : Vector3.Lerp(p, Vector3.Lerp(Middle(v), end, t), Ease(t)); }; } // it closes there: drawn on as a thin line it would hang from the leg like a thread
     private static float HindTop => (FlankHigh + (float)MeatFlank.Long / 2 - .007f) / HuntSize;
     /// <summary>The drawn end of the near leg as it hangs, as balls from the real meat to the hoof: it lies on things like the rest of the leg.</summary>
@@ -61,12 +62,12 @@ internal sealed partial class MeatKitchen
     {
         var hind = Hind(1); var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); var all = new List<(Vector3, float)>(); float last = -9;
         foreach (float v in Enumerable.Range(0, 401).Select(n => n / 400f).OrderBy(v => hind(0, v).Y)) { var middle = (hind(0, v) + hind(.5f, v) + hind(.25f, v) + hind(.75f, v)) / 4; if (middle.Y < HindTop || middle.Y - last < .028f) continue; last = middle.Y; all.Add((Vector3.Transform(middle, world), Math.Min(Vector3.Distance(hind(0, v), hind(.5f, v)), Vector3.Distance(hind(.25f, v), hind(.75f, v))) / 2 * HuntSize)); }
-        all.Add((ShankLine.B, .010f)); return [.. all];
+        all.Add((ShankOf(1).B, .010f)); return [.. all];
     }
     /// <summary>Below the real meat the drawn body gives way.</summary>
     private static (Vector3 At, float Depth) Sunk(Vector3 p)
     {
-        var q = p * HuntSize; float a = MathF.Abs(q.Y - FlankHigh) - (float)MeatFlank.Long / 2 + .007f, side = .015f - q.Z, off = Math.Max(a, side); if (off >= 0) return (p, 0);
+        var q = p * HuntSize; float a = MathF.Abs(q.Y - FlankHigh) - (float)MeatFlank.Long / 2 + .007f, side = MeatFlank.Both ? -9 : .015f - q.Z, off = Math.Max(a, side); if (off >= 0) return (p, 0);
         float sink = .052f * Ease(-off / .014f); var (o, r, _) = MeatFlank.Half(q.Y - FlankHigh); var middle = Necked(0, 0) with { Y = p.Y }; middle.X = (float)(MeatFlank.Half(q.Y - FlankHigh).Off + FlankAcross) / HuntSize; middle.Z = 0; var way = p - middle; float far = way.Length(); return (p - way / far * Math.Min(far * .8f, sink / HuntSize), sink);
     }
     /// <summary>How the lump is turned to lie in the deer, the place in it that stays, and where that comes to be in the world.</summary>
@@ -120,7 +121,7 @@ internal sealed partial class MeatKitchen
     /// <summary>The colour of the coat where a point of the uncut loin lies in the deer: 0 to 1 from the dark of the back to the brown of the flank, and from there to 2 into a light spot.</summary>
     internal static float CoatAt(Vector3 rest)
     {
-        var d = rest - LoinFrom; var p = (LoinAt + Vector3.UnitY * d.X + LoinOut * d.Y + LoinRound * d.Z) / HuntSize; if (MeatFlank.On) p = new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, rest.Y - (float)MeatFlank.Core) / HuntSize; float spot = Fleck(p); if (MeatFlank.Hip) { float pale = Ease((p.Y - 1.105f) / .095f) * Ease((-.028f - p.X) / .054f) * Ease((1.355f - p.Y) / .09f), inner = Ease((.085f - p.Z) / .052f) * Ease((p.Y - 1.10f) / .09f) * Ease((p.X + .04f) / .08f); spot = Math.Max(spot, Math.Max(pale, .35f * inner)); } return spot > .02f ? 1 + spot : Ease((p.X + .089f + .026f * (Spot(p * 24) - .5f)) / .089f);
+        var d = rest - LoinFrom; var p = (LoinAt + Vector3.UnitY * d.X + LoinOut * d.Y + LoinRound * d.Z) / HuntSize; if (MeatFlank.On) p = new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, MeatFlank.Both ? MathF.Abs(rest.Y - (float)MeatFlank.Core) : rest.Y - (float)MeatFlank.Core) / HuntSize; float spot = Fleck(p); if (MeatFlank.Hip) { float pale = Ease((p.Y - 1.105f) / .095f) * Ease((-.028f - p.X) / .054f) * Ease((1.355f - p.Y) / .09f), inner = Ease((.085f - p.Z) / .052f) * Ease((p.Y - 1.10f) / .09f) * Ease((p.X + .04f) / .08f); spot = Math.Max(spot, Math.Max(pale, .35f * inner)); } return spot > .02f ? 1 + spot : Ease((p.X + .089f + .026f * (Spot(p * 24) - .5f)) / .089f);
     }
 
     // The trunk of the other pictures ends in a cloth; here the neck goes on into the head.

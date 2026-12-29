@@ -122,7 +122,7 @@ internal void Hanging(Action<Vector3, float, float> see)
     private static float Reach(in Bead b, float grams) { float wall = Radius(grams) * 1.5f, flat = Math.Min(.012f, .034f * MathF.Sqrt(grams)), t = Math.Clamp((b.Way.Y - .6f) / .3f, 0, 1); return wall + (Math.Max(wall, flat) - wall) * t; }
 
     // The film as it is drawn: millimetres of juice on the points of the meat's own lattice. "damp" stays behind where juice has been.
-    private float[]? film, damp; /* whole, not Paged: every drawn point reads them in every picture, and that cost frames */ private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
+    private ushort[]? film, damp; private const float Fine = 1 / 8192f; private static ushort Kept(float d) => (ushort)Math.Clamp(d * 8192 + .5f, d > 0 ? 1 : 0, 65535); /* whole, not Paged: every drawn point reads them in every picture, and that cost frames */ private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
     /// <summary>How often the film was made anew. In between it stays the same on every point of the uncut shape.</summary>
     internal int Spreads { get; private set; }
     /// <summary>Spreads the beads out as a film. Call once per picture.</summary>
@@ -131,17 +131,17 @@ internal void Hanging(Action<Vector3, float, float> see)
         Spreads++;
         if (film is null || damp is null)
         {
-            film = new float[volume.Inside.Length]; damp = new float[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
+            film = new ushort[volume.Inside.Length]; damp = new ushort[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
         }
         foreach (int i in filmed) film[i] = 0; filmed.Clear(); int left = 0; float dries = Fire is { Spit: true } ? .22f : 1; // melted fat does not dry
-        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; damp[i] -= (.0072f + .036f * damp[i]) * dries; if (damp[i] <= 0) damp[i] = 0; else damped[left++] = i; } damped.RemoveRange(left, damped.Count - left);
+        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; float was = damp[i] * Fine, now = was - (.0072f + .036f * was) * dries; if (now <= 0) damp[i] = 0; else { damp[i] = Kept(now); damped[left++] = i; } } damped.RemoveRange(left, damped.Count - left);
         for (int n = 0; n < count; n++)
         {
             ref readonly var b = ref beads[n]; if (b.Falls || b.Shown <= 0) continue; float r = Math.Max(.0021f, Reach(b, b.Shown)), wide = r / unit; var g = (b.Rest - origin) / unit; float top = Math.Min(1.1f, b.Shown * 1e-6f / (MathF.PI * r * r * .5f) * 1000); int k = (int)MathF.Ceiling(wide) + 1; int x0 = (int)g.X, y0 = (int)g.Y, z0 = (int)g.Z;
             for (int z = Math.Max(0, z0 - k); z <= Math.Min(volume.Nz - 1, z0 + k + 1); z++) for (int y = Math.Max(0, y0 - k); y <= Math.Min(volume.Ny - 1, y0 + k + 1); y++) for (int x = Math.Max(0, x0 - k); x <= Math.Min(volume.Nx - 1, x0 + k + 1); x++)
             {
                 var d = new Vector3(x, y, z) - g; float off = Vector3.Dot(d, b.Normal); if (MathF.Abs(off) > 3) continue; float t = 1 - (d - b.Normal * off).LengthSquared() / (wide * wide); if (t <= 0) continue; int i = volume.Index(x, y, z);
-                if (film[i] == 0) filmed.Add(i); film[i] += top * t * (.4f + .6f * t); float stays = Math.Min(.3f, .5f * film[i]); if (stays > damp[i]) { if (damp[i] == 0) damped.Add(i); damp[i] = stays; }
+                if (film[i] == 0) filmed.Add(i); film[i] = Kept(film[i] * Fine + top * t * (.4f + .6f * t)); float stays = Math.Min(.3f, .5f * Fine * film[i]); if (stays > damp[i] * Fine) { if (damp[i] == 0) damped.Add(i); damp[i] = Kept(stays); }
             }
         }
     }
@@ -154,7 +154,8 @@ internal void Hanging(Action<Vector3, float, float> see)
     private float Read(Vector3 g)
     {
         int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2), i = volume.Index(x, y, z), sy = volume.Nx, sz = sy * volume.Ny; float a = Math.Clamp(g.X - x, 0, 1), b = Math.Clamp(g.Y - y, 0, 1), c = Math.Clamp(g.Z - z, 0, 1);
-        float V(int n) => film![n] + damp![n]; float L(int n) => V(n) + (V(n + 1) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
+        var f = film!; var e = damp!; int j = i + sz; if ((f[i] | f[i + 1] | f[i + sy] | f[i + sy + 1] | f[j] | f[j + 1] | f[j + sy] | f[j + sy + 1] | e[i] | e[i + 1] | e[i + sy] | e[i + sy + 1] | e[j] | e[j + 1] | e[j + sy] | e[j + sy + 1]) == 0) return 0; // most of the meat is dry
+        float V(int n) => (f[n] + e[n]) * Fine; float L(int n) => V(n) + (V(n + 1) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
     }
     /// <summary>0..1, in patches about a centimetre wide: where the meat lets juice through, and where a film clings.</summary>
     internal static float Patch(Vector3 p, float per)
@@ -347,7 +348,16 @@ internal void Hanging(Action<Vector3, float, float> see)
                 int i = z * nx + x; float D(int a, int b) { int k = Math.Clamp(z + b, 0, nz - 1) * nx + Math.Clamp(x + a, 0, nx - 1); return depth[k] + fat[k] * 2; } float soft = 0, boil = 0; for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) { float w = Bell[a + 2] * Bell[b + 2]; soft += D(a, b) * w; boil += fizz[Math.Clamp(z + b, 0, nz - 1) * nx + Math.Clamp(x + a, 0, nx - 1)] * w; }
                 var slope = new Vector3(D(-1, 0) - D(1, 0), 2 * cell, D(0, -1) - D(0, 1)); float round = reach > 0 ? 3.2f : 1.6f; slope.X *= round; slope.Z *= round; v[i] = new(new(low.X + x * cell, y + .0003f + .6f * soft, low.Y + z * cell), Vector3.Normalize(slope), new(Math.Min(4, soft * 1000), clock + 1.2f + (soft * 1000 > .12f ? -Math.Min(1, boil) : Math.Min(1.4f, glaze[i]))));
             }
-            return new ForwardMesh(id, v, quads, hash, "MeatJuice");
+            return MeatFlank.Both ? Wet9(id, v, hash) : new ForwardMesh(id, v, quads, hash, "MeatJuice");
+        }
+        private bool[]? wetTiles; private (int[] Places, uint[] Faces) shown9;
+        /// <summary>Only the tiles of 8 by 8 places where juice lies or has lain: the whole rock would take 28,000 corners for one drop.</summary>
+        private ForwardMesh? Wet9(string id, ForwardVertex[] v, string hash)
+        {
+            int tx = (nx + 7) / 8, tz = (nz + 7) / 8; bool more = wetTiles is null; wetTiles ??= new bool[tx * tz];
+            for (int i = 0; i < v.Length; i++) { if (v[i].Uv.X < .004f && glaze[i] < .004f) continue; int x = i % nx, z = i / nx; for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) { int px = Math.Clamp(x + a, 0, nx - 1) / 8, pz = Math.Clamp(z + b, 0, nz - 1) / 8; if (!wetTiles[pz * tx + px]) wetTiles[pz * tx + px] = more = true; } }
+            if (more) { var own = new int[v.Length]; Array.Fill(own, -1); var places = new List<int>(); var faces = new List<uint>(); for (int k = 0; k + 5 < quads.Length; k += 6) { uint low = Math.Min(quads[k], Math.Min(quads[k + 1], quads[k + 2])); int x = (int)low % nx, z = (int)low / nx; if (!wetTiles[z / 8 * tx + x / 8]) continue; for (int q = 0; q < 6; q++) { int n = (int)quads[k + q]; if (own[n] < 0) { own[n] = places.Count; places.Add(n); } faces.Add((uint)own[n]); } } shown9 = ([.. places], [.. faces]); }
+            if (shown9.Places.Length == 0) return null; var drawn = new ForwardVertex[shown9.Places.Length]; for (int n = 0; n < drawn.Length; n++) drawn[n] = v[shown9.Places[n]]; return new ForwardMesh(id, drawn, shown9.Faces, hash, "MeatJuice");
         }
     }
 

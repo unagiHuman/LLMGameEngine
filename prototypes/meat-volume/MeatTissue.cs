@@ -6,7 +6,7 @@ namespace MeatVolumePrototype;
 public sealed class MeatTissue
 {
     private static readonly Dictionary<(int, int, int, bool, bool), MeatTissue> made = [];
-    private MeatVolume volume; private readonly (Vector2 Value, Vector3 Shift)[]?[] pages; private const int Bits = 9, Many = 1 << Bits;
+    private MeatVolume volume; private readonly Small[]?[] pages; /* Kept as whole numbers in 10 bytes: a hundredth of a millimetre of depth, a ten-thousandth of shift. */ private readonly record struct Small(short A, short B, short X, short Y, short Z) { public Vector2 Value => new Vector2(A, B) * new Vector2(.32f / 32767, 1f / 32767); public Vector3 Shift => new Vector3(X, Y, Z) * (.004f / 32767); } private const int Bits = 9, Many = 1 << Bits;
 
     /// <summary>The pattern depends only on the lattice, so equal lattices share it.</summary>
     public static MeatTissue For(MeatVolume v) { var t = Made(v); t.volume = v; return t; } // not the first one: that would keep a second whole deer
@@ -17,26 +17,25 @@ public sealed class MeatTissue
     private MeatTissue(MeatVolume v)
     {
         // Made ahead where there is meat; the rest of the block around it only if it is ever asked for.
-        volume = v; pages = new (Vector2, Vector3)[]?[(v.Inside.Length + Many - 1) >> Bits]; var wanted = new bool[pages.Length]; int sy = v.Nx, sz = v.Nx * v.Ny;
+        volume = v; pages = new Small[]?[(v.Inside.Length + Many - 1) >> Bits]; var wanted = new bool[pages.Length]; int sy = v.Nx, sz = v.Nx * v.Ny;
         for (int i = 0; i < v.Inside.Length; i++) if (v.Inside[i]) wanted[i >> Bits] = wanted[i + 1 >> Bits] = wanted[i - 1 >> Bits] = wanted[i + sy >> Bits] = wanted[i - sy >> Bits] = wanted[i + sz >> Bits] = wanted[i - sz >> Bits] = true;
         Parallel.For(0, pages.Length, n => { if (wanted[n]) pages[n] = Page(v, n); });
     }
-    private static (Vector2, Vector3)[] Page(MeatVolume v, int n)
+    private static Small[] Page(MeatVolume v, int n)
     {
-        var page = new (Vector2, Vector3)[Many]; int from = n << Bits; for (int k = 0; k < Many && from + k < v.Inside.Length; k++)
+        var page = new Small[Many]; static short Put(float v, float most) => (short)MathF.Round(Math.Clamp(v / most, -1, 1) * 32767); int from = n << Bits; for (int k = 0; k < Many && from + k < v.Inside.Length; k++)
         {
             int i = from + k, x = i % v.Nx, y = i / v.Nx % v.Ny, z = i / (v.Nx * v.Ny);
             Vector3 p = v.Position(x, y, z).ToVector3(), m = p * new Vector3(14, 22, 22) + new Vector3(21);
             // Bundles of fibres run along x: long that way, a few millimetres across.
             Vector3 wide = p * new Vector3(26, 62, 62), small = p * new Vector3(48, 170, 170);
             static float Wave(Vector3 at, float seed) => 2 * Noise(at + new Vector3(seed, seed * 1.7f, seed * 2.3f)) - 1;
-            page[k] = (new((float)-(v.Kind is null ? MeatShapes.Haunch(v.Position(x, y, z)) : v.Ribs && MeatRib.Outer(v.Position(x, y, z)) is < .004 and var rack ? rack : MeatLeg.Outer(v.Position(x, y, z))),
-                    .55f * Noise(m) + .3f * Noise(m * 2.1f + new Vector3(7.3f)) + .15f * Noise(m * 4.3f + new Vector3(3.1f))),
-                new(.0011f * Wave(wide, 31) + .0009f * Wave(small, 47), .0015f * Wave(wide, 59) + .0007f * Wave(small, 71), .0015f * Wave(wide, 83) + .0007f * Wave(small, 97)));
+            Vector2 value = new((float)-(v.Kind is null ? MeatShapes.Haunch(v.Position(x, y, z)) : v.Ribs && MeatRib.Outer(v.Position(x, y, z)) is < .004 and var rack ? rack : MeatLeg.Outer(v.Position(x, y, z))),
+                    .55f * Noise(m) + .3f * Noise(m * 2.1f + new Vector3(7.3f)) + .15f * Noise(m * 4.3f + new Vector3(3.1f))); Vector3 shift = new(.0011f * Wave(wide, 31) + .0009f * Wave(small, 47), .0015f * Wave(wide, 59) + .0007f * Wave(small, 71), .0015f * Wave(wide, 83) + .0007f * Wave(small, 97)); page[k] = new(Put(value.X, .32f), Put(value.Y, 1), Put(shift.X, .004f), Put(shift.Y, .004f), Put(shift.Z, .004f));
         }
         return page;
     }
-    private ref readonly (Vector2 Value, Vector3 Shift) Of(int i) => ref (pages[i >> Bits] ??= Page(volume, i >> Bits))[i & Many - 1];
+    private ref readonly Small Of(int i) => ref (pages[i >> Bits] ??= Page(volume, i >> Bits))[i & Many - 1];
     internal double Made3 => pages.Count(p => p is not null) / (double)pages.Length;
 
     /// <summary>

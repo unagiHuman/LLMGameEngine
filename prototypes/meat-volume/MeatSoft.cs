@@ -42,6 +42,8 @@ public sealed class MeatSoft
     /// <summary>There is no plate or grate: what is let go there falls through.</summary>
     /// <summary>The stump beside the board with the wooden plate on it; it lies lower than the board.</summary>
     public MeatDish? Dish;
+    // The places that touch lie a little apart, and what is between them hangs through: the wood is felt this much above itself.
+    private static float OnWood => MeatFlank.Both ? .0012f : 0;
     /// <summary>A pot that may stand anywhere and hold meat.</summary>
     public MeatLarder? Larder;
     public bool PlateOpen;
@@ -80,7 +82,7 @@ public sealed class MeatSoft
     public bool Sleeps { get; init; } = true;
     public Blade? Knife; public bool SelfContact { get; init; } = true;
 
-    private struct Cell { public int Lattice, Grains, Piece, First; public float Fill, Bone; public Vector3 Seam; public Quaternion Turn; public bool Alive, Asleep, Clings; public uint Regions; }
+    private struct Cell { public int Lattice, Grains, Piece, First; public float Fill, Bone; public Vector3 Seam; public Quaternion Turn; public bool Alive, Asleep, Clings; public ulong Regions; }
     private struct Sample { public int Cell, Anchor; public Vector3 Rest, Normal, At, Facing; public bool Cut, Placed; public float Thick, Yield; public Vector4 Lo, Hi; }
 
     private readonly MeatVolume volume; private readonly MeatSurface surface;
@@ -195,7 +197,7 @@ public sealed class MeatSoft
     private void Fabric(int id, ReadOnlySpan<int> grains)
     {
         Span<int> of = stackalloc int[MeatLeg.Bone + 1]; of.Clear(); Vector3 mean = default; foreach (int i in grains) { of[volume.Kind![i]]++; mean += new Vector3(i % volume.Nx, i / volume.Nx % volume.Ny, i / (volume.Nx * volume.Ny)); }
-        cells[id].Bone = of[MeatLeg.Bone] / (float)grains.Length; if (racks && of[MeatLeg.Bone] > 0) { uint m = 0; foreach (int i in grains) if (volume.IsBone(i)) { int r = Region(i); m |= 1u << (r <= 0 ? r + 1 : r - RibBase); } cells[id].Regions = m; } int a = 1, b = 0; for (int n = 2; n <= MeatLeg.Muscles; n++) if (of[n] > of[a]) a = n; for (int n = 1; n <= MeatLeg.Muscles; n++) if (n != a && of[n] > (b == 0 ? 0 : of[b])) b = n;
+        cells[id].Bone = of[MeatLeg.Bone] / (float)grains.Length; if (racks && of[MeatLeg.Bone] > 0) { ulong m = 0; foreach (int i in grains) if (volume.IsBone(i)) { int r = Region(i); m |= 1ul << (r <= 0 ? r + 2 : r - RibBase); } cells[id].Regions = m; } int a = 1, b = 0; for (int n = 2; n <= MeatLeg.Muscles; n++) if (of[n] > of[a]) a = n; for (int n = 1; n <= MeatLeg.Muscles; n++) if (n != a && of[n] > (b == 0 ? 0 : of[b])) b = n;
         // The seam may also run just between this cell and the next.
         foreach (int i in grains) for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (volume.Inside[i + s] && volume.Linked(i, axis)) Beside(volume.Kind![i], volume.Kind[i + s]); if (volume.Inside[i - s] && volume.Linked(i - s, axis)) Beside(volume.Kind![i], volume.Kind[i - s]); }
         void Beside(int own, int other) { if (own == other) return; if (own == MeatLeg.Bone || other == MeatLeg.Bone) cells[id].Clings = true; else if (b == 0) b = other == a ? own : other; }
@@ -414,9 +416,9 @@ public sealed class MeatSoft
     private IEnumerable<int> Limb(Search search, int bridge)
     {
         bool Linked(int i, int axis) => volume.Linked(i, axis) && search.Stroke?.Cuts(i, axis) != true;
-        if (!MeatFlank.On || !MeatFlank.Hip || nailed < 0) yield break; int count = volume.Inside.Length, body = PieceOf(nailed); if (legs.Length != count) { var batch = new sbyte[count];
-            for (int i = 0; i < count; i++) { if ((i & 65535) == 65535) yield return i; batch[i] = (sbyte)(!volume.Inside[i] || !volume.IsBone(i) ? 0 : MeatFlank.LegBone(Uncut(i)) ? 1 : 2); }
-            legs = batch; }
+        if (!MeatFlank.On || !MeatFlank.Hip || nailed < 0) yield break; int count = volume.Inside.Length, body = PieceOf(nailed); if (legs.Length != count || legsOf != MeatFlank.Near) { int side = MeatFlank.Near; var batch = new sbyte[count];
+            for (int i = 0; i < count; i++) { if ((i & 65535) == 65535) yield return i; /* the other half of the body holds the leg as bone would */ batch[i] = (sbyte)(!volume.Inside[i] ? 0 : MeatFlank.SideOf(Uncut(i)) != side ? 2 : !volume.IsBone(i) ? 0 : MeatFlank.LegBone(Uncut(i)) ? 1 : 2); }
+            legs = batch; legsOf = side; }
         bool Own(int i) => volume.Inside[i] && legs[i] < 2; if (flesh.Length != count) (flesh, near) = (new byte[count], new byte[count]); Array.Clear(flesh); Array.Fill(near, byte.MaxValue); var queue = new Queue<int>(); void Edge(int i) { if (near[i] != 0) { near[i] = 0; queue.Enqueue(i); } }
         for (int i = 0; i < count; i++) { if ((i & 65535) == 65535) yield return i; if (volume.Inside[i]) for (int axis = 0; axis < 3; axis++) { int j = i + volume.Step(axis); if (j >= count || !volume.Inside[j]) continue; bool a = Own(i), b = Own(j); if (a && !b) Edge(i); else if (b && !a) Edge(j); else if (a && b && legs[i] == 0 && legs[j] == 0 && !Linked(i, axis)) { Edge(i); Edge(j); } } }
         while (queue.TryDequeue(out int i)) { if (near[i] + 1 >= bridge) continue; for (int axis = 0; axis < 3; axis++) { Visit(i + volume.Step(axis)); Visit(i - volume.Step(axis)); }
@@ -435,26 +437,27 @@ public sealed class MeatSoft
     {
         var t = new System.Text.StringBuilder(); int a = (int)((from - volume.Origin.X) / volume.H), b = (int)((to - volume.Origin.X) / volume.H); for (int y = volume.Ny - 1; y >= 0; y -= 2) { for (int z = 0; z < volume.Nz; z++) { int inside = 0, bone = 0, cut = 0; for (int px = a; px < b; px++) { int i = volume.Index(px, y, z); if (volume.Inside[i]) { inside++; if (volume.IsBone(i)) bone++; if (!volume.Linked(i, 0) || !volume.Inside[i + 1]) cut++; } } t.Append(inside == 0 ? ' ' : cut > 0 ? 'x' : bone > 0 ? 'B' : '#'); } t.Append('\n'); } return t.ToString();
     }
-    private sbyte[] legs = []; private int[][] pegs = [];
+    private sbyte[] legs = []; private int legsOf; private readonly Dictionary<int, int[][]> pegs = [];
     /// <summary>A grain in the middle of the thigh bone, and whether the leg is off the body.</summary>
-    public int Thigh { get { Pegs(); return pegs[0].Length == 0 ? -1 : pegs[0][0]; } } public bool LegOff => MeatFlank.On && MeatFlank.Hip && nailed >= 0 && Thigh is >= 0 and var t && PieceOf(t) != PieceOf(nailed);
-    private int shin = -1;
+    public int Thigh => ThighOf(MeatFlank.Near); internal int ThighOf(int side) { var p = Pegs(side); return p[0].Length == 0 ? -1 : p[0][0]; }
+    public bool LegOff => OffOf(MeatFlank.Near); internal bool OffOf(int side) => MeatFlank.On && MeatFlank.Hip && nailed >= 0 && ThighOf(side) is >= 0 and var t && PieceOf(t) != PieceOf(nailed);
+    internal static int[] Sides => MeatFlank.Both ? [1, -1] : [1]; private readonly Dictionary<int, int> shins = [];
     /// <summary>The end of the shin bone, where the drawn foot goes on: with it goes the foot, wherever the leg was parted.</summary>
-    public int Shin
+    public int Shin => ShinOf(MeatFlank.Near);
+    internal int ShinOf(int side)
     {
-        get
         {
-            if (shin >= 0) return shin; float far = -9; var end = new List<int>();
-            for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i) && Uncut(i) is var p && MeatFlank.LegBone(p)) far = Math.Max(far, (float)p.X);
-            for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i) && Uncut(i) is var p && MeatFlank.LegBone(p) && p.X > far - .006) end.Add(i);
-            if (end.Count == 0) return -1; var mean = end.Aggregate(Vector3.Zero, (s, i) => s + Uncut(i).ToVector3()) / end.Count; return shin = end.MinBy(i => Vector3.Distance(Uncut(i).ToVector3(), mean));
+            if (shins.TryGetValue(side, out int shin)) return shin; float far = -9; var end = new List<int>();
+            for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i) && Uncut(i) is var p && MeatFlank.LegBone(p) && MeatFlank.SideOf(p) == side) far = Math.Max(far, (float)p.X);
+            for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i) && Uncut(i) is var p && MeatFlank.LegBone(p) && MeatFlank.SideOf(p) == side && p.X > far - .006) end.Add(i);
+            if (end.Count == 0) return -1; var mean = end.Aggregate(Vector3.Zero, (s, i) => s + Uncut(i).ToVector3()) / end.Count; return shins[side] = end.MinBy(i => Vector3.Distance(Uncut(i).ToVector3(), mean));
         }
     }
     /// <summary>The stiff lump of bone a grain of bone belongs to.</summary>
     internal MeatBone? BoneOf(int grain) => grain >= 0 && grainCell[grain] is >= 0 and var c && c < boneOf.Length && boneOf[c] is >= 0 and var b && b < Bones.Count ? Bones[b] : null;
-    private void Pegs() { if (pegs.Length > 0) return; var all = new[] { new List<int>(), new List<int>(), new List<int>() }; var at = MeatFlank.LegMarks; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i)) for (int k = 0; k < 3; k++) if ((Uncut(i) - at[k]).Length < .008) all[k].Add(i); pegs = [.. all.Select(l => l.ToArray())]; }
+    private int[][] Pegs(int side) { if (pegs.TryGetValue(side, out var had)) return had; var all = new[] { new List<int>(), new List<int>(), new List<int>() }; var at = MeatFlank.MarksOf(side); for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && volume.IsBone(i)) for (int k = 0; k < 3; k++) if ((Uncut(i) - at[k]).Length < .008) all[k].Add(i); return pegs[side] = [.. all.Select(l => l.ToArray())]; }
     /// <summary>Three places of the leg bones, as they were and as they are now. What is only drawn of the leg goes with them.</summary>
-    public (Vector3[] Was, Vector3[] Is)? LegBones() { Pegs(); var was = new Vector3[3]; var now = new Vector3[3]; for (int k = 0; k < 3; k++) { int many = 0; foreach (int i in pegs[k]) if (grainCell[i] >= 0) { was[k] += Uncut(i).ToVector3(); now[k] += At(i); many++; } if (many == 0) return null; was[k] /= many; now[k] /= many; } return (was, now); }
+    public (Vector3[] Was, Vector3[] Is)? LegBones(int side = 0) { var pegs = Pegs(side == 0 ? MeatFlank.Near : side); var was = new Vector3[3]; var now = new Vector3[3]; for (int k = 0; k < 3; k++) { int many = 0; foreach (int i in pegs[k]) if (grainCell[i] >= 0) { was[k] += Uncut(i).ToVector3(); now[k] += At(i); many++; } if (many == 0) return null; was[k] /= many; now[k] /= many; } return (was, now); }
     /// <summary>For checks: what the last question came to, and a map of the flesh below the skin.</summary>
     public string Why { get; private set; } = ""; public bool Map; public static bool Twice; private byte[] sort6 = [];
     private P3 Uncut(int i) => volume.Position(i % volume.Nx, i / volume.Nx % volume.Ny, i / (volume.Nx * volume.Ny));
@@ -492,12 +495,14 @@ public sealed class MeatSoft
         if (!leg && ribs == 0 && MeatFlank.Hip)
         {
             int bones = 0; foreach (int i in own) if (volume.IsBone(i) && MeatFlank.LegBone(Uncut(i)) && ++bones > 200) break;
-            if (bones > 200) name = own.Contains(Shin) ? "すね（骨ごと）" : "もも（骨ごと）";
+            if (bones > 200) name = Sides.Any(s => own.Contains(ShinOf(s))) ? "すね（骨ごと）" : "もも（骨ごと）";
         }
         return new() { Grain = grain, Leg = leg, Ribs = ribs, Own = own, Name = name, Grams = own.Count * volume.H * volume.H * volume.H * 1.06e6 };
     }
 
     // The nailed side is rigid. Store exactly the swept links, including the ones scraped off bone.
+    /// <summary>The sides of the deer whose hide is off: 1 the near one, 2 the far one.</summary>
+    internal int Skinned = 3;
     internal void DrawEdge(Forecast plan, Vector3 a0, Vector3 b0, Vector3 a1, Vector3 b1,
         (Quaternion Turn, Vector3 From, Vector3 To) set, bool through)
     {
@@ -506,7 +511,7 @@ public sealed class MeatSoft
         P3 Local(Vector3 p) => P3.From(Vector3.Transform(p - set.To, turn) + set.From);
         float first = ToBone(a0, b0), last = ToBone(a1, b1);
         Vector3 Stop(Vector3 a, Vector3 b, float t) => through ? b : Vector3.Lerp(a, b, Math.Min(1, t + .024f));
-        volume.Recording = plan.Stroke; volume.Allow = i => PieceOf(i) == body;
+        volume.Recording = plan.Stroke; int side = MeatFlank.Near; volume.Allow = MeatFlank.Both ? i => PieceOf(i) == body && MeatFlank.SideOf(Uncut(i)) is var on && (through ? on == side : (Skinned & (on > 0 ? 1 : 2)) != 0) : i => PieceOf(i) == body; // what goes right through one leg leaves the other alone, and below the hide nothing is cut
         try
         {
             volume.CutSweep(Local(a0), Local(Stop(a0, b0, first)), Local(a1), Local(Stop(a1, b1, last)));
@@ -638,19 +643,17 @@ public sealed class MeatSoft
     }
 
     // On the board the plane is fixed when the finger lifts. Only the cut pieces move.
-    /// <summary>Whether a line leads right across a bone of the leg, from one side of it to the other. Along the bone the knife only bares it.</summary>
+    /// <summary>Whether a line meets bone in what it parts. The knife goes through it on the rock, across it as well as along it.</summary>
     private bool Crosses(Vector3 a, Vector3 b, List<int> selected)
     {
-        if (!MeatFlank.On || !MeatFlank.Hip) return false;
         var way = Vector3.Normalize((b - a) with { Y = 0 }); var side = new Vector3(-way.Z, 0, way.X);
-        float length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 }), low = 9, high = -9; int many = 0;
+        float length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 }); int many = 0;
         foreach (int i in selected)
         {
             if (!volume.IsBone(i) || grainCell[i] < 0) continue; var d = At(i) - a;
-            if (MathF.Abs(Vector3.Dot(d, side)) > .004f || !MeatFlank.LegBone(Uncut(i))) continue;
-            float along = Vector3.Dot(d, way); low = Math.Min(low, along); high = Math.Max(high, along); many++;
+            if (MathF.Abs(Vector3.Dot(d, side)) < .002f && Vector3.Dot(d, way) is var along && along > 0 && along < length && ++many > 8) return true;
         }
-        return many > 20 && low > .003f && high < length - .003f && high - low < .060f;
+        return false;
     }
     private IEnumerable<int> Through(Vector3 a, Vector3 b, bool[] chosen, List<int>? selected, float? stop, bool saw = false)
     {
@@ -663,7 +666,7 @@ public sealed class MeatSoft
         int Index(int at) => selected is null ? at : selected[at];
         void Project(int i)
         {
-            if (!chosen[i] || !volume.Inside[i] || grainCell[i] < 0 || volume.IsBone(i) && !(saw && MeatFlank.LegBone(Uncut(i)))) return;
+            if (!chosen[i] || !volume.Inside[i] || grainCell[i] < 0 || volume.IsBone(i) && !saw) return;
             var d = At(i) - a;
             float along = Vector3.Dot(d, way), o = Vector3.Dot(d, side);
             if ((stop is null || d.Y + a.Y >= stop.Value) && along > 0 && along < length && MathF.Abs(o) < .015f) off[i] = o;
@@ -699,7 +702,7 @@ public sealed class MeatSoft
                 }
             }
         }
-        if (racks)
+        if (racks && !saw)
         {
             // The meat on the other side of a grazed rib lets go of it.
             Regions();
@@ -885,7 +888,7 @@ public sealed class MeatSoft
     private const int Parts = 12;
     private void Regions()
     {
-        if (regions is not null) return; int layer = volume.Nx * volume.Ny; var r = new sbyte[volume.Inside.Length]; Parallel.For(0, volume.Nz, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (volume.Inside[i] && (volume.IsBone(i) || volume.Kind![i] == MeatFlank.Gap)) { var p = Uncut(i); r[i] = (sbyte)(volume.IsBone(i) && MeatFlank.LegBone(p) ? -1 : MeatFlank.Region(p, !volume.IsBone(i))); } });
+        if (regions is not null) return; int layer = volume.Nx * volume.Ny; var r = new sbyte[volume.Inside.Length]; Parallel.For(0, volume.Nz, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (volume.Inside[i] && (volume.IsBone(i) || volume.Kind![i] == MeatFlank.Gap)) { var p = Uncut(i); r[i] = (sbyte)(volume.IsBone(i) && MeatFlank.LegBone(p) ? MeatFlank.LegOf(p) : MeatFlank.Region(p, !volume.IsBone(i))); } });
         // The meat that lies right on each rib, in steps from the spine to the belly.
         over = []; for (int i = 0; i < r.Length; i++) if (volume.Inside[i] && r[i] > 0 && volume.IsBone(i) && MeatFlank.Entire(r[i])) { int part = Math.Clamp((int)((MeatFlank.TurnOf(Uncut(i)) - MeatFlank.RibLow) / (MeatFlank.RibHigh - MeatFlank.RibLow) * Parts), 0, Parts - 1); if (!over.TryGetValue(r[i], out var all)) over[r[i]] = all = [.. Enumerable.Range(0, Parts).Select(_ => new List<int>())]; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (volume.Inside[i + s] && volume.Kind![i + s] == 1) all[part].Add(i + s); if (volume.Inside[i - s] && volume.Kind![i - s] == 1) all[part].Add(i - s); } } regions = r;
     }
@@ -915,7 +918,7 @@ public sealed class MeatSoft
         for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Bone > 0) for (int k = 1; k < 8; k++) Union(root, corners[n * 8], corners[n * 8 + k]);
         var parts = new SortedDictionary<int, (int Cell, Dictionary<int, Vector3> At, HashSet<int> Ribs)>(); for (int n = 0; n < cellCount; n++)
         {
-            if (!cells[n].Alive || cells[n].Bone <= 0) continue; int one = Find(root, corners[n * 8]); if (!parts.TryGetValue(one, out var part)) parts[one] = part = (n, [], []); var low = CellCorner(cells[n].Lattice); if (volume.Ribs) part.Ribs.Add(MeatRib.RibAt(low.X + size / 2)); else if (racks) { for (uint m = cells[n].Regions; m != 0; m &= m - 1) part.Ribs.Add(BitOperations.TrailingZeroCount(m) is var bit && bit < 2 ? bit - 1 : bit + RibBase); } else part.Ribs.Add(MeatFlank.LegBone(P3.From(low + new Vector3(size / 2))) ? -1 : -2);
+            if (!cells[n].Alive || cells[n].Bone <= 0) continue; int one = Find(root, corners[n * 8]); if (!parts.TryGetValue(one, out var part)) parts[one] = part = (n, [], []); var low = CellCorner(cells[n].Lattice); if (volume.Ribs) part.Ribs.Add(MeatRib.RibAt(low.X + size / 2)); else if (racks) { for (ulong m = cells[n].Regions; m != 0; m &= m - 1) part.Ribs.Add(BitOperations.TrailingZeroCount(m) is var bit && bit < 3 ? bit - 2 : bit + RibBase); } else part.Ribs.Add(MeatFlank.LegBone(P3.From(low + new Vector3(size / 2))) ? -1 : -2);
             for (int k = 0; k < 8; k++) part.At[corners[n * 8 + k]] = low + size * new Vector3(k & 1, k >> 1 & 1, k >> 2);
         }
         Bones.Clear(); foreach (var part in parts.Values) { var b = new MeatBone { Cell = part.Cell, Of = racks ? part.Ribs : null, Ribs = volume.Ribs ? [.. part.Ribs] : [], Side = volume.Ribs || part.Ribs.Count > 1 ? 0 : part.Ribs.Min() }; b.Begin(cells[part.Cell].Turn); b.Set(part.At, w); b.Match(x); Bones.Add(b); }
@@ -951,7 +954,7 @@ public sealed class MeatSoft
         // Ribs lie close together: only a blade that really scrapes along one bares it, and one that is stopped by it does not.
         int count = 0; foreach (var bone in Bones)
         {
-            if (Remote(bone, a, b) || volume.Recording is not null && cells[bone.Cell].Piece != NailedPiece) continue; bool rib = volume.Ribs || bone.Of is { } of && !of.Contains(0) && !of.Contains(-1); Vector3 p = bone.ToUncut(a), way = bone.ToUncut(b) - p; float far = way.Length();
+            if (Remote(bone, a, b) || volume.Recording is not null && cells[bone.Cell].Piece != NailedPiece) continue; bool rib = volume.Ribs || bone.Of is { } of && !of.Contains(0) && !of.Contains(-1) && !of.Contains(-2); Vector3 p = bone.ToUncut(a), way = bone.ToUncut(b) - p; float far = way.Length();
             for (float at = 0; at <= Math.Min(end, 1) * far; at += .003f) { var q = p + way * (at / far); double d = bone.To(P3.From(q)); if (d < (rib ? .0012 : .007)) count += Loosen(q, rib ? .003f : .011f); else at += Math.Max(0, (float)d * .7f - .005f); }
             if (end <= 1 && !rib) count += Loosen(p + way * end, .014f);
         }
@@ -1196,7 +1199,7 @@ public sealed class MeatSoft
                 if (Knife is { } k && s.Cut && Vector3.DistanceSquared(s.At, k.A) + Vector3.DistanceSquared(s.At, k.B) < 1.2f * Vector3.DistanceSquared(k.A, k.B) + .01f) mark |= 4; marks[n] = mark;
             }
         });
-        Array.Clear(gridStart); Array.Clear(stirring); for (int n = 0; n < sampleCount; n++) { int key = keys[n], mark = marks[n]; gridStart[key + 1]++; if (mark == 0) continue; stirring[key] = true; if ((mark & 2) != 0) onBoard.Add(n); if ((mark & 4) != 0) onBlade.Add(n); }
+        Array.Clear(gridStart); Array.Clear(stirring); awakeFrom = new(float.MaxValue); awakeTill = new(float.MinValue); for (int n = 0; n < sampleCount; n++) { int key = keys[n], mark = marks[n]; gridStart[key + 1]++; if (mark == 0) continue; stirring[key] = true; awakeFrom = Vector3.Min(awakeFrom, samples[n].At); awakeTill = Vector3.Max(awakeTill, samples[n].At); if ((mark & 2) != 0) onBoard.Add(n); if ((mark & 4) != 0) onBlade.Add(n); }
         for (int n = 1; n < gridStart.Length; n++) gridStart[n] += gridStart[n - 1];
         Array.Copy(gridStart, gridNext, gridNext.Length); for (int n = 0; n < sampleCount; n++) { int k = gridNext[keys[n]]++; gridItem[k] = n; ref readonly var s = ref samples[n]; spots[k] = new(s.At, s.Cell, s.Facing, n); }
         // On the deer what lies nearest is looked up at every second step: in a sixtieth of a second nothing let go or carried passes another skin.
@@ -1208,9 +1211,10 @@ public sealed class MeatSoft
     // Deeper than half the thinner sheet means the point has the far side in view, not the near one.
     private static float Deepest(in Sample a, in Sample b) => Math.Min(.0045f, .5f * Math.Min(a.Thick, b.Thick));
 
+    private Vector3 awakeFrom, awakeTill; // the box around all that moves
     private int Partner(int n, bool all)
     {
-        ref readonly var s = ref samples[n]; bool idle = !all && cells[s.Cell].Asleep; int gx = (int)MathF.Floor(s.At.X / Cube), gy = (int)MathF.Floor(s.At.Y / Cube), gz = (int)MathF.Floor(s.At.Z / Cube), best = -1; float near = Cube * Cube;
+        ref readonly var s = ref samples[n]; bool idle = !all && cells[s.Cell].Asleep; if (idle && (s.At.X < awakeFrom.X - Cube || s.At.Y < awakeFrom.Y - Cube || s.At.Z < awakeFrom.Z - Cube || s.At.X > awakeTill.X + Cube || s.At.Y > awakeTill.Y + Cube || s.At.Z > awakeTill.Z + Cube)) return -1; /* a sleeper far from all that moves */ int gx = (int)MathF.Floor(s.At.X / Cube), gy = (int)MathF.Floor(s.At.Y / Cube), gz = (int)MathF.Floor(s.At.Z / Cube), best = -1; float near = Cube * Cube;
         Vector3 at = s.At, facing = s.Facing, low = at - new Vector3(gx, gy, gz) * Cube, high = new Vector3(Cube) - low; int own = s.Cell; low *= low; high *= high; ref var spot0 = ref MemoryMarshal.GetArrayDataReference(spots);
         foreach (var (dx, dy, dz) in Around)
         {
@@ -1296,7 +1300,8 @@ public sealed class MeatSoft
 
     /// <summary>The drawn foot as balls, in the places of the uncut meat, and how deep the deepest of them lies in something.</summary>
     internal (Vector3 At, float Wide)[] Foot = [];
-    internal float FootDeep() => Foot.Length == 0 || !LegOff || BoneOf(Shin) is not { } b ? 0 : Foot.Max(f => Under(b.ToWorld(f.At) - Vector3.UnitY * f.Wide).Deep);
+    internal float FootDeep() => Foot.Length == 0 ? 0 : Sides.Max(side => !OffOf(side) || BoneOf(ShinOf(side)) is not { } b ? 0 : Foot.Max(f => Under(b.ToWorld(OnSide(f.At, side)) - Vector3.UnitY * f.Wide).Deep));
+    private static Vector3 OnSide(Vector3 p, int side) => side > 0 ? p : p with { Y = 2 * (float)MeatFlank.Core - p.Y };
 
     /// <summary>The bone takes the place that fits its cells best, and stops on the board as one body.</summary>
     private void SettleBone(float h)
@@ -1307,9 +1312,9 @@ public sealed class MeatSoft
             var move = way * stop; if (l > 1e-9f) move -= slide * Math.Min(Grip, BoardFriction * stop / l); bone.Push(p, move);
         }
         // The foot is drawn only, but it lies on rock and plate like the rest: the bone it belongs to is lifted by it.
-        if (Foot.Length > 0 && Several && LegOff && Bones[boneOf[grainCell[Shin]]] is { Idle: false, Held: null } foot) for (int round = 0; round < 2; round++) foreach (var (ball, wide) in Foot)
+        if (Foot.Length > 0 && Several) foreach (int side in Sides) if (OffOf(side) && Bones[boneOf[grainCell[ShinOf(side)]]] is { Idle: false, Held: null } foot) for (int round = 0; round < 2; round++) foreach (var (ball, wide) in Foot)
         {
-            var p = foot.ToWorld(ball) - Vector3.UnitY * wide; var (deep, way) = Under(p); if (deep > 0) foot.Push(p, way * Math.Min(deep, .0012f));
+            var p = foot.ToWorld(OnSide(ball, side)) - Vector3.UnitY * wide; var (deep, way) = Under(p); if (deep > 0) foot.Push(p, way * Math.Min(deep, .0012f));
         }
         foreach (var b in Bones) b.From = b.Pose; foreach (int n in onBoard) { if (cells[samples[n].Cell].Bone == 0) continue; var bone = Bones[Several ? boneOf[samples[n].Cell] : 0]; if (bone.Idle || bone.Held is not null) continue; var p = bone.ToWorld(samples[n].Rest); var (deep, way) = Under(p); if (deep > 0) bone.Push(p, way * (Math.Min(deep, .001f) * .2f)); }
         if (Several) foreach (var b in Bones) if (!b.Idle) b.Stay(held.Count == 0 && Knife is null && !Braced && wet.Contains(cells[b.Cell].Piece), .0003f);
@@ -1421,7 +1426,7 @@ public sealed class MeatSoft
         if (!PlateOpen && qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
         if (Net is { } net && over > 0 && over < .03f && MathF.Abs(p.X - net.Middle.X) < net.Half.X && MathF.Abs(p.Z - net.Middle.Y) < net.Half.Y) { deep = over; normal = Vector3.UnitY; }
         if (over > 0 && Bed?.Invoke(p) is { } coals && coals.High > p.Y && p.Y > coals.High - .03f) { deep = (coals.High - p.Y) * coals.Way.Y; normal = coals.Way; }
-        if (Dish?.Rest(p, piece) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
+        if (Dish?.Rest(p, piece) is { } wood && wood.High + OnWood > p.Y && p.Y > wood.High - .05f) { deep = (wood.High + OnWood - p.Y) * wood.Way.Y; normal = wood.Way; }
         if (Larder?.Under(p, piece) is { } steel && steel.Deep > deep) (deep, normal) = steel;
         return (deep, normal);
     }

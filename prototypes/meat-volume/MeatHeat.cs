@@ -326,11 +326,14 @@ public sealed class MeatHeat
     {
         var o = volume.Origin; float h = (float)volume.H, gx = (c.Position.X - (float)o.X) / h, gy = (c.Position.Y - (float)o.Y) / h, gz = (c.Position.Z - (float)o.Z) / h;
         int x = Math.Clamp((int)gx, 1, volume.Nx - 3), y = Math.Clamp((int)gy, 1, volume.Ny - 3), z = Math.Clamp((int)gz, 1, volume.Nz - 3); float cooked = 0, brown = 0, all = 0, skin = 0;
-        for (int dz = -1; dz <= 2; dz++) for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++)
+        for (int dz = -1; dz <= 2; dz++) for (int dy = -1; dy <= 2; dy++)
         {
-            int i = volume.Index(x + dx, y + dy, z + dz); if (!volume.Inside[i] || soft.PieceOf(i) != piece) continue;
-            float fx = gx - x - dx, fy = gy - y - dy, fz = gz - z - dz, w = 1 - (fx * fx + fy * fy + fz * fz) / 3.2f; if (w <= 0) continue; w *= w;
+            // Most of the 64 grains are too far away to count: the distance is asked first, the grain only then.
+            float fy = gy - y - dy, fz = gz - z - dz; if (fy * fy + fz * fz >= 3.2f) continue; int row = volume.Index(x, y + dy, z + dz); for (int dx = -1; dx <= 2; dx++)
+            {
+            float fx = gx - x - dx, w = 1 - (fx * fx + fy * fy + fz * fz) / 3.2f; if (w <= 0) continue; int i = row + dx; if (!volume.Inside[i] || soft.PieceOf(i) != piece) continue; w *= w;
             all += w; cooked += w * Cooked[i]; if (exposed[i]) { skin += w; brown += w * Brown[i]; }
+            }
         }
         return (all > 0 ? cooked / all : Cooked[c.Anchor], skin > 0 ? brown / skin : Brown[c.Anchor]);
     }

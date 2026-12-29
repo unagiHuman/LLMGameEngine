@@ -68,7 +68,7 @@ public sealed class MeatSurface(MeatVolume volume)
             for (int axis = 0; axis < 3; axis++)
             {
                 if (axis == 0 && x + 1 >= v.Nx || axis == 1 && y + 1 >= v.Ny || axis == 2 && z + 1 >= v.Nz) continue;
-                int j = i + v.Step(axis); if (!v.Inside[i] && !v.Inside[j] || v.Linked(i, axis) && v.Inside[j]) continue;
+                int j = i + v.Step(axis); if (!v.Inside[i] && !v.Inside[j] || v.Linked(i, axis) && v.Inside[j] || v.Shut(i, axis)) continue;
                 if (v.Inside[i]) Face(i, x, y, z, axis, false);
                 if (v.Inside[j]) Face(i, x, y, z, axis, true);
             }
