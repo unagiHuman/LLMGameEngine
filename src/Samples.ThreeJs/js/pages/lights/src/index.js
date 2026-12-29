@@ -1,7 +1,7 @@
 // A night market with many small lamps: plain three.js, nothing about the engine in it.
 //   ?measure=1: 1920x1080, the milliseconds of a picture (GPU and all) in the console
-//   ?check=1: many scenes drawn both ways, compared (check.js)
-//   ?n=64 lamps   ?kind=point|spot|mixed   ?reach=8 metres (0: no end)   ?look=standard|phong|lambert|physical|toon   ?still=1   ?lamps=0: as three.js does it   ?shadow=2 of them cast shadows   ?add=1: twenty more after a while
+//   ?check=1, ?check=2 (shadows): many scenes drawn both ways, compared (check.js)
+//   ?n=64 lamps   ?kind=point|spot|mixed   ?reach=8 metres (0: no end)   ?look=standard|phong|lambert|physical|toon   ?still=1   ?lamps=0: as three.js does it   ?shadow=2 of them cast shadows   ?hall=24: torches in a hall (hall.js)   ?walk=8 things that walk about   ?sway=1: the lamps swing (also while measured)
 import * as THREE from 'three';
 const ask = new URLSearchParams(location.search), num = (k, d) => ask.has(k) ? Number(ask.get(k)) : d;
 const N = num('n', 64), KIND = ask.get('kind') ?? 'point', REACH = num('reach', 8), LOOK = ask.get('look') ?? 'standard', STILL = ask.has('still');
@@ -27,18 +27,20 @@ for (let i = 0; i < N; i++) {
 }
 if (ask.get('lamps') === '0') scene.userData.lamps = false;
 for (let i = 0; i < num('shadow', 0); i++) { lamps[i].castShadow = true; renderer.shadowMap.enabled = stalls.castShadow = ground.receiveShadow = stalls.receiveShadow = true; }
+const walkers = Array.from({length: num('walk', 0)}, (_, i) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(.35, 1.1, 6, 16), make(0xddbb99, .7)); o.castShadow = o.receiveShadow = true; scene.add(o); return o; });
+const go = t => { walkers.forEach((o, i) => o.position.set(Math.sin(t * .5 + i * 2.4) * (3 + i), .9, 14 + Math.cos(t * .5 + i * 2.4) * (3 + i))); if (!STILL) for (const l of lamps) l.position.x = l.userData.home.x + Math.sin(t + l.userData.t) * .25; };
 let frame = 0;
-renderer.setAnimationLoop(() => {
+if (ask.has('hall')) import('./hall.js').then(m => m.hall(renderer, ask)).catch(e => console.error('LIGHTS ' + e.stack)); else renderer.setAnimationLoop(() => {
   const t = STILL ? 0 : frame / 60; frame++;
   camera.position.set(Math.sin(t * .2) * 6, 5, 40); camera.lookAt(0, 0, 8);
-  for (const l of lamps) l.position.x = l.userData.home.x + Math.sin(t + l.userData.t) * .25;
+  go(STILL ? frame / 60 : t);
   const began = performance.now(); renderer.render(scene, camera);
   const gl = renderer.getContext(); if (frame === 1 && MEASURE) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); console.log(`LIGHTS first picture after ${(performance.now() - began).toFixed(0)} ms`); }
   if (frame === 3) console.log(`LIGHTS by ${renderer.info.programs.some(p => gl.getShaderSource(p.fragmentShader)?.includes('ENGINE_LAMPS')) ? 'the engine' : 'three.js'} n ${N} ${KIND} ${LOOK} reach ${REACH} calls ${renderer.info.render.calls} programs ${renderer.info.programs.length} glerror ${gl.getError()}`);
   if (frame === 6 && MEASURE) {
     const one = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one), times = [];
-    for (let r = 0; r < 5; r++) { wait(); const from = performance.now(); for (let i = 0; i < 20; i++) renderer.render(scene, camera); const cpu = performance.now() - from; wait(); times.push([(performance.now() - from) / 20, cpu / 20]); }
+    for (let r = 0; r < 5; r++) { wait(); const from = performance.now(); for (let i = 0; i < 20; i++) { if (walkers.length || ask.has('sway')) go((r * 20 + i) / 60); renderer.render(scene, camera); } const cpu = performance.now() - from; wait(); times.push([(performance.now() - from) / 20, cpu / 20]); }
     times.sort((a, b) => a[0] - b[0]); console.log(`LIGHTS measure n ${N} ${KIND} ${LOOK}: ${times[2][0].toFixed(2)} ms a picture, script ${times[2][1].toFixed(2)} ms`);
   }
-  if (frame === 8) (ask.has('check') ? import('./check.js').then(m => m.check(renderer)).catch(e => console.error('LIGHTS ' + e.stack)) : Promise.resolve()).then(() => { globalThis.__done = true; });
+  if (frame === 8) (ask.has('check') ? import('./check.js').then(m => m.check(renderer, num('check'))).catch(e => console.error('LIGHTS ' + e.stack)) : Promise.resolve()).then(() => { globalThis.__done = true; });
 });
