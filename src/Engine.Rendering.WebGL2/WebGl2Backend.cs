@@ -285,8 +285,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     }
 
     /// <summary>KHR_parallel_shader_compile: programs are translated and their pipelines prepared on other threads
-    /// (<see cref="BeginLink"/>). Not with a required shader package: there is nothing to translate, and the app has the list of its pipelines.</summary>
-    public bool LinksInBackground => compiler.Translates;
+    /// (<see cref="BeginLink"/>). With a required shader package there is nothing to
+    /// translate, but with the list of the app's pipelines a page is told when those of a program are made: a phone needs seconds for them at the first start.</summary>
+    public bool LinksInBackground => compiler.Translates || prepared is { Count: > 0 };
     private sealed class LinkJob { public GlProgram Program; public Once Work; public string Info; public readonly HashSet<string> Notes = []; public readonly List<object> Log = []; }
     private readonly Dictionary<int, LinkJob> jobs = []; private int tickets; // game thread
     private readonly BackgroundWork threads = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 8));
@@ -300,7 +301,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             var p = fragmentSource == null ? Executor.LinkCompute(compiler, id, vertexSource, job.Notes, job.Log)
                 : Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, job.Notes, job.Log);
             if (fragmentSource != null && request.DebugLabels && SpirvPackage.Material(vertexSource) is { Length: > 0 } material) p.Material = material;
-            if (p.Ok)
+            if (p.Ok && compiler.Translates)
             {
                 // The pipelines of the app's own list are being made already.
                 p.Parts = new(gpu, p, threads, outputHeight > 0 ? outputHeight : listHeight, !(prepared?.Has(p.PackageName) ?? false));
@@ -314,7 +315,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public bool LinkReady(int ticket)
     {
         var job = jobs[ticket]; if (!job.Work.Done) return false;
-        return job.Program?.Parts is not { } parts || parts.Ready && (prepared?.Ready(job.Program.PackageName ?? "") ?? true);
+        return job.Program is not { Ok: true } p || (p.Parts?.Ready ?? true) && (prepared?.Ready(p.PackageName ?? "") ?? true);
     }
     /// <summary>Game thread: the program's description for the JS gl; waits for the link (not for its pipelines). Once per ticket.</summary>
     public string EndLink(int ticket)

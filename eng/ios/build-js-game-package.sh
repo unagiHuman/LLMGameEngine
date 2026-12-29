@@ -73,5 +73,14 @@ cp -R "$out/shaders" "$packed/shaders"; find "$packed/shaders" \( -name '*.sourc
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js (the game's version) - MIT=$three/LICENSE" "AMD FidelityFX Super Resolution 1, inside Engine.Rendering.WebGL2 - MIT=$root/third_party/amd-fidelityfx-fsr1-1.0.2/LICENSE.md" "AMD FidelityFX Super Resolution 2, shader sources inside Engine.Rendering.WebGL2 - MIT=$root/third_party/amd-fidelityfx-fsr2-2.2.1/LICENSE.md" "node-api-dotnet 0.9.47 - MIT=$root/eng/ios/licenses/node-api-dotnet-LICENSE.txt" "${notices[@]+"${notices[@]}"}"
 "$out/run/JsGameTool" screen "$packed" "$out/check" 1280x720 120 "${queries[1]:-}" | tee "$out/check.log" | grep -E 'ok  |FAIL|WEBGL2_|JS_|TOUCH|script|error' ; grep -q 'JS_SCREEN PASS' "$out/check.log"
 # The graphics pipelines the check used: the app makes them on several threads while the page loads (after each update a phone compiles them anew).
-cp "$out/check/pipelines.txt" "$packed/pipelines.txt"; grep JS_PIPELINES "$out/check.log"
+# The other scenes come after them: only the first one is what the app begins with.
+awk 1 "$out/check/pipelines.txt" >"$out/pipelines.txt"; grep JS_PIPELINES "$out/check.log"
+for query in "${queries[@]:$once}"; do
+  [ "$query" != "${queries[1]:-}" ] || continue
+  "$out/run/JsGameTool" screen "$packed" "$out/check-more" 1280x720 120 "$query" >"$out/check-more.log" 2>&1 || true
+  # A scene that only takes a moment may fail the checks of fingers and sound; its pipelines count all the same.
+  [ -f "$out/check-more/pipelines.txt" ] || { tail -20 "$out/check-more.log" >&2; exit 4; }
+  tail -n +2 "$out/check-more/pipelines.txt" | awk 1 >>"$out/pipelines.txt"; rm "$out/check-more/pipelines.txt"
+done
+awk '!seen[$0]++' "$out/pipelines.txt" >"$packed/pipelines.txt"; echo "JS_PIPELINES_ALL $(($(wc -l <"$packed/pipelines.txt") - 1))"
 echo "JS_GAME_PACKAGE $(du -sh "$packed" | cut -f1) $packed"
