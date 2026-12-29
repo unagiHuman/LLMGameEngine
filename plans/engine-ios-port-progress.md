@@ -1297,3 +1297,12 @@ Mac での検査：
 - **教訓**：これまでの 44 ページに、手放した描画先へ 2 コマ目以降に解決する物がなかった。three.js の複数サンプルの描画先は毎コマこれを行う。計測の時も、画像を見てから結果を書く。
 
 未確認：Windows。共有のコードなので、Windows でも同じ条件で起きていたと考えられる。
+
+#### WebGPU の three.js を使うゲームを iPhone 用にまとめられない不具合（2026-12-30、修正）
+
+- **症状**：`JS_BUNDLE_EXPORT_MISSING: js/engine/lamps.js imports 'ShaderChunk' from node_modules/three/build/three.webgpu.js` で、iPhone 用の荷物作りが止まる。
+- **範囲**：`ff2f8f75`（たくさんの灯り、`lamps.js`）から。`three.webgpu.js` のページだけで、`three.module.js`（WebGL2）のページは変わらない。
+- **原因**：`game.js` は `lamps.js` を `import()` で読み、three.js の作りが合わない時は無しで続ける。Mac と Windows では読み込みの失敗を受け止めるが、`bundle.mjs` はまとめる時点でエラーにしていた。
+- **直し**：エンジンの部品が `import()` で読む物に three.js の名前が足りない時は、ブラウザと同じ種類の失敗（`SyntaxError`）を返すコードにし、そこからしか使わない部品を入れない。ゲームの側の足りない名前は、これまで通り止まる。
+- **検査**：手元の WebGL2 と WebGPU のゲームのページ 8 つは、直す前と出力が 1 バイトも同じ。`eng/verify-js-packages.mjs` 合格 11。
+- **ゲームでの確認**（Mac）：このエンジンで虫の群れのゲームの荷物を作り、`JS_SHADERS_COMPLETE`（9 通り×4200 コマ）、`JS_SCREEN PASS`、ページのエラー 0。iPhone 用のアプリもビルドできた。iPhone の実機では動かしていない。

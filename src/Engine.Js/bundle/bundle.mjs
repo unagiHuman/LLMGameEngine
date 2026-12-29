@@ -231,6 +231,22 @@ function exportNames(m, seen = new Set()) {
 const engineEntry = 'js/engine/game.js';
 const roots = [...(opt.html ? [pathToFileURL(path.join(root, engineEntry)).href] : []), ...opt.module.map(p => pathToFileURL(path.join(root, p)).href), ...entries];
 for (const u of roots) load(u);
+// The engine asks for parts of its own that need three.js (game.js: lamps.js) and goes on without them where the page's three.js is another build, such as
+// three.webgpu.js, which lacks what they import. A browser refuses such an import() when it links it; so does the bundle, and it leaves out what only that import wanted.
+function lacking(m, seen = new Set()) {
+  if (seen.has(m)) return null; seen.add(m);
+  for (const i of [...m.imports.values(), ...[...m.exports.values()].filter(e => e.from)])
+    if (i.name !== '*' && /\/node_modules\/three\/build\//.test(i.from.url) && !exported(i.from, i.name)) return i.name;
+  for (const d of m.deps) { const name = lacking(d, seen); if (name) return name; }
+  return null;
+}
+for (const m of modules.values()) if (/\/js\/engine\//.test(m.url)) for (const d of m.dynamic ?? []) {
+  const name = d.target && lacking(d.target); if (!name) continue;
+  d.target = null; d.lacks = `The requested module 'three' does not provide an export named '${name}'`;
+}
+const reached = new Set();
+for (const u of roots) (function reach(m) { if (reached.has(m)) return; reached.add(m); m.deps.forEach(reach); for (const d of m.dynamic ?? []) if (d.target) reach(d.target); })(modules.get(u));
+for (const [u, m] of modules) if (!reached.has(m)) modules.delete(u);
 const list = [...modules.values()];
 
 // ---- names ----
@@ -288,7 +304,8 @@ function emit(m) {
   }
   for (const n of m.metas) edit(n.start, n.end, `__bundle.meta(${m.index})`);
   for (const n of m.dynamic) {
-    if (n.target) { namespace(n.target); edit(n.start, n.end, `__import(${n.target.index})` + blank(m.source.slice(n.start, n.end))); }
+    if (n.lacks) edit(n.start, n.end, `Promise.reject(new SyntaxError(${JSON.stringify(n.lacks)}))` + blank(m.source.slice(n.start, n.end)));
+    else if (n.target) { namespace(n.target); edit(n.start, n.end, `__import(${n.target.index})` + blank(m.source.slice(n.start, n.end))); }
     else { edit(n.start, n.source.start, '__import(('); edit(n.source.end, n.end, `), ${m.index})`); }
   }
   const src = m.source;
@@ -353,6 +370,7 @@ put('// Made by Engine.Js bundle.mjs from the game\'s modules. Do not edit.');
 put('(function () { "use strict"; const __bundle = globalThis.__bundle, __import = __bundle.import;');
 const nameLine = out.length; put('');
 for (const m of order) {
+  if (!reached.has(m)) continue;
   if (m.json !== undefined) { put(`__bundle.add(${m.index}, ${JSON.stringify(rel(m.url))}, [], false, function () { ${m.names.get('default')} = ${m.json}; });`); }
   else emit(m);
 }
