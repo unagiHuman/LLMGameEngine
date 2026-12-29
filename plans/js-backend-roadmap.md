@@ -278,6 +278,7 @@
 - **2026-12-28 シェーダーの先読み `prepare`**：`js/engine/prepare.js`（[仕様](../spec/js-prepare-v1.md)）。three.js の `compileAsync` を物 1 つずつに分けて頼み、読み込みの絵を動かし続ける。WebGLRenderer と WebGPURenderer、engine とブラウザで同じ。ひな形 `js-three`・`js-three-parts` は最初から使う。
 - **2026-12-28 空気の中で見える光 `VolumetricLight`**：`js/engine/volumetric.js`（[仕様](../spec/js-volumetric-v1.md)）。太陽・スポットライト・点光源の光の筋を、three.js の影の絵を使って半分の大きさで計算する。WebGLRenderer のみ。Mac・iPhone は未確認。
   22 種類の材質の試験ページで、engine の最初の 1 枚 0.43 秒 → 0.03 秒、Chrome（WebGPU）の初回の表示 1.8 秒 → 0.8〜1.0 秒。影と全画面の pass は最初の 1 枚で作る。
+- **2026-12-29 森の細部**：鹿肉のゲームで作った 3 つを engine へ。草に置いた物 `land.lay()`、手前の葉 `land.reveal()`（[仕様](../spec/js-terrain-v1.md)）、霧の色の向き `new Sky({hazeSun: 1})`（[仕様](../spec/js-sky-v1.md)）。書かなければ絵は変わらない。見本 `pages/thicket`。Mac・iPhone は未確認。
 
 ### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）
 - **J17a 済**（2026-12-18）：原因は WebGL2 の層が新しい深度を 0 で始めていた事（WebGL は 1.0）。`engine` の `4b0d30cc` に統合・push、SDK `20261218-090750-4b0d30c` を公開（`artifacts/js-envlight/report.md`）。
