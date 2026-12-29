@@ -15,3 +15,9 @@
 - 影と全画面の pass のシェーダー、テクスチャの転送は、最初の 1 枚で行われる。
 - `BundleGroup` の中の物は頼まない。
 - 終わる前に scene を描くと、その場で作るので止まる。
+
+## iPhone の実機（2026-12-28、iPhone 16 Pro Max、engine 10d1edc0、確認用ページ、各 1 回）
+- 最後まで動き、エラーなし。絵は prepare の有無で同じバイト。
+- 最初の描画の中の仕事は減る（WebGLRenderer 58 → 16 ms、WebGPURenderer 517 → 21 ms）。
+- 入れて最初の起動の長い停止は減らない（WebGLRenderer 約 1.5 秒、WebGPURenderer 約 3.8 秒）。iPhone が描画パイプラインを作る時間で、prepare の外にある。2 回目の起動ではほぼ無い。
+- WebGPURenderer の回は、一覧（`pipelines.txt`）が WebGLRenderer の実行で作られていて使われなかった。`target`・TSL の `pass`・拒否されるシェーダー・実際のゲームは未確認。

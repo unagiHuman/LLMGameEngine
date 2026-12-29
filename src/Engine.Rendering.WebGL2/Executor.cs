@@ -501,6 +501,9 @@ unsafe sealed partial class Executor : IDisposable {
     // getContext's antialias: the page draws into images of several samples, and DefaultColor gets their average before anything
     // reads it (the end of the frame, readPixels, copyTexImage2D, blitFramebuffer), as a browser's drawing buffer does.
     int canvasSamples = 1; GlTexture sampledColor; bool canvasDrawn; readonly Fbo canvasRead = new();
+    // A post effect can replace the canvas colour every frame without ever writing its depth or stencil.
+    // Until the first possible write, reviving that attachment (depth 1, stencil 0) reproduces it exactly.
+    bool canvasDepthPristine;
     public int CanvasSamples => canvasSamples;
     void SetCanvasSamples(int samples) {
         samples = samples <= 1 ? 1 : SampleCount(DeviceDepthFormat(Format.D24UnormS8Uint), SampleCount(Format.R8G8B8A8Unorm, samples));
@@ -510,6 +513,7 @@ unsafe sealed partial class Executor : IDisposable {
     // The images the default framebuffer draws into, emptied: its size, samples or direction (rows from the top while Direct) changed.
     void DrawnCanvas() {
         Destroy(DefaultDepth); if (sampledColor != null) Destroy(sampledColor);
+        canvasDepthPristine = canvasSamples > 1; // BlitFramebuffer cannot write a multisampled canvas.
         DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, 0x0DE1, (uint)Width, (uint)Height, 1, 1, clearDepthTo: 1, samples: canvasSamples);
         sampledColor = canvasSamples > 1 ? NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1, samples: canvasSamples) : null;
         rbs[-1] = sampledColor ?? DefaultColor; rbs[-2] = DefaultDepth; rbs[-3] = DefaultColor; canvasDrawn = true;

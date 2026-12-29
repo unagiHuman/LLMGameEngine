@@ -2,7 +2,7 @@
 // ?r=gl|nodes  ?t=canvas|target|pass  ?bad=1: one shader that cannot be made  ?plain=1: without prepare  ?top=1: awaited at the top of the module
 import {prepare} from '../js/engine/prepare.js';
 const Q = new URLSearchParams(location.search), nodes = Q.get('r') === 'nodes', where = Q.get('t') ?? 'canvas', tag = `prepare ${nodes ? 'nodes' : 'gl'} ${where}`;
-const THREE = await import(nodes ? 'three/webgpu' : 'three'), say = (what, ok, more = '') => console.log(`${tag} ${what} ${ok ? 'OK' : 'DIFF'} ${more}`);
+const THREE = await (nodes ? import('three/webgpu') : import('three')), say = (what, ok, more = '') => console.log(`${tag} ${what} ${ok ? 'OK' : 'DIFF'} ${more}`);
 const renderer = nodes ? new THREE.WebGPURenderer({antialias: true}) : new THREE.WebGLRenderer({antialias: true}); if (nodes) await renderer.init();
 renderer.setSize(innerWidth, innerHeight); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 100); camera.position.set(0, 4, 12); camera.lookAt(0, 0, 0);

@@ -151,7 +151,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
    - 文字（J9b）：字形は hinting なしの輪郭を面積で塗る。Chrome（DirectWrite の grayscale・hinting・contrast の強め）より縁が細く薄い。j9b の文字の page で平均 3.2 段、32 段を超える画素 4.2%（縁だけ。位置と形は同じ）。kerning・ligature・複雑な文字の整形はしない（Segoe UI の太字の 1 行で幅 0.1 px の差）。`actualBoundingBox*` は輪郭そのものの箱で、Chrome（hinting した字形の画素に丸めた箱）と 1 px 未満違う。MS Gothic の `fontBoundingBox` は 1 px 違う。
    - stroke の継ぎ目と cap は部品ごとの多角形の和（nonzero）。縁で重なる所の被覆が少し濃くなりうる。変換に拡大縮小の差（縦横で違う）がある時、線の太さは面積の平方根の倍率で一様にする（Chrome は形を変える）。
 7. engine の出力へ直接描く時は上下を反転して rasterize するので、三角形の縁が同点になった時の画素の取り方が鏡写しになる。canvas を写す形（`--copy`）と比べて、0.1% ほどの画素が最大 6 段違う。
-8. `invalidateFramebuffer`・`readBuffer` は何もしない（ヒントなので結果は変わらない）。
+8. `readBuffer` は読み元の色を選ぶ。`invalidateFramebuffer` で手放した描画先の領域は別の描画先が使える。アンチエイリアス付きキャンバスの `COLOR` は複数サンプルの色を手放す。深度とステンシルが初期値のままなら、その領域も共有し、次に使うときに初期値を復元する。手放した内容を次の描画までに読んだ結果は保証しない。
 9. requestAnimationFrame の時刻は engine の frame を始めた時の `performance.now()`。vsync の時刻ではない。
 10. `devicePixelRatio` は、`--capture`・`--self-test`・入力の再生では 1 で固定（J10 から、普通の起動では窓の DPI / 96。この PC の 4K・125 % の画面では 1.25 で、Chrome の普通の窓と同じ）。比較では Chrome も 1 に固定した。CSS の大きさは `canvas.style.width/height` だけを `clientWidth` 等に使う。
 11. `key`／`code` は GameWindow からの対応による。文字の欄：textarea の大きさを変えるつまみは無く、scroll の棒は細くて引けない。I 字の cursor は出ない。入力された欄だけが IME を使う。macOS・iOS では入力できない（名前を出す）。

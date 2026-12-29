@@ -339,6 +339,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       for (const a of list) {
         if (a === (bound ? GL.DEPTH_ATTACHMENT : GL.DEPTH)) rest |= 1;
         else if (a === (bound ? GL.STENCIL_ATTACHMENT : GL.STENCIL)) rest |= 2;
+        // With antialias the canvas draws into a separate renderbuffer. The resolved colour still goes to the display.
+        else if (!bound && canvasAntialias && a === GL.COLOR) colors |= 1;
         else if (bound && a === GL.DEPTH_STENCIL_ATTACHMENT) rest |= 3;
         else if (bound && a >= GL.COLOR_ATTACHMENT0 && a < GL.COLOR_ATTACHMENT0 + limits.MAX_COLOR_ATTACHMENTS) colors |= 1 << a - GL.COLOR_ATTACHMENT0;
       }

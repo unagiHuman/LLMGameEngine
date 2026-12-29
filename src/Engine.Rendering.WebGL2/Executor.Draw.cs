@@ -365,6 +365,10 @@ unsafe sealed partial class Executor {
     // colors: a bit per attachment; rest: 1 depth, 2 stencil. Only a whole 2D image of one level is given up; for other images, and
     // for one half of a depth-stencil image, the call does nothing, as WebGL allows.
     void Invalidate(Fbo fb, int colors, int rest) {
+        if (canvasDepthPristine && fb == fbos[0]) {
+            if (rest != 0) canvasDepthPristine = false; // an explicit discard keeps the usual read diagnostic
+            else if ((colors & 1) != 0) rest = 3;
+        }
         // First what lived in the open pass only: giving up anything else ends that pass.
         if (inRendering) {
             for (int k = 0; k < MaxColorAttachments; k++) if (((colors >> k) & 1) != 0) GiveUp(Attached(fb.Colors[k]), 3);
@@ -429,7 +433,11 @@ unsafe sealed partial class Executor {
             if (Attached(fb.Colors[k]) is { Discarded: true } t) { bool whole = t.W == w && t.H == h && ((fb.DrawMask >> k) & 1) != 0; Revive(t, !whole); if (whole) fresh |= 1 << k; }
         return fresh;
     }
-    void ReviveSource(Attachment a) { if (Attached(a) is { Discarded: true } t) { NoteDiscarded(t, "blitFramebuffer reads"); Revive(t, true); } }
+    void ReviveSource(Attachment a) {
+        if (Attached(a) is not { Discarded: true } t) return;
+        if (t != DefaultDepth || !canvasDepthPristine) NoteDiscarded(t, "blitFramebuffer reads");
+        Revive(t, true);
+    }
     void ReviveTarget(Attachment a) { if (Attached(a) is { Discarded: true } t) Revive(t, t.Stencil, inPass: true); }
     void NoteDiscarded(GlTexture t, string who) {
         string note = $"WEBGL2_DISCARDED_TARGET_READ: {who} the {t.W}x{t.H} {t.Fmt} render target after gl.invalidateFramebuffer gave its contents up and before it was drawn again: undefined in WebGL2, zero here (harmless when the shader does not use the value)";
@@ -559,6 +567,7 @@ unsafe sealed partial class Executor {
         return new Rect2D(new Offset2D(x0, y0), new Extent2D((uint)Math.Max(0, x1 - x0), (uint)Math.Max(0, y1 - y0)));
     }
     void Clear(int bits) {
+        if (drawFb == 0 && (bits & 0x500) != 0) canvasDepthPristine = false;
         EnsureRendering();
         var atts = stackalloc ClearAttachment[MaxColorAttachments + 1]; uint n = 0; bool some = false;
         if ((bits & 0x4000) != 0 && renderDrawMask != 0 && colorMask != 0) {
@@ -644,6 +653,7 @@ unsafe sealed partial class Executor {
     }
     // gl.clearBufferfv/iv/uiv/fi: one attachment, or depth and stencil together. type: 0 float, 1 int, 2 uint words.
     void ClearBuffer(int kind, int index, int type, ReadOnlySpan<int> v) {
+        if (drawFb == 0 && kind != 0x1800) canvasDepthPristine = false;
         static float F(int bits) => BitConverter.Int32BitsToSingle(bits);
         EnsureRendering();
         ClearAttachment att;
@@ -937,6 +947,7 @@ unsafe sealed partial class Executor {
         }
     }
     void Draw(int mode, int first, int count, int type, bool indexed, int instances) {
+        if (drawFb == 0 && (depthTest && depthMask || stencilTest && canvasStencil)) canvasDepthPristine = false;
         var p = program;
         if (p == null || !p.Ok || p.IsCompute || count <= 0 || instances <= 0) return;
         VkBuffer loop = default; if (mode == 2) { if (count < 2 || indexed && !LoopIndices(first, count, type, out loop)) return; }

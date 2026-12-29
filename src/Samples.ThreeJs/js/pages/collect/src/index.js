@@ -1,6 +1,6 @@
 // eng/verify-js-collect.mjs: from frame 30 on, one thing after the other comes into the picture that was hidden, out of view, in another layer or a far level.
 // --collect-scenes must have its shaders after 5 frames. ?r=gl|nodes  ?late=1: at frame 60 something is added that was in no scene before (must be missing)
-const Q = new URLSearchParams(location.search), nodes = Q.get('r') === 'nodes', THREE = await import(nodes ? 'three/webgpu' : 'three');
+const Q = new URLSearchParams(location.search), nodes = Q.get('r') === 'nodes', THREE = await (nodes ? import('three/webgpu') : import('three'));
 const renderer = nodes ? new THREE.WebGPURenderer() : new THREE.WebGLRenderer(); if (nodes) await renderer.init(); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 100); camera.position.set(0, 2, 10); scene.add(new THREE.HemisphereLight());
 const sun = new THREE.DirectionalLight(); sun.position.set(3, 8, 5); sun.castShadow = true; scene.add(sun); const lamp = new THREE.PointLight(); lamp.visible = false; scene.add(lamp); // off for good

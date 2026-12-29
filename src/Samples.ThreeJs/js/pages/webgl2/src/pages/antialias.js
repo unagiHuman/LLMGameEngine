@@ -14,11 +14,26 @@ rect(20, 0, 30, 8, B); check('drawn on after a read', [px(25, 2), px(9, 3), px(2
 const w = c.width, h = c.height, one = target(w, h); check('samples of a texture', [g.getParameter(g.SAMPLES), g.getParameter(g.SAMPLE_BUFFERS)], [0, 0]); clear(B);
 g.bindFramebuffer(g.READ_FRAMEBUFFER, null); g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, 0, w, h); g.bindFramebuffer(g.FRAMEBUFFER, one.f); check('copyTexSubImage2D', [px(9, 3), half(px(10, 3)[0]), px(3, 41), px(25, 2)], [G, true, R, B]);
 clear([0, 0, 0, 0]); g.bindFramebuffer(g.READ_FRAMEBUFFER, null); g.blitFramebuffer(0, 0, w, h, 0, 0, w, h, g.COLOR_BUFFER_BIT, g.NEAREST); g.bindFramebuffer(g.FRAMEBUFFER, one.f); check('blitFramebuffer from it', [px(9, 3), half(px(10, 3)[0]), px(3, 41), px(25, 2)], [G, true, R, B]);
+// Read the untouched canvas depth between giving up its colour and the next draw on it.
+const two = target(w, h, true); clear(R); g.clearDepth(.25); g.clear(g.DEPTH_BUFFER_BIT);
+g.bindFramebuffer(g.READ_FRAMEBUFFER, null); g.invalidateFramebuffer(g.READ_FRAMEBUFFER, [g.COLOR]);
+g.blitFramebuffer(0, 0, w, h, 0, 0, w, h, g.DEPTH_BUFFER_BIT, g.NEAREST);
+g.bindFramebuffer(g.FRAMEBUFFER, two.f); g.enable(g.DEPTH_TEST); rect(0, 0, w, h, G); check('read initial depth after colour discard', px(3, 3), G);
 // Colour and depth together: the lower half of the canvas is near.
-const two = target(w, h, true); g.bindFramebuffer(g.FRAMEBUFFER, null); g.enable(g.DEPTH_TEST); g.clearDepth(1); g.clear(g.DEPTH_BUFFER_BIT); clear(R); rect(0, 0, w, h / 2, G, -.5);
+g.bindFramebuffer(g.FRAMEBUFFER, null); g.clearDepth(1); g.clear(g.DEPTH_BUFFER_BIT); clear(R); rect(0, 0, w, h / 2, G, -.5);
 g.bindFramebuffer(g.FRAMEBUFFER, two.f); clear(B); g.bindFramebuffer(g.READ_FRAMEBUFFER, null); while (g.getError()); g.blitFramebuffer(0, 0, w, h, 0, 0, w, h, g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT, g.NEAREST); g.bindFramebuffer(g.FRAMEBUFFER, two.f); check('colour with depth', [px(5, 5), px(5, h - 5)], [G, R]); rect(0, 0, w, h, B, 0); check('its depth', [px(5, 5), px(5, h - 5)], [G, B]); g.disable(g.DEPTH_TEST);
 // Into it: an error in WebGL2, nothing happens.
 g.bindFramebuffer(g.DRAW_FRAMEBUFFER, null); clear(R); g.bindFramebuffer(g.READ_FRAMEBUFFER, one.f); g.blitFramebuffer(0, 0, w, h, 0, 0, w, h, g.COLOR_BUFFER_BIT, g.NEAREST); g.bindFramebuffer(g.FRAMEBUFFER, null); check('blitFramebuffer into it', px(9, 3), R);
 g.invalidateFramebuffer(g.FRAMEBUFFER, [g.DEPTH, g.STENCIL]); rect(0, 0, 10.5, 40, G); check('after invalidateFramebuffer', [px(3, 3), half(px(10, 3)[1])], [G, true]);
 c.width = 200; c.height = 100; g.viewport(0, 0, 200, 100); check('a new size is empty', px(3, 3), [0, 0, 0, 0]); clear(R); rect(0, 0, 10.5, 40, G); check('and drawn', [px(3, 3), half(px(10, 3)[0]), px(3, 41), px(199, 99)], [G, true, R, R]);
+// A fullscreen effect gives up only the canvas colour. Depth starts at 1, then must keep what was drawn or cleared.
+const replaceColour = () => { g.invalidateFramebuffer(g.DRAW_FRAMEBUFFER, [g.COLOR]); clear(R); };
+const fill = k => rect(0, 0, c.width, c.height, k, 0, c.width, c.height);
+replaceColour(); g.enable(g.DEPTH_TEST); fill(G); check('initial depth after colour discard', px(3, 3), G);
+replaceColour(); fill(B); check('drawn depth after colour discard', px(3, 3), R);
+c.width = 128; g.viewport(0, 0, c.width, c.height); g.clearDepth(.25); g.clear(g.DEPTH_BUFFER_BIT);
+replaceColour(); fill(B); check('cleared depth after colour discard', px(3, 3), R);
+c.width = 100; g.viewport(0, 0, c.width, c.height); g.disable(g.DEPTH_TEST); g.enable(g.STENCIL_TEST);
+g.clearBufferiv(g.STENCIL, 0, new Int32Array([3])); g.stencilFunc(g.EQUAL, 3, 255);
+replaceColour(); fill(B); check('stencil after colour discard', px(3, 3), B);
 globalThis.__done = true;

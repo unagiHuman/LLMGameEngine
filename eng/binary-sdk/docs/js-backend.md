@@ -689,7 +689,9 @@ air.render(scene, camera);
 - It only adds light. What is far away grows dim by `scene.fog`, as before.
 - **The scene is drawn into a target of its own** (`air.target`, half float, 4 samples like the canvas), then tone mapped. As with every effect of the whole picture in three.js, `scene.fog`, a plain background colour and `toneMapped: false` are now tone mapped too and look a little different. With `prepare` pass `{target: air.target}`.
 - A game with passes of its own: `air.over(target, scene, camera)` reads a target with a `depthTexture` and writes it and the light into the target that is set. `render` treats the samples of an edge one by one; `over` cannot, so edges may show a thin line.
-- Cost at 1920 x 1080: one fire with drifts 2.3 ms of GPU time on a fast card, and 210 MB for the targets. Cheaper: `size: .35` (of the picture, .5), `steps: 16` (32), `uneven: 0`, `samples: 0`.
+- With a 1920 × 1080 drawing buffer, one fire with drifting mist added about 65 MB on a Windows RTX 4070 Laptop GPU (4 samples). Check `page.canvas` in `--stats` since display scaling can make it larger than the requested window size. To reduce the cost, try `size: .35` (default .5), `steps: 16` (32), `uneven: 0` or `samples: 0`.
+- With `autoClear` on, a full-canvas `render()` can give up the previous canvas colour before drawing the scene. The engine reuses memory for the scene and canvas samples. A partial viewport, a scissor test or a separate output target keeps the canvas intact during the scene draw. Browsers decide how much memory to reuse.
+- In a browser, if only the final image goes to the canvas, try `new THREE.WebGLRenderer({antialias: false})` with `new VolumetricLight(renderer, {samples: 4})`. This keeps four samples for the scene while avoiding a second set on the canvas. Anything drawn directly to that canvas loses multisample antialiasing.
 - `WebGLRenderer` only (`WebGPURenderer`: three.js's `VolumeNodeMaterial`); not with `logarithmicDepthBuffer`; no `RectAreaLight`, no pictures of a `SpotLight.map`; transparent things have the light in front of what is behind them. Check: `node eng/verify-js-volumetric.mjs`.
 
 ### Rivers and waterfalls
@@ -1000,6 +1002,8 @@ prepare(renderer, scene, camera, {progress: k => { bar.style.width = `${k * 100}
   full-screen passes are made at the first picture, as before; textures go to the GPU then too.
 - It resolves to `{kinds, seconds, failed}`. A shader that the graphics system refuses is named on the console (`PREPARE_FAILED`) and the rest goes
   on; with `WebGLRenderer` three.js names it itself at the first picture.
+- iPhone app: it makes the first picture lighter, but not the one long stop (1.5 to 4 seconds) of the first start after installing, when the
+  phone builds its own pipelines. Later starts do not have it.
 - In runs with fixed steps (`--capture`, `--self-test`) it waits for nothing, so that every run begins at the same frame.
 
 ### Render targets that share memory: `discardTarget`
