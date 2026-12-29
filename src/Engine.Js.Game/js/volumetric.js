@@ -7,7 +7,7 @@
 // Every DirectionalLight, SpotLight and PointLight of the scene is seen in it, with the shadow map three.js has made for it (castShadow); light.userData.volumetric = 0 leaves one out, 2 is twice as strong.
 // The scene is drawn into a target of its own, the light is worked out at half its size and added to it, then come tone mapping and colours of the canvas. For a game with its own passes: `over(target, scene, camera)`.
 // WebGLRenderer; plain three.js: the same in a browser. Docs: spec/js-volumetric-v1.md.
-import {BufferAttribute, BufferGeometry, Camera, Color, CustomBlending, AddEquation, Data3DTexture, DepthTexture, GreaterEqualDepth, HalfFloatType, LessDepth, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OneFactor, RedFormat, RepeatWrapping, ShaderMaterial, UnsignedIntType, Vector2, Vector3, VSMShadowMap, WebGLRenderTarget} from 'three';
+import {BufferAttribute, BufferGeometry, Camera, Color, CustomBlending, AddEquation, Data3DTexture, DepthTexture, GreaterEqualDepth, Group, HalfFloatType, LessDepth, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OneFactor, RedFormat, RepeatWrapping, ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4, VSMShadowMap, WebGLRenderTarget} from 'three';
 import {discardTarget} from './targets.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
@@ -129,9 +129,12 @@ varying vec2 at; uniform sampler2D picture, light; uniform vec2 count; uniform f
 #include <dithering_pars_fragment>
 ${EDGE}
 void main() {
-  look(at); float power = strength; if (split) { look9(); if (edge) power = 0.; } vec2 p = at * count - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.);
-  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec4 s = texture2D(light, (i + vec2(x, y) + .5) / count); float w = (x == 0 ? 1. - f.x : f.x) * (y == 0 ? 1. - f.y : f.y) * exp(-abs(s.a - min(far, 6e4)) / (.12 * far + .02)) + 1e-5; sum += vec4(s.rgb, 1.) * w; }
-  vec4 seen = texture2D(picture, at); gl_FragColor = vec4(seen.rgb + power * sum.rgb / sum.a, seen.a);
+  gl_FragColor = texture2D(picture, at);
+  if (strength > 0.) {
+    look(at); float power = strength; if (split) { look9(); if (edge) power = 0.; } vec2 p = at * count - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.);
+    for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec4 s = texture2D(light, (i + vec2(x, y) + .5) / count); float w = (x == 0 ? 1. - f.x : f.x) * (y == 0 ? 1. - f.y : f.y) * exp(-abs(s.a - min(far, 6e4)) / (.12 * far + .02)) + 1e-5; sum += vec4(s.rgb, 1.) * w; }
+    gl_FragColor.rgb += power * sum.rgb / sum.a;
+  }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <dithering_fragment>
@@ -156,8 +159,28 @@ let _grain; // the same for all of them
 const grain = () => { if (_grain) return _grain; const n = 32, a = new Uint8Array(n ** 3); let s = 20261228; for (let i = 0; i < a.length; i++) { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; a[i] = (s ^ s >>> 13) >>> 24; }
   _grain = new Data3DTexture(a, n, n, n); _grain.format = RedFormat; _grain.minFilter = _grain.magFilter = LinearFilter; _grain.wrapS = _grain.wrapT = _grain.wrapR = RepeatWrapping; _grain.unpackAlignment = 1; _grain.needsUpdate = true; return _grain; };
 
-const _v = new Vector3(), _w = new Vector3(), _size = new Vector2(), _clear = new Color();
+const _v = new Vector3(), _w = new Vector3(), _size = new Vector2(), _viewport = new Vector4(), _clear = new Color();
 const kindOf = light => light.isDirectionalLight ? 0 : light.isSpotLight ? 1 : light.isPointLight ? 2 : -1;
+
+// OVER replaces the whole canvas in this case. Give its old colour up before the scene borrows the memory.
+function discardCanvasColor(renderer, size) {
+  if (!renderer.autoClear || renderer.getScissorTest() || renderer.xr?.isPresenting) return;
+  const v = renderer.getCurrentViewport(_viewport);
+  if (v.x || v.y || v.z !== size.x || v.w !== size.y) return;
+  const gl = renderer.getContext();
+  gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, [gl.COLOR]);
+}
+
+// The first resolve gave us the depth for the march. Its colour can be scratch space until the resolve after INTO.
+// Only with separate renderbuffers: with multisampled-render-to-texture this would lose the samples themselves.
+function discardFirstResolve(renderer, target) {
+  const f = renderer.properties.get(target);
+  if (!f.__webglMultisampledFramebuffer || target.scissorTest) return;
+  const gl = renderer.getContext(), was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f.__webglFramebuffer);
+  try { gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]); }
+  finally { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); }
+}
 
 export class VolumetricLight {
   /**
@@ -172,12 +195,16 @@ export class VolumetricLight {
     Object.assign(this, DEFAULTS, options); this.wind = this.wind?.isVector3 ? this.wind.clone() : Array.isArray(this.wind) && this.wind.length === 3 ? new Vector3(...this.wind) : fail('VOLUMETRIC_SETTING', 'wind needs [x, y, z] or a Vector3');
     this.renderer = renderer; this.strength = 1; this.now = 0; this.lights = []; this._check();
     const of = (samples, depthBuffer) => new WebGLRenderTarget(1, 1, {type: HalfFloatType, samples, depthBuffer, minFilter: NearestFilter, magFilter: NearestFilter});
-    this.samples = options.samples ?? (renderer.getContext().getContextAttributes()?.antialias ? 4 : 0);
+    this._canvasAA = renderer.getContext().getContextAttributes()?.antialias;
+    this.samples = options.samples ?? (this._canvasAA ? 4 : 0);
     this.target = of(this.samples, true); this.target.depthTexture = new DepthTexture(1, 1, UnsignedIntType); this.target.texture.minFilter = this.target.texture.magFilter = LinearFilter; this._raw = of(0, false); this._even = of(0, false);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); this._mesh = new Mesh(g); this._mesh.frustumCulled = false; this._camera = new Camera(); this._made = new Map();
     this._ray = {depth: {value: null}, unproject: {value: new Matrix4()}}; const screen = (fragmentShader, uniforms, more) => new ShaderMaterial({vertexShader: TRIANGLE, fragmentShader, uniforms: {...this._ray, ...uniforms}, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: false, ...more});
     this._screen = screen; this._join = screen(JOIN, {light: {value: this._raw.texture}, texel: {value: new Vector2()}}); this._over = screen(OVER, {picture: {value: null}, light: {value: this._even.texture}, count: {value: new Vector2()}, strength: {value: 1}, split: {value: false}}, {toneMapped: true, dithering: true});
     this._into = [GreaterEqualDepth, LessDepth].map((depthFunc, LAYER) => screen(INTO, {light: {value: this._even.texture}, count: this._over.uniforms.count, strength: this._over.uniforms.strength}, {defines: {LAYER}, depthTest: true, depthFunc, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor}));
+    // One render() for both depth tests, so three.js only resolves once and never overwrites depth between them.
+    this._edges = new Group();
+    for (const m of this._into) { const mesh = new Mesh(g, m); mesh.frustumCulled = false; this._edges.add(mesh); }
   }
   _check() { for (const k in LIMITS) { const v = this[k], [a, b] = LIMITS[k]; if (typeof v !== 'number' || !(v >= a && v <= b)) fail('VOLUMETRIC_NUMBER', `${k} is ${v}; it is a number from ${a} to ${b}`); } }
   /** Moves the drifts (uneven). */
@@ -186,6 +213,9 @@ export class VolumetricLight {
   /** In place of renderer.render(): the scene with the light in its air, on the canvas or in the render target that is set. */
   render(scene, camera) {
     const {renderer, target} = this, out = renderer.getRenderTarget(), size = out ? _size.set(out.width, out.height) : renderer.getDrawingBufferSize(_size); size.floor(); if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
+    // On the first draw (also after resize) the scene still has private storage. Let it take the first shared
+    // blocks next frame, so the smaller canvas buffers fit in them without a later move.
+    if (!out && this._canvasAA && this.samples > 0 && renderer.properties.get(target).__webglMultisampledFramebuffer) discardCanvasColor(renderer, size);
     renderer.setRenderTarget(target); try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(out); }
     this._light(target, scene, camera, out, this.samples > 0);
   }
@@ -201,11 +231,17 @@ export class VolumetricLight {
     if (this._raw.width !== w || this._raw.height !== h) { this._raw.setSize(w, h); this._even.setSize(w, h); this._join.uniforms.texel.value.set(1 / w, 1 / h); this._over.uniforms.count.value.set(w, h); }
     this._ray.depth.value = input.depthTexture; this._ray.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse); const u = this._over.uniforms; u.picture.value = input.texture;
     this.lights.length = 0; if (this.density > 0 && this.strength > 0) scene.traverseVisible(o => { if (o.isLight && kindOf(o) >= 0 && o.intensity > 0 && (o.userData.volumetric ?? 1) > 0) this.lights.push(o); });
-    u.strength.value = this.strength; u.split.value = into && this.lights.length > 0; renderer.autoClear = false;
+    // Before the first light comes on there is no scratch image to allocate or bind.
+    const lit = this.lights.length > 0;
+    u.light.value = lit ? this._even.texture : null; u.strength.value = lit ? this.strength : 0; u.split.value = into && lit; renderer.autoClear = false;
     try {
-      renderer.setRenderTarget(this._raw); renderer.setClearColor(0, 0); renderer.clear(true, false, false); for (const light of this.lights) this._draw(this._of(light));
-      renderer.setRenderTarget(this._even); this._draw(this._join); discardTarget(renderer, this._raw);
-      if (into) { renderer.setRenderTarget(input); for (const m of this._into) if (this.lights.length) this._draw(m); discardTarget(renderer, input, {keepTextures: true}); }
+      if (lit) {
+        if (into) discardFirstResolve(renderer, input);
+        renderer.setRenderTarget(this._raw); renderer.setClearColor(0, 0); renderer.clear(true, false, false); for (const light of this.lights) this._draw(this._of(light));
+        renderer.setRenderTarget(this._even); this._draw(this._join); discardTarget(renderer, this._raw);
+        if (into) { renderer.setRenderTarget(input); renderer.render(this._edges, this._camera); }
+      }
+      if (into) discardTarget(renderer, input, {keepTextures: true});
       renderer.setRenderTarget(out); this._draw(this._over);
     } finally { renderer.setRenderTarget(out); renderer.autoClear = auto; renderer.setClearColor(_clear, alpha); u.picture.value = this._ray.depth.value = null; }
   }
