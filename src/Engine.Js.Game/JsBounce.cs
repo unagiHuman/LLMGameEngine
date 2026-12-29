@@ -14,7 +14,7 @@ internal sealed class JsBounce : IJsPageExtension
     public void Setup(JsPageExtensionContext context)
     {
         var o = JSValue.CreateObject();
-        o["create"] = JSValue.CreateFunction("create", _ => Create());
+        o["create"] = JSValue.CreateFunction("create", _ => Create()); o["deterministic"] = context.Deterministic; // pictures at fixed steps have the first light at once
         var global = context.Global; global["__engineBounce"] = o;
     }
     public bool Finish(JsPageExtensionContext context, Dictionary<string, object> summary) { foreach (var task in running) task.Wait(); return true; }
@@ -54,6 +54,7 @@ internal sealed class JsBounce : IJsPageExtension
         Method("grid", a => { solve.grid(Count(a[0], 1 << 15)); var r = Of(("O", solve.O), ("R", solve.R), ("V", solve.V)); r["batch"] = new JSTypedArray<int>(solve.batch); texels = new ushort[(solve.batch.Length + 255) / 256 * 192 * 320 * 4]; r["texels"] = new JSTypedArray<ushort>(texels); return r; });
         Method("over_", _ => { solve.over_(); return default; });
         Method("finish", _ => default);
+        o["ready"] = JSValue.CreateFunction("ready", _ => task is null || task.IsCompleted); // waits for nothing
         Method("begin", a =>
         {
             count = Count(a[0], solve.batch.Length); var most = count; var next = -1;
