@@ -345,9 +345,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             hdrColor = declaredColor;
         }
         if (hdrColor != RenderHdrColorFormat.Rgba32Float &&
-            (!OperatingSystem.IsWindows() || plan?.Deferred is not null ||
+            (!OperatingSystem.IsWindows() && !AppleHost.IsCurrent || plan?.Deferred is not null ||
              plan?.Composition is { Profile.Target: not "windows" }))
-            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"{hdrColor} main HDR requires Windows Vulkan Forward.");
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"{hdrColor} main HDR requires Vulkan Forward on Windows, macOS or iOS.");
         Msaa=SelectMsaa(settings,plan);
         bool threeDirect = ConfigureThreeDirectOutput(plan, settings, pipelinePaths, model is not null);
         if (threeDirect)

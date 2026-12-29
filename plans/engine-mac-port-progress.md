@@ -125,3 +125,12 @@
 - 各場面は 8〜12 秒。長い時間の動作と、ほかの iPhone は確かめていない。
 
 未確認：Windows のビルドと動作（どちらの変更も Mac と iPhone 以外では無効にする条件）、Vulkan の検証レイヤー、M3 以外の Mac。Windows の公開 SDK は作っていない。
+
+## 16 ビット小数の主 HDR 色を Mac と iPhone でも使う（2026-12-30）
+
+Apple の GPU は、32 ビット小数の色に半透明を重ねられない。鹿のゲームは手元の SDK だけに直しを当てて使っていて、`engine` の SDK に替えると `RENDER_HDR_COLOR_FORMAT_UNSUPPORTED` で始まらなかった。
+
+- `RenderPipelineSettings.HdrColor = Rgba16Float` と、加算・乗算済みアルファの半透明（`forward-additive-hdr-v1`、`forward-premultiplied-hdr-v1`）を、macOS と iOS の Vulkan Forward でも通す。
+- Windows の動作、既定の形式（RGBA32F）、Deferred と WebGPU の拒否は変えていない。重ね順を持つ半透明の層（`sorted-alpha-layer-v1` など）は、今までどおり Windows だけ。
+- 確認（Mac、M3）：鹿の胴と後ろ脚の自動の検査（`campcheck --deer 3 --anywhere 55 --hip`）が最後まで通り、20 枚の絵は手元の直し入りの SDK と 1 バイトも違わない。深海水族館の 6 場面も、12-24 の SDK と同じ絵。
+- 未確認：iPhone（鹿の iPhone 版では、同じ直しを手元で当てた版が動いている）、Windows の実機。
