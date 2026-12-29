@@ -287,7 +287,7 @@ internal sealed partial class MeatKitchen
         {
             if (loop) { if (side != only) continue; goto Loop; }
             bool real = side > 0 || MeatFlank.Both; if (shank && side != only) continue;
-            if (Apart && shank != real) { if (!shank) { DeerSkin(s, FrontDrawn(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
+            if (Apart && shank != real) { if (!shank && !Sleeved) { DeerSkin(s, FrontDrawn(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
             DeerSkin(s, HindDrawn(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false); if (!shank) DeerSkin(s, Front(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false);
             Hooves(s, new(.034f, 1.694f, side * .125f), 1); if (!shank) Hooves(s, new(.148f, .104f, side * .056f), -1);
             Loop: if (shank && !loop) continue; // the loop it hangs by is a part of its own: off the bar it is gone
@@ -323,8 +323,9 @@ internal sealed partial class MeatKitchen
             yield return ($"deer-coat-{lot}", s => On(s, () => DeerHair(s, Hunt ? 2230 : CoatLot, Hunt ? Hull : Trunk1, seed, BodyHair, -1, true)));
         }
         yield return ("deer-legs", s => On(s, () => Limbs(s)));
-        if (Apart) yield return ("deer-shank", s => On(s, () => { Limbs(s, true); DeerHair(s, 520, HindDrawn(1), 52, .0145f, 1); if (MeatFlank.Both) DeerHair(s, 420, HindDrawn(1), 152, .0145f, 1, false, true); }));
-        if (Apart && MeatFlank.Both) yield return ("deer-shank-far", s => On(s, () => { Limbs(s, true, false, -1); DeerHair(s, 420, HindDrawn(-1), 50, .0145f, 1); DeerHair(s, 520, HindDrawn(-1), 150, .0145f, 1, false, true); }));
+        if (Sleeved) foreach (string own in new[] { "deer-shank", "deer-shank-far", "deer-fore", "deer-fore-far" }) yield return (own, _ => { }); // their hide can be drawn off: see LegMeshes
+        if (Apart && !Sleeved) yield return ("deer-shank", s => On(s, () => { Limbs(s, true); DeerHair(s, 520, HindDrawn(1), 52, .0145f, 1); if (MeatFlank.Both) DeerHair(s, 420, HindDrawn(1), 152, .0145f, 1, false, true); }));
+        if (Apart && MeatFlank.Both && !Sleeved) yield return ("deer-shank-far", s => On(s, () => { Limbs(s, true, false, -1); DeerHair(s, 420, HindDrawn(-1), 50, .0145f, 1); DeerHair(s, 520, HindDrawn(-1), 150, .0145f, 1, false, true); }));
         if (Apart && MeatFlank.Both) yield return ("deer-loop-far", s => On(s, () => Limbs(s, true, true, -1)));
         if (Apart) yield return ("deer-loop", s => On(s, () => Limbs(s, true, true)));
         yield return ("deer-leg-coat", s => On(s, () =>
@@ -332,12 +333,12 @@ internal sealed partial class MeatKitchen
             foreach (int side in new[] { 1, -1 })
             {
                 if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, Hunt ? 520 : HindTufts, HindDrawn(side), 51 + side, .0145f, 1);
-                DeerHair(s, MeatFlank.Head ? 240 : Hunt ? 380 : FrontTufts, FrontDrawn(side), 63 + side, .0125f, 1);
+                if (!Sleeved) DeerHair(s, MeatFlank.Head ? 240 : Hunt ? 380 : FrontTufts, FrontDrawn(side), 63 + side, .0125f, 1);
             }
             DeerHair(s, TailTufts, Brush, 84, .015f, 1);
         }));
         if (Hunt && !MeatFlank.Head) for (int lot = 0; lot < 2; lot++) { int seed = 215 + lot; yield return ($"deer-far-{lot}", s => On(s, () => DeerHair(s, 2230, Hull, seed, BodyHair, -1, true, true))); }
-        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); DeerHair(s, MeatFlank.Head ? 190 : 300, FrontDrawn(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
+        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); if (!Sleeved) DeerHair(s, MeatFlank.Head ? 190 : 300, FrontDrawn(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
         if (Hunt) yield return ("deer-trunk", Stem);
         void Stem(CampShape s)
         {

@@ -504,13 +504,13 @@ public sealed class MeatSoft
     /// <summary>The sides of the deer whose hide is off: 1 the near one, 2 the far one.</summary>
     internal int Skinned = 3;
     internal void DrawEdge(Forecast plan, Vector3 a0, Vector3 b0, Vector3 a1, Vector3 b1,
-        (Quaternion Turn, Vector3 From, Vector3 To) set, bool through)
+        (Quaternion Turn, Vector3 From, Vector3 To) set, bool through, bool behind = false)
     {
         int body = NailedPiece;
         var turn = Quaternion.Conjugate(set.Turn);
         P3 Local(Vector3 p) => P3.From(Vector3.Transform(p - set.To, turn) + set.From);
         float first = ToBone(a0, b0), last = ToBone(a1, b1);
-        Vector3 Stop(Vector3 a, Vector3 b, float t) => through ? b : Vector3.Lerp(a, b, Math.Min(1, t + .024f));
+        Vector3 Stop(Vector3 a, Vector3 b, float t) => through || behind ? b : Vector3.Lerp(a, b, Math.Min(1, t + .024f));
         volume.Recording = plan.Stroke; int side = MeatFlank.Near; volume.Allow = MeatFlank.Both ? i => PieceOf(i) == body && MeatFlank.SideOf(Uncut(i)) is var on && (through ? on == side : (Skinned & (on > 0 ? 1 : 2)) != 0) : i => PieceOf(i) == body; // what goes right through one leg leaves the other alone, and below the hide nothing is cut
         try
         {

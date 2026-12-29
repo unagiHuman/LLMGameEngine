@@ -11,6 +11,8 @@ internal sealed class MeatGauge(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     public const float Rare = 45, Ready = 54, Late = 59, Over = 67;
     /// <summary>Seconds of cooking by which the middle of a lump of one gram runs behind its mean. Fitted to the runs of the check.</summary>
     private const float Lag = 10.5f;
+    /// <summary>What is heavier is longer and not thicker: a whole leg of 1.6 kg is done after 155 to 175 seconds, hardly later than half a kilogram.</summary>
+    private const float Thick = 450;
     public sealed class Lump
     {
         public int Anchor, Piece; public float Core, Mean, Grams, Seconds, Rate, Up, Down, Left = -1, /* the share of its outside that is black, as the guest judges it */ Black; public Vector3 Top; internal int Seen; internal float Last, Goal; internal readonly List<(float At, float Left)> Said = [];
@@ -41,7 +43,7 @@ internal sealed class MeatGauge(MeatVolume volume, MeatSoft soft, MeatHeat heat)
             (l.Piece, l.Core, l.Mean, l.Grams, l.Seen, l.Last, l.Top, l.Up, l.Down) = (piece, core, mean, grains.Count * Every * gram, beat, mean, middle with { Y = high }, up / Math.Max(1, ups), down / Math.Max(1, downs)); l.Seconds += past; l.Black = black / Math.Max(1, skin);
             if (l.Goal > 0 && core >= l.Goal) { foreach (var (when, said) in l.Said) Kept.Add((said, l.Seconds - when, l.Grams)); l.Said.Clear(); }
             float goal = core < Ready ? Ready : core < Late ? Late : 0; if (goal == 0 || l.Rate < .04f || l.Seconds < 1) { l.Left = -1; continue; }
-            float left = (goal - core) / l.Rate + Math.Max(0, Lag * MathF.Pow(l.Grams, 2 / 3f) / pace - (mean - core) / l.Rate); bool jump = l.Left < 0 || l.Goal != goal; l.Goal = goal; l.Left = jump ? left : l.Left + (left - l.Left) * .15f; if (l.Seconds >= 3 && l.Said.Count < 400) l.Said.Add((l.Seconds, l.Left));
+            float left = (goal - core) / l.Rate + Math.Max(0, Lag * MathF.Pow(Math.Min(l.Grams, Thick), 2 / 3f) / pace - (mean - core) / l.Rate); bool jump = l.Left < 0 || l.Goal != goal; l.Goal = goal; l.Left = jump ? left : l.Left + (left - l.Left) * .15f; if (l.Seconds >= 3 && l.Said.Count < 400) l.Said.Add((l.Seconds, l.Left));
         }
         lumps.RemoveAll(l => beat - l.Seen > 60); Took.Add(System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds); if (Took.Count > 4000) Took.Clear();
         bool Open(int i) { for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (!volume.Linked(i, axis) || !volume.Inside[i + s] || !volume.Linked(i - s, axis) || !volume.Inside[i - s]) return true; } return false; }
