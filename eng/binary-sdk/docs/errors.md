@@ -2251,6 +2251,12 @@ There is no weather of that name.
 
 **Fix:** Use a name of the message, or numbers such as `{rain: .3}`.
 
+### SKY_THREE
+
+`new Sky({volumetric: true})` puts its clouds into the shaders of three.js r174, and the page has loaded another three.js.
+
+**Fix:** Import `three` as the import map of the template has it, or leave `volumetric` out.
+
 ### SKY_CAMERA
 
 The camera, or the renderer for `environment()`, is missing.
