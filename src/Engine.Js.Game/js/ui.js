@@ -209,7 +209,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         const decls = parseDecls(body);
         for (const s of splitTop(sel)) {
           const c = compileSelector(s);
-          if (c) rules.push({match: c.match, tag: c.tag, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
+          if (c) rules.push({match: c.match, tag: c.tag, id: c.id, cls: c.cls, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
         }
       }
     }
@@ -252,18 +252,18 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function compileSelector(s) {
     const parts = selectorParts(s);
     if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
-    const chain = []; let spec = [0, 0, 0], pseudo = null, last = null; // last: the tag the element itself must have, if the selector says one
+    const chain = []; let spec = [0, 0, 0], pseudo = null, last = null; // last: the compound of the element itself: the tag, id and class it must have, if the selector says them
     for (const p of parts) {
       const c = compound(p.text, s); if (!c) return null;
       if (pseudo) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
-      pseudo = c.pseudo; last = c.tag; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
+      pseudo = c.pseudo; last = c; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
     }
-    return {match: selectorMatch(chain), spec, pseudo, tag: last};
+    return {match: selectorMatch(chain), spec, pseudo, tag: last.tag, id: last.id, cls: last.cls};
   }
   function compound(t, whole) {
     const parts = simples(t);
     if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (the rule is not applied)'); return null; }
-    const spec = [0, 0, 0], tests = []; let element = null, named = null;
+    const spec = [0, 0, 0], tests = []; let element = null, named = null, id = null, cls = null;
     for (const p of parts) {
       if (p === '*') continue;
       if (/^::?(before|after)$/i.test(p) && !element) { element = p.replace(/:/g, '').toLowerCase(); spec[2]++; continue; }
@@ -273,8 +273,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (element) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (after ::' + element + '; the rule is not applied)'); return null; }
       if (/^::(-webkit-input-)?placeholder$/i.test(p) || /^::selection$/i.test(p)) { element = /selection/i.test(p) ? 'selection' : 'placeholder'; spec[2]++; continue; }
       if (p.startsWith('::')) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (pseudo-element ' + p + '; the rule is not applied)'); return null; }
-      if (p[0] === '#') { spec[0]++; tests.push(el => el.id === p.slice(1)); continue; }
-      if (p[0] === '.') { spec[1]++; tests.push(el => el.classList.contains(p.slice(1))); continue; }
+      if (p[0] === '#') { spec[0]++; if (!element) id ??= p.slice(1); tests.push(el => el.id === p.slice(1)); continue; }
+      if (p[0] === '.') { spec[1]++; if (!element) cls ??= p.slice(1); tests.push(el => el.classList.contains(p.slice(1))); continue; }
       if (p[0] === '[') {
         spec[1]++;
         const m = /^\[\s*([\w-]+)\s*(?:([~|^$*]?=)\s*("[^"]*"|'[^']*'|[^\]]*?))?\s*\]$/.exec(p);
@@ -296,7 +296,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       spec[2]++; const tag = named = p.toLowerCase(); tests.push(el => el.localName === tag);
     }
-    return {spec, pseudo: element, tag: named, test: el => tests.every(f => f(el))};
+    return {spec, pseudo: element, tag: named, id, cls, test: el => tests.every(f => f(el))};
   }
   const selectorIn = s => { const c = compileSelector(s); return c && !c.pseudo ? {test: c.match, spec: c.spec} : null; };
   function pseudo(name, arg, whole) {
@@ -526,6 +526,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const SHORT = new Set(['scroll-margin', 'scroll-padding', 'overscroll-behavior', 'list-style', 'columns', 'column-rule', 'border-radius', 'mask', 'outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
     'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'word-wrap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
 
+  const classLists = new Map(); // a class attribute -> its names
+  function classesOf(el) {
+    const v = el.getAttribute('class'); if (!v) return [];
+    let l = classLists.get(v); if (!l) { if (classLists.size > 2000) classLists.clear(); classLists.set(v, l = v.split(/\s+/)); } return l;
+  }
   let restyle = null, rootSize = 16; // the root's font size, which a rem is
   const MATHS = /^(calc|min|max|clamp|abs|round|mod|rem|sqrt|pow|hypot|sin|cos|tan|sign)\(/i;
   // apart: {root}: an SVG file, a tree of its own where nothing moves; it gets its restyle.
@@ -540,8 +545,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     // el: an element, or one of its pseudo-elements (pseudoOf), whose rules match the element (null when there are none).
     // still: for a copy of the element (<use>), which has no transitions of its own.
     const cascade = (el, parent, kind, host, still) => {
-      const decls = [];
-      for (const r of kind ? active[kind] : rulesFor(host.localName)) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
+      const decls = [], id = host.id, classes = classesOf(host);
+      for (const r of kind ? active[kind] : rulesFor(host.localName)) if ((!r.id || r.id === id) && (!r.cls || classes.includes(r.cls)) && r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
       if (el._svg) for (const d of presented(el)) decls.push({d, imp: 0, origin: 1, spec: [-1, 0, 0], order: 0});
       if (kind && !decls.length) return null;
       const dir = kind ? null : el.getAttribute('dir')?.toLowerCase(); if (dir === 'ltr' || dir === 'rtl' || dir === 'auto') decls.push({d: {prop: 'direction', value: dir === 'auto' ? directionIn(el.value ?? el.textContent ?? '') : dir}, imp: 0, origin: 0, spec: [0, 1, 0], order: 0});
@@ -607,13 +612,16 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       apart.restyle = (el, parent) => cascade(el, parent, null, el, true); still(apart.root, root); rootSize = wasRoot; return out;
     }
     restyle = (el, parent) => cascade(el, parent, null, el, true);
+    const shownBefore = el => { const old = styles?.get(el); return !!old && !old.gone; };
     const visit = (el, parent) => {
       const s = cascade(el, parent, null, el);
       if (active.before.length || active.after.length || shownPseudo) for (const kind of ['before', 'after']) if (active[kind].length || pseudos.has(el)) { const p = pseudoOf(el, kind); if (cascade(p, s, kind, el)) shownPseudo = true; else out.delete(p); }
       if (el.localName === 'dialog' && document._top.includes(el)) s.back = cascade(pseudoOf(el, 'backdrop'), s, 'backdrop', el);
       if (active.bar.length && /auto|scroll/.test(s['overflow-x'] + s['overflow-y'])) { const part = k => cascade(pseudoOf(el, k), s, k, el, true); s.bars = {bar: part('bar'), track: part('bar:track'), thumb: part('bar:thumb'), hover: part('bar:hover'), held: part('bar:active'), corner: part('bar:corner')}; }
       if (active.marker.length && s.display === 'list-item') s.mark = cascade(pseudoOf(el, 'marker'), s, 'marker', el, true);
-      if (!only) for (const c of el.children) visit(c, s);
+      // What is in a hidden box has no boxes and nothing that moves: it gets its styles when it is asked for (styleOf) or shown.
+      // The first time it is hidden its transitions and animations still have to end.
+      if (!only && (!s.gone || shownBefore(el))) for (const c of el.children) visit(c, s);
       return s;
     };
     if (only) { let s = root; for (const el of only) s = visit(el, s); } else visit(document.documentElement, root);
@@ -2770,12 +2778,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; tree.version++; }, configurable: true});
   for (const C of [Element, Select]) if (!Object.getOwnPropertyDescriptor(C.prototype, 'disabled')) Object.defineProperty(C.prototype, 'disabled', {get() { return this.hasAttribute('disabled'); }, set(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }, configurable: true});
   // The measures of a shape in its own space.
+  const styleOf = el => styles?.get(el) ?? fresh(el) ?? undefined; // of an element in a hidden box too
   const Shape = win.SVGElement?.prototype, laidText = el => { flush(el); const s = styles?.get(el), svg = el.ownerSVGElement, v = svg && viewBox(svg), b = svg && boxes.get(svg); return s && !s.gone ? layText(el, s, v ? {w: v[2], h: v[3]} : {w: b?.w ?? 300, h: b?.h ?? 150}, svgEnv, false) : null; };
   if (Shape) Object.assign(Shape, {
-    getBBox() { if (this.localName === 'text') { const [x, y, width, height] = laidText(this)?.box ?? [0, 0, 0, 0]; return {x, y, width, height}; } const c = geometryOf(this, styles?.get(this), svgEnv); let r = c && boxOf(c); if (!c) for (const e of this.children) { const q = e._svg && e.getBBox(); if (q && (q.width || q.height)) r = r ? [Math.min(r[0], q.x), Math.min(r[1], q.y), Math.max(r[0] + r[2], q.x + q.width) - Math.min(r[0], q.x), Math.max(r[1] + r[3], q.y + q.height) - Math.min(r[1], q.y)] : [q.x, q.y, q.width, q.height]; } const [x, y, width, height] = r ?? [0, 0, 0, 0]; return {x, y, width, height}; },
+    getBBox() { if (this.localName === 'text') { const [x, y, width, height] = laidText(this)?.box ?? [0, 0, 0, 0]; return {x, y, width, height}; } const c = geometryOf(this, styleOf(this), svgEnv); let r = c && boxOf(c); if (!c) for (const e of this.children) { const q = e._svg && e.getBBox(); if (q && (q.width || q.height)) r = r ? [Math.min(r[0], q.x), Math.min(r[1], q.y), Math.max(r[0] + r[2], q.x + q.width) - Math.min(r[0], q.x), Math.max(r[1] + r[3], q.y + q.height) - Math.min(r[1], q.y)] : [q.x, q.y, q.width, q.height]; } const [x, y, width, height] = r ?? [0, 0, 0, 0]; return {x, y, width, height}; },
     getComputedTextLength() { return laidText(this)?.long ?? 0; }, getNumberOfChars() { return laidText(this)?.where.length ?? 0; },
-    getTotalLength() { return lengthOf(geometryOf(this, styles?.get(this), svgEnv) ?? []); },
-    getPointAtLength(d) { const [x, y] = pointAt(geometryOf(this, styles?.get(this), svgEnv) ?? [], d); return {x, y}; },
+    getTotalLength() { return lengthOf(geometryOf(this, styleOf(this), svgEnv) ?? []); },
+    getPointAtLength(d) { const [x, y] = pointAt(geometryOf(this, styleOf(this), svgEnv) ?? [], d); return {x, y}; },
   });
   // What getComputedStyle gives, as in Chrome: colours as rgb(), sizes, margins and places in px as laid out, the initial value of what nothing sets.
   const START = {display: 'inline', position: 'static', visibility: 'visible', 'overflow-x': 'visible', 'overflow-y': 'visible', 'background-image': 'none', 'background-repeat': 'repeat', 'z-index': 'auto', float: 'none', clear: 'none', 'text-decoration-line': 'none',

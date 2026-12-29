@@ -134,3 +134,14 @@ Apple の GPU は、32 ビット小数の色に半透明を重ねられない。
 - Windows の動作、既定の形式（RGBA32F）、Deferred と WebGPU の拒否は変えていない。重ね順を持つ半透明の層（`sorted-alpha-layer-v1` など）は、今までどおり Windows だけ。
 - 確認（Mac、M3）：鹿の胴と後ろ脚の自動の検査（`campcheck --deer 3 --anywhere 55 --hip`）が最後まで通り、20 枚の絵は手元の直し入りの SDK と 1 バイトも違わない。深海水族館の 6 場面も、12-24 の SDK と同じ絵。
 - 未確認：iPhone（鹿の iPhone 版では、同じ直しを手元で当てた版が動いている）、Windows の実機。
+
+## 隠れた HTML の中まで毎コマ計算しない（2026-12-30）
+
+HTML の画面を多く持つ three.js のゲームを Mac の窓へ移したところ、1 コマ約 19 ms かかった（同じページは Chrome で 16.7 ms）。`js/ui.js` が、画面の何かが動くたびに、`display: none` の中（閉じた一覧や図鑑）まで全要素の CSS を計算し直していて、1 コマ 15 ms のうち 12 ms を使っていた。
+
+- 隠れた箱の中へは降りない。隠れた最初のコマだけは降り、動いていた transition と animation を終わらせる。中の値は、聞かれた時（`getComputedStyle`、SVG の長さなど）か、現れた時に計算する。
+- 規則は、選択子が求める id と class で先に外してから照合する。
+- 結果：遊ぶ画面のコマの間隔は、中央値 18.8 → 16.7 ms、p95 21.3 → 17.2 ms（M3、2560×1600、10 秒前後を各 1〜2 回）。
+- 確認：同じコマで直す前の計算と比べ、表示の一覧は 3 場面 2,769 コマで完全に一致。`verify-js-html`（見張る項目を足した。直す前の版では落ちる）、`language`、`save`、`cutscene`、`parts`、`errors` は合格。`verify-js-web` は PowerShell が無く、この Mac では直す前から動かない。
+- 使えない CSS の知らせ（`JS_UI_CSS_UNSUPPORTED`）は、隠れた所の分が、現れた時に出るようになる。
+- 未確認：Windows、iPhone。SDK は公開していない。

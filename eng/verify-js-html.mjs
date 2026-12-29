@@ -410,4 +410,16 @@ open('canvas{display:block}', '<canvas id="v"></canvas><canvas id="c" width="40"
   c.scrollTop = 200; id('ci').style.height = '200px'; run(40); assert.equal(c.scrollTop, 54); c.style.display = 'none'; assert.equal(c.scrollTop, 0); c.style.display = ''; assert.equal(c.scrollTop, 54); performance.now = real;
 }
 
+// In a hidden box nothing is worked out from frame to frame; what is asked of it, what ends when it hides and what it shows later are as before.
+open('#p{width:100px}#p.off{display:none}.k{width:50%;color:#010203;transition:opacity 1s linear}#p.wide .k.k{width:80%}#q::before{content:"x"}', '<div id="p"><div id="a" class="k one"><b id="b">t</b></div></div><div id="q">q</div>');
+{
+  let asked = 0; const own = id('b').getAttribute; id('b').getAttribute = function(n) { asked++; return own.call(this, n); };
+  const ends = []; id('a').addEventListener('transitioncancel', e => ends.push(e.propertyName));
+  at(0); id('a').style.opacity = '0'; at(10); near(+style('a', 'opacity'), .99, .02); assert.ok(asked > 0);
+  id('p').className = 'off'; at(200); at(210); assert.deepEqual(ends, ['opacity']);
+  const q = id('q'); asked = 0; for (let t = 220; t < 300; t += 10) { q.title = String(t); at(t); } assert.equal(asked, 0);
+  assert.equal(style('b', 'color'), 'rgb(1, 2, 3)'); assert.equal(style('a', 'opacity'), '0'); assert.equal(id('a').offsetWidth, 0);
+  id('p').className = 'wide'; at(310); assert.equal(id('a').offsetWidth, 80); id('a').className = 'one'; at(320); assert.equal(id('a').offsetWidth, 100);
+}
+
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');
