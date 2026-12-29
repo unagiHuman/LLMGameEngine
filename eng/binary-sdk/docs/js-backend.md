@@ -653,6 +653,22 @@ sky.update(camera, seconds);
 - Metal and glass: `scene.environment = sky.environment(renderer)`, again when the light has changed much. `renderer.toneMapping = THREE.ACESFilmicToneMapping` or AgX suits it.
 - Not there: clouds with a body that one flies through, shadows of clouds on the land, rainbows. Check: `node eng/verify-js-sky.mjs`.
 
+### Many lamps
+
+A street at night, lanterns at a feast, torches in a cave: write them as in any three.js page. There is nothing to import and nothing to call.
+
+```js
+const lamp = new THREE.PointLight(0xffa040, 14, 8); // colour, intensity, and how many metres it reaches
+scene.add(lamp);
+```
+
+- **Say how far a lamp reaches** (the third number, `distance`). Where a scene has eight or more such lamps in different places, the engine gives each place only the lamps that reach it. The picture is that of three.js. 128 lamps at 1920 x 1080: 0.9 ms a picture instead of 5.4 in the exe, 0.6 instead of 8 to 9 in Chrome; the first picture after 0.3 s instead of 7 in Chrome. 1,000 lamps: 4.4 and 2.9 ms.
+- A lamp that comes, goes, moves or changes its colour is no new shader, so nothing stops. (three.js makes all shaders anew when the number of lamps changes.)
+- Without `distance` a lamp lights everything, however far, and costs as much as in three.js: a line in the console tells of 16 or more of them.
+- `castShadow` lamps and spot lights with a `map` stay with three.js: few of them. Shadows need a texture for each lamp and a drawing of the scene (six for a `PointLight`).
+- A `ShaderMaterial` with `lights: true` that goes through `pointLights` or `spotLights` itself keeps its scene with three.js; a line in the console names it. To take part, behind `#include <lights_pars_begin>`: `#ifdef ENGINE_LAMPS uvec2 lamps = lampsAt(p); IncidentLight light; for (uint n = 0u; n < lamps.y; n++) { lampLight(lamps, n, p, light); ... light.color, light.direction ... } #endif` (each on its own line; `p` as the camera sees it).
+- `scene.userData.lamps = false` leaves a scene to three.js. In a browser build the pages get it by `publish-js-web.ps1`; `WebGLRenderer` and three.js r174 only. One more texture for each lit material.
+
 ### Light that surfaces give back: `Bounce`
 
 Global illumination: a red wall reddens the floor beside it, a room is lit by its window and its lamps, under a roof it is dark, a glowing panel (`emissive`) lights the room.

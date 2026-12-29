@@ -102,6 +102,7 @@ try{
     }
     Copy-One (Join-Path $from 'js/engine/compute.js') 'engine/compute.js'
     Copy-One (Join-Path $from 'js/engine/motion.js') 'engine/motion.js'
+    Copy-One (Join-Path $from 'js/engine/lamps.js') 'js/engine/lamps.js'
 
     $sources=@(Get-ChildItem -LiteralPath (Join-Path $output 'src') -File -Recurse -Include '*.js','*.mjs','*.html')
     $scripts=($sources | ForEach-Object {[IO.File]::ReadAllText($_.FullName)}) -join "`n"
@@ -120,7 +121,7 @@ try{
     # Follows what the pages import, as a browser does. Paths are relative to the folder.
     $exact=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach($f in [IO.Directory]::EnumerateFiles($output,'*',[IO.SearchOption]::AllDirectories)){$null=$exact.Add([IO.Path]::GetRelativePath($output,$f).Replace('\','/'))}
-    $reached=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $needed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal) # by any page; `$reached: by the page at hand
     $told=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $root=[Uri]'http://game/'
     function Find-Module([string]$Name,[Uri]$Base,$Map,[string]$Where) {
@@ -159,6 +160,7 @@ try{
         $maps=@($all | Where-Object Type -eq 'importmap')
         if($relative -cne $Html -and -not $maps.Count -and -not @($all | Where-Object Type -eq 'module').Count){continue}
         if(-not $all.Count){throw "JS_WEB_NO_SCRIPT: $relative has no <script>."}
+        $reached=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $up='../'*($relative.Split('/').Count-1)
         $given=@(foreach($m in $maps){try{$m.Text | ConvertFrom-Json -AsHashtable}catch{throw "JS_WEB_IMPORT_MAP: the import map of $relative is not JSON: $($_.Exception.Message)"}})
         $map=if($given.Count){$given[0]}else{[ordered]@{}}
@@ -178,12 +180,15 @@ try{
             if($script.Src){$found=Find-Module $(if($script.Src -match '^(\.{0,2}/|[a-zA-Z][\w+.-]*:)'){$script.Src}else{'./'+$script.Src}) $base @() $relative; if($found){Add-Reached $found $entries}}
             else{foreach($import in Get-Imports $script.Text){$found=Find-Module $import.Name $base $entries $relative; if($found){Add-Reached $found $entries}}}
         }
+        # Many lamps (js/engine/lamps.js) lies between three.js and its lights: before the scripts of a page that draws with WebGLRenderer.
+        if($reached.Contains('node_modules/three/build/three.module.js')){[IO.File]::WriteAllText($file.FullName,$text.Replace($tag,$tag+"`n  <script type=`"module`" src=`"$($up)js/engine/lamps.js`"></script>"),[Text.UTF8Encoding]::new($false))}
+        $needed.UnionWith($reached)
     }
     if($Slim){
         # Kept: what is imported, and what a page names (decoders, fonts: 'node_modules/three/examples/jsm/libs/draco/').
         $named=@([regex]::Matches($scripts,'(?:three/addons|examples/jsm|examples)/[\w./-]+') | ForEach-Object {$_.Value -replace '^three/addons/','examples/jsm/'} | Where-Object {$_ -match '/(libs|fonts)/.'} | Sort-Object -Unique)
         foreach($relative in $exact){
-            if($relative -notlike 'node_modules/three/*' -or $reached.Contains($relative) -or $relative -match '^node_modules/three/(LICENSE|package\.json)$'){continue}
+            if($relative -notlike 'node_modules/three/*' -or $needed.Contains($relative) -or $relative -match '^node_modules/three/(LICENSE|package\.json)$'){continue}
             if(@($named | Where-Object {$relative.StartsWith('node_modules/three/'+$_,[StringComparison]::Ordinal)}).Count){continue}
             [IO.File]::Delete((Join-Path $output $relative))
         }
