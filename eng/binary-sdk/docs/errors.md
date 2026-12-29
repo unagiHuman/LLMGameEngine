@@ -2173,6 +2173,42 @@ There would be more copies than `max`.
 
 **Fix:** A larger `spacing`, narrower rules, or a larger `max`.
 
+### BOUNCE_SETTING
+
+A setting of `Bounce` is unknown, or its number is out of range.
+
+**Fix:** Use a name and a number of the message.
+
+### BOUNCE_RENDERER
+
+`new Bounce(renderer, scene)` was given something else than a `WebGLRenderer` first.
+
+**Fix:** Pass the `WebGLRenderer` that draws the scene.
+
+### BOUNCE_SCENE
+
+`new Bounce(renderer, scene)` was given something else than a `Scene` second.
+
+**Fix:** Pass the `Scene`, not a group in it.
+
+### BOUNCE_CAMERA
+
+`bounce.update(camera)` was called without a camera.
+
+**Fix:** Pass the camera of the picture: in a large scene the points go with it.
+
+### BOUNCE_DISPOSED
+
+`update()` of a `Bounce` that is no longer in use: after `dispose()`, or because another `Bounce` has been made. There is one at a time.
+
+**Fix:** Keep the newest one. For a new level make a new `Bounce` and forget the old one.
+
+### JS_BOUNCE_ARGUMENTS
+
+The C# half of `js/engine/bounce.js` was asked for more things, lamps, pictures or points than it takes: 1,048,576 copies of things, 1,024 lamps, 4,096 pictures, 32,768 points.
+
+**Fix:** Leave small things out with `userData.bounce = false`.
+
 ### VOLUMETRIC_SETTING
 
 A setting of `VolumetricLight` is unknown, or `wind` is not `[x, y, z]`.
