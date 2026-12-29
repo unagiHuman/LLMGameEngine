@@ -74,7 +74,7 @@ precision highp sampler3D;
 #include <common>
 varying vec2 at; uniform sampler3D shape; uniform sampler2D wide; uniform vec4 layer, mist; // layer: base, thickness, how much of the sky, how thick | mist: top, how soft it ends, how thick, unevenness
 uniform vec4 blown; uniform vec3 toSun, sunColor, skyTop, skyLow, hazeColor; uniform float hazy; vec3 ahead; // blown: metres the wind has carried the clouds (xy) and the mist (zw)
-const float ROUND = 1. / 12.7e6;
+const float ROUND = 1. / 12.7e6, SHADED = .45;
 float size() { return clamp(layer.y / 900., .15, 2.); } // thin clouds are small ones
 float amount(vec2 q) { q += blown.xy; float k = textureLod(wide, q / (14000. * sqrt(size())), 0.).r, e = mix(.76, .0, layer.z); return smoothstep(e, e + .3, k); }
 // The noise lies aslant, and its points are joined softly: straight joints along the axes would show as corners. All three axes rise by 35 degrees: along a level one the rows of the noise would meet at the horizon and show as a seam.
@@ -92,14 +92,18 @@ float phase(float c, float g) { return (1. - g * g) / (12.56637 * pow(max(1. + g
 /** Sunlight that is thrown about in a cloud comes further than light that goes straight: three terms, each weaker, wider and longer. */
 vec3 sunIn(float deep, float c) { float sum = 0., a = 1., b = 1., g = 1.; for (int i = 0; i < 3; i++) { sum += b * exp(-deep * a) * mix(phase(c, .78 * g), phase(c, -.25 * g), .35); a *= .28; b *= .62; g *= .5; } return sunColor * sum * 2.3; }
 float towardsSun(vec3 p) { float deep = 0., step = layer.y * .06, t = 0.; for (int i = 0; i < 3; i++) { deep += cloudIn(p + toSun * (t + step * .5), i < 1) * step; t += step; step *= 2.7; } return deep; }
-struct Air { vec3 light; float left; }; float sunny = -1.; // how deep the light has come: every second step takes that of the one before
+struct Air { vec3 light; float left; }; float thick = 0., sunny = -1.; // thick: cloud in a metre at the last step | how deep the light has come: every second step takes that of the one before
 /** One step of d metres, t metres from the eye. */
 void go(inout Air a, vec3 p, float d, float t, float c, bool fog, bool cloud) {
-  float k = cloud ? cloudIn(p, t < 7000.) : 0., m = fog ? mistIn(p) : 0.; if (k + m <= 1e-7) return; float gone = exp(-(k + m) * d); vec3 light = vec3(0.);
+  float k = cloud ? cloudIn(p, t < 7000.) : 0., m = fog ? mistIn(p) : 0.; thick = k; if (k + m <= 1e-7) return; float gone = exp(-(k + m) * d); vec3 light = vec3(0.);
   if (k > 0.) { float h = clamp((p.y - layer.x) / layer.y, 0., 1.); if (sunny < 0.) sunny = towardsSun(p); light += k * (sunIn(sunny, c) + mix(skyLow * .55, skyTop, .3 + .7 * h) / (1. + (1. - h) * k / layer.w * 1.3)); }
   if (m > 0.) { float deep = mist.z * max(mist.x - p.y, 0.) / max(toSun.y, .08); light += m * (sunColor * (exp(-deep * .5) * phase(c, .72) + .4 * exp(-deep * .12) * phase(c, .2)) * 1.6 + mix(skyLow, skyTop, .7) * mix(.75, 1., exp(-deep * .2))); }
   light /= k + m; float f = hazy * t; light = mix(ahead, light, exp(-f * f)); a.light += a.left * (1. - gone) * light; a.left *= gone;
 }
+uniform sampler2D shades; uniform vec4 beams; // beams: middle of the shadows (x, z), 1 / size, how much the air scatters
+/** Sunlight in the air under the clouds. Between 0 and 1: where the sun comes through. */
+float open(vec3 p) { vec2 q = (p.xz + toSun.xz / max(toSun.y, .12) * max(layer.x - p.y, 0.) - beams.xy) * beams.z, e = smoothstep(.4, .5, abs(q)); return mix(textureLod(shades, q + .5, 0.).r, 1. - layer.z * .85, max(e.x, e.y)); }
+void beam(inout Air a, vec3 p, float d, float t, float c) { if (p.y > layer.x) return; float f = hazy * t, gone = 1. - exp(-beams.w * exp(-max(p.y, 0.) / 1400. - f * f) * d); a.light += a.left * gone * (ahead * SHADED + open(p) * sunColor * (1.5 * phase(c, .62) + .5 * phase(c, .1))); a.left *= 1. - gone; } // in the shadow the air is darker than the haze behind it
 uniform mat4 unproject; vec3 begin, end;
 void look(vec2 p) { vec4 a = unproject * vec4(p * 2. - 1., -1., 1.), b = unproject * vec4(p * 2. - 1., 1., 1.); begin = a.xyz / a.w; end = b.xyz / b.w; }
 `;
@@ -117,12 +121,14 @@ vec2 crosses(float y, float up, float h) { float a = (1. - up * up) * ROUND + 1e
 void through(inout Air air, vec3 d, float from, float to, int n, float shift) {
   float c = dot(d, toSun), each = (to - from) / float(n); for (int i = 0; i < n; i++) { float t = from + (float(i) + shift) * each; vec3 p = begin + d * t; p.y += t * t * (1. - d.y * d.y) * ROUND; go(air, p, each, t, c, true, false); if (air.left < .008) { air.left = 0.; break; } }
 }
+/** The air under the clouds, from the eye on: steps that grow. */
+void under(inout Air air, vec3 d, float to, float shift) { float c = dot(d, toSun), before = 0.; for (int i = 0; i < 28; i++) { float f = (float(i) + 1.) / 28., next = to * f * f, t = mix(before, next, shift); vec3 p = begin + d * t; p.y += t * t * (1. - d.y * d.y) * ROUND; beam(air, p, next - before, t, c); before = next; } }
 /** Through the clouds: long steps where there are none, short ones inside. */
 void along(inout Air air, vec3 d, float from, float to, float shift) {
-  float c = dot(d, toSun), wide = clamp((to - from) / 22., 70., 420.), fine = clamp(wide * .16, 14., 45.), t = from + shift * fine; int none = 0, deep = 0; bool in_ = from == 0.;
-  for (int i = 0; i < STEPS * 2 && t < to; i++) { float each = max(fine * (1. + float(i) * .045), t * .0075); if (in_) each *= min(1., .2 + .13 * float(deep++)); // short at the skin, or its steps are seen as ribs
+  float c = dot(d, toSun), wide = clamp((to - from) / 22., 70., 420.), fine = clamp(wide * .16, 14., 45.), t = from + shift * min(fine, from == 0. ? 4. : fine); int none = 0, deep = 0; bool in_ = from == 0.;
+  for (int i = 0; i < STEPS * 2 && t < to; i++) { float each = max(fine * (1. + float(i) * .045), t * .0075); if (in_) { each *= min(1., .2 + .13 * float(deep++)); each = min(each, max(THIN / max(thick, 1e-4), t * .003)); } // short at the skin, or its steps are seen as ribs
     vec3 p = begin + d * t; p.y += t * t * (1. - d.y * d.y) * ROUND;
-    if (!in_ || (deep & 1) == 1) sunny = -1.; if (!in_) { if (cloudIn(p, false) > 0.) { in_ = true; none = deep = 0; float back = max(wide, each), a = 0., b = 1.; for (int n = 0; n < 4; n++) { float m = (a + b) * .5; vec3 q = begin + d * (t - back * (1. - m)); q.y += t * t * (1. - d.y * d.y) * ROUND; if (cloudIn(q, false) > 0.) b = m; else a = m; } t = max(t - back * (1. - a), from) + shift * each * .2; } else t += max(wide, each); continue; }
+    if (!in_ || (deep & 1) == 1) sunny = -1.; if (!in_) { if (cloudIn(p, false) > 0.) { in_ = true; none = deep = 0; thick = 0.; float back = max(wide, each), a = 0., b = 1.; for (int n = 0; n < 4; n++) { float m = (a + b) * .5; vec3 q = begin + d * (t - back * (1. - m)); q.y += t * t * (1. - d.y * d.y) * ROUND; if (cloudIn(q, false) > 0.) b = m; else a = m; } t = max(t - back * (1. - a), from) + shift * each * .2; } else t += max(wide, each); continue; }
     float before = air.left; go(air, p, each, t, c, false, true); if (air.left < .03) { air.left = 0.; break; } if (air.left == before) { if (++none > 5) in_ = false; } else none = 0; t += each; }
 }
 float order() { ivec2 p = ivec2(gl_FragCoord.xy) & 1; return (float(((p.x ^ p.y) << 1) | p.y) + .5) / 4.; }
@@ -132,6 +138,7 @@ void main() {
   if (y < low) { from = a.y; to = b.y; } else if (y <= high) { from = 0.; to = a.x > 0. ? a.x : b.y; } else if (b.x > 0.) { from = b.x; to = a.x > 0. ? a.x : b.y; }
   bool clouds = layer.z > .005 && from >= 0. && to > from && from < 60000.; to = min(to, from + 9000.);
   float m0 = 0., m1 = -1., top = mist.x + mist.y; if (mist.z > 0.) { vec2 t = crosses(y, d.y, top); if (y < top) m1 = t.y; else if (t.x > 0.) { m0 = t.x; m1 = t.y; } m1 = min(m1, m0 + min(6. / mist.z, 8000.)); }
+  if (beams.w > 0. && y < low) under(air, d, min(from >= 0. ? from : 9000., 9000.), shift);
   bool first = m1 > m0 && (!clouds || m0 <= from); if (first) through(air, d, m0, m1, 14, shift); if (clouds && air.left > .008) along(air, d, from, to, shift); if (!first && m1 > m0 && air.left > .008) through(air, d, m0, m1, 14, shift);
   gl_FragColor = vec4(min(air.light, vec3(1e3)), air.left);
 }`;
@@ -146,6 +153,7 @@ uniform vec4 reach; uniform vec2 ends; // first distance, step | near and far of
 float edge(float k) { return k < 1. ? 0. : reach.x * pow(reach.y, k - 1.); }
 void main() {
   ${TILE} look(here); vec3 way = end - begin; ${AHEAD('way')}  float z0 = max(edge(k), ends.x), z1 = max(edge(k + 1.), ends.x), far = length(way) / (ends.y - ends.x), c = dot(normalize(way), toSun); Air air = Air(vec3(0.), 1.); if (z1 > z0) {
+  if (beams.w > 0.) for (int i = 0; i < 2; i++) { float z = mix(z0, z1, (float(i) + .5) / 2.), t = z * far; vec3 p = begin + way * (z - ends.x) / (ends.y - ends.x); beam(air, p, (z1 - z0) * far / 2., t, c); }
   vec3 u = normalize(way), a = begin + way * (z0 - ends.x) / (ends.y - ends.x), b = begin + way * (z1 - ends.x) / (ends.y - ends.x); float lo = min(a.y, b.y), hi = max(a.y, b.y) + z1 * z1 * far * far * ROUND; bool cloud = layer.z > .005 && hi > layer.x && lo < layer.x + layer.y, fog = mist.z > 0. && lo < mist.x + mist.y;
   if (cloud || fog) for (int i = 0; i < 4; i++) { float z = mix(z0, z1, (float(i) + .5) / 4.), t = z * far; vec3 p = begin + way * (z - ends.x) / (ends.y - ends.x); if ((i & 1) == 0) sunny = -1.; p.y += t * t * (1. - u.y * u.y) * ROUND; go(air, p, (z1 - z0) * far / 4., t, c, fog, cloud); } }
   gl_FragColor = vec4(min(air.light, vec3(1e3)), air.left);
@@ -157,17 +165,17 @@ const SHADES = `${CLOUDS}
 uniform vec3 middle; // x, z, metres on a side
 void main() { vec3 s = toSun; s.y = max(s.y, .12); s /= s.y; vec3 p = vec3(middle.x + (at.x - .5) * middle.z, layer.x, middle.y + (at.y - .5) * middle.z); float deep = 0., d = layer.y / 10.; for (int i = 0; i < 10; i++) deep += cloudIn(p + s * (float(i) + .5) * d, false) * d; deep *= length(s); gl_FragColor = vec4(vec3(.68 * exp(-deep * .7) + .32 * exp(-deep * .06)), 1.); }`;
 
-const _size = new Vector2(), _view = new Vector4();
+const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, _size = new Vector2(), _view = new Vector4();
 /** What Sky keeps when it is volumetric. */
 export class Clouds {
   constructor(settings) {
     hook(); this.settings = settings; this.blown = new Vector4(settings.seed * 1371 % 17000, settings.seed * 2913 % 17000, 0, 0); this.renderer = null; this.key = ''; this.on = true; this.middle = new Vector3(0, 0, 16000);
-    const v = value => ({value}); this.uniforms = {shape: v(null), wide: v(null), layer: v(new Vector4()), mist: v(new Vector4()), blown: v(this.blown), toSun: v(new Vector3(0, 1, 0)), sunColor: v(new Color()), skyTop: v(new Color()), skyLow: v(new Color()), hazeColor: v(new Color()), hazy: v(0), unproject: v(new Matrix4())};
+    const v = value => ({value}); this.uniforms = {shape: v(null), wide: v(null), layer: v(new Vector4()), mist: v(new Vector4()), blown: v(this.blown), toSun: v(new Vector3(0, 1, 0)), sunColor: v(new Color()), skyTop: v(new Color()), skyLow: v(new Color()), hazeColor: v(new Color()), hazy: v(0), shades: v(null), beams: v(new Vector4()), unproject: v(new Matrix4())};
     const round = settings.hazeSun ? {HAZE_ROUND: ''} : {}; if (settings.hazeSun) this.uniforms.hazeRound = v(TURNS);
     this.far = v(null); this.size = v(new Vector4()); const g = this.geometry = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); this._mesh = new Mesh(g); this._mesh.frustumCulled = false; this._camera = new Camera();
     const pass = (fragmentShader, uniforms, defines = {}) => new ShaderMaterial({vertexShader: TRIANGLE, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: false});
-    this._raw = target(HalfFloatType, NearestFilter); this._far = target(HalfFloatType, LinearFilter); this._parts = target(HalfFloatType, NearestFilter); this._wide = target(HalfFloatType, LinearFilter); this._wide.setSize(WIDE, WIDE); this._wide.texture.wrapS = this._wide.texture.wrapT = RepeatWrapping; this.uniforms.wide.value = this._wide.texture; this.far.value = this._far.texture;
-    this._passes = {shapes: pass(SHAPES, {layer: v(0)}), wide: pass(SHAPES, {layer: v(0)}, {WIDE_ONE: ''}), far: pass(FAR, this.uniforms, {STEPS: settings.cloudSteps, ...round}), join: pass(JOIN, {raw: v(this._raw.texture), texel: v(new Vector2())}), parts: pass(PARTS, {...this.uniforms, reach: v(new Vector4()), ends: v(new Vector2())}, round), sum: pass(SUM, {raw: v(this._parts.texture)}), shade: pass(SHADES, {...this.uniforms, middle: v(this.middle)})};
+    this._raw = target(HalfFloatType, NearestFilter); this._far = target(HalfFloatType, LinearFilter); this._parts = target(HalfFloatType, NearestFilter); this._wide = target(HalfFloatType, LinearFilter); this._wide.setSize(WIDE, WIDE); this._wide.texture.wrapS = this._wide.texture.wrapT = RepeatWrapping; this.uniforms.wide.value = this._wide.texture; this.uniforms.shades.value = SHADES_OF.texture; this.far.value = this._far.texture;
+    this._passes = {shapes: pass(SHAPES, {layer: v(0)}), wide: pass(SHAPES, {layer: v(0)}, {WIDE_ONE: ''}), far: pass(FAR, this.uniforms, {STEPS: settings.cloudSteps, THIN: '.35', ...round}), join: pass(JOIN, {raw: v(this._raw.texture), texel: v(new Vector2())}), parts: pass(PARTS, {...this.uniforms, reach: v(new Vector4()), ends: v(new Vector2())}, round), sum: pass(SUM, {raw: v(this._parts.texture)}), shade: pass(SHADES, {...this.uniforms, shades: v(null), middle: v(this.middle)})};
     // The first and the last thing of the scene: between them the materials see these clouds, elsewhere none.
     const none = new BufferGeometry(); none.setAttribute('position', new BufferAttribute(new Float32Array(9), 3)); none.setDrawRange(0, 0); const plain = more => new ShaderMaterial({vertexShader: 'void main() { gl_Position = vec4(0.); }', fragmentShader: 'void main() { gl_FragColor = vec4(0.); }', depthTest: false, depthWrite: false, colorWrite: false, ...more});
     this.first = new Mesh(none, plain()); this.last = new Mesh(none, plain({transparent: true})); for (const [m, order] of [[this.first, -1e9], [this.last, 1e9]]) { m.frustumCulled = false; m.renderOrder = order; m.raycast = () => {}; m.name = 'clouds'; }
@@ -189,8 +197,8 @@ export class Clouds {
         if (renderer !== this.renderer) { this.renderer = renderer; this._shapes?.dispose(); const t = this._shapes = new WebGL3DRenderTarget(SHAPE, SHAPE, SHAPE, {depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false}); t.texture.wrapS = t.texture.wrapT = t.texture.wrapR = RepeatWrapping; this._mesh.material = this._passes.shapes; for (let i = 0; i < SHAPE; i++) { this._passes.shapes.uniforms.layer.value = (i + .5) / SHAPE; renderer.setRenderTarget(t, i); renderer.render(this._mesh, this._camera); } u.shape.value = t.texture; this._draw('wide', this._wide); }
         const fit = (t, w, h) => { if (t.width !== w || t.height !== h) t.setSize(w, h); }, s = this.settings.cloudSize * Math.min(1, Math.sqrt(2073600 / (view.z * view.w))), w = Math.max(4, Math.round(view.z * s)), h = Math.max(4, Math.round(view.w * s)), part = Math.min(1 / 6, Math.sqrt(57600 / (view.z * view.w))), nw = Math.max(8, Math.round(view.z * part)), nh = Math.max(8, Math.round(view.w * part));
         fit(this._raw, w, h); fit(this._far, w, h); fit(this._parts, nw * TILES[0], nh * TILES[1]); fit(NEAR, nw * TILES[0], nh * TILES[1]); u.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse); this._passes.join.uniforms.texel.value.set(1 / w, 1 / h); this._passes.parts.uniforms.ends.value.set(camera.near, camera.far); reach.set(first, step, 0, 0);
-        const e = camera.matrixWorld.elements, dot = this.middle.z / SHADE; this.middle.x = Math.round(e[12] / dot) * dot; this.middle.y = Math.round(e[14] / dot) * dot;
-        this._draw('far', this._raw); this._draw('join', this._far); this._draw('parts', this._parts); this._draw('sum', NEAR); this._draw('shade', SHADES_OF);
+        const e = camera.matrixWorld.elements, dot = this.middle.z / SHADE; this.middle.x = Math.round(e[12] / dot) * dot; this.middle.y = Math.round(e[14] / dot) * dot; const l = u.layer.value.z; u.beams.value.set(this.middle.x, this.middle.y, 1 / this.middle.z, this.settings.beams * 6.5e-5 * ease(.3, .6, l) * (1 - ease(.85, 1, l)));
+        this._draw('shade', SHADES_OF); this._draw('far', this._raw); this._draw('join', this._far); this._draw('parts', this._parts); this._draw('sum', NEAR);
       } finally { renderer.setRenderTarget(out, face, level); renderer.autoClear = auto; renderer.xr.enabled = xr; } this.key = key; made = this;
     }
     this.size.value.set(view.x, view.y, 1 / view.z, 1 / view.w); HAZE.copy(u.hazeColor.value); const c = u.layer.value.z;
