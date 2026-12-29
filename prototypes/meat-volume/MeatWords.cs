@@ -171,8 +171,16 @@ internal sealed class MeatWords
     }
     /// <summary>After the broadcast: that it is over, and the way to a new deer.</summary>
     public static readonly UiBounds AgainAt = new(740, 560, 440, 100);
-    public UiLayer Over(Vector2 pointer)
+    public static readonly UiBounds OnwardAt = new(500, 900, 440, 100), AnewAt = new(980, 900, 440, 100);
+    public UiLayer Over(Vector2 pointer, bool dished = false)
     {
+        if (dished)
+        {
+            // The plate stays in sight: the words stand above it, what to do next below.
+            var page = new UiCanvas(Width, Height); page.AddPanel(new(0, 70, Width, 150), new(.008f, .006f, .005f, .55f)); Middle(page, "完成", 76, 78, Pale, 1);
+            foreach (var (text, r) in new[] { ("この鹿を続ける", OnwardAt), ("もう一度さばく", AnewAt) }) { bool here = Inside(r, pointer); page.AddPanel(r, new(here ? new Vector3(.30f, .16f, .03f) : new(.13f, .070f, .022f), .92f)); page.AddPanel(new(r.X, r.Y, 8, r.Height), new(Gold, 1)); var t = Side(text, 40); Put(page, t, r.X + (r.Width - text.Length * 40) / 2, r.Y + (r.Height - t.Height) / 2f, Pale, 1); }
+            return page.Build();
+        }
         var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(.008f, .006f, .005f, .45f)); Middle(canvas, "配信を終了しました", 52, 420, Pale, 1); bool on = Inside(AgainAt, pointer);
         canvas.AddPanel(AgainAt, new(on ? new Vector3(.30f, .16f, .03f) : new(.13f, .070f, .022f), .92f)); canvas.AddPanel(new(AgainAt.X, AgainAt.Y, 8, AgainAt.Height), new(Gold, 1)); Middle(canvas, "もう一度さばく", 40, AgainAt.Y + 20, Pale, 1); return canvas.Build();
     }

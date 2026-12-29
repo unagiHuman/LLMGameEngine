@@ -87,7 +87,7 @@ public sealed class MeatSoft
 
     private readonly MeatVolume volume; private readonly MeatSurface surface;
     private readonly int cx, cy, cz; private readonly float size; private readonly Vector3 corner;
-    private readonly int[] grainCell; private readonly List<int>[] copies; private readonly List<(int Low, int High)>?[] joins;
+    private readonly Paged<int> grainCell; private readonly List<int>[] copies; private readonly List<(int Low, int High)>?[] joins;
     /// <summary>What cooking did to a cell: its rest size, how that size changes from side to side, and how much stiffer it is.</summary>
     private struct Form { public Vector3 Size, Across, Along; public float Stiff, Told; public bool Bent; public static readonly Form Raw = new() { Size = Vector3.One, Stiff = 1 }; }
     private Form[] forms = new Form[4096];
@@ -123,7 +123,7 @@ public sealed class MeatSoft
     {
         (this.volume, this.surface) = (volume, surface); size = (float)(volume.H * Side); corner = (volume.Origin - new P3(.5, .5, .5) * volume.H).ToVector3();
         (cx, cy, cz) = ((volume.Nx + Side - 1) / Side, (volume.Ny + Side - 1) / Side, (volume.Nz + Side - 1) / Side);
-        grainCell = new int[volume.Nx * volume.Ny * volume.Nz]; Array.Fill(grainCell, -1); copies = new List<int>[cx * cy * cz]; joins = new List<(int, int)>?[copies.Length * 3];
+        grainCell = new(volume.Nx * volume.Ny * volume.Nz, -1); copies = new List<int>[cx * cy * cz]; joins = new List<(int, int)>?[copies.Length * 3];
         for (int n = 0; n < copies.Length; n++) copies[n] = [];
         var all = new HashSet<int>(Enumerable.Range(0, copies.Length)); Regroup(all); Rewire(all); Resample([.. Enumerable.Range(0, volume.DirtyBlocks.Length)]);
     }

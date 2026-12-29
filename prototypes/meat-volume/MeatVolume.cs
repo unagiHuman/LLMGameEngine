@@ -90,7 +90,7 @@ public sealed class MeatVolume
     public int GrainCount { get; private set; }
     public int CutLinks { get; private set; }
     /// <summary>The lump each grain belongs to, or -1. A lump keeps its number when a part is cut off; the part gets a new one.</summary>
-    public int[] Piece { get; private set; }
+    public Paged<int> Piece { get; private set; } /* most of the lattice round a deer is air */
     /// <summary>Grains in each living lump, and the lump it was cut from (-1 for the first).</summary>
     public SortedDictionary<int, (int Grains, int From)> Pieces { get; } = [];
     public int PieceCount => Pieces.Count;
@@ -100,22 +100,21 @@ public sealed class MeatVolume
 
     /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
     /// <param name="kind">What each place is made of, when the meat has muscles and bone. Between two kinds the meat can part along the seam.</param>
-    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null, bool ribs = false)
+    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null, bool ribs = false, P3 middle = default)
     {
         H = grain; Distance = distance; Ribs = ribs;
         // Two empty layers around the meat, so every surface cell lies inside the lattice.
         Nx = (int)Math.Ceiling(size.X / H) + 4; Ny = (int)Math.Ceiling(size.Y / H) + 4; Nz = (int)Math.Ceiling(size.Z / H) + 4;
-        Origin = new(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2);
-        Inside = new bool[Nx * Ny * Nz]; link = new(Inside.Length * 3); Piece = new int[Inside.Length]; Array.Fill(Piece, -1);
+        Origin = new P3(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2) + middle;
+        Inside = new bool[Nx * Ny * Nz]; link = new(Inside.Length * 3); Piece = new(Inside.Length, -1);
         (Bx, By, Bz) = ((Nx + Block - 1) / Block, (Ny + Block - 1) / Block, (Nz + Block - 1) / Block);
-        DirtyBlocks = new bool[Bx * By * Bz]; var d = new double[Inside.Length];
+        DirtyBlocks = new bool[Bx * By * Bz];
         Parallel.For(0, Nz, z =>
         {
             for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
             {
-                int i = Index(x, y, z); d[i] = distance(Position(x, y, z));
                 bool edge = x == 0 || y == 0 || z == 0 || x == Nx - 1 || y == Ny - 1 || z == Nz - 1;
-                Inside[i] = d[i] < 0 && !edge;
+                Inside[Index(x, y, z)] = !edge && distance(Position(x, y, z)) < 0;
             }
         });
         for (int z = 0; z < Nz; z++) for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
@@ -341,6 +340,9 @@ public sealed class MeatVolume
     internal bool Sawing;
     internal readonly List<(int Low, int Axis)> Severed = [];
 
+    private readonly Dictionary<int, int[]> some = [];
+    /// <summary>Every n-th place of the lattice that held meat at the beginning, in order; most of the lattice is air. Ask Inside as well: meat goes, but none comes.</summary>
+    internal int[] Some(int each) { lock (some) { if (some.TryGetValue(each, out var had)) return had; var all = new List<int>(); for (int i = 0; i < Inside.Length; i += each) if (Inside[i]) all.Add(i); return some[each] = [.. all]; } }
     internal void Remove(int i) { if (!Inside[i]) return; Inside[i] = false; GrainCount--; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); }
 
     /// <summary>
@@ -386,7 +388,7 @@ public sealed class MeatVolume
     /// </summary>
     public int FindPieces(int crumb = 0)
     {
-        var previousPiece = Piece; Piece = new int[Inside.Length]; var queue = new int[Inside.Length]; Array.Fill(Piece, -1); // asked for once per lump, not worth keeping
+        var previousPiece = Piece; Piece = new(Inside.Length, -1); int own = 0; foreach (bool there in Inside) if (there) own++; var queue = new int[own]; // asked for once per lump, not worth keeping
         int sy = Nx, sz = Nx * Ny, removed = 0; var found = new List<(int Id, int Size, int From, int First)>();
         for (int start = 0; start < Inside.Length; start++)
         {

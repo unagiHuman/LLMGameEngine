@@ -26,7 +26,7 @@ public sealed class MeatSkin
     private readonly List<(int A, int B)> border = [];
     private readonly List<(int Point, Vector3 Offset)> held = []; private Vector3 hand;
 
-    public bool Fur => fur; public int Points => x.Count; public int Drawn => drawn.Count(d => d); public int Free => stuck.Count(s => !s); public bool Holding => held.Count > 0;
+    public bool Fur => fur; public int Points => x.Count; public int Drawn => drawn.Count(d => d); public int Free => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stuck).Count(false); public bool Holding => held.Count > 0;
 
     public MeatSkin(MeatSoft soft, MeatSurface surface, MeatTissue tissue, bool hide = false, int side = 1)
     {
@@ -244,7 +244,7 @@ public sealed class MeatSkin
     {
         Leather(); int count = x.Count; if (earlier.Length != count) earlier = [.. x]; if (homeOf != knitted || home.Length != count) { homeOf = knitted; home = [.. rest.Select(r => r.Position)]; } var found = new List<(int, int, Vector3, sbyte)>[count]; Parallel.For(0, count, n =>
         {
-            if (stuck[n] || Sleeps(n)) return; var p = x[n]; List<(int, int, Vector3, sbyte)>? own = null; float aware = Aware + Math.Min(.02f, Vector3.Distance(p, earlier[n])); Vector3 lo = p - new Vector3(aware), hi = p + new Vector3(aware);
+            if (stuck[n] || Sleeps(n)) return; var x = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(this.x); var faces = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(this.faces); var p = x[n]; List<(int, int, Vector3, sbyte)>? own = null; float aware = Aware + Math.Min(.02f, Vector3.Distance(p, earlier[n])); Vector3 lo = p - new Vector3(aware), hi = p + new Vector3(aware);
             for (int i = Of(lo.X); i <= Of(hi.X); i++) for (int j = Of(lo.Y); j <= Of(hi.Y); j++) for (int k = Of(lo.Z); k <= Of(hi.Z); k++) { int slot = Slot(i, j, k); for (int m = starts[slot]; m < starts[slot + 1]; m++)
             {
                 int t = lying[m]; var (a, b, c) = faces[t]; if (a == n || b == n || c == n || Vector3.DistanceSquared(home[n], home[a]) < .016f * .016f && sheet[a] == sheet[n]) continue;
@@ -394,26 +394,26 @@ public sealed class MeatSkin
     /// <summary>Lays the hide around the lump from one side over the top to the other: columns along the fibres, rows of even spacing around them.</summary>
     private void Wrap(MeatSurface surface)
     {
-        bool side = MeatFlank.On; int nx = side ? 2 * (int)(MeatFlank.Long / 2 / Spacing) + 1 : Leg ? 43 : 39, nz = Leg ? 47 : MeatFlank.On && MeatFlank.Hip ? 73 : 61; float shift = side ? 0 : Leg ? -.004f : 0, core = side ? (float)MeatFlank.Core : 0; const int turns = 300; var angle = new float[nx, nz]; var ends = new (float Low, float High, float First, float Last)[nx];
-        (float Y, float Z)[] middles = [.. Enumerable.Range(0, nx).Select(i => { if (!side || !MeatFlank.Hip) return (core, 0f); var (y, z) = MeatFlank.Middle((i - nx / 2) * Spacing); return ((float)y, (float)z); })];
-        Vector3 Out(float px, float turn) { var (cy, cz) = middles[Math.Clamp((int)MathF.Round((px - shift) / Spacing) + nx / 2, 0, nx - 1)]; var way = new Vector3(0, MathF.Cos(turn), MathF.Sin(turn)); double lo = 0, hi = side ? .14 : .12; if (side) { /* the body folds in on itself seen from here: its outermost side is meant */ lo = hi; while (lo > .02 && Outside(new Vector3(px, cy, cz) + way * (float)lo) > 0) { hi = lo; lo -= .004; } } for (int n = 0; n < 26; n++) { double mid = (lo + hi) / 2; if (Outside(new Vector3(px, cy, cz) + way * (float)mid) > 0) hi = mid; else lo = mid; } return new Vector3(px, cy, cz) + way * (float)hi; }
+        bool side = MeatFlank.On; int before = side ? (int)(-MeatFlank.Front / Spacing) : 0, nx = side ? before + (int)(MeatFlank.Tail / Spacing) + 1 : Leg ? 43 : 39, nz = Leg ? 47 : MeatFlank.On && MeatFlank.Hip ? 73 : 61; if (!side) before = nx / 2; float shift = side ? 0 : Leg ? -.004f : 0, core = side ? (float)MeatFlank.Core : 0; const int turns = 300; var angle = new float[nx, nz]; var ends = new (float Low, float High, float First, float Last)[nx];
+        (float Y, float Z)[] middles = [.. Enumerable.Range(0, nx).Select(i => { if (!side || !MeatFlank.Hip) return (core, 0f); var (y, z) = MeatFlank.Middle((i - before) * Spacing); return ((float)y, (float)z); })];
+        Vector3 Out(float px, float turn) { var (cy, cz) = middles[Math.Clamp((int)MathF.Round((px - shift) / Spacing) + before, 0, nx - 1)]; var way = new Vector3(0, MathF.Cos(turn), MathF.Sin(turn)); double lo = 0, hi = side ? .14 : .12; if (side) { /* the body folds in on itself seen from here: its outermost side is meant */ lo = hi; while (lo > .02 && Outside(new Vector3(px, cy, cz) + way * (float)lo) > 0) { hi = lo; lo -= .004; } } for (int n = 0; n < 26; n++) { double mid = (lo + hi) / 2; if (Outside(new Vector3(px, cy, cz) + way * (float)mid) > 0) hi = mid; else lo = mid; } return new Vector3(px, cy, cz) + way * (float)hi; }
         Parallel.For(0, nx, i =>
         {
-            float px = (i - nx / 2) * Spacing + shift; var length = new float[turns + 1]; var turn = new float[turns + 1]; int top = turns / 2; for (int n = 0; n <= turns; n++) turn[n] = (n - top) * ((side ? 1.55f + 1.50f * (float)MeatFlank.Legged(px) : 2.4f) / top);
+            float px = (i - before) * Spacing + shift; var length = new float[turns + 1]; var turn = new float[turns + 1]; int top = turns / 2; for (int n = 0; n <= turns; n++) turn[n] = (n - top) * ((side ? 1.55f + 1.50f * (float)MeatFlank.Legged(px) : 2.4f) / top);
             var line = turn.Select(t => Out(px, t)).ToArray(); for (int n = top + 1; n <= turns; n++) length[n] = length[n - 1] + Vector3.Distance(line[n], line[n - 1]); for (int n = top - 1; n >= 0; n--) length[n] = length[n + 1] - Vector3.Distance(line[n], line[n + 1]);
             int first = 0, last = turns; float hem = side ? core + (MeatFlank.Both ? .0002f : .009f) : -.020f + .008f * (MeatJuice.Patch(new(px, 0, 0), 60) - .5f); while (line[first].Y < hem) first++; while (line[last].Y < hem) last--; ends[i] = (length[first], length[last], turn[first], turn[last]);
             for (int k = 0; k < nz; k++) { float s = (k - nz / 2) * Spacing; int n = Array.FindIndex(length, l => l >= s); if (n < 1) n = s < 0 ? 1 : turns; angle[i, k] = turn[n - 1] + (turn[n] - turn[n - 1]) * Math.Clamp((s - length[n - 1]) / (length[n] - length[n - 1]), 0, 1); }
         });
-        var outside = surface.Patches.Values.SelectMany(p => p.Vertices).ToArray(); var mine = outside; /* each half of the hide holds to the flesh of its own side, or a corner of it goes along with the other leg */ if (side && MeatFlank.Both) { bool Of(SurfaceVertex c, int which) { var v = tissue.Volume; return which * (v.Position(0, c.Anchor / v.Nx % v.Ny, 0).Y - MeatFlank.Core) > 0; } mine = [.. outside.Where(c => Of(c, half))]; outside = [.. outside.Where(c => Of(c, 1))]; } var points = new SurfaceVertex[nx * nz]; var has = new bool[nx * nz];
+        var outside = surface.Patches.Values.SelectMany(p => p.Vertices).ToArray(); var mine = outside; /* each half of the hide holds to the flesh of its own side, or a corner of it goes along with the other leg */ if (side && MeatFlank.Both) { bool Of(SurfaceVertex c, int which) { var v = tissue.Volume; return which * (v.Position(0, c.Anchor / v.Nx % v.Ny, 0).Y - MeatFlank.Core) > 0; } mine = [.. outside.Where(c => Of(c, half))]; outside = [.. outside.Where(c => Of(c, 1))]; } var points = new SurfaceVertex[nx * nz]; var has = new bool[nx * nz]; MeatNearest all6 = new(outside), own6 = ReferenceEquals(mine, outside) ? all6 : new(mine); /* asked for thousands of places */
         Parallel.For(0, nx * nz, n =>
         {
-            int i = n % nx, k = n / nx; float px = (i - nx / 2) * Spacing + shift, s = (k - nz / 2) * Spacing; bool both = side && MeatFlank.Both; float spare = both ? Spacing * .5f : 0; if (s < ends[i].Low - spare || s > ends[i].High + spare) return;
+            int i = n % nx, k = n / nx; float px = (i - before) * Spacing + shift, s = (k - nz / 2) * Spacing; bool both = side && MeatFlank.Both; float spare = both ? Spacing * .5f : 0; if (s < ends[i].Low - spare || s > ends[i].High + spare) return;
             // Where both sides meet the last row lies on the middle itself.
-            bool begins = both && s - Spacing * .5f < ends[i].Low, closes = both && s + Spacing * .5f >= ends[i].High; var p = Out(px, begins ? ends[i].First : closes ? ends[i].Last : angle[i, k]); var near = outside.MinBy(c => Vector3.DistanceSquared(c.Position, p)); if (Vector3.Distance(near.Position, p) > .004f) return; const float e = .0005f;
+            bool begins = both && s - Spacing * .5f < ends[i].Low, closes = both && s + Spacing * .5f >= ends[i].High; var p = Out(px, begins ? ends[i].First : closes ? ends[i].Last : angle[i, k]); var near = all6.To(p); if (Vector3.Distance(near.Position, p) > .004f) return; const float e = .0005f;
             points[n] = Turned(near with { Position = p, Normal = Vector3.Normalize(new(Outside(p + new Vector3(e, 0, 0)) - Outside(p - new Vector3(e, 0, 0)), Outside(p + new Vector3(0, e, 0)) - Outside(p - new Vector3(0, e, 0)), Outside(p + new Vector3(0, 0, e)) - Outside(p - new Vector3(0, 0, e)))) }); if (begins || closes) { var on = points[n]; points[n] = on with { Position = on.Position with { Y = core }, Normal = Sure(on.Normal with { Y = 0 }) }; } has[n] = true;
         });
         // The far side is the near one in a mirror.
-        SurfaceVertex Turned(SurfaceVertex c) { if (half > 0) return tissue.Uneven(c); var at = c.Position with { Y = 2 * core - c.Position.Y }; var own = mine.MinBy(q => Vector3.DistanceSquared(q.Position, at)); return tissue.Uneven(own with { Position = at, Normal = c.Normal with { Y = -c.Normal.Y } }); }
+        SurfaceVertex Turned(SurfaceVertex c) { if (half > 0) return tissue.Uneven(c); var at = c.Position with { Y = 2 * core - c.Position.Y }; var own = own6.To(at); return tissue.Uneven(own with { Position = at, Normal = c.Normal with { Y = -c.Normal.Y } }); }
         var slot = new int[nx * nz]; Array.Fill(slot, -1);
         for (int k = 0; k + 1 < nz; k++) for (int i = 0; i + 1 < nx; i++)
         {
@@ -656,6 +656,8 @@ public sealed class MeatSkin
     private static (int, int, int) Lot6(Vector3 p) => ((int)MathF.Floor(p.X * 80), (int)MathF.Floor(p.Y * 80), (int)MathF.Floor(p.Z * 80));
     /// <summary>Whether hide that holds lies within about 2 cm of a place of the uncut meat.</summary>
     internal bool Under6(Vector3 p) { Opened6(); var (i, j, k) = Lot6(p); for (int a = -1; a < 2; a++) for (int b = -1; b < 2; b++) for (int c = -1; c < 2; c++) if (tight6.Contains((i + a, j + b, k + c))) return true; return false; }
+    /// <summary>How much of it holds: another number means that something came off or fell.</summary>
+    internal int Tight6 { get { Opened6(); return tight6.Count; } }
     internal bool Whole6 => cut.Count == 0 && !stuck.Contains(false) && faces.Count > 0;
 
     // ---- the right places ----
@@ -722,6 +724,8 @@ public sealed class MeatSkin
     private const float RunFrom = .034f; private bool ripping; private float rush;
     /// <summary>The hide has begun to come off by itself, and whether all of the sheet has.</summary>
     internal bool Ripping => ripping && held.Count > 0; internal bool Ripped => unrolled >= order.Count;
+    /// <summary>As if it had not been touched: the hand was taken away before anything was meant.</summary>
+    internal void Undo() { Release(); for (int i = 0; i < x.Count; i++) { stuck[i] = true; worn[i] = 0; v[i] = default; x[i] = place[i]; } ripping = false; order.Clear(); unrolled = 0; travel = 0; Helped = false; soft.Tugs.Clear(); changed = true; }
     internal bool Run() { if (held.Count == 0) return false; ripping = true; return true; }
     private void DrawBack()
     {
@@ -730,7 +734,7 @@ public sealed class MeatSkin
         travel = Math.Max(travel, Math.Min(travel + .0024f + .0036f * clean, reach * (1.35f + 1.65f * clean)));
         // Once it has begun to run it does not stop: the rest follows in one go, faster and faster.
         if (reach > RunFrom) ripping = true;
-        if (ripping) { travel += rush; rush = Math.Min(.0130f, rush + .00030f); }
+        if (ripping) { travel += rush; rush = Math.Min(MeatFlank.Head ? .0190f : .0130f, rush + (MeatFlank.Head ? .00045f : .00030f)); }
         int limit = order.Count;
         while (unrolled < limit && order[unrolled].Distance <= travel)
         {
@@ -1129,7 +1133,7 @@ public sealed class MeatSkin
     /// <summary>What the last picture of the hide took, milliseconds.</summary>
     public double PeltTime { get; private set; }
     // Keep each vertex array below 85 kB. One group never spans two intact racks.
-    private const int RackGroup = 60; private static int RackHairs => MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 9 : 14; private static int EdgeTips => MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 8 : 11; // over the hip one looks from further away: fewer hairs, each a little wider
+    private const int RackGroup = 60; private static int RackHairs => MeatFlank.Head ? 5 : MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 9 : 14; private static int EdgeTips => MeatFlank.Head ? 5 : MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 8 : 11; // over the hip one looks from further away: fewer hairs, each a little wider
     private const float Thin = .00038f;
     private const float GuardLength = .0098f, GuardRise = .274f, PeltHalf = .00088f;
     private const float EdgeReach = .003f, TipClearance = .00115f;
@@ -1138,7 +1142,7 @@ public sealed class MeatSkin
 
     // Rest-space tufts. Only their frame, fold clearance and scorch change during a pull.
     private readonly record struct HairGuide(Vector2 Root, Vector3 Tip, Vector3 Spread, float Tone, float Tilt, bool Fringe);
-    private static float GuardHalfWidth => MeatFlank.Both ? .00052f : MeatFlank.On && MeatFlank.Hip ? .00041f : .000285f;
+    private static float GuardHalfWidth => MeatFlank.Head ? .00068f : MeatFlank.Both ? .00052f : MeatFlank.On && MeatFlank.Hip ? .00041f : .000285f;
     private sealed record Comb(HairGuide[] Blades, Vector4[] Tint, uint[] Indices, int[] Stamp, List<Vector3> Nearby)
     {
         public readonly List<int> Above = [];
@@ -1171,7 +1175,7 @@ public sealed class MeatSkin
                 {
                     u = Next(); v = Next(); if (u + v > 1) (u, v) = (1 - u, 1 - v);
                     turn = sweep + .39f * (Next() - .5f); light = .66f * (Next() - .5f);
-                    length = GuardLength * (.86f + .28f * Next()); lift = GuardRise * (.79f + .42f * Next());
+                    length = GuardLength * MeatKitchen.NapAt(origin) * (.86f + .28f * Next()); lift = GuardRise * (.79f + .42f * Next());
                 }
                 float r = Math.Clamp(u + .12f * (Next() - .5f), 0, 1), s = Math.Clamp(v + .12f * (Next() - .5f), 0, 1 - r);
                 bool fringe = edges > 0 && k < EdgeTips;
@@ -1214,6 +1218,7 @@ public sealed class MeatSkin
         return new(blades, tint, [.. indices], new int[faces.Count], new(many * 6));
     }
 
+    private readonly HashSet<(int, int, int)> raised = []; private static (int, int, int) Lump(Vector3 p) => ((int)MathF.Floor(p.X * 50), (int)MathF.Floor(p.Y * 50), (int)MathF.Floor(p.Z * 50));
     private ForwardMesh RackHair(string hash, int g, int first, int many, ForwardVertex[] outside, Vector3[] ups)
     {
         var set = combs[g]; var vertices = new ForwardVertex[set.Tint.Length];
@@ -1247,7 +1252,7 @@ public sealed class MeatSkin
                 vertices[i + 2] = new(root + wide, shine, new(10, tone));
                 least = Vector3.Min(least, Vector3.Min(root, tip)); most = Vector3.Max(most, Vector3.Max(root, tip));
             }
-            if (!Lay) continue;
+            if (!Lay || !raised.Contains(Lump((x[a] + x[b] + x[c]) / 3))) continue; // where all of the hide lies on the meat no leather is in the way
             above.Clear(); Before(f, stamp, above, least, most);
             if (above.Count == 0) continue;
             for (int j = start; j < start + RackHairs; j++)
@@ -1299,7 +1304,7 @@ public sealed class MeatSkin
     private void Fatten()
     {
         fatOf = knitted; int had = thickness.Length; if (had > x.Count) had = 0; Array.Resize(ref thickness, x.Count);
-        for (int n = had; n < x.Count; n++) { var p = rest[n].Position; float end = Math.Clamp(((float)MeatFlank.Long / 2 - MathF.Abs(p.X)) / .016f, 0, 1), side = MeatFlank.Both ? 1 : Math.Clamp((p.Y - (float)MeatFlank.Core - .017f) / .016f, 0, 1), low = end * side; thickness[n] = low * low * (3 - 2 * low) * (.72f + .55f * MeatJuice.Patch(p, 38) + .22f * Math.Clamp(p.X / .20f, 0, 1)); }
+        for (int n = had; n < x.Count; n++) { var p = rest[n].Position; float end = Math.Clamp((float)MeatFlank.Within(p.X) / .016f, 0, 1), side = MeatFlank.Both ? 1 : Math.Clamp((p.Y - (float)MeatFlank.Core - .017f) / .016f, 0, 1), low = end * side; thickness[n] = low * low * (3 - 2 * low) * (.72f + .55f * MeatJuice.Patch(p, 38) + .22f * Math.Clamp(p.X / .20f, 0, 1)); }
     }
     private ForwardMesh[]? lastPelt; private bool[] loosened = []; private float peltScale;
     private float[] seenSinge = []; private bool pulling;
@@ -1314,7 +1319,7 @@ public sealed class MeatSkin
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        bool rack = Combed, fat = SkinFirst && MeatFlank.On; float half = SkinFirst ? Thin : rack ? PeltHalf : .0011f; if (fat && fatOf != knitted) Fatten(); int count = x.Count, edge = count * 2, part = rack ? RackGroup * (MeatFlank.On && MeatFlank.Long > .42 ? MeatFlank.Both ? 4 : 2 : 1) : 320;
+        bool rack = Combed, fat = SkinFirst && MeatFlank.On; float half = SkinFirst ? Thin : rack ? PeltHalf : .0011f; if (fat && fatOf != knitted) Fatten(); int count = x.Count, edge = count * 2, part = rack ? RackGroup * (MeatFlank.On && MeatFlank.Long > .42 ? MeatFlank.Head ? 7 : MeatFlank.Both ? 4 : 2 : 1) : 320;
         if (coatOf != knitted) { shades = new float[count]; for (int n = 0; n < count; n++) shades[n] = (rack || MeatFlank.On) && MeatKitchen.Hunt ? MeatKitchen.CoatAt(rest[n].Position) : CoatTone(rest[n].Position, rack); }
         Span<(int Free, int Fixed)> threads = stackalloc (int, int)[MaxThreads];
         int strands = rack && Holding ? PeelFront(threads) : 0;
@@ -1368,6 +1373,8 @@ public sealed class MeatSkin
             Parallel.For(0, groups, g => combs[g] = CombRack(g * part, Math.Min(part, faces.Count - g * part), hems, lower, scale));
         }
         if (Lay) Leather(); pictured = [.. x];
+        // Hair can only meet leather where some of the hide is off the meat: the places near such hide, in cubes of 2 cm.
+        raised.Clear(); if (Lay) { var seen = new HashSet<(int, int, int)>(); void Raise(Vector3 p) { var (i, j, k) = Lump(p); if (seen.Add((i, j, k))) for (int m = 0; m < 27; m++) raised.Add((i + m % 3 - 1, j + m / 3 % 3 - 1, k + m / 9 - 1)); } foreach (var (a, b, c) in CollectionsMarshal.AsSpan(faces)) if (!fur || !stuck[a] || !stuck[b] || !stuck[c]) { Raise(x[a]); Raise(x[b]); Raise(x[c]); } }
         bool hot = rack && !seenSinge.AsSpan().SequenceEqual(singe);
         Parallel.For(0, groups, g =>
         {
@@ -1438,7 +1445,7 @@ public sealed class MeatSkin
                 way = Sure(way + up * (.16f + .22f * Next())); length = .012f * (.7f + .6f * Next()); root = x[a] + e1 * u + e2 * w + up * half * .6f; wide = Sure(Vector3.Cross(up, way)) * (.0006f + .0004f * Next()); turned = Next(); tone = Next();
                 locks[k] = (root, way, length, wide, turned, tone, u, w); var end = root + way * length; least = Vector3.Min(least, Vector3.Min(root, end)); most = Vector3.Max(most, Vector3.Max(root, end));
             }
-            if (Lay && look) Before(f, stamp, above, least, most);
+            if (Lay && look && raised.Contains(Lump((x[a] + x[b] + x[c]) / 3))) Before(f, stamp, above, least, most); /* where all of the hide lies on the meat no leather is in the way */
             for (int k = 0; k < hairs; k++)
             {
                 var (root, way, length, wide, turned, tone, u, w) = locks[k]; if (burnt > .02f) { length *= 1 - .78f * burnt * (.7f + .3f * tone); tone = -Math.Min(1, burnt * 1.3f); }
@@ -1481,7 +1488,7 @@ public sealed class MeatSkin
     private static Vector3 Sure(Vector3 way) { float l = way.Length(); return l > 1e-10f ? way / l : Vector3.UnitX; }
     /// <summary>How each hair is bent aside, seen from its own triangle; nothing for a straight one. Every picture looks anew at one triangle in four, and goes on until all were seen after the hide came to rest.</summary>
     private Vector3[] bends = []; private int[] looks = []; private int turn; private const int Turns = 4;
-    private Vector3[] pictured = []; private const int Slots = 8192; private readonly int[] starts = new int[Slots + 1]; private int[] lying = [];
+    private Vector3[] pictured = []; private const int Slots = 65536; private readonly int[] starts = new int[Slots + 1]; private int[] lying = [];
     private static int Slot(int i, int j, int k) => (i * 73856093 ^ j * 19349663 ^ k * 83492791) & (Slots - 1);
     /// <summary>Notes which triangles of the hide lie in each small cube of space.</summary>
     private void Leather(Vector3[]? of = null)

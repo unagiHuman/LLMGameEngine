@@ -66,7 +66,7 @@ public sealed partial class MeatSpit
     /// <summary>The same on the plate: in its middle, or beside what lies there already.</summary>
     private Vector3 Space(MeatDish dish, int piece)
     {
-        float most = -1, best = 0; foreach (float z in new[] { 0, .052f, -.052f }) { float near = .052f; for (int i = 0; i < volume.Inside.Length; i += 7) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var other && other != piece) { var p = soft.At(i); if (dish.Over(p) && p.Y < dish.Base + .08f) near = Math.Min(near, MathF.Abs(p.Z - dish.Middle.Y - z)); } if (near > most + .004f) (most, best) = (near, z); }
+        float most = -1, best = 0; foreach (float z in new[] { 0, .052f, -.052f }) { float near = .052f; foreach (int i in volume.Some(7)) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var other && other != piece) { var p = soft.At(i); if (dish.Over(p) && p.Y < dish.Base + .08f) near = Math.Min(near, MathF.Abs(p.Z - dish.Middle.Y - z)); } if (near > most + .004f) (most, best) = (near, z); }
         return new(dish.Middle.X, dish.Floor + .040f, dish.Middle.Y + best);
     }
     /// <summary>Where a lump is laid down: the first place on the rock with room around it, or else the one with the most, so that lumps do not lie on each other.</summary>
@@ -74,7 +74,7 @@ public sealed partial class MeatSpit
     {
         var best = board; float most = -1; foreach (var (x, z) in new[] { (.16f, .15f), (.03f, .16f), (-.10f, .15f), (.10f, -.16f), (-.06f, -.17f) })
         {
-            float near = .07f; /* enough room */ for (int i = 0; i < volume.Inside.Length; i += 7) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var other && other != piece) { var p = soft.At(i); near = Math.Min(near, Vector2.Distance(new(p.X, p.Z), new(x, z))); }
+            float near = .07f; /* enough room */ foreach (int i in volume.Some(7)) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var other && other != piece) { var p = soft.At(i); near = Math.Min(near, Vector2.Distance(new(p.X, p.Z), new(x, z))); }
             if (z < 0) near -= .02f; /* behind the leg it is harder to see */ if (near > most + .004f) (most, best) = (near, board with { X = x, Z = z });
         }
         return best;

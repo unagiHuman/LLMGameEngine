@@ -48,7 +48,7 @@ internal sealed partial class MeatKitchen
         (-.025f, .242f, 0, NeckEnd, .026f));
     private static Vector3 Trunk1(float u, float v)
     {
-        if (Hunt) return Necked(u, v); var p = Torso(u, v);
+        if (Hunt) return MeatFlank.Head ? Chest(u, v) : Necked(u, v); var p = Torso(u, v);
         p.Y += Ease((v - .87f) / .13f) * (.41f * (p.X + .025f) - .19f * p.Z);
         return p;
     }
@@ -287,7 +287,7 @@ internal sealed partial class MeatKitchen
         {
             if (loop) { if (side != only) continue; goto Loop; }
             bool real = side > 0 || MeatFlank.Both; if (shank && side != only) continue;
-            if (Apart && shank != real) { if (!shank) { DeerSkin(s, Front(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
+            if (Apart && shank != real) { if (!shank) { DeerSkin(s, FrontDrawn(side), 26, 52, false); Hooves(s, new(.148f, .104f, side * .056f), -1); } continue; }
             DeerSkin(s, HindDrawn(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false); if (!shank) DeerSkin(s, Front(side), Hunt ? 26 : 32, Hunt ? 52 : 68, false);
             Hooves(s, new(.034f, 1.694f, side * .125f), 1); if (!shank) Hooves(s, new(.148f, .104f, side * .056f), -1);
             Loop: if (shank && !loop) continue; // the loop it hangs by is a part of its own: off the bar it is gone
@@ -316,8 +316,8 @@ internal sealed partial class MeatKitchen
     {
         var world = Matrix4x4.CreateScale(Small) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(DeerFoot);
         void On(CampShape s, Action what) { int from = s.V.Count; what(); Place(s, from, world); }
-        yield return ("deer-body", s => On(s, () => { DeerSkin(s, Hull, Hunt ? 80 : BodyAround, Hunt ? 110 : BodyRows, true); if (Hunt) Behind(s); }));
-        for (int lot = 0; lot < (Hunt ? 3 : 2); lot++)
+        yield return ("deer-body", s => On(s, () => { DeerSkin(s, Hull, MeatFlank.Head ? 56 : Hunt ? 80 : BodyAround, MeatFlank.Head ? 60 : Hunt ? 110 : BodyRows, true); if (Hunt) Behind(s); }));
+        if (!MeatFlank.Head) for (int lot = 0; lot < (Hunt ? 3 : 2); lot++)
         {
             int seed = 115 + lot;
             yield return ($"deer-coat-{lot}", s => On(s, () => DeerHair(s, Hunt ? 2230 : CoatLot, Hunt ? Hull : Trunk1, seed, BodyHair, -1, true)));
@@ -332,12 +332,12 @@ internal sealed partial class MeatKitchen
             foreach (int side in new[] { 1, -1 })
             {
                 if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, Hunt ? 520 : HindTufts, HindDrawn(side), 51 + side, .0145f, 1);
-                DeerHair(s, Hunt ? 380 : FrontTufts, Front(side), 63 + side, .0125f, 1);
+                DeerHair(s, MeatFlank.Head ? 240 : Hunt ? 380 : FrontTufts, FrontDrawn(side), 63 + side, .0125f, 1);
             }
             DeerHair(s, TailTufts, Brush, 84, .015f, 1);
         }));
-        if (Hunt) for (int lot = 0; lot < 2; lot++) { int seed = 215 + lot; yield return ($"deer-far-{lot}", s => On(s, () => DeerHair(s, 2230, Hull, seed, BodyHair, -1, true, true))); }
-        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); DeerHair(s, 300, Front(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
+        if (Hunt && !MeatFlank.Head) for (int lot = 0; lot < 2; lot++) { int seed = 215 + lot; yield return ($"deer-far-{lot}", s => On(s, () => DeerHair(s, 2230, Hull, seed, BodyHair, -1, true, true))); }
+        if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); DeerHair(s, MeatFlank.Head ? 190 : 300, FrontDrawn(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
         if (Hunt) yield return ("deer-trunk", Stem);
         void Stem(CampShape s)
         {

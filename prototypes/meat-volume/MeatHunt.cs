@@ -32,17 +32,38 @@ internal sealed partial class MeatKitchen
     private static readonly Vector3 LoinFrom = new((float)(MeatRib.Middle(0) + 1.5 * MeatRib.Pitch), 0, LoinZ);
     // ---- the side that can be cut anywhere ----------------------------------------------------------------------------
     internal const float HipHigher = .104f; private static float FlankHigh => MeatFlank.Hip ? .722f + HipHigher : .722f; private const float FlankAcross = .019f; // the middle of it, scaled: how high, and how far towards the belly
-    /// <summary>Half the width and the depth of the trunk, and how far its middle lies from the middle of the side, at 121 places over 60 cm.</summary>
+    /// <summary>Half the width and the depth of the trunk, and how far its middle lies from the middle of the side, every 5 mm from the muzzle to the hocks.</summary>
+    internal const double RowsFrom = -.80; internal const int Rows = 221; private static float RowHigh(int n) => FlankHigh + (float)RowsFrom + n * .005f;
     internal static (double Out, double Round, double Off)[] TrunkAlong()
     {
         var rows = Enumerable.Range(0, 1201).Select(n => { float v = n / 1200f; Vector3 a = Necked(0, v) * HuntSize, b = Necked(.5f, v) * HuntSize, c = Necked(.25f, v) * HuntSize; return (High: a.Y, Out: c.Z, Round: (a.X - b.X) / 2, Off: (a.X + b.X) / 2 - FlankAcross); }).ToArray();
-        return [.. Enumerable.Range(0, 121).Select(n => { float high = FlankHigh - .30f + n * .005f; var r = rows.MinBy(q => MathF.Abs(q.High - high)); return ((double)r.Out, (double)r.Round, (double)r.Off); })];
+        // Below the throat the skull takes over from the neck.
+        var skull = Enumerable.Range(0, 801).Select(n => { float v = n / 800f; Vector3 a = Skull(0, v) * HuntSize, b = Skull(.5f, v) * HuntSize, c = Skull(.25f, v) * HuntSize; return (High: a.Y, Out: c.Z, Round: (a.X - b.X) / 2, Off: (a.X + b.X) / 2 - FlankAcross); }).ToArray();
+        return [.. Enumerable.Range(0, Rows).Select(n => { float high = RowHigh(n), over = MeatFlank.Head ? Ease((.345f * HuntSize - high) / (.050f * HuntSize)) : 0; var r = rows.MinBy(q => MathF.Abs(q.High - high)); var h = skull.MinBy(q => MathF.Abs(q.High - high)); return ((double)float.Lerp(r.Out, h.Out, over), (double)float.Lerp(r.Round, h.Round, over), (double)float.Lerp(r.Off, h.Off, over)); })];
     }
     /// <summary>The near hind leg at the same places as the trunk: half its thickness and width, and its middle, out of the body and towards the belly.</summary>
     internal static (double Out, double Round, double Y, double Z)[] ThighAlong()
     {
         var hind = Hind(1); var rows = Enumerable.Range(0, 1601).Select(n => { float v = n / 1600f * .82f; Vector3 a = hind(0, v) * HuntSize, b = hind(.5f, v) * HuntSize, c = hind(.25f, v) * HuntSize, d = hind(.75f, v) * HuntSize; return (High: a.Y, Out: (c.Z - d.Z) / 2, Round: (a.X - b.X) / 2, Y: (c.Z + d.Z) / 2, Z: (a.X + b.X) / 2 - FlankAcross); }).ToArray(); float low = rows.Min(r => r.High);
-        return [.. Enumerable.Range(0, 121).Select(n => { float high = FlankHigh - .30f + n * .005f; if (high < low) return default; var r = rows.MinBy(q => MathF.Abs(q.High - high)); return ((double)r.Out, (double)r.Round, (double)r.Y, (double)r.Z); })];
+        return [.. Enumerable.Range(0, Rows).Select(n => { float high = RowHigh(n); if (high < low) return default; var r = rows.MinBy(q => MathF.Abs(q.High - high)); return ((double)r.Out, (double)r.Round, (double)r.Y, (double)r.Z); })];
+    }
+    /// <summary>The foreleg down to its elbow, given like the hind leg. Below that it is drawn.</summary>
+    internal static (double Out, double Round, double Y, double Z)[] ShoulderAlong()
+    {
+        var front = Front(1); var rows = Enumerable.Range(0, 1601).Select(n => { float v = n / 1600f; Vector3 a = front(0, v) * HuntSize, b = front(.5f, v) * HuntSize, c = front(.25f, v) * HuntSize, d = front(.75f, v) * HuntSize; return (High: a.Y, Out: (c.Z - d.Z) / 2, Round: (a.X - b.X) / 2, Y: (c.Z + d.Z) / 2, Z: (a.X + b.X) / 2 - FlankAcross); }).ToArray(); float top = rows.Max(r => r.High);
+        return [.. Enumerable.Range(0, Rows).Select(n => { float high = RowHigh(n), end = Ease((high / HuntSize - ElbowEnd) / .040f); if (high > top || end <= .02f) return default; var r = rows.MinBy(q => MathF.Abs(q.High - high)); return ((double)r.Out * end, (double)r.Round * end, (double)r.Y, (double)r.Z); })];
+    }
+    private const float ElbowEnd = .500f, ElbowDrawn = .548f;
+    internal static (P3 A, P3 B, double Ra, double Rb)[] ShoulderBones()
+    {
+        P3 At(float x, float y, float z) => new(y * HuntSize - (.722f + HipHigher), z * HuntSize, x * HuntSize - FlankAcross);
+        return [(At(.026f, .655f, .058f), At(.060f, .592f, .070f), .0070, .0110), (At(.060f, .592f, .070f), At(.080f, .505f, .073f), .0100, .0085)];
+    }
+    /// <summary>The foreleg as it is drawn: only from the elbow on.</summary>
+    private static Func<float, float, Vector3> FrontDrawn(int side)
+    {
+        var front = Front(side); if (!MeatFlank.Head) return front; Vector3 Middle(float v) => (front(0, v) + front(.5f, v)) / 2; float lo = 0, hi = 1; for (int n = 0; n < 24; n++) { float v = (lo + hi) / 2; if (Middle(v).Y > ElbowDrawn) lo = v; else hi = v; }
+        return (u, v) => { float at = lo + (1 - lo) * v, open = Ease(v / .035f); return Vector3.Lerp(Middle(at), front(u, at), .04f + .96f * open); };
     }
     /// <summary>Thigh and shin of the near leg, with the joint at the pelvis: from the middle of the side, half as thick as they are.</summary>
     internal static (P3 A, P3 B, double Ra, double Rb)[] LegBones()
@@ -67,7 +88,7 @@ internal sealed partial class MeatKitchen
     /// <summary>Below the real meat the drawn body gives way.</summary>
     private static (Vector3 At, float Depth) Sunk(Vector3 p)
     {
-        var q = p * HuntSize; float a = MathF.Abs(q.Y - FlankHigh) - (float)MeatFlank.Long / 2 + .007f, side = MeatFlank.Both ? -9 : .015f - q.Z, off = Math.Max(a, side); if (off >= 0) return (p, 0);
+        var q = p * HuntSize; float a = .007f - (float)MeatFlank.Within(q.Y - FlankHigh), side = MeatFlank.Both ? -9 : .015f - q.Z, off = Math.Max(a, side); if (off >= 0) return (p, 0);
         float sink = .052f * Ease(-off / .014f); var (o, r, _) = MeatFlank.Half(q.Y - FlankHigh); var middle = Necked(0, 0) with { Y = p.Y }; middle.X = (float)(MeatFlank.Half(q.Y - FlankHigh).Off + FlankAcross) / HuntSize; middle.Z = 0; var way = p - middle; float far = way.Length(); return (p - way / far * Math.Min(far * .8f, sink / HuntSize), sink);
     }
     /// <summary>How the lump is turned to lie in the deer, the place in it that stays, and where that comes to be in the world.</summary>
@@ -121,7 +142,13 @@ internal sealed partial class MeatKitchen
     /// <summary>The colour of the coat where a point of the uncut loin lies in the deer: 0 to 1 from the dark of the back to the brown of the flank, and from there to 2 into a light spot.</summary>
     internal static float CoatAt(Vector3 rest)
     {
-        var d = rest - LoinFrom; var p = (LoinAt + Vector3.UnitY * d.X + LoinOut * d.Y + LoinRound * d.Z) / HuntSize; if (MeatFlank.On) p = new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, MeatFlank.Both ? MathF.Abs(rest.Y - (float)MeatFlank.Core) : rest.Y - (float)MeatFlank.Core) / HuntSize; float spot = Fleck(p); if (MeatFlank.Hip) { float pale = Ease((p.Y - 1.105f) / .095f) * Ease((-.028f - p.X) / .054f) * Ease((1.355f - p.Y) / .09f), inner = Ease((.085f - p.Z) / .052f) * Ease((p.Y - 1.10f) / .09f) * Ease((p.X + .04f) / .08f); spot = Math.Max(spot, Math.Max(pale, .35f * inner)); } return spot > .02f ? 1 + spot : Ease((p.X + .089f + .026f * (Spot(p * 24) - .5f)) / .089f);
+        var d = rest - LoinFrom; var p = (LoinAt + Vector3.UnitY * d.X + LoinOut * d.Y + LoinRound * d.Z) / HuntSize; if (MeatFlank.On) p = new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, MeatFlank.Both ? MathF.Abs(rest.Y - (float)MeatFlank.Core) : rest.Y - (float)MeatFlank.Core) / HuntSize; float spot = Fleck(p); if (MeatFlank.Hip) { float pale = Ease((p.Y - 1.105f) / .095f) * Ease((-.028f - p.X) / .054f) * Ease((1.355f - p.Y) / .09f), inner = Ease((.085f - p.Z) / .052f) * Ease((p.Y - 1.10f) / .09f) * Ease((p.X + .04f) / .08f); spot = Math.Max(spot, Math.Max(pale, .35f * inner)); } if (MeatFlank.Head && p.Y < .60f)
+        {
+            // Neck and head: a dark line along the back and on the brow, brown sides, a pale throat and chin, a light band before the nose.
+            float back = Ease((p.X + .070f + .020f * (Spot(p * 24) - .5f)) / .050f), brow = .75f * Ease((-.052f - p.X) / .022f) * Ease((p.Y - .09f) / .05f) * Ease((.30f - p.Y) / .06f), throat = .55f * Ease((p.X + .012f) / .020f) * Ease((.235f - p.Y) / .07f), band = .5f * Ease((.074f - p.Y) / .012f), under = .30f * Ease((p.X - .030f) / .040f) * Ease((p.Y - .20f) / .08f) * Ease((.53f - p.Y) / .07f);
+            float light = Math.Max(spot, Math.Max(throat, Math.Max(band, under))); float body = Ease((p.X + .089f + .026f * (Spot(p * 24) - .5f)) / .089f); return light > .02f ? 1 + light : float.Lerp(body, Math.Clamp(.30f + .70f * back - brow, 0, 1), Ease((.60f - p.Y) / .14f));
+        }
+        return spot > .02f ? 1 + spot : Ease((p.X + .089f + .026f * (Spot(p * 24) - .5f)) / .089f);
     }
 
     // The trunk of the other pictures ends in a cloth; here the neck goes on into the head.
@@ -169,17 +196,53 @@ internal sealed partial class MeatKitchen
             (a, b, p) => Mix(new Vector3(.115f, .072f, .042f) * (.55f + .8f * Spot(p * 260)), new(.52f, .44f, .33f), Ease((b / (float)steps - .72f) / .25f)), true, p => p - At(way.Length / 2f - .5f));
     }
 
-    private static void Head(CampShape s)
+    /// <summary>With real meat up to the muzzle only the inside of the chest is left of the drawn trunk.</summary>
+    private static Vector3 Chest(float u, float v) { float end = chestEnd.Value; var p = Necked(u, v * end); float shut = Ease((v - .94f) / .06f); return shut > 0 ? Vector3.Lerp(p, (Necked(0, v * end) + Necked(.5f, v * end)) / 2, shut * .98f) : p; }
+    private static float Down(Func<float, float, Vector3> of, float high) { float lo = 0, hi = 1; bool falls = of(.25f, 1).Y < of(.25f, 0).Y; for (int n = 0; n < 24; n++) { float v = (lo + hi) / 2; if (of(.25f, v).Y > high == falls) lo = v; else hi = v; } return lo; }
+    private static readonly Lazy<float> chestEnd = new(() => Down(Necked, .640f));
+    /// <summary>The place of the real meat's end at the muzzle, as the deer is drawn.</summary>
+    private static float MuzzleEnd => (FlankHigh + (float)MeatFlank.Front) / HuntSize;
+    /// <summary>How long the hair is, 1 on the body: short on the face, none on the lids of the eyes.</summary>
+    internal static float NapAt(Vector3 rest)
     {
-        Skin(s, 52, 64, (a, b) => Skull(a / 52f, b / 64f), Gloss(.66f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX);
+        if (!MeatFlank.Head || rest.X > -.45f) return 1; var p = Drawn(rest); float ex = (p.X + .046f) / .030f, ey = (p.Y - .196f) / .020f; float eye = p.Z > .018f ? Ease((MathF.Sqrt(ex * ex + ey * ey) - .75f) / .5f) : 1;
+        return float.Lerp(1, .40f, Ease((.37f - p.Y) / .11f)) * (.05f + .95f * eye);
+    }
+    /// <summary>A place of the uncut meat in the measures in which the deer is drawn, on its near side.</summary>
+    private static Vector3 Drawn(Vector3 rest) => new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, MeatFlank.Both ? MathF.Abs(rest.Y - (float)MeatFlank.Core) : rest.Y - (float)MeatFlank.Core) / HuntSize;
+    private static Vector3 Rest(Vector3 p) => new(p.Y * HuntSize - FlankHigh, p.Z * HuntSize + (float)MeatFlank.Core, p.X * HuntSize - FlankAcross);
+    internal static Vector3 EarAt(int side) => Rest(new(-.068f, .284f, side * .030f)); internal static Vector3 EyeAt(int side) => Rest(new(-.046f, .196f, side * .047f));
+    /// <summary>The shut eye lies on the hide and goes with it.</summary>
+    private static void Eye(CampShape s, int side)
+    {
+        Vector3 At(float q, float t)
+        {
+            float ex = q * 1.08f, x = -.046f + ex * .025f, y = .196f + .0035f * ex * ex + t * .0205f, v = Down(Skull, y); Vector3 a = Skull(0, v), b = Skull(.5f, v); float u = MathF.Acos(Math.Clamp((x - (a.X + b.X) / 2) / ((a.X - b.X) / 2), -1, 1)) / MathF.Tau;
+            var p = Skull(u, v); var du = Skull(u + .004f, v) - Skull(u - .004f, v); var dv = Skull(u, v + .004f) - Skull(u, v - .004f); var out1 = Vector3.Normalize(Vector3.Cross(du, dv)); if (out1.Z < 0) out1 = -out1; float r = MathF.Sqrt(q * q + t * t); p += out1 * (.0030f + .0068f * Ease((1.05f - r) / .8f)); p.Z *= side; return p;
+        }
+        Skin(s, 22, 16, (a, b) => { float t = b / 16f, w = a * MathF.Tau / 22; return At(MathF.Cos(w) * t, MathF.Sin(w) * t); }, Gloss(.62f), (_, b, p) =>
+        {
+            // The lids are as brown as the face, a little darker towards the lashes, with a narrow paler rim.
+            var own = HeadColour(p with { Z = MathF.Abs(p.Z) }); if (own.X < .10f) return own; float t = b / 16f; var brown = HeadColour(new(-.03f, .27f, 0)) * (.75f + .35f * Spot(p * 190));
+            return Mix(brown * (.55f + .45f * Ease((t - .25f) / .4f)), own, .38f * Ease((t - .45f) / .2f) * Ease((1 - t) / .25f));
+        }, true, _ => new Vector3(-.3f, 0, side));
+    }
+    private static void Head(CampShape s) => Head(s, 0);
+    /// <param name="only">0 all of it; 2 only what is not real meat, muzzle and antlers; 1 or -1 what goes with the hide of that side, ear and eye.</param>
+    private static void Head(CampShape s, int only)
+    {
+        if (only == 2) { float from = Down(Skull, MuzzleEnd + .008f); Skin(s, 40, 26, (a, b) => { float v = from + (1 - from) * b / 26f; var p = Skull(a / 40f, v); var m = (Skull(0, v) + Skull(.5f, v)) / 2; float wide = b == 0 ? .5f : 1 + .13f * Ease((p.Y - .040f) / .020f); return m + (p - m) * wide; }, Gloss(.58f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX); }
+        if (only is 1 or -1) Eye(s, only);
+        if (only == 0) Skin(s, 52, 64, (a, b) => Skull(a / 52f, b / 64f), Gloss(.66f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX);
         foreach (int side in new[] { 1, -1 })
         {
+            if (only is 1 or -1 && side != only) continue; bool ears = only != 2, horns = only is 0 or 2;
             // The ears stand out behind the antlers, their open side to the front.
-            Vector3 root = new(-.060f, .284f, side * .034f), way = Vector3.Normalize(new(-.74f, .20f, side * .58f)), open = Vector3.Normalize(new(-.40f, -.42f, side * .80f)); open = Vector3.Normalize(open - way * Vector3.Dot(open, way)); var over = Vector3.Cross(way, open); const float length = .118f;
-            Vector3 Ear(float q, float t, float back) { float wide = .029f * MathF.Pow(Math.Max(0, MathF.Sin(MathF.PI * MathF.Pow(.10f + .90f * t, .72f))), .62f); return root + way * (length * t) + over * (q * wide) + open * (.55f * wide * q * q - back - .010f * t * t) - Vector3.UnitY * (.016f * t * t); }
-            Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, 0), Gloss(.72f), (a, b, p) => Mix(new Vector3(.44f, .36f, .29f) * (.55f + .7f * Spot(p * 230)), new(.075f, .050f, .034f), Math.Max(Ease((MathF.Abs(a / 7f - 1) - .72f) / .22f), Ease((b / 20f - .88f) / .1f))), false, _ => open);
-            Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, .0007f), Gloss(.72f), (a, b, p) => HeadColour(new(-.03f, .27f, 0)) * (.55f + .8f * Spot(p * 190)), false, _ => -open);
-            Vector3 P(float x, float y, float z) => new(x, y, side * z);
+            Vector3 root = only == 0 ? new(-.060f, .284f, side * .034f) : new(-.062f, .288f, side * .044f) /* out on the hide, which is thicker than the drawn skull */, way = Vector3.Normalize(new(-.74f, .20f, side * (only == 0 ? .58f : .36f))), open = Vector3.Normalize(new(-.40f, -.42f, side * .80f)); open = Vector3.Normalize(open - way * Vector3.Dot(open, way)); var over = Vector3.Cross(way, open); const float length = .118f;
+            Vector3 Ear(float q, float t, float back) { float wide = .029f * MathF.Pow(Math.Max(0, MathF.Sin(MathF.PI * MathF.Pow(.10f + .90f * t, .72f))), .62f); if (only != 0) wide *= .34f + .66f * Ease(t / .34f); /* a narrow stalk */ return root + way * (length * t) + over * (q * wide) + open * (.55f * wide * q * q - back - .010f * t * t) - Vector3.UnitY * (.016f * t * t); }
+            if (ears) Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, 0), Gloss(.72f), (a, b, p) => Mix(new Vector3(.44f, .36f, .29f) * (.55f + .7f * Spot(p * 230)), new(.075f, .050f, .034f), Math.Max(Ease((MathF.Abs(a / 7f - 1) - .72f) / .22f) * (only == 0 ? 1 : Ease((b / 20f - .30f) / .2f)), Ease((b / 20f - .88f) / .1f))), false, _ => open);
+            if (ears) Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, .0007f), Gloss(.72f), (a, b, p) => HeadColour(new(-.03f, .27f, 0)) * (.55f + .8f * Spot(p * 190)), false, _ => -open);
+            if (!horns) continue; Vector3 P(float x, float y, float z) => new(x, y, side * z);
             Sweep(s, [P(-.066f, .238f, .022f), P(-.108f, .262f, .040f), P(-.165f, .270f, .072f), P(-.222f, .246f, .096f), P(-.268f, .196f, .102f)], .0092f, .0028f);
             Sweep(s, [P(-.100f, .258f, .037f), P(-.122f, .222f, .042f), P(-.152f, .184f, .043f)], .0062f, .0022f);
             Sweep(s, [P(-.196f, .262f, .086f), P(-.226f, .286f, .104f), P(-.264f, .292f, .116f)], .0056f, .0020f);
@@ -202,7 +265,12 @@ internal sealed partial class MeatKitchen
     {
         foreach (var part in DeerParts()) yield return part;
         var world = Matrix4x4.CreateScale(Small) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(DeerFoot);
-        yield return ("deer-head", s => { int from = s.V.Count; Head(s); HeadHair(s, (int)HeadTufts, .0105f); Place(s, from, world); });
+        if (MeatFlank.Head)
+        {
+            yield return ("deer-head", s => { int from = s.V.Count; Head(s, 2); Place(s, from, world); });
+            yield return ("deer-ear", s => { int from = s.V.Count; Head(s, 1); Place(s, from, world); }); yield return ("deer-ear-far", s => { int from = s.V.Count; Head(s, -1); Place(s, from, world); });
+        }
+        else yield return ("deer-head", s => { int from = s.V.Count; Head(s); HeadHair(s, (int)HeadTufts, .0105f); Place(s, from, world); });
         yield return ("rock", s => { int from = s.V.Count; s.Table(RockWide, RockDeep, RockHigh, 0, new(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1)); Place(s, from, Matrix4x4.CreateRotationY(-.03f) * Matrix4x4.CreateTranslation(RockAt)); });
         yield return ("grate", s => fire.Camp.Grate(s));
         // The grip of the knife: wood, a little thicker than the steel in it.

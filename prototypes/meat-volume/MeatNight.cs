@@ -107,7 +107,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     /// <summary>What the piece in the hand is called.</summary>
     public string Name(int piece)
     {
-        if (volume.Kind is not { } kind) return "肉"; var many = new int[MeatLeg.Names.Length]; for (int i = 0; i < volume.Inside.Length; i += Every) if (volume.Inside[i] && kind[i] is > 0 and <= MeatLeg.Muscles && soft.PieceOf(i) == piece) many[kind[i]]++;
+        if (volume.Kind is not { } kind) return "肉"; var many = new int[MeatLeg.Names.Length]; foreach (int i in volume.Some(Every)) if (volume.Inside[i] && kind[i] is > 0 and <= MeatLeg.Muscles && soft.PieceOf(i) == piece) many[kind[i]]++;
         int best = Array.IndexOf(many, many.Max()); return best == 0 ? "肉" : MeatLeg.Names[best];
     }
     public void Ate(Taste taste, string name) { eaten.Add((taste, name)); Done[4] = true; looked = 0; }
@@ -149,7 +149,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         }
         float core = 0; if (frying is not null)
         {
-            float middle = frying.Middle.Y; for (int i = 0; i < volume.Inside.Length; i += Every) { if (!volume.Inside[i] || soft.PieceOf(i) != its) continue; bool skinned = false; for (int axis = 0; axis < 3; axis++) skinned |= !volume.Linked(i, axis) || !volume.Linked(i - volume.Step(axis), axis); if (!skinned) continue; frying.Skin++; if (heat.Brown[i] > 2.6f) frying.Black++; if (soft.At(i).Y < middle) { frying.Low++; frying.Under += heat.Brown[i]; } else { frying.High++; frying.Over += heat.Brown[i]; } }
+            float middle = frying.Middle.Y; foreach (int i in volume.Some(Every)) { if (!volume.Inside[i] || soft.PieceOf(i) != its) continue; bool skinned = false; for (int axis = 0; axis < 3; axis++) skinned |= !volume.Linked(i, axis) || !volume.Linked(i - volume.Step(axis), axis); if (!skinned) continue; frying.Skin++; if (heat.Brown[i] > 2.6f) frying.Black++; if (soft.At(i).Y < middle) { frying.Low++; frying.Under += heat.Brown[i]; } else { frying.High++; frying.Over += heat.Brown[i]; } }
             core = Whole(frying); // between the coldest mouthful and the usual one: the first alone called too late, and most of the slice was overdone
         }
         if (!meal.Active) { Heart = core; for (int n = 0; n < Cores.Length; n++) Cores[n] = scene.Spits.Length == 0 || !scene.Spits[n].Roasting ? 0 : scene.Spits[n].Carries(its) ? core : lumps.FirstOrDefault(l => scene.Spits[n].Carries(l.Key)).Value is { } far ? Whole(far) : 0;

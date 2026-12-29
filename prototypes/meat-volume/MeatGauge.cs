@@ -30,7 +30,7 @@ internal sealed class MeatGauge(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     public void Step(Func<int, Vector3, bool> cooking, float speed)
     {
         foreach (var l in lumps) if (l.Left > 0) l.Left = Math.Max(0, l.Left - 1 / 60f);
-        if (++beat % Beats != 0) return; long begun = System.Diagnostics.Stopwatch.GetTimestamp(); var own = new Dictionary<int, List<int>>(); for (int i = 0; i < volume.Inside.Length; i += Every) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p && heat.IsHot(p) && !(volume.Ribs && volume.IsBone(i))) { if (!own.TryGetValue(p, out var list)) own[p] = list = []; list.Add(i); }
+        if (++beat % Beats != 0) return; long begun = System.Diagnostics.Stopwatch.GetTimestamp(); var own = new Dictionary<int, List<int>>(); foreach (int i in volume.Some(Every)) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p && heat.IsHot(p) && !(volume.Ribs && volume.IsBone(i))) { if (!own.TryGetValue(p, out var list)) own[p] = list = []; list.Add(i); }
         foreach (var (piece, grains) in own)
         {
             if (grains.Count * Every * gram < 4) continue; Vector3 middle = default; var at = new Vector3[grains.Count]; var peak = new float[grains.Count]; float mean = 0; for (int n = 0; n < at.Length; n++) { at[n] = soft.At(grains[n]); middle += at[n]; peak[n] = heat.Peak[grains[n]]; mean += peak[n]; }
