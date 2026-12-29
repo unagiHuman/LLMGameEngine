@@ -9,8 +9,7 @@ public readonly record struct SurfaceVertex(Vector3 Position, Vector3 Normal, bo
 public sealed class SurfacePatch
 {
     public readonly List<SurfaceVertex> Vertices = [];
-    public readonly List<int> Quads = [];
-    internal readonly Dictionary<(int Point, bool Cut), int> Shared = [];
+    public readonly List<ushort> Quads = []; /* a block has at most 12,288 corners */
     /// <summary>The points as drawn, a little uneven. Made once per patch, for the picture only.</summary>
     internal (SurfaceVertex[] Points, Vector2[] Tissue)? Drawn;
 }
@@ -57,7 +56,7 @@ public sealed class MeatSurface(MeatVolume volume)
 
     private Dictionary<int, SurfacePatch> BuildBlock(int block)
     {
-        var v = volume; const int B = MeatVolume.Block; var result = new Dictionary<int, SurfacePatch>();
+        var v = volume; const int B = MeatVolume.Block; var result = new Dictionary<int, SurfacePatch>(); var shared = new Dictionary<(int Piece, int Point, bool Cut), int>();
         int x0 = block % v.Bx * B, y0 = block / v.Bx % v.By * B, z0 = block / (v.Bx * v.By) * B;
         // Cells x0-1 .. x0+B-1 surround every link that starts in this block.
         const int S = B + 1; scratch ??= (new byte[S * S * S * 8], new Vector3[S * S * S * 8], new Vector3[S * S * S * 16], new bool[S * S * S], new int[S * S * S * 8]);
@@ -73,6 +72,7 @@ public sealed class MeatSurface(MeatVolume volume)
                 if (v.Inside[j]) Face(i, x, y, z, axis, true);
             }
         }
+        foreach (var made in result.Values) { made.Vertices.TrimExcess(); made.Quads.TrimExcess(); }
         return result;
 
         void Face(int i, int x, int y, int z, int axis, bool highEnd)
@@ -93,9 +93,9 @@ public sealed class MeatSurface(MeatVolume volume)
             foreach (int c in corner)
             {
                 var mean = smooth[c * 2 + (cut ? 1 : 0)]; mean = mean.LengthSquared() > 0 ? Vector3.Normalize(mean) : normal;
-                if (Vector3.Dot(mean, normal) < (crossing.Rounded ? .12f : .9f)) { patch.Quads.Add(patch.Vertices.Count); patch.Vertices.Add(new(points[c], normal, cut, anchors[c])); continue; } // two blade faces meet: keep the edge hard
-                if (!patch.Shared.TryGetValue((c, cut), out int index)) { patch.Shared[(c, cut)] = index = patch.Vertices.Count; patch.Vertices.Add(new(points[c], mean, cut, anchors[c])); }
-                patch.Quads.Add(index);
+                if (Vector3.Dot(mean, normal) < (crossing.Rounded ? .12f : .9f)) { patch.Quads.Add((ushort)patch.Vertices.Count); patch.Vertices.Add(new(points[c], normal, cut, anchors[c])); continue; } // two blade faces meet: keep the edge hard
+                if (!shared.TryGetValue((piece, c, cut), out int index)) { shared[(piece, c, cut)] = index = patch.Vertices.Count; patch.Vertices.Add(new(points[c], mean, cut, anchors[c])); }
+                patch.Quads.Add((ushort)index);
             }
         }
 

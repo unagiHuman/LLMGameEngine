@@ -6,7 +6,7 @@ namespace MeatVolumePrototype;
 public sealed class MeatTissue
 {
     private static readonly Dictionary<(int, int, int, bool, bool), MeatTissue> made = [];
-    private MeatVolume volume; private readonly Small[]?[] pages; /* Kept as whole numbers in 10 bytes: a hundredth of a millimetre of depth, a ten-thousandth of shift. */ private readonly record struct Small(short A, short B, short X, short Y, short Z) { public Vector2 Value => new Vector2(A, B) * new Vector2(.32f / 32767, 1f / 32767); public Vector3 Shift => new Vector3(X, Y, Z) * (.004f / 32767); } private const int Bits = 9, Many = 1 << Bits;
+    private MeatVolume volume; private readonly Small[]?[] pages; /* Kept as whole numbers in 10 bytes: a hundredth of a millimetre of depth, a ten-thousandth of shift. */ private readonly record struct Small(short A, short B, short X, short Y, short Z) { public Vector2 Value => new Vector2(A, B) * new Vector2(.32f / 32767, 1f / 32767); public Vector3 Shift => new Vector3(X, Y, Z) * (.004f / 32767); } private const int Bits = 5, Many = 1 << Bits;
 
     /// <summary>The pattern depends only on the lattice, so equal lattices share it.</summary>
     public static MeatTissue For(MeatVolume v) { var t = Made(v); t.volume = v; return t; } // not the first one: that would keep a second whole deer

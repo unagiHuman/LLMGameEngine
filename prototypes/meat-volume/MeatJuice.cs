@@ -122,40 +122,53 @@ internal void Hanging(Action<Vector3, float, float> see)
     private static float Reach(in Bead b, float grams) { float wall = Radius(grams) * 1.5f, flat = Math.Min(.012f, .034f * MathF.Sqrt(grams)), t = Math.Clamp((b.Way.Y - .6f) / .3f, 0, 1); return wall + (Math.Max(wall, flat) - wall) * t; }
 
     // The film as it is drawn: millimetres of juice on the points of the meat's own lattice. "damp" stays behind where juice has been.
-    private ushort[]? film, damp; private const float Fine = 1 / 8192f; private static ushort Kept(float d) => (ushort)Math.Clamp(d * 8192 + .5f, d > 0 ? 1 : 0, 65535); /* whole, not Paged: every drawn point reads them in every picture, and that cost frames */ private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
+    private ushort[]?[]? bricks; private int across, along; private const float Fine = 1 / 8192f; private static ushort Kept(float d) => (ushort)Math.Clamp(d * 8192 + .5f, d > 0 ? 1 : 0, 65535); /* In cubes of 16 grains, each with the first layer of the next ones, so that whatever a drawn point asks for lies in one of them; only where it was ever wet. First the film of a grain, then what stays. */
+    private const int Cube = 17; private static int Spot(int x, int y, int z) => (x + Cube * (y + Cube * z)) * 2;
+    private int Wet(int x, int y, int z, int which) => bricks![(x >> 4) + across * ((y >> 4) + along * (z >> 4))] is { } b ? b[Spot(x & 15, y & 15, z & 15) + which] : 0;
+    private void Wet(int x, int y, int z, int which, ushort value)
+    {
+        for (int c = z >> 4, lz = z & 15, k = 0; k < (lz == 0 && c > 0 ? 2 : 1); k++) for (int b = y >> 4, ly = y & 15, j = 0; j < (ly == 0 && b > 0 ? 2 : 1); j++) for (int a = x >> 4, lx = x & 15, i = 0; i < (lx == 0 && a > 0 ? 2 : 1); i++)
+        {
+            ref var brick = ref bricks![a - i + across * (b - j + along * (c - k))]; if (brick is null) { if (value == 0) continue; brick = new ushort[Cube * Cube * Cube * 2]; }
+            brick[Spot(i == 1 ? 16 : lx, j == 1 ? 16 : ly, k == 1 ? 16 : lz) + which] = value;
+        }
+    }
+    private int Wet(int i, int which) => Wet(i % volume.Nx, i / volume.Nx % volume.Ny, i / (volume.Nx * volume.Ny), which);
+    private void Wet(int i, int which, ushort value) => Wet(i % volume.Nx, i / volume.Nx % volume.Ny, i / (volume.Nx * volume.Ny), which, value);
+    private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
     /// <summary>How often the film was made anew. In between it stays the same on every point of the uncut shape.</summary>
     internal int Spreads { get; private set; }
     /// <summary>Spreads the beads out as a film. Call once per picture.</summary>
     public void Spread()
     {
         Spreads++;
-        if (film is null || damp is null)
+        if (bricks is null)
         {
-            film = new ushort[volume.Inside.Length]; damp = new ushort[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
+            (across, along) = ((volume.Nx + 15) >> 4, (volume.Ny + 15) >> 4); bricks = new ushort[]?[across * along * ((volume.Nz + 15) >> 4)]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
         }
-        foreach (int i in filmed) film[i] = 0; filmed.Clear(); int left = 0; float dries = Fire is { Spit: true } ? .22f : 1; // melted fat does not dry
-        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; float was = damp[i] * Fine, now = was - (.0072f + .036f * was) * dries; if (now <= 0) damp[i] = 0; else { damp[i] = Kept(now); damped[left++] = i; } } damped.RemoveRange(left, damped.Count - left);
+        foreach (int i in filmed) Wet(i, 0, 0); filmed.Clear(); int left = 0; float dries = Fire is { Spit: true } ? .22f : 1; // melted fat does not dry
+        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; float was = Wet(i, 1) * Fine, now = was - (.0072f + .036f * was) * dries; if (now <= 0) Wet(i, 1, 0); else { Wet(i, 1, Kept(now)); damped[left++] = i; } } damped.RemoveRange(left, damped.Count - left);
         for (int n = 0; n < count; n++)
         {
             ref readonly var b = ref beads[n]; if (b.Falls || b.Shown <= 0) continue; float r = Math.Max(.0021f, Reach(b, b.Shown)), wide = r / unit; var g = (b.Rest - origin) / unit; float top = Math.Min(1.1f, b.Shown * 1e-6f / (MathF.PI * r * r * .5f) * 1000); int k = (int)MathF.Ceiling(wide) + 1; int x0 = (int)g.X, y0 = (int)g.Y, z0 = (int)g.Z;
             for (int z = Math.Max(0, z0 - k); z <= Math.Min(volume.Nz - 1, z0 + k + 1); z++) for (int y = Math.Max(0, y0 - k); y <= Math.Min(volume.Ny - 1, y0 + k + 1); y++) for (int x = Math.Max(0, x0 - k); x <= Math.Min(volume.Nx - 1, x0 + k + 1); x++)
             {
                 var d = new Vector3(x, y, z) - g; float off = Vector3.Dot(d, b.Normal); if (MathF.Abs(off) > 3) continue; float t = 1 - (d - b.Normal * off).LengthSquared() / (wide * wide); if (t <= 0) continue; int i = volume.Index(x, y, z);
-                if (film[i] == 0) filmed.Add(i); film[i] = Kept(film[i] * Fine + top * t * (.4f + .6f * t)); float stays = Math.Min(.3f, .5f * Fine * film[i]); if (stays > damp[i] * Fine) { if (damp[i] == 0) damped.Add(i); damp[i] = Kept(stays); }
+                int had = Wet(x, y, z, 0), left0 = Wet(x, y, z, 1); if (had == 0) filmed.Add(i); ushort has = Kept(had * Fine + top * t * (.4f + .6f * t)); Wet(x, y, z, 0, has); float stays = Math.Min(.3f, .5f * Fine * has); if (stays > left0 * Fine) { if (left0 == 0) damped.Add(i); Wet(x, y, z, 1, Kept(stays)); }
             }
         }
     }
     /// <summary>Millimetres of juice at a point of the uncut shape, and the way it thickens (mm per lattice step).</summary>
     internal (float Deep, Vector3 Rise) FilmAt(Vector3 rest)
     {
-        if (film is null || damp is null) return default; var g = (rest - origin) / unit; float d = Read(g); if (d <= 0) return default;
+        if (bricks is null) return default; var g = (rest - origin) / unit; float d = Read(g); if (d <= 0) return default;
         return (d, new Vector3(Read(g + Vector3.UnitX) - Read(g - Vector3.UnitX), Read(g + Vector3.UnitY) - Read(g - Vector3.UnitY), Read(g + Vector3.UnitZ) - Read(g - Vector3.UnitZ)) / 2);
     }
     private float Read(Vector3 g)
     {
-        int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2), i = volume.Index(x, y, z), sy = volume.Nx, sz = sy * volume.Ny; float a = Math.Clamp(g.X - x, 0, 1), b = Math.Clamp(g.Y - y, 0, 1), c = Math.Clamp(g.Z - z, 0, 1);
-        var f = film!; var e = damp!; int j = i + sz; if ((f[i] | f[i + 1] | f[i + sy] | f[i + sy + 1] | f[j] | f[j + 1] | f[j + sy] | f[j + sy + 1] | e[i] | e[i + 1] | e[i + sy] | e[i + sy + 1] | e[j] | e[j + 1] | e[j + sy] | e[j + sy + 1]) == 0) return 0; // most of the meat is dry
-        float V(int n) => (f[n] + e[n]) * Fine; float L(int n) => V(n) + (V(n + 1) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
+        int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2); if (bricks![(x >> 4) + across * ((y >> 4) + along * (z >> 4))] is not { } f) return 0; int i = Spot(x & 15, y & 15, z & 15); const int sx = 2, sy = Cube * 2, sz = Cube * Cube * 2; float a = Math.Clamp(g.X - x, 0, 1), b = Math.Clamp(g.Y - y, 0, 1), c = Math.Clamp(g.Z - z, 0, 1);
+        int j = i + sz; if ((f[i] | f[i + 2] | f[i + sy] | f[i + sy + 2] | f[j] | f[j + 2] | f[j + sy] | f[j + sy + 2] | f[i + 1] | f[i + 3] | f[i + sy + 1] | f[i + sy + 3] | f[j + 1] | f[j + 3] | f[j + sy + 1] | f[j + sy + 3]) == 0) return 0; // most of the meat is dry
+        float V(int n) => (f[n] + f[n + 1]) * Fine; float L(int n) => V(n) + (V(n + sx) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
     }
     /// <summary>0..1, in patches about a centimetre wide: where the meat lets juice through, and where a film clings.</summary>
     internal static float Patch(Vector3 p, float per)

@@ -431,7 +431,7 @@ public sealed partial class MeatSound : IDisposable
         for (int i = 0; i < 5; i++) { MeatMusic.Prepare(i); yield return "music-" + i; }
         _ = Clips.Value; yield return "sizzle";
         _ = Camp.Value; yield return "fire";
-        _ = Making.Value; yield return "kindle";
+        if (!MeatMusic.Hunt) _ = Making.Value; yield return "kindle";
         _ = Knife.Value; _ = Stick.Value; _ = Teeth.Value; yield return "tools";
         foreach (var bank in sets) { _ = bank.Value; yield return "event"; }
         _ = low.Value; _ = high.Value; yield return "pot";

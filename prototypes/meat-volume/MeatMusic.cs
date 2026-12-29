@@ -14,11 +14,14 @@ public sealed class MeatMusic
         new(() => Score(0)), new(() => Score(1)), new(() => Score(2)),
         new(() => Score(3)), new(() => Score(4))
     ];
-    internal static long Prepare(int index) => parts[index].Value.PcmBytes;
-    internal static IEnumerable<AudioClip> Tracks => parts.Select(p => p.Value);
+    /// <summary>Only the deer is played: the title and the second cooking tune are never heard there, and are not made.</summary>
+    internal static bool Hunt;
+    private static bool Heard(int part) => !Hunt || part is not (0 or 2);
+    internal static void Prepare(int index) { if (Heard(index)) _ = parts[index].Value; }
+    internal static IEnumerable<AudioClip> Tracks => parts.Where(p => p.IsValueCreated).Select(p => p.Value);
     private readonly AudioMixer mixer;
     private readonly bool device;
-    private readonly bool[] running = new bool[5];
+    private readonly bool[] running = new bool[5], has = new bool[5];
     private readonly int[] gains = new int[5];
     private readonly AudioVoiceHandle[] stems = new AudioVoiceHandle[5];
     private readonly float[] start = new float[4], levels = new float[4];
@@ -34,6 +37,7 @@ public sealed class MeatMusic
         mixer.AddBus("music");
         for (int i = 0; i < stems.Length; i++)
         {
+            if (!(has[i] = Heard(i))) continue;
             stems[i] = mixer.Play(parts[i].Value, new(true, 0, "music"));
             if (!device) mixer.SetPaused(stems[i], true);
         }
@@ -56,7 +60,7 @@ public sealed class MeatMusic
     // With a live device, keep every part running to avoid a seek racing the audio thread.
     private void Gain(int i, int value, long now)
     {
-        if (gains[i] == value) return;
+        if (gains[i] == value || !has[i]) return;
         gains[i] = value;
         if (!device && running[i] != (value > 0))
         {

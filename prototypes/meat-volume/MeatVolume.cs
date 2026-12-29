@@ -84,13 +84,13 @@ public sealed class MeatVolume
     public readonly P3 Origin;
     internal readonly bool[] Inside;
     // Per grain and axis: slot*2 is the crossing seen by the low end, slot*2+1 by the high end. 0 = no crossing.
-    private readonly Paged<int> link; // only faces and cuts take memory
+    private readonly Thin<int> link; // only faces and cuts take memory
     private Crossing[] crossings = new Crossing[1 << 16];
     private int crossingCount = 2;
     public int GrainCount { get; private set; }
     public int CutLinks { get; private set; }
     /// <summary>The lump each grain belongs to, or -1. A lump keeps its number when a part is cut off; the part gets a new one.</summary>
-    public Paged<int> Piece { get; private set; } /* most of the lattice round a deer is air */
+    public Thin<int> Piece { get; private set; } /* most of the lattice round a deer is air */
     /// <summary>Grains in each living lump, and the lump it was cut from (-1 for the first).</summary>
     public SortedDictionary<int, (int Grains, int From)> Pieces { get; } = [];
     public int PieceCount => Pieces.Count;

@@ -30,6 +30,8 @@
     <LinkerArg Include="-sMODULARIZE=1" />
     <LinkerArg Include="-sEXPORT_NAME=createMeat" />
     <LinkerArg Include="-sALLOW_MEMORY_GROWTH=1" />
+    <!-- What the memory once grew to stays taken, so it grows by a twentieth and not by a fifth. -->
+    <LinkerArg Include="-sMEMORY_GROWTH_GEOMETRIC_STEP=0.05" />
     <LinkerArg Include="-sENVIRONMENT=web" />
     <LinkerArg Include="-sEXIT_RUNTIME=0" />
   </ItemGroup>
