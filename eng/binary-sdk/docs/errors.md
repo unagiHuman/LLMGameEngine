@@ -2149,6 +2149,12 @@ A setting is not a number, or out of its range; or there are too many points, sq
 
 **Fix:** `land.update(camera, seconds)` with the camera that is rendered with.
 
+### TERRAIN_OBJECT
+
+`land.lay()` or `land.reveal()` got something that is no Object3D, or a thing to lay down that has no mesh yet.
+
+**Fix:** `land.lay(mesh)` after the model has loaded; `land.reveal(hero.object)` with what stands in the scene, `land.reveal(null)` to end it.
+
 ### TERRAIN_BODY
 
 `body()` got no cannon-es.

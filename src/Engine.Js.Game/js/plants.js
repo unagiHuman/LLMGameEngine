@@ -8,6 +8,7 @@
 // Trunks and stones stand in the way of a Character by themselves. Plain three.js: the same in a browser. Docs: spec/js-terrain-v1.md.
 import {BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, LOD, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, Object3D, Quaternion, RGBADepthPacking, RGBAFormat, Sphere, SRGBColorSpace, UnsignedByteType, Vector3, Vector4} from 'three';
 import {InstancedLod} from './instances.js';
+import {LYING} from './lying.js';
 import {clamp, coverCode, dice, fail, HEIGHTS, hooked, known, number, ruled, RULES, rulesOf, soaked} from './outdoor.js';
 
 const up = new Vector3(0, 1, 0), _p = new Vector3(), _n = new Vector3(), _s = new Vector3(), _q = new Quaternion(), _t = new Quaternion(), _m = new Matrix4(), _c = new Color();
@@ -21,15 +22,19 @@ const GRASS = {height: .38, width: .026, density: 120, distance: 90, color: null
 export class Grass extends Object3D {
   constructor(land, index, options) {
     super(); this.type = 'Grass'; this.land = land; const o = this.settings = known(options === true ? {} : options, GRASS, `grass of layer ${index}`), layer = land.kinds[index]; for (const k of ['height', 'width', 'density', 'distance']) number(o[k], `grass: ${k}`, .001); number(o.dry, 'grass: dry', 0, 1); this.name = 'grass';
-    const blades = Math.min(12000, Math.round(o.density * TILE * TILE)), full = 9, u = {...land.uniforms, fade: {value: new Vector4(full, o.distance, o.height, o.width)}, root: {value: new Color(o.color ?? layer.color)}, tip: {value: new Color(o.tip ?? o.color ?? layer.color)}, straw: {value: layer.other}, dry: {value: o.dry}, looker: {value: new Vector3()}}; this.uniforms = u;
+    const blades = Math.min(12000, Math.round(o.density * TILE * TILE)), full = 9, u = {...land.uniforms, fade: {value: new Vector4(full, o.distance, o.height, o.width)}, root: {value: new Color(o.color ?? layer.color)}, tip: {value: new Color(o.tip ?? o.color ?? layer.color)}, straw: {value: layer.other}, dry: {value: o.dry}}; this.uniforms = u;
     const random = dice(31 + index), at = Float32Array.from({length: blades * 4}, random), code = `${HEIGHTS}${coverCode(land.kinds).replace('uniform sampler2D grains, painted;', 'uniform sampler2D painted;')}`;
     const material = this.material = hooked(new MeshStandardMaterial({roughness: .75, metalness: 0, side: DoubleSide}), s => {
       Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-attribute vec4 blade; attribute vec4 tile; uniform vec4 fade; uniform vec3 looker, treads[8]; varying vec3 vBlade; ${GUST} ${code}`).replace('#include <beginnormal_vertex>', `
+attribute vec4 blade; attribute vec4 tile; uniform vec4 fade; uniform vec3 looker, treads[8]; varying vec3 vBlade; ${GUST} ${code}${LYING}`).replace('#include <beginnormal_vertex>', `
   vec2 turn = tile.w < 1. ? vec2(1., 0.) : tile.w < 2. ? vec2(0., 1.) : tile.w < 3. ? vec2(-1., 0.) : vec2(0., -1.), c = blade.xy - .5; vec2 root = tile.xy + (vec2(c.x * turn.x - c.y * turn.y, c.x * turn.y + c.y * turn.x) + .5) * ${TILE}.;
   float ground = heightAt(root), far = distance(vec3(root.x, ground, root.y), looker), part = min(1., fade.x / far), rank = tile.z * position.z; // part: how many of the blades are left here
   vec4 lie = slopeAt(root); vec3 land3 = normalAt(lie.xy); coverAt(root, ground, land3); float lot = blade.z, much = cover[${index}], wide = textureLod(grains, root * .0043, 0.).x, clump = textureLod(grains, root * .09, 0.).x;
-  float grown = smoothstep(.45, .8, much) * (1. - smoothstep(.02, .3, lie.z)) * (1. - smoothstep(part * .8, part, rank)) * (1. - smoothstep(fade.y * .75, fade.y, far)) * step(max(abs(root.x), abs(root.y)), land.x), tall = fade.z * (.55 + .6 * lot) * (.45 + 1.1 * clump) * grown, h = position.y, angle = blade.w * 6.2832;
+  float grown = smoothstep(.45, .8, much) * (1. - smoothstep(.02, .3, lie.z)) * (1. - smoothstep(part * .8, part, rank)) * (1. - smoothstep(fade.y * .75, fade.y, far)) * step(max(abs(root.x), abs(root.y)), land.x);
+#ifdef ENGINE_LYING
+  grown *= 1. - lyingHere(root, far).x;
+#endif
+  float tall = fade.z * (.55 + .6 * lot) * (.45 + 1.1 * clump) * grown, h = position.y, angle = blade.w * 6.2832;
   vec2 face = vec2(cos(angle), sin(angle)), lean = vec2(-face.y, face.x) * (.25 + .35 * lot), air = wind.xy * (gustAt(root) * 1.1 - .05) + vec2(sin(landTime * (2.4 + lot * 2.) + angle), cos(landTime * 2.1 + angle * 2.)) * .05 * min(1., wind.z * .3); float low = 1.;
   for (int i = 0; i < 8; i++) { vec2 d = root - treads[i].xy; float r = abs(treads[i].z), k = r > 0. ? 1. - smoothstep(r * .4, r, length(d)) : 0.; air += normalize(d + 1e-4) * k * 1.4; low = min(low, 1. - .55 * k); }
   vec2 bend = (lean + air) * h * h; float drop = 1. / sqrt(1. + dot(bend, bend)); float across = fade.w * min(5., pow(1. / part, .85)) * (1. - h * .85) * step(.02, grown);
@@ -45,7 +50,7 @@ attribute vec4 blade; attribute vec4 tile; uniform vec4 fade; uniform vec3 looke
   }
   _room(m, n) { const a = new InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(35048); m.geometry.setAttribute('tile', a); m.geometry._maxInstanceCount = undefined; }
   update(camera, seconds, eye, frustum) {
-    this.uniforms.looker.value.copy(eye); const {distance: d, height} = this.settings, l = this.land, half = l.half, f = v => Math.floor(v / TILE), box = l._box; for (const s of this.steps) s.list.length = 0;
+    const {distance: d, height} = this.settings, l = this.land, half = l.half, f = v => Math.floor(v / TILE), box = l._box; for (const s of this.steps) s.list.length = 0;
     for (let j = f(Math.max(-half, eye.z - d)); j * TILE < Math.min(half, eye.z + d); j++) for (let i = f(Math.max(-half, eye.x - d)); i * TILE < Math.min(half, eye.x + d); i++) {
       const x = i * TILE, z = j * TILE, way = Math.hypot(Math.max(x - eye.x, eye.x - x - TILE, 0), Math.max(z - eye.z, eye.z - z - TILE, 0)); if (way > d) continue; const [low, high] = l._between(x, z, TILE), away = Math.hypot(way, Math.max(low - eye.y, eye.y - high - height, 0)); if (away > d) continue; box.min.set(x - .5, low - .1, z - .5); box.max.set(x + TILE + .5, high + height * 1.6, z + TILE + .5); if (!frustum.intersectsBox(box)) continue;
       // the step whose blades are all that is left at the nearest point of the tile
@@ -53,6 +58,7 @@ attribute vec4 blade; attribute vec4 tile; uniform vec4 fade; uniform vec3 looke
     }
     for (const s of this.steps) { const n = s.list.length / 4, g = s.mesh.geometry; if (n > g.attributes.tile.count) this._room(s.mesh, Math.ceil(n * 1.5)); g.attributes.tile.array.set(s.list); g.attributes.tile.needsUpdate = true; g.instanceCount = n; s.mesh.visible = n > 0; }
   }
+  get isGrass() { return true; }
   /** Blades sent to the GPU for the last picture. */
   get blades() { return this.steps.reduce((a, s) => a + s.mesh.geometry.instanceCount * s.mesh.geometry.attributes.position.count / (2 * STEPS[this.steps.indexOf(s)][0] + 1), 0); }
   changed() {}
@@ -90,6 +96,18 @@ const swayed = (shader, uniforms, high, sway) => { Object.assign(shader.uniforms
   { vec2 at = vec2(instanceMatrix[3].x, instanceMatrix[3].z); float h = clamp(transformed.y / ${high.toFixed(3)}, 0., 1.2), size = length(instanceMatrix[0].xyz), t = landTime, push = gustAt(at) * h * h * ${(high * .09 * sway).toFixed(4)}; vec3 air = vec3(wind.x, 0., wind.y) * push; float leaf = min(1., wind.z * .2) * h * ${(.035 * sway).toFixed(4)};
     air += leaf * vec3(sin(t * 3.1 + transformed.y * 3. + at.x + transformed.x * 2.), sin(t * 3.9 + transformed.x * 4. + at.y) * .7, sin(t * 2.7 + transformed.z * 3. + at.y)); air.y -= push * push / ${high.toFixed(3)}; transformed += transpose(mat3(instanceMatrix)) * air / (size * size) * size; }
 #endif`); };
+/** Leaves that hide somebody (land.reveal): each tuft has its turn, by where it is on the tree, so that nothing of a pattern on the screen is seen. Only the picture: shadows stay whole. */
+const revealed = (shader, uniforms) => {
+  Object.assign(shader.uniforms, {shown: uniforms.shown, grains: uniforms.grains}); shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n#ifdef ENGINE_REVEAL\nvarying vec3 vTuft, vSeen;\n#endif').replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef ENGINE_REVEAL\n  vTuft = position; vSeen = mvPosition.xyz;\n#endif');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n#ifdef ENGINE_REVEAL\nuniform vec4 shown; uniform sampler2D grains; varying vec3 vTuft, vSeen;\n#endif').replace('#include <alphatest_fragment>', `
+#ifdef ENGINE_REVEAL
+  if (shown.w > 0.) {
+    vec3 body = (viewMatrix * vec4(shown.xyz, 1.)).xyz; float along = dot(vSeen, body) / max(dot(body, body), .01), off = length(vSeen - body * along) / max(along, .02) / shown.w, keep = max(smoothstep(.55, 1.6, off), smoothstep(.88, 1., along)) * smoothstep(1.07, 2., length(vSeen) / shown.w);
+    if (keep < 1.) { vec4 g = texture2D(grains, vec2(vTuft.x + vTuft.z * .73, vTuft.y - vTuft.z * .41) * .9); float turn = clamp((g.x - .5) * 1.5 + .5 + (g.y - .5) * .5, .04, .96); diffuseColor.a *= smoothstep(turn - .12, turn + .12, keep * 1.24 - .12); }
+  }
+#endif
+  #include <alphatest_fragment>`);
+};
 const TINY = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3)); for (const [k, n] of [['normal', 3], ['uv', 2], ['color', 3]]) TINY.setAttribute(k, new BufferAttribute(new Float32Array(3 * n).fill(1), n));
 
 export class Plants extends Object3D {
@@ -123,13 +141,15 @@ export class Plants extends Object3D {
   _fill(kind, mine) {
     const o = this.settings, u = this.land.uniforms, own = kind.forms, count = Math.max(...own.map(f => f.length)), needed = o.pixels ?? (own.length > 1 ? null : [70, 24, 1.5]), forms = own.length > 1 ? own : [own[0], own[0].map(([g, m]) => [simpler(g, .25), m]), own[0].map(([g, m]) => [simpler(g, .05), m])], pixels = needed ?? forms.map((_, i) => i === forms.length - 1 ? 1.5 : 90 * .36 ** i); if (!Array.isArray(pixels) || pixels.length !== forms.length) fail('PLANT_OBJECT', `pixels has one number for each of the ${forms.length} forms`);
     for (let k = 0; k < count; k++) {
-      const material = own.find(f => f[k])[k][1], key = `engine-sway-${kind.tall.toFixed(3)}-${kind.sway}-`, windy = kind.sway > 0 && !material.isShaderMaterial, weather = material.isMeshStandardMaterial, look = windy || weather ? hooked(material.clone(), s => { if (windy) swayed(s, u, kind.tall, kind.sway); if (weather) soaked(s, u, material.alphaTest > 0); }, key + material.customProgramCacheKey(), material.onBeforeCompile) : material;
+      const material = own.find(f => f[k])[k][1], key = `engine-sway-${kind.tall.toFixed(3)}-${kind.sway}-`, windy = kind.sway > 0 && !material.isShaderMaterial, weather = material.isMeshStandardMaterial, leaves = material.alphaTest > 0 && !material.isShaderMaterial, look = windy || weather || leaves ? hooked(material.clone(), s => { if (windy) swayed(s, u, kind.tall, kind.sway); if (weather) soaked(s, u, material.alphaTest > 0); if (leaves) revealed(s, u); }, key + material.customProgramCacheKey(), material.onBeforeCompile) : material;
       const cut = material.alphaTest > 0 ? {alphaTest: material.alphaTest, map: material.map, alphaMap: material.alphaMap} : {}, depth = () => { const d = new MeshDepthMaterial({depthPacking: RGBADepthPacking, side: material.side, ...cut}); return windy ? hooked(d, s => swayed(s, u, kind.tall, kind.sway), key) : d; };
       const levels = forms.map((f, i) => { const g = f[k]?.[0] ?? TINY.clone(); g.boundingSphere = kind.whole.clone(); return {geometry: g, material: look, pixels: pixels[i]}; }), cast = o.shadow > 0;
-      const lod = new InstancedLod(mine.length, levels, {maxDistance: o.distance || Infinity, colors: o.tint > 0, margin: kind.tall * .1 * kind.sway, shadow: cast ? {level: Math.min(1, levels.length - 1), distance: o.shadow, depthMaterial: depth()} : false}); for (const m of lod.meshes) m.receiveShadow = true; lod.name = kind.thing.name || 'plant'; this.add(lod); kind.lods.push(lod); if (look !== material) (this._own ??= []).push(look); if (cast) (this._own ??= []).push(lod.shadowMesh.customDepthMaterial); (this._shapes ??= []).push(...levels.map(l => l.geometry));
+      const lod = new InstancedLod(mine.length, levels, {maxDistance: o.distance || Infinity, colors: o.tint > 0, margin: kind.tall * .1 * kind.sway, shadow: cast ? {level: Math.min(1, levels.length - 1), distance: o.shadow, depthMaterial: depth()} : false}); for (const m of lod.meshes) m.receiveShadow = true; lod.name = kind.thing.name || 'plant'; this.add(lod); kind.lods.push(lod); if (look !== material) (this._own ??= []).push(look); if (leaves) (this._leaves ??= []).push(look); if (cast) (this._own ??= []).push(lod.shadowMesh.customDepthMaterial); (this._shapes ??= []).push(...levels.map(l => l.geometry));
       for (const c of mine) { lod.setMatrixAt(c.i, this._matrix(c)); if (o.tint) { const t = 1 + (c.tint - .5) * 2 * o.tint; lod.setColorAt(c.i, _c.setRGB(t * (1 + (c.lot - .5) * o.tint * .5), t, t * (1 - o.tint * .3))); } }
     }
   }
+  /** From now on its leaves look at land.uniforms.shown. */
+  revealed() { for (const m of this._leaves ?? []) if (!m.defines?.ENGINE_REVEAL) { m.defines = {...m.defines, ENGINE_REVEAL: 1}; m.needsUpdate = true; } }
   /** The ground has changed near (x, z) of the world: what stands there follows it, or goes. */
   changed(x, z, radius) {
     const l = this.land, e = l.matrixWorld.elements; for (const c of this.copies) { if (Math.hypot(c.x + e[12] - x, c.z + e[14] - z) > radius + 1) continue; const y = l._height(c.x, c.z), shown = !c.gone && this._allowed(c.x, c.z, y, l._slope(c.x, c.z), c.lot); if (y !== c.y) { c.y = y; const m = this._matrix(c); for (const lod of this.kinds[c.kind].lods) lod.setMatrixAt(c.i, m); this.highest = Math.max(this.highest, y + this.kinds[c.kind].high * c.size); } if (shown !== c.shown) { c.shown = shown; for (const lod of this.kinds[c.kind].lods) lod.setVisibleAt(c.i, shown); } }

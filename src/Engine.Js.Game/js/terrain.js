@@ -11,6 +11,7 @@
 // Plain three.js (WebGLRenderer): the same in a browser. Docs: spec/js-terrain-v1.md.
 import {Box3, BufferAttribute, BufferGeometry, Color, DataTexture, DataUtils, FloatType, Frustum, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshDepthMaterial, MeshDistanceMaterial, MeshStandardMaterial, NearestFilter, Object3D, RedFormat, RepeatWrapping, RGBADepthPacking, RGBAFormat, Sphere, UnsignedByteType, Vector3, Vector4} from 'three';
 import {Grass, Plants} from './plants.js';
+import {LYING, Lying, lyingUniforms} from './lying.js';
 import {WEATHERED, clamp, coverCode, curve, DEGREES, dice, fail, grains, HEIGHTS, hooked, known, number, ruled, RULES, rulesOf, smooth} from './outdoor.js';
 
 // How far a point is, for the choice of the net: the larger of its way along x, along z and the height of the eye above the ground. With this
@@ -47,9 +48,10 @@ const KINDS = {
 };
 const LAYER = {kind: 'grass', name: null, color: null, other: null, map: null, normalMap: null, tile: null, roughness: null, bump: null, ...RULES, painted: false, grass: null};
 const LOOK = layers => `
-uniform vec3 colors[LAYERS], others[LAYERS]; uniform vec4 manners[LAYERS]; // roughness, bump, 1 / tile, strength of the normal map
+uniform vec3 looker; uniform vec3 colors[LAYERS], others[LAYERS]; uniform vec4 manners[LAYERS]; // roughness, bump, 1 / tile, strength of the normal map
 ${layers.map((l, i) => `${l.map ? `uniform sampler2D map${i};` : ''}${l.normalMap ? `uniform sampler2D bump${i};` : ''}`).join('\n')}
 varying vec3 vLand; vec3 landNormal; float landRough, landPool;
+${LYING}
 ${WEATHERED}
 /** A picture laid so that its repeating is not seen (after I. Quilez). */
 vec4 strewn(sampler2D s, vec2 uv) { float k = texture2D(grains, uv * .031).x * 8., i = floor(k), f = fract(k); vec2 dx = dFdx(uv), dy = dFdy(uv); vec4 a = textureGrad(s, uv + sin(vec2(3., 7.) * i), dx, dy), b = textureGrad(s, uv + sin(vec2(3., 7.) * (i + 1.)), dx, dy); return mix(a, b, smoothstep(.2, .8, f - .1 * dot(a.xyz - b.xyz, vec3(1.)))); }
@@ -62,6 +64,9 @@ ${layers.map((l, i) => { const steep = !!l.rules.steeper, planes = steep ? [['p.
     sum += seen * cover[${i}]; bend += turn * cover[${i}]; rough += manners[${i}].x * cover[${i}]; }`; }).join('\n')}
   if (lie.z > .003) { vec4 s1 = texture2D(grains, p * .33), s2 = texture2D(grains, p * .9 + .3); float edge = smoothstep(.25, .75, lie.z + (s1.y - .5) * .5); sum = mix(sum, mix(vec3(.16, .15, .13), vec3(.34, .32, .28), smoothstep(.35, .7, s1.y * .6 + s2.y * .4)), edge); bend = mix(bend, vec3(s1.z + s2.z - 1., 0., s1.w + s2.w - 1.) * -1.3, edge); } // the bed of a river (river.js)
   sum *= 1. - .38 * lie.w; rough = mix(rough, .45, lie.w * .8);
+#ifdef ENGINE_LYING
+  sum *= 1. - lyingHere(p, distance(vLand, looker)).y;
+#endif
   color *= sum; landNormal = normalize(n + bend * .55); weathered(color, rough, landNormal.y, (wide + middle) * .5);
   landPool = wet > .3 ? smoothstep(.0, .06, (wet - .3) * .32 + .26 - texture2D(grains, p * .031 + .2).x) * smoothstep(.985, .998, n.y) * (1. - snowed)${layers.map((l, i) => l.grass ? ` * (1. - cover[${i}])` : '').join('')} : 0.; color *= 1. - .55 * landPool; landRough = mix(rough, .05, landPool); landNormal = normalize(mix(landNormal, vec3(0., 1., 0.), landPool)); // water stands where it is level
 }`;
@@ -100,7 +105,7 @@ export class Terrain extends Object3D {
     });
     this.paintings = new Uint8Array(n * n * 4); this._fill(o.height); if (o.erosion) erode(this.heights, n, this.spacing, o.erosion, o.seed);
     const texture = (data, format, type, linear) => { const t = new DataTexture(data, n, n, format, type); if (linear) { t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; } else t.magFilter = t.minFilter = NearestFilter; return t; };
-    this._slopes = new Uint16Array(n * n * 4); const u = this.uniforms = {heights: {value: texture(this.heights, RedFormat, FloatType)}, slopes: {value: texture(this._slopes, RGBAFormat, HalfFloatType, true)}, painted: {value: texture(this.paintings, RGBAFormat, UnsignedByteType, true)}, grains: {value: grains()}, land: {value: new Vector4(this.half, this.spacing, n, 1 / o.size)}, centre: {value: new Vector3()}, nearest: {value: NEAR * this.spacing * o.detail}, landTime: {value: 0}, wind: {value: new Vector3(.94, .34, 3)}, treads: {value: Array.from({length: 8}, () => new Vector3())}, wet: {value: 0}, snowed: {value: 0}, skylight: {value: new Color(.35, .45, .6)}}; // the last three: sky.js
+    this._slopes = new Uint16Array(n * n * 4); const u = this.uniforms = {heights: {value: texture(this.heights, RedFormat, FloatType)}, slopes: {value: texture(this._slopes, RGBAFormat, HalfFloatType, true)}, painted: {value: texture(this.paintings, RGBAFormat, UnsignedByteType, true)}, grains: {value: grains()}, land: {value: new Vector4(this.half, this.spacing, n, 1 / o.size)}, centre: {value: new Vector3()}, nearest: {value: NEAR * this.spacing * o.detail}, landTime: {value: 0}, wind: {value: new Vector3(.94, .34, 3)}, treads: {value: Array.from({length: 8}, () => new Vector3())}, wet: {value: 0}, snowed: {value: 0}, skylight: {value: new Color(.35, .45, .6)}, looker: {value: new Vector3()}, shown: {value: new Vector4()}, ...lyingUniforms()}; // wet, snowed, skylight: sky.js
     const look = {colors: {value: this.kinds.map(l => l.color)}, others: {value: this.kinds.map(l => l.other)}, manners: {value: this.kinds.map(l => l.manner)}}; this.kinds.forEach((l, i) => { if (l.map) look[`map${i}`] = {value: l.map}; if (l.normalMap) look[`bump${i}`] = {value: l.normalMap}; });
     this._cover = HEIGHTS + coverCode(this.kinds); this._look = look; this._measure();
     // The net: one square piece, drawn in many places and sizes.
@@ -135,11 +140,18 @@ export class Terrain extends Object3D {
     for (let l = 1; l < levels.length; l++) { const {w, low, high} = levels[l], p = levels[l - 1]; for (let b = 0; b < w; b++) for (let a = 0; a < w; a++) { const k = 2 * b * p.w + 2 * a, all = [k, k + 1, k + p.w, k + p.w + 1]; low[b * w + a] = Math.min(...all.map(i => p.low[i])); high[b * w + a] = Math.max(...all.map(i => p.high[i])); } }
     const last = levels.at(-1); this.lowest = last.low.reduce((a, b) => Math.min(a, b)); this.highest = last.high.reduce((a, b) => Math.max(a, b)); this.version++; this._shape = null; for (const k of ['heights', 'slopes', 'painted']) this.uniforms[k].value.needsUpdate = true;
   }
-  _grow(p) { this._plants.push(p); this.add(p); this._shape = null; if (p.solid) for (const r of this._rivers) r.refresh(); return p; }
+  _grow(p) { this._plants.push(p); if (this._shown) p.revealed?.(); this.add(p); this._shape = null; if (p.solid) for (const r of this._rivers) r.refresh(); return p; }
   /** Copies of an Object3D, or of a list of them, `spacing` metres apart wherever the rules hold (the words of a layer: steeper, flatter, above, below, where; on: names of layers). See PLANT in plants.js. */
   plant(things, options) { return this._grow(new Plants(this, things, options)); }
   /** Grass gives way to this Object3D, `radius` metres round it. At most 8 of them; radius 0 ends it. */
   tread(object, radius = .5) { number(radius, 'radius', 0); this._treads = this._treads.filter(t => t.object !== object); if (radius) { if (this._treads.length === 8) fail('TERRAIN_NUMBER', 'tread: at most 8 objects'); this._treads.push({object, radius}); } return this; }
+  /** This lies on the ground: something to pick up, a bench, a box. Grass gives way round it (clear: metres), along its longer side, and the ground beneath it is dark (shadow: 0..1).
+   * Lifted, hidden or taken out of the scene it has no shadow any more, by itself; laid down elsewhere it has its place there. Both 0 ends it. For what walks about: tread. */
+  lay(object, options = {}) { const l = this._lying ??= new Lying(this); for (const o of [object].flat()) l.set(o, options); if (!this.material.defines.ENGINE_LYING) for (const m of [this.material, ...this._plants.filter(p => p.isGrass).map(p => p.material)]) { m.defines.ENGINE_LYING = 1; m.needsUpdate = true; } return this; }
+  /** Leaves between the camera and this Object3D go, tuft by tuft, and those right before the camera too; trunks stay. height: metres of it, its middle is kept in sight; radius: metres round that. null ends it. */
+  reveal(object, options = {}) {
+    if (object === null) { this._shown = null; this.uniforms.shown.value.w = 0; return this; } if (!object?.isObject3D) fail('TERRAIN_OBJECT', 'reveal(object, {radius, height}): an Object3D, or null'); const o = known(options, {radius: 1.1, height: 1.7}, 'reveal()'); number(o.radius, 'reveal: radius', .01); number(o.height, 'reveal: height', 0); this._shown = {object, ...o}; for (const p of this._plants) p.revealed?.(); return this;
+  }
   /** Where the wind blows to, [x, z], and metres a second: for grass and leaves. */
   setWind(direction, speed) { const l = Math.hypot(direction[0], direction[1]) || 1; this.uniforms.wind.value.set(direction[0] / l, direction[1] / l, number(speed, 'speed', 0, 60)); return this; }
   _tell(x, z, r) { for (const p of this._plants) p.changed(x, z, r); for (const l of this._listeners) l(x, z, r); }
@@ -200,7 +212,7 @@ export class Terrain extends Object3D {
   // ---- drawing ----
   /** Every frame, after the camera moved. seconds: for the wind in the grass and leaves. */
   update(camera, seconds = 1 / 60) {
-    if (!camera?.isCamera) fail('TERRAIN_CAMERA', 'update(camera, seconds): the camera that is rendered with'); this._camera = camera; this.updateWorldMatrix(true, false); camera.updateWorldMatrix(true, false); const u = this.uniforms, eye = this._eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_m.copy(this.matrixWorld).invert()); u.landTime.value += seconds; const above = Math.max(0, eye.y - this._height(eye.x, eye.z)); u.centre.value.set(eye.x, above, eye.z);
+    if (!camera?.isCamera) fail('TERRAIN_CAMERA', 'update(camera, seconds): the camera that is rendered with'); this._camera = camera; this.updateWorldMatrix(true, false); camera.updateWorldMatrix(true, false); const u = this.uniforms, eye = this._eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_m.copy(this.matrixWorld).invert()); u.landTime.value += seconds; const above = Math.max(0, eye.y - this._height(eye.x, eye.z)); u.centre.value.set(eye.x, above, eye.z); u.looker.value.copy(eye); this._lying?.update(eye); if (this._shown) { const {object, radius, height} = this._shown; object.getWorldPosition(_v); u.shown.value.set(_v.x, _v.y + height * .55, _v.z, radius); }
     _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld)); const near = u.nearest.value, s = this.spacing, half = this.half, seen = [], rest = [];
     const visit = (l, a, b) => {
       const {w, low, high} = this._bounds[l], size = (PATCH << l) * s, k = b * w + a, x = a * size - half, z = b * size - half; _box.min.set(x, low[k], z); _box.max.set(x + size, high[k], z + size);
@@ -230,7 +242,7 @@ export class Terrain extends Object3D {
     if (!CANNON?.Heightfield) fail('TERRAIN_BODY', "body(CANNON): give the whole module of cannon-es, as import * as CANNON makes it"); const n = Math.max(1, Math.round(size / step)), d = size / n, p = this._in(x, z).clone(), data = Array.from({length: n + 1}, (_, i) => Array.from({length: n + 1}, (_, j) => this._height(p.x - size / 2 + i * d, p.z + size / 2 - j * d)));
     const body = new CANNON.Body({mass: 0, shape: new CANNON.Heightfield(data, {elementSize: d})}), e = this.matrixWorld.elements; body.quaternion.setFromEuler(-Math.PI / 2, 0, 0); body.position.set(e[12] + p.x - size / 2, e[13], e[14] + p.z + size / 2); return body;
   }
-  dispose() { for (const p of this._plants) p.dispose(); this._geometry.dispose(); this.material.dispose(); this.mesh.customDepthMaterial.dispose(); this.mesh.customDistanceMaterial.dispose(); for (const k of ['heights', 'slopes', 'painted']) this.uniforms[k].value.dispose(); }
+  dispose() { this._lying?.dispose(); for (const p of this._plants) p.dispose(); this._geometry.dispose(); this.material.dispose(); this.mesh.customDepthMaterial.dispose(); this.mesh.customDistanceMaterial.dispose(); for (const k of ['heights', 'slopes', 'painted']) this.uniforms[k].value.dispose(); }
 }
 
 /** The ground as character.js knows its shapes: `count`, `box`, `at` (nine numbers a triangle) and find(box, call). A triangle is written when it is asked for. */
