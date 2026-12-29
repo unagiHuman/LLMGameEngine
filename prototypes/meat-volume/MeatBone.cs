@@ -29,6 +29,12 @@ internal sealed class MeatBone
     }
 
     public Vector3 ToWorld(Vector3 uncut) => centre + Vector3.Transform(uncut - middle, turn);
+    internal void Carry(Quaternion by, Vector3 from, Vector3 to)
+    {
+        centre = to + Vector3.Transform(centre - from, by);
+        turn = Quaternion.Normalize(by * turn);
+        Held = null;
+    }
     public Vector3 ToUncut(Vector3 world) => middle + Vector3.Transform(world - centre, Quaternion.Conjugate(turn));
 
     /// <summary>Finds the stiff placing nearest to where the cells brought the corners.</summary>

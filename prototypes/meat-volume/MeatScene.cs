@@ -17,7 +17,9 @@ internal sealed class MeatScene
     /// <summary>One GPU mesh: the uncut points, where they hang in the moving cells, and the copy drawn last.</summary>
     private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public int[]? Cubes; public HashSet<int>? Damp; public (int[] Places, uint[] Faces)? Coated; public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[]? Cells; public int Since; /* the version of the meat its places were looked up in */ public bool Rests, Loose; public bool? Under; public int UnderAt; /* what held of the hide when it was looked up */ public Vector3 From, Till; public int Halves; /* 1: some of it is of the near side of the deer, 2: of the far one */ public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Touched, Fresh, Anew; public bool[]? Slept; /* which corners were last drawn on sleeping cells: they stay as they are */ /* The renderer copies what it is given, so the same list serves every picture. */ public ForwardVertex[]? Points, Wet; public Vector4[]? Tint; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public (float Deep, Vector3 Rise)[]? Juicy; public int JuicyAt; /* the film on every point, and which film that was */ public Fold[]? Pucker; public Vector3[]? Up; public Vector3 Low, High; public int BoxAt; public int MarkAt; public byte[]? Marks; }
     private readonly Dictionary<int, Piecewise> meshes = []; private int version = -1;
-    private int markAt, liftedFoot = -1;
+    private int markAt, liftedLegs, liftedFace;
+    private readonly List<(MeatSoft.Grains Set, byte Mask)> packedMarks = [];
+    private bool Lifted(int leg) => (liftedLegs & 1 << leg) != 0;
     private Vector3 sawShift;
     private List<int>? slit;
     internal void OpenCut(MeatSoft.Forecast cut)
@@ -32,18 +34,29 @@ internal sealed class MeatScene
         if (marks is null && raised.Count == 0 && forecast is null && slit is null) return;
         marks ??= new(volume.Inside.Length);
         marks.Clear();
-        liftedFoot = -1;
+        liftedLegs = liftedFace = 0;
+        packedMarks.Clear();
+        void MarkPart(MeatSoft.Portion part, byte mask)
+        {
+            if (part.Own.Packed) packedMarks.Add((part.Own, mask));
+            else foreach (int i in part.Own) marks[i] |= mask;
+        }
         // Store the narrow shadow independently of which side can be taken.
         if (slit is not null) foreach (int i in slit) marks[i] = 8;
         foreach (var part in raised)
         {
             byte lift = part.Leg ? (byte)5 : (byte)1;
-            if (part.Tab is not null) { lift |= 32; sawShift = part.Shift; liftedFoot = part.Foot; }
-            foreach (int i in part.Own) marks[i] |= lift;
+            if (part.Tab is not null)
+            {
+                lift |= 32; sawShift = part.Shift;
+                for (int i = 0; i < 4; i++) if (part.Own.Contains(Soft.FootGrain(i))) liftedLegs |= 1 << i;
+                for (int i = 0; i < 7; i++) if (part.Own.Contains(Soft.FaceGrain(i))) liftedFace |= 1 << i;
+            }
+            MarkPart(part, lift);
             if (part.Banks is not null) foreach (int i in part.Banks) marks[i] |= 8;
         }
         if (forecast?.Stroke.Retained is { } skirt) foreach (int i in skirt) marks[i] |= 16;
-        if (forecast is not null) foreach (var part in forecast.Parts) foreach (int i in part.Own) marks[i] |= 2;
+        if (forecast is not null) foreach (var part in forecast.Parts) MarkPart(part, 2);
         markAt++;
         if (raised.Count == 0 && forecast is null && slit is null) marks = null;
     }
@@ -170,6 +183,15 @@ internal sealed class MeatScene
     private const float CutRipple = .28f, FilmRipple = .68f;
     private bool IsRack(int grain) => volume.Ribs && volume.Kind![grain] is MeatRib.Loin or MeatLeg.Bone;
 
+    private bool coreOpen;
+    // The wall of the chest and the belly is left out while nobody can look in. Sawn across, all of it is drawn.
+    private void OpenCore()
+    {
+        if (coreOpen || !Soft.Opened) return;
+        coreOpen = true;
+        foreach (var (k, patch) in surface.Patches)
+            if (patch.Vertices.All(c => !c.IsCut && MeatFlank.Inner(c.Position))) { patch.Drawn = null; surface.Undrawn.Add(k); }
+    }
     private bool hipOpen;
     internal void OpenHip()
     {
@@ -189,8 +211,8 @@ internal sealed class MeatScene
     {
         int cx = (volume.Bx + Chunk - 1) / Chunk, cy = (volume.By + Chunk - 1) / Chunk;
         int Key((int Block, int Piece) k) => k.Block % volume.Bx / Chunk + cx * (k.Block / volume.Bx % volume.By / Chunk + cy * (k.Block / (volume.Bx * volume.By) / Chunk));
-        var dirty = (all ? surface.Patches.Keys : surface.Undrawn.AsEnumerable()).Select(Key).ToHashSet(); surface.Undrawn.Clear(); if (dirty.Count == 0) return;
-        var parts = new Dictionary<int, List<SurfacePatch>>(); foreach (var (k, patch) in surface.Patches) { int key = Key(k); if (!dirty.Contains(key) || MeatFlank.On && patch.Vertices.All(c => (!hipOpen || c.Position.X <= .005f) && !c.IsCut && MeatFlank.Inner(c.Position) && (!MeatFlank.Racks || Soft.NailedPiece < 0 || Soft.PieceOf(c.Anchor) == Soft.NailedPiece))) continue; if (!parts.TryGetValue(key, out var list)) parts[key] = list = []; list.Add(patch); }
+        OpenCore(); var dirty = (all ? surface.Patches.Keys : surface.Undrawn.AsEnumerable()).Select(Key).ToHashSet(); surface.Undrawn.Clear(); if (dirty.Count == 0) return;
+        var parts = new Dictionary<int, List<SurfacePatch>>(); foreach (var (k, patch) in surface.Patches) { int key = Key(k); if (!dirty.Contains(key) || !coreOpen && MeatFlank.On && patch.Vertices.All(c => (!hipOpen || c.Position.X <= .005f) && !c.IsCut && MeatFlank.Inner(c.Position) && (!MeatFlank.Racks || Soft.NailedPiece < 0 && !Soft.ReleasedBody || Soft.PieceOf(c.Anchor) == Soft.NailedPiece))) continue; if (!parts.TryGetValue(key, out var list)) parts[key] = list = []; list.Add(patch); }
         foreach (int key in dirty) if (!parts.ContainsKey(key)) meshes.Remove(key);
         // The lattice keeps its old IDs. Only the moving pieces distinguish a freed rib.
         HashSet<int>? covered = null;
@@ -357,14 +379,17 @@ internal sealed class MeatScene
                 bool any = false;
                 if (marks is not null) for (int n = 0; n < m.Rest.Length; n++)
                 {
-                    byte mark = marks[m.Rest[n].Anchor];
+                    int anchor = m.Rest[n].Anchor;
+                    byte mark = marks[anchor];
+                    foreach (var (set, mask) in packedMarks) if (set.Contains(anchor)) mark |= mask;
                     if (mark == 0) continue;
                     (m.Marks ??= new byte[m.Rest.Length])[n] = mark; any = true;
                 }
                 if (!any) m.Marks = null;
                 m.Fresh |= had || any;
             }
-            bool fresh = m.Fresh; m.Fresh = false; bool loose = m.Loose = m.Hooks.Length != m.Rest.Length || hang && !Lasts(m); if (every > 1 && !loose && !(volume.DrawnHunt && fresh) && (key + only) % every != 0) continue;
+            if (m.Cells is null && m.Hooks.Length == m.Rest.Length && Soft.UsedSaw) m.Cells = Soft.CellsOf(m.Hooks);
+            bool fresh = m.Fresh || Soft.Moved(m.Cells); m.Fresh = false; bool loose = m.Loose = m.Hooks.Length != m.Rest.Length || hang && !Lasts(m); if (every > 1 && !loose && !(volume.DrawnHunt && fresh) && (key + only) % every != 0) continue;
             // Only a mesh whose own cells were cut looks up its places again. Sleeping meat keeps its last picture, so nothing is sent to the GPU again.
             if (loose) m.Cells = null; else m.Cells ??= Soft.CellsOf(m.Hooks);
             bool rests = !loose && m.Drawn is not null && Array.TrueForAll(m.Cells!, Soft.Asleep); if (rests && m.Rests && !fresh && every == 1) continue; // every = 0: send all, for the cost test
@@ -372,7 +397,7 @@ internal sealed class MeatScene
             m.Anew = fresh || loose || every != 1 || m.Slept is null; m.Slept ??= new bool[m.Rest.Length]; if (m.Touched) m.Pucker ??= Array.ConvertAll(m.Uncut, c => Pucker(c.Position)); m.Tint = m.Touched ? m.Base.VertexColors : null; // every reading of it copies the whole list
             for (int n = 0; n < m.Rest.Length; n += Bundle) moving.Add((m, n)); m.Drawn = m.Base with { Vertices = m.Points };
         }
-        Lap(3);
+        Soft.Drew(); Lap(3);
     }
     /// <summary>What the last picture took, milliseconds: colours, corners, hide, lists, points; sheet and film of the frame.</summary>
     public readonly double[] Took = new double[7];
@@ -596,6 +621,9 @@ internal sealed class MeatScene
     private const long CornersMost = 523_000; public static long CornersPeak; public static int Thinned; public static int PartsPeak; public static string PartsAt = "";
     public static long InputPeak; public static string InputAt = "";
     // Optional totals after culling, for input checks.
+    private static readonly HashSet<string> huntNames = [];
+    internal int Omitted { get; private set; }
+    internal int LostFood { get; private set; }
     internal HashSet<string>? CheckedMeshes;
     internal int CheckedCorners;
     internal Matrix4x4? Bow;
@@ -604,7 +632,24 @@ internal sealed class MeatScene
     {
         long bytes = 0; var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         var asked = new List<(ForwardMesh Mesh, int Material, Matrix4x4 World, bool Shadow)>(); void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { asked.Add((mesh, material, world, shadow)); bytes += mesh.Vertices.Length * 48L + mesh.Indices.Length * 4L; list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
-        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else if (MeatKitchen.Hunt) { foreach (var part in kitchen!.HuntMeshes(Hash)) if (MeatKitchen.LegOf(part.Id) is >= 0 and var leg0) { if (Soft.FootGone(leg0)) continue; bool off0 = Soft.FootOff(leg0) || leg0 == liftedFoot; var mesh0 = kitchen.LegMesh(leg0, Hash); if (!ReferenceEquals(legsSeen[leg0], mesh0)) { if (legsSeen[leg0] is { } gone0) boxes.Remove(gone0); legsSeen[leg0] = mesh0; } if (off0 || InSight(mesh0)) Add(mesh0, air0 - 1, off0 ? FootPose(leg0) : Matrix4x4.Identity, off0); } else if (part.Id == "hunt-grip") { if (blade is { } own && Matrix4x4.Invert(Steel(kitchen.HuntKnife), out var back)) Add(part, air0 - 1, back * Steel(own, RackScale)); } else if (part.Id.StartsWith("hunt-deer-") && !Faces(part.Id) || part.Id is "hunt-deer-ear" or "hunt-deer-ear-far" && !Eared(part.Id == "hunt-deer-ear" ? 0 : 1) || part.Id == "hunt-deer-loop" && (Soft.FootOff(0) || Soft.FootGone(0) || liftedFoot == 0) || part.Id == "hunt-deer-loop-far" && (Soft.FootOff(1) || Soft.FootGone(1) || liftedFoot == 1)) { } else if (part.Id is "hunt-deer-shank" or "hunt-deer-shank-far") { int of = part.Id.EndsWith("far") ? -1 : 1; if (Soft.OffOf(of)) Add(part, air0 - 1, Shank(of), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); } else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); Add(Dish!.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); if (kitchen is not null) foreach (var part in kitchen.Meshes(Hash, Target.X, Distance)) Add(part, air0 - 1, Matrix4x4.Identity); if (kitchen is not null && MathF.Abs(MeatKitchen.Box.X - Target.X) < .30f + Distance * .60f) { var (lid, turned) = kitchen.Lidded(Hash); Add(lid, air0 - 1, turned, true); } Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Dish?.Table(Hash) is { } laid0) Add(laid0, air0 - 1, Matrix4x4.Identity); if (Dish?.Brought(Hash) is { } own0) Add(own0, air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Larder is not null) foreach (var (mesh, world) in Larder.Draw(Hash, Eye)) Add(mesh, air0 - 1, world, true); if (Dish is not null) Add(Dish.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); if (Dish?.Strewing(Hash, Heat) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in MeatKitchen.Hunt ? [] : walls) if (!MeatKitchen.Hunt || w.Vertices.Min(v => v.Position.Z) < 0) Add(w, 3, Matrix4x4.Identity);
+        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else if (MeatKitchen.Hunt) { foreach (var part in kitchen!.HuntMeshes(Hash))
+        if (MeatFlank.Head && MeatKitchen.FaceOf(part.Id) is >= 0 and var face)
+        {
+            int anchor = Soft.FaceGrain(face);
+            if (Soft.UsedSaw && anchor >= 0 && Soft.PieceOf(anchor) < 0) continue;
+            if ((liftedFace & 1 << face) != 0) Add(part, air0 - 1, Matrix4x4.CreateTranslation(sawShift), true);
+            else if (Soft.UsedSaw && Soft.PieceOf(anchor) != Soft.NailedPiece && Soft.BoneOf(anchor) is { } skull)
+                Add(part, air0 - 1, BonePose(skull), true);
+            else if ((face < 3 || Eared((face - 3) & 1)) && InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity);
+        }
+        else if (Soft.Opened && part.Id == "hunt-deer-body") { } // the dark core, which closed holes in a whole body, would hang out of it
+        else if (Soft.Opened && part.Id == "hunt-deer-legs")
+        {
+            // The tail goes where the end of the back goes.
+            int end = Soft.RumpGrain; if (end < 0 || Soft.PieceOf(end) < 0) continue;
+            if (Soft.PieceOf(end) != Soft.NailedPiece && Soft.BoneOf(end) is { } back0) Add(part, air0 - 1, BonePose(back0), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity);
+        }
+        else if (MeatKitchen.LegOf(part.Id) is >= 0 and var leg0) { if (Soft.FootGone(leg0)) continue; bool off0 = Soft.FootOff(leg0) || Lifted(leg0); var mesh0 = kitchen.LegMesh(leg0, Hash); if (!ReferenceEquals(legsSeen[leg0], mesh0)) { if (legsSeen[leg0] is { } gone0) boxes.Remove(gone0); legsSeen[leg0] = mesh0; } if (off0 || InSight(mesh0)) Add(mesh0, air0 - 1, off0 ? FootPose(leg0) : Matrix4x4.Identity, off0); } else if (part.Id == "hunt-grip") { if (blade is { } own && Matrix4x4.Invert(Steel(kitchen.HuntKnife), out var back)) Add(part, air0 - 1, back * Steel(own, RackScale)); } else if (part.Id.StartsWith("hunt-deer-") && !Faces(part.Id) || part.Id == "hunt-deer-loop" && (Soft.FootOff(0) || Soft.FootGone(0) || Lifted(0)) || part.Id == "hunt-deer-loop-far" && (Soft.FootOff(1) || Soft.FootGone(1) || Lifted(1))) { } else if (part.Id is "hunt-deer-shank" or "hunt-deer-shank-far") { int of = part.Id.EndsWith("far") ? -1 : 1; if (Soft.OffOf(of)) Add(part, air0 - 1, Shank(of), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); } else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); Add(Dish!.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); if (kitchen is not null) foreach (var part in kitchen.Meshes(Hash, Target.X, Distance)) Add(part, air0 - 1, Matrix4x4.Identity); if (kitchen is not null && MathF.Abs(MeatKitchen.Box.X - Target.X) < .30f + Distance * .60f) { var (lid, turned) = kitchen.Lidded(Hash); Add(lid, air0 - 1, turned, true); } Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Dish?.Table(Hash) is { } laid0) Add(laid0, air0 - 1, Matrix4x4.Identity); if (Dish?.Brought(Hash) is { } own0) Add(own0, air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Larder is not null) foreach (var (mesh, world) in Larder.Draw(Hash, Eye)) Add(mesh, air0 - 1, world, true); if (Dish is not null) Add(Dish.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); if (Dish?.Strewing(Hash, Heat) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in MeatKitchen.Hunt ? [] : walls) if (!MeatKitchen.Hunt || w.Vertices.Min(v => v.Position.Z) < 0) Add(w, 3, Matrix4x4.Identity);
         if (Bow is { } pose && MeatKitchen.Hunt) Add(kitchen!.BowSaw(Hash), air0 - 1, pose);
         int whole = 0; if (Hides.Length > 1) for (int n = 0; n < 2; n++) if (Hides[n].Whole6) whole |= 1 << n; /* below a hide that nobody has touched the flesh cannot be seen */ if (Hides.Length > 1) Camera(); int bared = 0;
         if (meat && whole == 3)
@@ -628,7 +673,58 @@ internal sealed class MeatScene
         {
             // First the hair that the body itself hides: it all turns away from the eye.
             foreach (var hair in asked.Where(q => q.Mesh.Id.StartsWith("hair")).Select(q => (Own: q, To: Toward(q.Mesh))).Where(q => q.To < .11f).OrderBy(q => q.To).ToArray()) if (corners > CornersMost) { corners -= hair.Own.Mesh.Vertices.Length; asked.Remove(hair.Own); Hidden++; }
-            if (corners > CornersMost) { Thinned++; } foreach (string less in new[] { "hunt-deer-leg-coat", "hunt-deer-coat-2", "hunt-deer-coat-1", "hunt-deer-coat-0", "hunt-deer-far-legs", "hunt-deer-far-1", "hunt-deer-far-0", "hunt-deer-tree" }) if (corners > CornersMost) corners -= asked.Where(q => q.Mesh.Id == less).Sum(q => (long)q.Mesh.Vertices.Length) is var n && asked.RemoveAll(q => q.Mesh.Id == less) > 0 ? n : 0; /* then the hair of the hide itself, where it turns away from the eye the most */ if (corners > CornersMost) foreach (var hair in asked.Where(q => q.Mesh.Id.StartsWith("hair")).OrderBy(q => Toward(q.Mesh)).ToArray()) if (corners > CornersMost) { corners -= hair.Mesh.Vertices.Length; asked.Remove(hair); Balded++; } var rest = asked.ToArray(); bytes = 0; list.Clear(); instances.Clear(); foreach (var own in rest) Add(own.Mesh, own.Material, own.World, own.Shadow); }
+            if (corners > CornersMost) { Thinned++; } foreach (string less in new[] { "hunt-deer-leg-coat", "hunt-deer-coat-2", "hunt-deer-coat-1", "hunt-deer-coat-0", "hunt-deer-far-legs", "hunt-deer-far-1", "hunt-deer-far-0", "hunt-deer-tree" }) if (corners > CornersMost) corners -= asked.Where(q => q.Mesh.Id == less).Sum(q => (long)q.Mesh.Vertices.Length) is var n && asked.RemoveAll(q => q.Mesh.Id == less) > 0 ? n : 0; /* then the hair of the hide itself, where it turns away from the eye the most */ if (corners > CornersMost) foreach (var hair in asked.Where(q => q.Mesh.Id.StartsWith("hair")).OrderBy(q => Toward(q.Mesh)).ToArray()) if (corners > CornersMost) { corners -= hair.Mesh.Vertices.Length; asked.Remove(hair); Balded++; } }
+        if (MeatKitchen.Hunt && MeatFlank.Head)
+        {
+            // A close view of one end often excludes the other end altogether.
+            // Moving meshes cannot use the permanent box cache.
+            for (int i = asked.Count - 1; i >= 0 && (corners > CornersMost || asked.Count > 128); i--)
+            {
+                var item = asked[i];
+                Vector3 low = new(float.MaxValue), high = new(float.MinValue);
+                foreach (ref readonly var v in item.Mesh.Vertices.AsSpan())
+                {
+                    low = Vector3.Min(low, v.Position);
+                    high = Vector3.Max(high, v.Position);
+                }
+                if (InView((low, high), item.World * camera.ViewProjection)) continue;
+                corners -= item.Mesh.Vertices.Length;
+                asked.RemoveAt(i); Hidden++;
+            }
+            // Keep room for the tools and cut faces when a new patch gets wet.
+            for (int i = asked.Count - 1; i >= 0; i--)
+            {
+                var mesh = asked[i].Mesh;
+                if (huntNames.Contains(mesh.Id)) continue;
+                if (huntNames.Count < (mesh.Id.StartsWith("film-") ? 118 : 128)) { huntNames.Add(mesh.Id); continue; }
+                if (!mesh.Id.StartsWith("film-")) LostFood++;
+                corners -= mesh.Vertices.Length; asked.RemoveAt(i); Omitted++;
+            }
+            if (asked.Count > 128 || corners > CornersMost)
+            {
+                // Drop film and scenery before any of the food or tools.
+                static int Rank(string id) => id.StartsWith("film-") ? 0 : id.StartsWith("hair") ? 1 :
+                    id is "smoke" or "hunt-deer-tree" or "hunt-deer-trunk" || id.StartsWith("juice-") ? 2 :
+                    id.StartsWith("meat-") || id.StartsWith("hunt-leg-") || MeatKitchen.FaceOf(id) >= 0 ||
+                    id is "knife" or "hunt-bow-saw" ? 4 : 3;
+                foreach (var item in asked.OrderBy(q => Rank(q.Mesh.Id)).ThenByDescending(q => q.Mesh.Vertices.Length).ToArray())
+                {
+                    if (asked.Count <= 128 && corners <= CornersMost) break;
+                    if (Rank(item.Mesh.Id) == 4) LostFood++;
+                    corners -= item.Mesh.Vertices.Length; asked.Remove(item); Omitted++;
+                }
+            }
+        }
+        if (asked.Count != list.Count)
+        {
+            bytes = 0; list.Clear(); instances.Clear();
+            foreach (var item in asked)
+            {
+                var mesh = item.Mesh;
+                bytes += mesh.Vertices.Length * 48L + mesh.Indices.Length * 4L; list.Add(mesh);
+                instances.Add(new((uint)list.Count, list.Count - 1, item.Material, item.World, item.Shadow || item.Material is not (3 or > 4), mesh.Id));
+            }
+        }
         if (CheckedMeshes is { } used)
         {
             int sent = 0;
@@ -655,6 +751,22 @@ internal sealed class MeatScene
     /// <summary>The balls of the drawn foot, in the places of the uncut meat.</summary>
     internal (Vector3 At, float Wide)[] Foot() { var hung = kitchen!.LoinSet; var back = Quaternion.Conjugate(hung.Turn); return [.. kitchen.ShankBalls().Select(b => (Vector3.Transform(b.At - hung.To, back) + hung.From, b.Wide))]; }
 
+    private Matrix4x4 BonePose(MeatBone bone)
+    {
+        var hung = kitchen!.LoinSet;
+        Matrix4x4.Invert(Matrix4x4.CreateTranslation(-hung.From) * Matrix4x4.CreateFromQuaternion(hung.Turn) * Matrix4x4.CreateTranslation(hung.To), out var uncut);
+        return uncut * Matrix4x4.CreateFromQuaternion(bone.Pose.Turn) * Matrix4x4.CreateTranslation(bone.ToWorld(Vector3.Zero));
+    }
+    internal void PrepareFace()
+    {
+        if (!MeatFlank.Head || Soft.FacePoints is not null) return;
+        var hung = kitchen!.LoinSet;
+        var back = Quaternion.Conjugate(hung.Turn);
+        var points = Soft.FacePoints = new Vector3[7][];
+        foreach (var part in kitchen.HuntMeshes(Hash))
+            if (MeatKitchen.FaceOf(part.Id) is >= 0 and var i)
+                points[i] = [.. part.Vertices.Select(v => Vector3.Transform(v.Position - hung.To, back) + hung.From).Distinct()];
+    }
     internal void PrepareForefoot()
     {
         if (!MeatKitchen.Sleeved || Soft.FrontFoot.Length > 0) return;
@@ -676,13 +788,9 @@ internal sealed class MeatScene
     }
     internal Matrix4x4 FootPose(int leg)
     {
-        if (leg == liftedFoot) return Matrix4x4.CreateTranslation(sawShift);
+        if (Lifted(leg)) return Matrix4x4.CreateTranslation(sawShift);
         int side = MeatKitchen.SideOfLeg(leg);
-        if (Soft.FootOff(leg) && Soft.BoneOf(Soft.FootGrain(leg)) is { } shin)
-        {
-            var hung = kitchen!.LoinSet; Matrix4x4.Invert(Matrix4x4.CreateTranslation(-hung.From) * Matrix4x4.CreateFromQuaternion(hung.Turn) * Matrix4x4.CreateTranslation(hung.To), out var uncut);
-            return uncut * Matrix4x4.CreateFromQuaternion(shin.Pose.Turn) * Matrix4x4.CreateTranslation(shin.ToWorld(Vector3.Zero));
-        }
+        if (Soft.FootOff(leg) && Soft.BoneOf(Soft.FootGrain(leg)) is { } shin) return BonePose(shin);
         if (leg >= 2) return Matrix4x4.Identity;
         if (Soft.LegBones(side) is not { } b) return Matrix4x4.Identity; var set = kitchen!.LoinSet; static Matrix4x4 Of(Vector3 h, Vector3 k, Vector3 s) { var x = Vector3.Normalize(s - h); var y = k - (h + s) / 2; y = Vector3.Normalize(y - x * Vector3.Dot(x, y)); var z = Vector3.Cross(x, y); return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, s.X, s.Y, s.Z, 1); }
         Vector3 Hung(int k) => set.To + Vector3.Transform(b.Was[k] - set.From, set.Turn); Matrix4x4.Invert(Of(Hung(0), Hung(1), Hung(2)), out var back); return back * Of(b.Is[0], b.Is[1], b.Is[2]);
@@ -694,7 +802,11 @@ internal sealed class MeatScene
     private bool InSight(ForwardMesh m)
     {
         if (!boxes.TryGetValue(m, out var b)) { b = (new(9999), new(-9999)); foreach (var c in m.Vertices) b = (Vector3.Min(b.Low, c.Position), Vector3.Max(b.High, c.Position)); boxes[m] = b; }
-        var view = Camera().ViewProjection; int left = 0, right = 0, under = 0, over = 0, behind = 0; for (int n = 0; n < 8; n++) { var p = Vector4.Transform(new Vector4((n & 1) == 0 ? b.Low.X : b.High.X, (n & 2) == 0 ? b.Low.Y : b.High.Y, (n & 4) == 0 ? b.Low.Z : b.High.Z, 1), view); if (p.X < -p.W) left++; if (p.X > p.W) right++; if (p.Y < -p.W) under++; if (p.Y > p.W) over++; if (p.W <= 0) behind++; }
+        return InView(b, Camera().ViewProjection);
+    }
+    private static bool InView((Vector3 Low, Vector3 High) b, Matrix4x4 view)
+    {
+        int left = 0, right = 0, under = 0, over = 0, behind = 0; for (int n = 0; n < 8; n++) { var p = Vector4.Transform(new Vector4((n & 1) == 0 ? b.Low.X : b.High.X, (n & 2) == 0 ? b.Low.Y : b.High.Y, (n & 4) == 0 ? b.Low.Z : b.High.Z, 1), view); if (p.X < -p.W) left++; if (p.X > p.W) right++; if (p.Y < -p.W) under++; if (p.Y > p.W) over++; if (p.W <= 0) behind++; }
         return left < 8 && right < 8 && under < 8 && over < 8 && behind < 8;
     }
 

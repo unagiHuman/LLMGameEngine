@@ -65,6 +65,7 @@ public sealed partial class MeatSoft
     /// <summary>Moves a whole lump a little aside.</summary>
     public void Shift(int piece, Vector3 by)
     {
+        if (Solid(piece)) { Slide(piece, by); return; }
         if (piece < 0) return; if (Wake(piece)) Schedule(); var done = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) for (int k = 0; k < 8; k++) if (done.Add(corners[n * 8 + k])) x[corners[n * 8 + k]] += by;
     }
     /// <summary>When set, the blade cuts only these grains.</summary>
@@ -115,7 +116,7 @@ public sealed partial class MeatSoft
     public int PairCount => pairs.Count;
     /// <summary>Grains in each separate lump, largest first.</summary>
     public IReadOnlyList<int> Pieces { get; private set; } = [];
-    public bool Holding => held.Count > 0;
+    public bool Holding => held.Count > 0 || Carrying;
     /// <summary>Outside forces on places of the meat for the next steps, newtons: what a sheet that is being pulled off does to it. They count only while the lumps are the ones they were made for.</summary>
     internal readonly List<(Hook At, Vector3 Newton)> Tugs = []; internal int TugVersion = -1;
 
@@ -206,7 +207,7 @@ public sealed partial class MeatSoft
     }
 
     /// <summary>Joins the corners of neighbouring cells that hold together, counts the lumps and prepares the order of work.</summary>
-    private void Rewire(HashSet<int> lattices)
+    private void Rewire(HashSet<int> lattices, int previous = -1, bool board = false)
     {
         int[] step = [1, cx, cx * cy];
         foreach (int lattice in lattices) for (int axis = 0; axis < 3; axis++) { JoinFace(lattice, axis); if (lattice - step[axis] is var low && Along(lattice, axis) > 0 && !lattices.Contains(low)) JoinFace(low, axis); }
@@ -223,6 +224,7 @@ public sealed partial class MeatSoft
             { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); Swept++; grainCell[i] = -1; } }
             cells[n].Alive = false; copies[l].Remove(n); free.Push(n); for (int axis = 0; axis < 3; axis++) { joins[l * 3 + axis]?.RemoveAll(j => j.Low == n); if (Along(l, axis) > 0) joins[(l - step[axis]) * 3 + axis]?.RemoveAll(j => j.High == n); }
         }
+        if (wholeCuts) Refit(weight, previous, board);
         // A lump sleeps or wakes as a whole. Its number may have changed; what it rests on has not.
         var awake = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) awake.Add(cells[n].Piece); for (int n = 0; n < cellCount; n++) if (awake.Contains(cells[n].Piece)) cells[n].Asleep = false;
         var kept = props.ToArray(); props.Clear(); foreach (var (now, was) in cameFrom) if (!awake.Contains(now)) foreach (var (piece, list) in kept) if (piece == was) props[now] = list; calm.Clear(); tired.Clear(); sinceLook = 0;
@@ -476,7 +478,7 @@ public sealed partial class MeatSoft
         internal (int Low, int Axis, MeatVolume.Crossing Face)? Tab;
         internal int Foot = -1;
         internal Vector3 Shift;
-        internal HashSet<int> Own = [];
+        internal Grains Own = null!;
         internal List<int>? Banks;
         internal double Grams;
         internal string Name = ""; internal Vector3[] Rim = []; internal bool Round;
@@ -494,9 +496,10 @@ public sealed partial class MeatSoft
         /// <summary>The cut goes through a bone of the leg as well.</summary>
         internal bool Sawn, Bow, Blocked, Shaft, Unsafe;
         internal int Anchor = -1;
+        internal bool Last, Across;
     }
 
-    internal Portion Weigh(HashSet<int> own, int grain, bool leg = false, int? countedRibs = null)
+    internal Portion Weigh(Grains own, int grain, bool leg = false, int? countedRibs = null)
     {
         int ribs = countedRibs ?? (leg ? 0 : RibsIn(own));
         P3 sum = default; if (countedRibs is null && !leg && ribs == 0) foreach (int i in own) sum += Uncut(i);
@@ -542,7 +545,7 @@ public sealed partial class MeatSoft
             foreach (int n in Limb(search, 3)) yield return n;
             if (search.Found.Count > 0 && search.Found.Contains(Thigh))
             {
-                plan.Parts.Add(Weigh([.. search.Found], Thigh, true)); yield break;
+                plan.Parts.Add(Weigh(search.Found.ToHashSet(), Thigh, true)); yield break;
             }
             plan.Reason = "付け根に肉が残っています";
         }
@@ -584,7 +587,14 @@ public sealed partial class MeatSoft
         int count = 0;
         Team.During(() =>
         {
-            if (plan.Anchor >= 0) { UsedSaw = true; nailed = plan.Anchor; }
+            int previous = NailedPiece;
+            if (plan.Anchor >= 0)
+            {
+                UsedSaw = true;
+                wholeCuts |= plan.Last || plan.Across || plan.Parts.Any(p => p.Own.Count >= 180000 || TakesFace(p.Own));
+                nailed = plan.Last ? -1 : plan.Anchor;
+                if (plan.Last || plan.Across) Opened = true;
+            }
             volume.Apply(plan.Stroke); count = volume.Severed.Count;
             if (count == 0) return;
             Release(); trails = []; left = [];
@@ -592,9 +602,18 @@ public sealed partial class MeatSoft
             foreach (var (low, axis) in volume.Severed)
             {
                 touched.Add(LatticeOf(low)); touched.Add(LatticeOf(low + volume.Step(axis)));
-                if (board && grainCell[low] >= 0 && cells[grainCell[low]].Asleep) Wake(PieceOf(low));
+                if (board && grainCell[low] >= 0 && cells[grainCell[low]].Asleep && !Solid(PieceOf(low))) Wake(PieceOf(low));
             }
-            Regroup(touched); Rewire(touched); RefreshSurface();
+            Regroup(touched); Rewire(touched, previous, board); RefreshSurface();
+            if (board && solid.Count > 0)
+            {
+                var cut = new HashSet<int>();
+                foreach (var (low, axis) in volume.Severed)
+                {
+                    cut.Add(PieceOf(low)); cut.Add(PieceOf(low + volume.Step(axis)));
+                }
+                foreach (int piece in cut) if (Solid(piece)) Land(Take(piece, default));
+            }
         });
         return count;
     }
@@ -630,7 +649,7 @@ public sealed partial class MeatSoft
         int count = 0; Team.During(() =>
         {
             Outward(grains);
-            var hipSide = hip ? grains as HashSet<int> : null;
+            var hipSide = !hip ? null : grains is Grains group ? group.KnifeSelection : grains as HashSet<int>;
             volume.Severed.Clear(); foreach (var (low, axis, before, at) in outward) if (!(Vector3.DistanceSquared(at, from) > within * within) && (!before || volume.Inside[low]) && volume.Sever(low, axis, hipSide)) { volume.Severed.Add((low, axis)); count++; }
             if (count == 0) return; Release(); trails = []; left = []; var touched = new HashSet<int>(); foreach (var (low, axis) in volume.Severed) { touched.Add(LatticeOf(low)); touched.Add(LatticeOf(low + volume.Step(axis))); }
             Regroup(touched); Rewire(touched); RefreshSurface();
@@ -658,26 +677,20 @@ public sealed partial class MeatSoft
 
     // On the board the plane is fixed when the finger lifts. Only the cut pieces move.
     /// <summary>Whether a line meets bone in what it parts. The knife goes through it on the rock, across it as well as along it.</summary>
-    private bool Crosses(Vector3 a, Vector3 b, List<int> selected)
+    private bool Crosses(Vector3 a, Vector3 way, Vector3 side, float length, int i)
     {
-        var way = Vector3.Normalize((b - a) with { Y = 0 }); var side = new Vector3(-way.Z, 0, way.X);
-        float length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 }); int many = 0;
-        foreach (int i in selected)
-        {
-            if (!volume.IsBone(i) || grainCell[i] < 0) continue; var d = At(i) - a;
-            if (MathF.Abs(Vector3.Dot(d, side)) < .002f && Vector3.Dot(d, way) is var along && along > 0 && along < length && ++many > 8) return true;
-        }
-        return false;
+        var d = At(i) - a;
+        return MathF.Abs(Vector3.Dot(d, side)) < .002f && Vector3.Dot(d, way) is var along && along > 0 && along < length;
     }
-    private IEnumerable<int> Through(Vector3 a, Vector3 b, bool[] chosen, List<int>? selected, float? stop, bool saw = false)
+    private IEnumerable<int> Through(Vector3 a, Vector3 b, bool[] chosen, Grains? selected, float? stop, bool saw = false)
     {
         var way = Vector3.Normalize((b - a) with { Y = 0 });
         var side = new Vector3(-way.Z, 0, way.X);
         float length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 });
         int total = volume.Inside.Length, count = 0;
         var off = new Paged<float>(total, float.NaN);
-        int many = selected?.Count ?? total;
-        int Index(int at) => selected is null ? at : selected[at];
+        IEnumerable<int> indices = selected is null ? Enumerable.Range(0, total) : selected;
+        int work = 0;
         void Project(int i)
         {
             if (!chosen[i] || !volume.Inside[i] || grainCell[i] < 0 || volume.IsBone(i) && !saw) return;
@@ -691,15 +704,14 @@ public sealed partial class MeatSoft
             Parallel.For(0, volume.Nz, z => { for (int i = z * layer; i < (z + 1) * layer; i++) Project(i); });
             volume.Severed.Clear();
         }
-        else for (int n = 0; n < many; n++)
+        else foreach (int i in indices)
         {
-            Project(selected[n]);
-            if ((n & 8191) == 8191) yield return 0;
+            Project(i);
+            if ((++work & 8191) == 0) yield return 0;
         }
-        for (int at = 0; at < many; at++)
+        foreach (int i in indices)
         {
-            if (selected is not null && (at & 16383) == 16383) yield return 0;
-            int i = Index(at);
+            if (selected is not null && (++work & 16383) == 0) yield return 0;
             if (float.IsNaN(off[i])) continue;
             for (int axis = 0; axis < 3; axis++)
             {
@@ -721,18 +733,16 @@ public sealed partial class MeatSoft
             // The meat on the other side of a grazed rib lets go of it.
             Regions();
             var lies = new Dictionary<int, (double Sum, int Many)>();
-            for (int at = 0; at < many; at++)
+            foreach (int i in indices)
             {
-                if (selected is not null && (at & 16383) == 16383) yield return 0;
-                int i = Index(at);
+                if (selected is not null && (++work & 16383) == 0) yield return 0;
                 if (regions![i] <= 0 || !chosen[i] || !volume.Inside[i] || grainCell[i] < 0 || !volume.IsBone(i)) continue;
                 var q = lies.GetValueOrDefault(regions[i]);
                 lies[regions[i]] = (q.Sum + Vector3.Dot(At(i) - a, side), q.Many + 1);
             }
-            if (lies.Count > 0) for (int at = 0; at < many; at++)
+            if (lies.Count > 0) foreach (int i in indices)
             {
-                if (selected is not null && (at & 8191) == 8191) yield return 0;
-                int i = Index(at);
+                if (selected is not null && (++work & 8191) == 0) yield return 0;
                 for (int axis = 0; axis < 3; axis++)
                 {
                     int j = i + volume.Step(axis);
@@ -748,17 +758,29 @@ public sealed partial class MeatSoft
     }
     internal IEnumerable<int> BoardPlan(Forecast plan, Vector3 a, Vector3 b, bool[] chosen, HashSet<int> pieces, float? stop)
     {
-        var selected = new List<int>();
+        var selected = new Grains(chosen.Length);
+        Vector3 direction = Vector3.Normalize((b - a) with { Y = 0 });
+        Vector3 across = new(-direction.Z, 0, direction.X);
+        float length = Vector3.Distance(a with { Y = 0 }, b with { Y = 0 });
+        int hits = 0, firstBone = -1;
         for (int i = 0; i < chosen.Length; i++)
         {
-            if (volume.Inside[i] && pieces.Contains(PieceOf(i))) { selected.Add(i); chosen[i] = true; }
-            if ((i & 65535) == 65535) yield return i;
+            if (volume.Inside[i] && pieces.Contains(PieceOf(i)))
+            {
+                selected.Add(i); chosen[i] = true;
+                if (hits <= 8 && volume.IsBone(i) && grainCell[i] >= 0)
+                {
+                    if (firstBone < 0) firstBone = i;
+                    if (Crosses(a, direction, across, length, i)) hits++;
+                }
+            }
+            if ((i & 16383) == 16383) yield return i;
         }
         // No scratch recorder may survive a pause or cancellation.
-        bool saw = plan.Sawn = Crosses(a, b, selected);
+        bool saw = plan.Sawn = hits > 8;
         if (saw && UsedSaw)
         {
-            var bone = selected.FirstOrDefault(i => volume.IsBone(i), -1);
+            int bone = firstBone;
             if (bone >= 0) plan.Stroke.Saw = (byte)(Region(bone) > 0 ? 2 :
                 Region(bone) == 0 && MeatFlank.TurnOf(Uncut(bone)) < -.78 ? 3 : 1);
         }
@@ -773,21 +795,37 @@ public sealed partial class MeatSoft
             }
         }
         // Flood from either bank of the recorded plane. A bone can still bridge both.
-        var seen = new Paged<byte>(chosen.Length);
-        var parts = new Dictionary<int, List<List<int>>>();
+        var seen = new Grains(chosen.Length);
+        var parts = new Dictionary<int, List<(IReadOnlyCollection<int> Set, int Start, int? Ribs)>>();
         var queue = new Queue<int>();
         foreach (var edge in plan.Stroke.Edges)
         {
             for (int end = 0; end < 2; end++)
             {
                 int start = edge.Low + end * volume.Step(edge.Axis);
-                if (seen[start] != 0 || !chosen[start]) continue;
+                if (seen.Contains(start) || !chosen[start]) continue;
                 int piece = PieceOf(start);
-                var found = new List<int>(); seen[start] = 1; queue.Enqueue(start);
+                var found = new List<int>();
+                Grains? large = null;
+                HashSet<int>? ribs = null;
+                seen.Add(start); queue.Enqueue(start);
+                int work = 0;
                 while (queue.TryDequeue(out int i))
                 {
-                    found.Add(i);
-                    if ((found.Count & 8191) == 0) yield return i;
+                    if (wholeCuts && found.Count == 4096)
+                    {
+                        large = new Grains(chosen.Length);
+                        ribs = [];
+                        foreach (int g in found) Include(g);
+                        found.Clear();
+                    }
+                    if (large is null) found.Add(i); else Include(i);
+                    if ((++work & 4095) == 0) yield return i;
+                    void Include(int g)
+                    {
+                        large!.Add(g);
+                        if (racks && volume.IsBone(g) && Region(g) is > 0 and var r) ribs!.Add(r);
+                    }
                     for (int axis = 0; axis < 3; axis++)
                     {
                         int step = volume.Step(axis);
@@ -795,19 +833,20 @@ public sealed partial class MeatSoft
                     }
                     void Visit(int low, int j, int axis)
                     {
-                        if (seen[j] == 0 && chosen[j] && volume.Linked(low, axis) && !plan.Stroke.Cuts(low, axis))
-                        { seen[j] = 1; queue.Enqueue(j); }
+                        if (!seen.Contains(j) && chosen[j] && volume.Linked(low, axis) && !plan.Stroke.Cuts(low, axis))
+                        { seen.Add(j); queue.Enqueue(j); }
                     }
                 }
-                if (found.Count < Crumb) continue;
+                if (work < Crumb) continue;
                 if (!parts.TryGetValue(piece, out var some)) parts[piece] = some = [];
-                some.Add(found);
+                some.Add((large is null ? found : large, start, ribs?.Count));
             }
         }
         foreach (var some in parts.Values) if (some.Count > 1)
         {
-            some.Sort((p, q) => p.Count.CompareTo(q.Count));
-            for (int i = 0; i + 1 < some.Count; i++) plan.Parts.Add(Weigh([.. some[i]], some[i][0]));
+            some.Sort((p, q) => p.Set.Count.CompareTo(q.Set.Count));
+            for (int i = 0; i + 1 < some.Count; i++)
+                plan.Parts.Add(Weigh(some[i].Set is Grains bits ? bits : some[i].Set.ToHashSet(), some[i].Start, countedRibs: some[i].Ribs));
         }
         if (plan.Parts.Count == 0)
         {
@@ -815,10 +854,10 @@ public sealed partial class MeatSoft
             var side = Vector3.Normalize(new Vector3(-d.Z, 0, d.X));
             float best = float.MaxValue;
             bool bone = stop is not null;
-            for (int n = 0; n < selected.Count; n++)
+            int tried = 0;
+            foreach (int i in selected)
             {
-                if ((n & 8191) == 8191) yield return n;
-                int i = selected[n];
+                if ((++tried & 8191) == 0) yield return tried;
                 var q = At(i);
                 float along = Vector3.Dot(q - a, d) / Math.Max(d.LengthSquared(), 1e-10f);
                 float offset = Vector3.Dot(q - a, side);
@@ -841,7 +880,7 @@ public sealed partial class MeatSoft
     public int Loosened(int most = int.MaxValue) { if (nailed < 0) return 0; int body = PieceOf(nailed), many = 0; var size = new Dictionary<int, int>(); if (most < int.MaxValue) for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) is var p && p != body) size[p] = size.GetValueOrDefault(p) + 1; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep && cells[n].Piece != body && size.GetValueOrDefault(cells[n].Piece) <= most && Wake(cells[n].Piece)) many++; if (many > 0) Schedule(); return many; }
     private bool Wake(int piece)
     {
-        if (nailed >= 0 && PieceOf(nailed) == piece) return false;
+        if (nailed >= 0 && PieceOf(nailed) == piece || Solid(piece)) return false;
         bool any = false; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece && cells[n].Asleep) { cells[n].Asleep = false; any = true; }
         if (any) { props.Remove(piece); calm.Remove(piece); } return any;
     }
@@ -1495,7 +1534,21 @@ public sealed partial class MeatSoft
         // While one hand draws at a muscle, the other keeps the bone where it is. Taken by the bone, the whole leg comes along.
         if (!Several && held.Count > 0 && Bone.Any && !volume.IsBone(anchor) && HasBone(cells[cell].Piece)) Bone.Held = Bone.Pose; return held.Count > 0;
     }
-    public void MoveHand(Vector3 to) => hand = to;
+    public void MoveHand(Vector3 to)
+    {
+        if (carry is { } block)
+        {
+            if (!block.Measured || block.Turn != handTurn)
+            {
+                (block.Low, block.High) = BoundsOf(block.Piece, handTurn * Quaternion.Conjugate(block.Turn), block.At);
+                block.Measured = true;
+            }
+            to.Y = Math.Max(BoardTop - block.Low.Y, to.Y);
+            if (block.Turn == handTurn) Nudge(block, to);
+            Move(block, handTurn, to);
+        }
+        hand = to;
+    }
     /// <summary>Where the fingers really get to. On a muscle that still clings to the leg they stay close to the muscle as a whole: it follows as its seams give way, instead of being drawn out into a point.</summary>
     private Vector3 Goal()
     {
@@ -1508,12 +1561,20 @@ public sealed partial class MeatSoft
     public bool GrabMiddle(int anchor)
     {
         int piece = PieceOf(anchor); if (piece < 0) return false; Place(); Vector3 mean = default; int count = 0; for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) { mean += samples[n].At; count++; }
-        if (count == 0) return false; mean /= count; bool got = Grab(mean, anchor, .05f);
+        if (count == 0) return false; mean /= count;
+        if (Solid(piece))
+        {
+            Release(); hand = mean; handTurn = Quaternion.Identity;
+            carry = Take(piece, mean);
+            WatchRock(carry);
+            return true;
+        }
+        bool got = Grab(mean, anchor, .05f);
         if (!got && UsedSaw) got = Grab(At(anchor), anchor, .05f);
         if (!Several && (got && Bone.Held is not null || got && HasBone(piece))) { led = true; ledFrom = Bone.Pose; ledHand = hand; } return got;
     }
     public Vector3 Hand => hand;
-    public void Release() { held.Clear(); parting.Clear(); ripping.Clear(); led = false; legBone.Held = null; }
+    public void Release() { SetDown(); held.Clear(); parting.Clear(); ripping.Clear(); led = false; legBone.Held = null; }
 
     // ---- on a stick --------------------------------------------------------------------------------------------------
 
@@ -1673,7 +1734,7 @@ public sealed partial class MeatSoft
     }
     public Vector3 At(int grain) => grainCell[grain] < 0 ? throw new InvalidOperationException("The grain is gone.") : GrainAt(grainCell[grain], grain % volume.Nx % Side, grain / volume.Nx % volume.Ny % Side, grain / (volume.Nx * volume.Ny) % Side);
     public int CellOf(int grain) => grainCell[grain];
-    public int PieceOf(int grain) => grainCell[grain] < 0 ? -1 : cells[grainCell[grain]].Piece;
+    public int PieceOf(int grain) => grain < 0 || grainCell[grain] < 0 ? -1 : cells[grainCell[grain]].Piece;
 
     public sealed record State(double Mass, double Volume, Vector3 Centre, Vector3 Momentum, Vector3 Spin, float Fastest, float Lowest, float Highest, int Inverted, float DeepestOverlap);
     public State Measure()

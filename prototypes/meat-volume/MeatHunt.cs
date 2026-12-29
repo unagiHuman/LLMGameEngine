@@ -212,7 +212,13 @@ internal sealed partial class MeatKitchen
     private static Vector3 Drawn(Vector3 rest) => new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, MeatFlank.Both ? MathF.Abs(rest.Y - (float)MeatFlank.Core) : rest.Y - (float)MeatFlank.Core) / HuntSize;
     private static Vector3 Rest(Vector3 p) => new(p.Y * HuntSize - FlankHigh, p.Z * HuntSize + (float)MeatFlank.Core, p.X * HuntSize - FlankAcross);
     internal static Vector3 EarAt(int side) => Rest(new(-.068f, .284f, side * .030f)); internal static Vector3 EyeAt(int side) => Rest(new(-.046f, .196f, side * .047f));
-    /// <summary>The shut eye lies on the hide and goes with it.</summary>
+    internal static Vector3 HornAt(int side) => Rest(new(-.066f, .238f, side * .022f));
+    internal static int FaceOf(string id) => id switch
+    {
+        "hunt-deer-head" => 0, "hunt-deer-horn" => 1, "hunt-deer-horn-far" => 2,
+        "hunt-deer-ear" => 3, "hunt-deer-ear-far" => 4, "hunt-deer-eye" => 5, "hunt-deer-eye-far" => 6, _ => -1
+    };
+    /// <summary>The shut eye follows the cheek.</summary>
     private static void Eye(CampShape s, int side)
     {
         Vector3 At(float q, float t)
@@ -228,15 +234,16 @@ internal sealed partial class MeatKitchen
         }, true, _ => new Vector3(-.3f, 0, side));
     }
     private static void Head(CampShape s) => Head(s, 0);
-    /// <param name="only">0 all of it; 2 only what is not real meat, muzzle and antlers; 1 or -1 what goes with the hide of that side, ear and eye.</param>
+    /// <param name="only">0 whole; 2 muzzle; signed 1 ear, 3 antler, 4 eyelid.</param>
     private static void Head(CampShape s, int only)
     {
         if (only == 2) { float from = Down(Skull, MuzzleEnd + .008f); Skin(s, 40, 26, (a, b) => { float v = from + (1 - from) * b / 26f; var p = Skull(a / 40f, v); var m = (Skull(0, v) + Skull(.5f, v)) / 2; float wide = b == 0 ? .5f : 1 + .13f * Ease((p.Y - .040f) / .020f); return m + (p - m) * wide; }, Gloss(.58f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX); }
-        if (only is 1 or -1) Eye(s, only);
+        if (only == 2) return;
+        if (Math.Abs(only) == 4) { Eye(s, Math.Sign(only)); return; }
         if (only == 0) Skin(s, 52, 64, (a, b) => Skull(a / 52f, b / 64f), Gloss(.66f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX);
         foreach (int side in new[] { 1, -1 })
         {
-            if (only is 1 or -1 && side != only) continue; bool ears = only != 2, horns = only is 0 or 2;
+            if (only != 0 && side != Math.Sign(only)) continue; bool ears = Math.Abs(only) <= 1, horns = only == 0 || Math.Abs(only) == 3;
             // The ears stand out behind the antlers, their open side to the front.
             Vector3 root = only == 0 ? new(-.060f, .284f, side * .034f) : new(-.062f, .288f, side * .044f) /* out on the hide, which is thicker than the drawn skull */, way = Vector3.Normalize(new(-.74f, .20f, side * (only == 0 ? .58f : .36f))), open = Vector3.Normalize(new(-.40f, -.42f, side * .80f)); open = Vector3.Normalize(open - way * Vector3.Dot(open, way)); var over = Vector3.Cross(way, open); const float length = .118f;
             Vector3 Ear(float q, float t, float back) { float wide = .029f * MathF.Pow(Math.Max(0, MathF.Sin(MathF.PI * MathF.Pow(.10f + .90f * t, .72f))), .62f); if (only != 0) wide *= .34f + .66f * Ease(t / .34f); /* a narrow stalk */ return root + way * (length * t) + over * (q * wide) + open * (.55f * wide * q * q - back - .010f * t * t) - Vector3.UnitY * (.016f * t * t); }
@@ -332,6 +339,12 @@ internal sealed partial class MeatKitchen
         if (MeatFlank.Head)
         {
             yield return ("deer-head", s => { int from = s.V.Count; Head(s, 2); Place(s, from, world); });
+            foreach (int side in new[] { 1, -1 })
+            {
+                string suffix = side > 0 ? "" : "-far";
+                yield return ("deer-horn" + suffix, s => { Head(s, 3 * side); Place(s, 0, world); });
+                yield return ("deer-eye" + suffix, s => { Head(s, 4 * side); Place(s, 0, world); });
+            }
             yield return ("deer-ear", s => { int from = s.V.Count; Head(s, 1); Place(s, from, world); }); yield return ("deer-ear-far", s => { int from = s.V.Count; Head(s, -1); Place(s, from, world); });
         }
         else yield return ("deer-head", s => { int from = s.V.Count; Head(s); HeadHair(s, (int)HeadTufts, .0105f); Place(s, from, world); });
