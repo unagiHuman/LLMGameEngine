@@ -23,9 +23,12 @@ export class BounceSolve {
   scenery(things, lights, pictures) { this.things = things; this.lights = lights; this.M = new Float64Array(things * THING); this.U = new Int32Array(things); this.J = new Float64Array(Math.max(1, 2 * things) * NODE); this.L = new Float64Array(lights * LIGHT); return {M: this.M, L: this.L}; }
   lamps(lights) { this.lights = lights; this.L = new Float64Array(lights * LIGHT); return {L: this.L}; }
   pictures(count) { this.P = new Float64Array(count * SIDEP * SIDEP * 4); return {P: this.P}; }
-  grid(points) { this.O = new Float64Array(points * POINT); this.R = new Float64Array(points * FACES * 3); this.V = new Float64Array(points * SPOTS * 2); this.Z = new Float64Array(points * FOUND); this.batch = new Int32Array(points); return {O: this.O, R: this.R, V: this.V, batch: this.batch}; }
+  grid(points, most = points) { this.O = new Float64Array(points * POINT); this.R = new Float64Array(points * FACES * 3); this.V = new Float64Array(points * SPOTS * 2); this.Z = new Float64Array(most * FOUND); this.batch = new Int32Array(most); return {O: this.O, R: this.R, V: this.V, batch: this.batch}; }
   /** The points batch[0..count): looked at, then put down. */
   run(count) { for (let k = 0; k < count; k++) this.look(k); this.put(count); }
+
+  /** What another has found about the points of a list. */
+  down(list, Z) { const batch = this.batch, own = this.Z; this.batch = list; this.Z = Z; this.put(list.length); this.batch = batch; this.Z = own; }
 
   // ---- shared
   /** The tree of the triangles first..first + count: where it begins in B. */
