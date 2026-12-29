@@ -9,10 +9,11 @@
 // indirect light from the points around it. When a lamp, the sun or a wall changes, the light follows, in the exe within about a second. The materials stay as they are.
 // WebGLRenderer; plain three.js: the same in a browser. Docs: spec/js-bounce-v1.md.
 import {BackSide, BufferAttribute, BufferGeometry, Camera, Color, CubeCamera, DataArrayTexture, DataUtils, DoubleSide, FloatType, HalfFloatType, LinearFilter, Matrix4, Mesh, NoBlending, NoToneMapping, RGBAFormat, Scene, ShaderChunk, ShaderLib, ShaderMaterial, UniformsLib, Vector3, Vector4, WebGLCubeRenderTarget, WebGLRenderTarget} from 'three';
-import {BounceSolve, TRI, ROOT, SIDE, COLOR, GLOW, MAP, GLOWMAP, UV, CUT, CAST, LOW, TINTED, THING, KIND, PLACE, TOWARDS, POWER, REACH, DECAY, CONE, INNER, SHADE, LIGHT, SETS, RAYS, EDGE, FACES, WIDE, SPOTS, NEAR, POINT, STATE, AGE, NX, NY, NZ, STEP, SHIFTED, CX, CY, CZ, MIX, SIDEP} from './bounce-solve.js';
+import {BounceSolve, TRI, ROOT, SIDE, COLOR, GLOW, MAP, GLOWMAP, UV, CUT, CAST, LOW, TINTED, THING, KIND, PLACE, TOWARDS, POWER, REACH, DECAY, CONE, INNER, SHADE, LIGHT, FOUND, SETS, RAYS, EDGE, FACES, WIDE, SPOTS, NEAR, POINT, STATE, AGE, NX, NY, NZ, STEP, SHIFTED, CX, CY, CZ, MIX, SIDEP} from './bounce-solve.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
-const DEFAULTS = {spacing: null, strength: 1, keep: 0, points: 4608, budget: null}, LIMITS = {spacing: [.1, 100], strength: [0, 10], keep: [0, 1], points: [64, 32768], budget: [1, 32768]};
+const DEFAULTS = {spacing: null, strength: 1, keep: 0, points: 4608, budget: null, workers: null}, LIMITS = {spacing: [.1, 100], strength: [0, 10], keep: [0, 1], points: [64, 32768], budget: [1, 32768], workers: [0, 16]};
+const OPENING = [1, 1, .5, .34]; // how much of the new, in the rounds before the first picture
 const SHIFT = .381; // of a cell: walls and floors stand at round numbers, the points must not
 const LAYER = 256, ACROSS = 16, TALL = 20, W = ACROSS * WIDE, H = ACROSS * TALL, MIXES = [.3, .3, .3, .3, .3, .3, .3, .3, ...Array.from({length: SETS}, (_, i) => 1 / (i + 4))], LOOK = 10, REST = 30; // a layer of the texture: 16 x 16 points, each 12 x 20 texels: distances over irradiance and place
 const _m = new Matrix4(), _c = new Color(), _v = new Vector3(), _p = new Vector3();
@@ -22,7 +23,7 @@ const same = v => { v.clone = () => v; return v; }; // three.js copies the unifo
 const AT = [0, 1, 2, 3].map(() => same(new Vector4())), map = same(new DataArrayTexture(new Uint16Array(4), 1, 1, 1)); map.format = RGBAFormat; map.type = HalfFloatType; map.magFilter = map.minFilter = LinearFilter; map.generateMipmaps = false; map.needsUpdate = true;
 const PARS = `
 #ifdef ENGINE_BOUNCE
-uniform highp sampler2DArray bounceMap; uniform vec4 bounceAt[4]; // corner, metres between | points each way, strength | cell of the corner (round the grid), fade | how much of the flat light stays
+uniform highp sampler2DArray bounceMap; uniform vec4 bounceAt[4]; // corner, metres between | points each way, strength | cell of the corner (round the grid), fade | how much of the flat light stays, 0..1: how far it has come in
 vec2 bounceOcta(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 p = n.y >= 0. ? n.xz : (1. - abs(n.zx)) * vec2(n.x >= 0. ? 1. : -1., n.z >= 0. ? 1. : -1.); return p * .5 + .5; }
 /** Irradiance at a place, and how much of it there is: 0 outside the grid. */
 vec4 bounceLight(vec3 p, vec3 n, vec3 eye) {
@@ -41,7 +42,7 @@ vec4 bounceLight(vec3 p, vec3 n, vec3 eye) {
 #endif
 `, BEFORE = `
 #if defined( ENGINE_BOUNCE ) && defined( RE_IndirectDiffuse )
-  vec3 bounceFlat = irradiance; vec4 bounced = bounceLight( ( vec4( geometryPosition - viewMatrix[ 3 ].xyz, 0. ) * viewMatrix ).xyz, inverseTransformDirection( geometryNormal, viewMatrix ), inverseTransformDirection( geometryViewDir, viewMatrix ) );
+  vec3 bounceFlat = irradiance; vec4 bounced = bounceLight( ( vec4( geometryPosition - viewMatrix[ 3 ].xyz, 0. ) * viewMatrix ).xyz, inverseTransformDirection( geometryNormal, viewMatrix ), inverseTransformDirection( geometryViewDir, viewMatrix ) ); bounced.a *= bounceAt[ 3 ].y;
   irradiance = mix( irradiance, bounced.rgb + irradiance * bounceAt[3].x, bounced.a );
 #endif
 `, AFTER = `
@@ -118,27 +119,52 @@ const surroundings = (renderer, scene) => draw(renderer, () => {
   } return out;
 });
 
+// ---------------------------------------------------------------- workers, in a browser
+/** Several workers look at the points, and tell each other what they have found; nothing waits for them. The page keeps the scene, the places of the points and the texture: `old` says what must be told again. */
+class Crew {
+  constructor(solve, many, table) {
+    this.solve = solve; this.turn = 0; this.waiting = 0; this.dead = false; this.old = {scene: true}; this.parts = []; this.list = null; const url = new URL('./bounce-worker.js', import.meta.url), ports = Array.from({length: many}, () => []); for (let a = 0; a < many; a++) for (let b = 0; b < a; b++) { const c = new MessageChannel(); ports[a].push(c.port1); ports[b].push(c.port2); }
+    this.workers = ports.map(p => { const w = new Worker(url, {type: 'module'}); w.onmessage = e => this.back(e.data); w.onerror = e => { e.preventDefault?.(); this.dead = true; }; w.postMessage({table}, p); return w; });
+  }
+  /** show: the texels are wanted too. */
+  send(count, show) {
+    const s = this.solve, old = this.old, list = this.list = s.batch.slice(0, count), many = Math.min(this.workers.length, Math.ceil(count / 8)), turn = ++this.turn, news = {turn, many, show}; this.waiting = many; this.parts = []; this.old = {};
+    if (old.scene) news.scene = {T: s.T, I: s.I, B: s.B, M: s.M, U: s.U, J: s.J, P: s.P, things: s.things, over: s.over}; if (old.scene || old.light) news.light = {L: s.L, lights: s.lights, Y: s.Y}; if (old.points) news.points = s.O.length / POINT; if (old.all) news.all = {O: s.O, R: s.R, V: s.V}; if (old.places) news.O = s.O;
+    this.workers.forEach((w, k) => { w.postMessage(k < many ? {...news, S: s.S, part: k, list: list.slice(Math.floor(count * k / many), Math.floor(count * (k + 1) / many))} : news); });
+  }
+  back({turn, part, H, O}) { if (turn !== this.turn || !this.waiting) return; this.parts[part] = {H, O}; this.waiting--; }
+  /** Forgets a batch: what it was made from is no more. */
+  drop() { this.waiting = 0; this.list = null; this.parts = []; }
+  dispose() { this.drop(); for (const w of this.workers) w.terminate(); }
+}
+
 // ---------------------------------------------------------------- a scene
 let active = null, anew = false; map.onUpdate = () => { anew = false; }; // a new texture is sent whole, later only the layers that have changed
 export class Bounce {
-  /** spacing: metres between the points (null: chosen); strength: 1 is as it is; keep: 0..1 of the flat light of AmbientLight and the like that stays everywhere; points: at most; budget: points looked at in one update. */
+  /** spacing: metres between the points (null: chosen); strength: 1 is as it is; keep: 0..1 of the flat light of AmbientLight and the like that stays everywhere; points: at most; budget: points looked at in one update; workers: in a browser, 0: all on the page's own thread. */
   constructor(renderer, scene, options = {}) {
     if (!renderer?.isWebGLRenderer) fail('BOUNCE_RENDERER', 'new Bounce(renderer, scene): the WebGLRenderer'); if (!scene?.isScene) fail('BOUNCE_SCENE', 'new Bounce(renderer, scene): the Scene');
     for (const k in options) if (!Object.hasOwn(DEFAULTS, k)) fail('BOUNCE_SETTING', `Bounce has no '${k}'. It has ${Object.keys(DEFAULTS).join(', ')}`); const o = this.settings = {...DEFAULTS, ...options}; for (const k in LIMITS) if (o[k] !== null && !(o[k] >= LIMITS[k][0] && o[k] <= LIMITS[k][1])) fail('BOUNCE_SETTING', `${k} is ${o[k]}; it is a number from ${LIMITS[k][0]} to ${LIMITS[k][1]}`);
-    active?.dispose(); active = this; patch(); this.renderer = renderer; this.scene = scene; this.points = 0; this.spacing = 0; this.updates = 0; const native = globalThis.__engineBounce, s = this._solve = native ? native.create() : new BounceSolve(); this._batch = native ? n => { s.begin(n); } : n => { s.run(n); }; this._wait = native ? () => { s.finish(); } : () => {}; this._budget = o.budget ?? (native ? 256 : 24);
+    active?.dispose(); active = this; patch(); this.renderer = renderer; this.scene = scene; this.points = 0; this.spacing = 0; this.updates = 0; const native = globalThis.__engineBounce, s = this._solve = native ? native.create() : new BounceSolve(); this._batch = native ? n => { s.begin(n); } : n => { s.run(n); }; this._wait = native ? () => { s.finish(); } : () => {}; this._crew = null; this._opening = -1; this._shown = 0;
+    if (!native && o.workers !== 0 && typeof Worker === 'function') try { this._crew = new Crew(s, o.workers ?? Math.min(6, Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2)), {D: directions().D, W: directions().weight, K: directions().K, G: directions().G}); } catch { /* where there are none the page does it */ } this._budget = o.budget ?? (native ? 256 : this._crew ? 32 * this._crew.workers.length : 24);
     const t = directions(); s.D.set(t.D); s.W.set(t.weight); s.K.set(t.K); s.G.set(t.G); this._known = new Map(); this._shapes = new Map(); this._grounds = new WeakMap(); this._pictures = new Map(); this._sent = 0; this._cursor = 0; this._rounds = 0; this._young = false; this._lights = []; this._lit = []; this._first = true; this._full = true; this._dress();
   }
   /** Whether light is still being worked out. */
-  get busy() { return this._first || this._rounds > 0 || this._young; }
+  get busy() { return this._first || this._opening >= 0 || this._rounds > 0 || this._young; }
+  /** await bounce.prepare(camera): everything worked out before the first picture. In a browser workers do it and the page goes on; without it the flat light is seen until they have done. */
+  async prepare(camera) { this.update(camera); while (active === this && this._opening >= 0) { await new Promise(go => setTimeout(go, 3)); if (active === this) this.update(camera); } this._shown = 1; if (active === this) this._tell(); return this; }
   /** Something has changed that cannot be seen from outside: a texture painted anew, a shape bent by the game. */
   changed() { this._full = true; this._shapes.clear(); this._pictures.clear(); this._env = null; return this; }
   update(camera) {
     if (active !== this) fail('BOUNCE_DISPOSED', 'update() after dispose(), or after another Bounce has been made: there is one at a time'); if (!camera?.isCamera) fail('BOUNCE_CAMERA', 'update(camera): the camera of the picture');
-    this._take(); this._dress(); if (this._full || this.updates % LOOK === 0) this._scan(); this._lamps(); this.updates++; this._window(camera); if (this._first) { this._first = false; this.settle(); } else this._send(); this._tell(); return this;
+    if (this._crew?.dead) { this._crew.dispose(); this._crew = null; this._budget = this.settings.budget ?? 24; this._O?.fill(0); this._first = true; this._opening = -1; }
+    this._take(); this._dress(); if (this._full || this.updates % LOOK === 0) this._scan(); this._lamps(); this.updates++; this._window(camera); if (this._first) { this._first = false; if (this._crew) { this._opening = 0; this._shown = 0; this._open(); } else this.settle(); } else if (this._opening >= 0) this._open(); else this._send(); if (this._opening < 0) this._shown = Math.min(1, this._shown + 1 / 24); this._tell(); return this;
   }
   /** Works everything out now: for a picture right after a change. */
-  settle() { const s = this._solve; this._take(); if (!this.points) return this; for (let r = 0; r < 4; r++) { s.S[MIX] = [1, 1, .5, .34][r]; let n = 0; for (let i = 0; i < this.points; i++) if (r === 0 || this._O[i * POINT + STATE] > 0) this._list[n++] = i; this._sent = n; this._batch(n); this._take(r < 3); } this._young = false; this._begin(); return this; }
-  dispose() { if (active === this) { this._wait(); active = null; AT[1].w = 0; map.dispose(); map.image = {data: new Uint16Array(4), width: 1, height: 1, depth: 1}; map.clearLayerUpdates(); map.needsUpdate = true; this._known.clear(); this._shapes.clear(); this._pictures.clear(); } }
+  settle() { const s = this._solve; this._crew?.drop(); this._take(); this._opening = -1; this._shown = 1; if (!this.points) return this; if (this._crew) { this._O.fill(0); this._R.fill(0); this._V.fill(0); } for (let r = 0; r < 4; r++) { s.S[MIX] = OPENING[r]; let n = 0; for (let i = 0; i < this.points; i++) if (r === 0 || this._O[i * POINT + STATE] > 0) this._list[n++] = i; this._sent = n; if (this._crew) { s.run(n); this._down(r < 3 ? 0 : n, this._list); } else { this._batch(n); this._take(r < 3); } } if (this._crew) { this._sent = 0; this._crew.old.all = true; } this._young = false; this._begin(); return this; }
+  /** The same four rounds by the workers; the page goes on meanwhile. */
+  _open() { const crew = this._crew; if (crew.list) return; if (this._opening === OPENING.length) { this._opening = -1; this._young = false; this._begin(); return; } const r = this._opening++; this._solve.S[MIX] = OPENING[r]; let n = 0; for (let i = 0; i < this.points; i++) if (r === 0 || this._O[i * POINT + STATE] > 0) this._list[n++] = i; if (n) crew.send(n, r === 1 || r === 3); }
+  dispose() { if (active === this) { this._wait(); this._crew?.dispose(); active = null; AT[1].w = 0; map.dispose(); map.image = {data: new Uint16Array(4), width: 1, height: 1, depth: 1}; map.clearLayerUpdates(); map.needsUpdate = true; this._known.clear(); this._shapes.clear(); this._pictures.clear(); } }
 
   /** Every lit material takes part; one that is new does so before it is drawn for the first time. */
   _dress() { this.scene.traverse(o => { const m = o.material; if (!m) return; if (Array.isArray(m)) for (const one of m) this._dressed(one); else this._dressed(m); }); }
@@ -171,7 +197,7 @@ export class Bounce {
         M[o + ROOT] = shape.root; M[o + SIDE] = look.side; for (let c = 0; c < 3; c++) { M[o + COLOR + c] = look.color[c] * tint[c]; M[o + GLOW + c] = look.glow[c] * tint[c]; } M[o + MAP] = map; M[o + GLOWMAP] = glowMap; for (let k = 0; k < 6; k++) M[o + UV + k] = uv[(k % 3) * 3 + (k > 2 ? 1 : 0)]; M[o + CUT] = look.cut; M[o + CAST] = mesh.castShadow ? 1 : 0; M[o + TINTED] = look.tinted ? 1 : 0;
       }
     }
-    const {P} = s.pictures(this._wanted.length); this._wanted.forEach((p, i) => P.set(p.data, i * SIDEP * SIDEP * 4)); s.over_(); this.things = n; if (!n) box.fill(0); if (this._O) for (let i = 0; i < this.points; i++) if (this._O[i * POINT + STATE] < 0) { this._O.fill(0, i * POINT, i * POINT + POINT); this._young = true; } this._begin();
+    if (this._crew) { this._crew.old.scene = true; this._crew.old.places = true; } const {P} = s.pictures(this._wanted.length); this._wanted.forEach((p, i) => P.set(p.data, i * SIDEP * SIDEP * 4)); s.over_(); this.things = n; if (!n) box.fill(0); if (this._O) for (let i = 0; i < this.points; i++) if (this._O[i * POINT + STATE] < 0) { this._O.fill(0, i * POINT, i * POINT + POINT); this._young = true; } this._begin();
   }
   _begin() { this._rounds = MIXES.length; this._cursor = 0; }
   /** Lamps, sun and sky, every time: they may flicker. */
@@ -187,7 +213,7 @@ export class Bounce {
     if (was && was.length === now.length && now.every((v, i) => Math.abs(v - was[i]) <= 1e-4 * (1 + Math.abs(v)))) return; this._was = now; if (this._L.length !== lit.length * LIGHT) this._L = s.lamps(lit.length).L; lit.forEach((v, i) => this._L.set(v, i * LIGHT));
     directions().rays.forEach((d, i) => { // radiance that gives, over a half ball, the irradiance three.js has for these lights
       const c = flat.map(v => v / Math.PI); for (const q of skies) if (q.isLightProbe) { q.sh.getAt(_v.set(...d), _p); c[0] += _p.x * q.intensity; c[1] += _p.y * q.intensity; c[2] += _p.z * q.intensity; } else { const up = d[0] * q[0] + d[1] * q[1] + d[2] * q[2]; for (let k = 0; k < 3; k++) c[k] += ((q[3 + k] + q[6 + k]) / 2 + .75 * (q[3 + k] - q[6 + k]) * up) / Math.PI; } for (let k = 0; k < 3; k++) s.Y[i * 3 + k] = Math.max(0, c[k] + (this._round ? this._round[i * 3 + k] * scene.environmentIntensity : 0));
-    }); this._begin();
+    }); if (this._crew) this._crew.old.light = true; this._begin();
   }
   /** Where the grid is: over the whole scene when that is small enough, otherwise around the camera. */
   _window(camera) {
@@ -195,20 +221,26 @@ export class Bounce {
     if (!whole) { const y = Math.min(n[1], Math.max(4, Math.round(Math.cbrt(o.points / 9)))), side = Math.floor(Math.sqrt(o.points / y)); n = [side, y, side]; } let corner = [0, 1, 2].map(c => Math.floor(b[c] / step - SHIFT));
     if (!whole) { camera.updateWorldMatrix(true, false); _v.setFromMatrixPosition(camera.matrixWorld); const wish = [0, 1, 2].map(c => Math.floor(_v.getComponent(c) / step - SHIFT) - Math.floor(n[c] * (c === 1 ? .35 : .5)) + (c === 1 ? 0 : 1)); wish[1] = Math.max(corner[1], Math.min(wish[1], corner[1] + fits(step)[1] - n[1])); corner = this._corner && this._step === step && wish.every((v, i) => Math.abs(v - this._corner[i]) < 2) ? this._corner : wish; }
     const same = this.points === many(n) && this._step === step && this._n.every((v, i) => v === n[i]); if (same && corner.every((v, i) => v === this._corner[i])) { this._whole = whole; return; }
-    if (!same) { this.points = many(n); const g = this._solve.grid(this.points); this._O = g.O; this._R = g.R; this._V = g.V; this._list = g.batch; this._n = n; this._step = this.spacing = step; map.dispose(); const depth = Math.ceil(this.points / LAYER); this._data = g.texels ?? new Uint16Array(W * H * depth * 4); this._done = !!g.texels; map.image = {data: this._data, width: W, height: H, depth}; anew = true; this._begin(); if (this.updates > 1) this._young = true; }
+    const crew = this._crew; if (crew) { crew.drop(); crew.old.places = true; } if (!same) { if (crew) { crew.old.points = true; this._opening = 0; this._shown = 0; } this.points = many(n); const g = this._solve.grid(this.points); this._O = g.O; this._R = g.R; this._V = g.V; this._list = g.batch; this._n = n; this._step = this.spacing = step; map.dispose(); const depth = Math.ceil(this.points / LAYER); this._data = g.texels ?? new Uint16Array(W * H * depth * 4); this._done = !!g.texels; map.image = {data: this._data, width: W, height: H, depth}; anew = true; this._begin(); if (this.updates > 1) this._young = true; }
     else { const [ox, oy, oz] = this._corner, at = (i, c, k) => { const m = c === 0 ? i % n[0] : c === 2 ? Math.floor(i / n[0]) % n[2] : Math.floor(i / (n[0] * n[2])); return k + ((m - k) % n[c] + n[c]) % n[c]; }; for (let i = 0; i < this.points; i++) if (at(i, 0, corner[0]) !== at(i, 0, ox) || at(i, 1, corner[1]) !== at(i, 1, oy) || at(i, 2, corner[2]) !== at(i, 2, oz)) { this._O.fill(0, i * POINT, i * POINT + POINT); this._place(i); } this._young = true; map.needsUpdate = true; }
     this._corner = corner; this._whole = whole; S[NX] = n[0]; S[NY] = n[1]; S[NZ] = n[2]; S[STEP] = step; S[SHIFTED] = SHIFT; S[CX] = corner[0]; S[CY] = corner[1]; S[CZ] = corner[2];
   }
   _place(i) { const o = ((i >> 8) * H + ((i >> 4) & 15) * TALL + WIDE) * W * 4 + ((i & 15) * WIDE + EDGE) * 4, O = this._O, half = DataUtils.toHalfFloat; for (let k = 0; k < 3; k++) this._data[o + k] = half(O[i * POINT + k]); this._data[o + 3] = half(O[i * POINT + STATE] > 0 ? 1 : 0); map.addLayerUpdate(i >> 8); }
   /** What the last batch has found goes into the texture. */
   _take(hidden = false) {
-    this._wait(); const n = this._sent; this._sent = 0; if (!n || hidden) return; if (this._done) { for (let k = 0; k < n; k++) this._place(this._list[k]); map.needsUpdate = true; return; } const half = DataUtils.toHalfFloat, data = this._data, R = this._R, V = this._V;
-    for (let k = 0; k < n; k++) { const i = this._list[k], at = ((i >> 8) * H + ((i >> 4) & 15) * TALL) * W * 4 + (i & 15) * WIDE * 4; for (let y = 0, q = i * SPOTS * 2; y < WIDE; y++) for (let x = 0, o = at + y * W * 4; x < WIDE; x++, o += 4, q += 2) { data[o] = half(V[q]); data[o + 1] = half(V[q + 1]); } for (let y = 0, q = i * FACES * 3; y < EDGE; y++) for (let x = 0, o = at + (WIDE + y) * W * 4; x < EDGE; x++, o += 4, q += 3) { data[o] = half(Math.min(65000, R[q])); data[o + 1] = half(Math.min(65000, R[q + 1])); data[o + 2] = half(Math.min(65000, R[q + 2])); } this._place(i); } map.needsUpdate = true;
+    const crew = this._crew; if (crew) { if (!crew.list || crew.waiting) return; const {list, parts} = crew, O = this._O; let k = 0; for (const p of parts) for (let i = 0; i * POINT < p.O.length; i++, k++) { for (let c = 0; c < POINT; c++) O[list[k] * POINT + c] = p.O[i * POINT + c]; if (p.H) this._texels(list[k], p.H, i * (SPOTS * 2 + FACES * 3)); } if (parts[0]?.H) map.needsUpdate = true; crew.drop(); return; }
+    this._wait(); const n = this._sent; this._sent = 0; if (n && !hidden) this._down(n, this._list);
   }
+  _down(n, list) {
+    if (!n) return; if (this._done) { for (let k = 0; k < n; k++) this._place(list[k]); map.needsUpdate = true; return; } const half = DataUtils.toHalfFloat, data = this._data, R = this._R, V = this._V;
+    for (let k = 0; k < n; k++) { const i = list[k], at = ((i >> 8) * H + ((i >> 4) & 15) * TALL) * W * 4 + (i & 15) * WIDE * 4; for (let y = 0, q = i * SPOTS * 2; y < WIDE; y++) for (let x = 0, o = at + y * W * 4; x < WIDE; x++, o += 4, q += 2) { data[o] = half(V[q]); data[o + 1] = half(V[q + 1]); } for (let y = 0, q = i * FACES * 3; y < EDGE; y++) for (let x = 0, o = at + (WIDE + y) * W * 4; x < EDGE; x++, o += 4, q += 3) { data[o] = half(Math.min(65000, R[q])); data[o + 1] = half(Math.min(65000, R[q + 1])); data[o + 2] = half(Math.min(65000, R[q + 2])); } this._place(i); } map.needsUpdate = true;
+  }
+  /** The texels a worker has made of a point. */
+  _texels(i, T, q) { const at = ((i >> 8) * H + ((i >> 4) & 15) * TALL) * W * 4 + (i & 15) * WIDE * 4, data = this._data; for (let y = 0; y < WIDE; y++) for (let x = 0, o = at + y * W * 4; x < WIDE; x++, o += 4) { data[o] = T[q++]; data[o + 1] = T[q++]; } for (let y = 0; y < EDGE; y++) for (let x = 0, o = at + (WIDE + y) * W * 4; x < EDGE; x++, o += 4) { data[o] = T[q++]; data[o + 1] = T[q++]; data[o + 2] = T[q++]; } this._place(i); }
   _send() {
-    const O = this._O, list = this._list, most = Math.min(this._budget, this.points); let n = 0; if (this._young) { for (let i = 0; i < this.points && n < most; i++) if (O[i * POINT + STATE] === 0) list[n++] = i; for (let i = 0; i < this.points && n < most; i++) if (O[i * POINT + STATE] > 0 && O[i * POINT + AGE] < 5) list[n++] = i; if (n < most) this._young = n > 0; }
-    this._solve.S[MIX] = MIXES[MIXES.length - Math.max(1, this._rounds)]; if (!n && this._rounds > 0) { while (n < most && this._cursor < this.points) { const i = this._cursor++; if (O[i * POINT + STATE] > 0) list[n++] = i; } if (this._cursor >= this.points) { this._cursor = 0; this._rounds--; } } if (n) { this._sent = n; this._batch(n); }
+    if (this._crew?.list) return; const O = this._O, list = this._list, most = Math.min(this._budget, this.points); let n = 0; if (this._young) { for (let i = 0; i < this.points && n < most; i++) if (O[i * POINT + STATE] === 0) list[n++] = i; for (let i = 0; i < this.points && n < most; i++) if (O[i * POINT + STATE] > 0 && O[i * POINT + AGE] < 5) list[n++] = i; if (n < most) this._young = n > 0; }
+    this._solve.S[MIX] = MIXES[MIXES.length - Math.max(1, this._rounds)]; if (!n && this._rounds > 0) { while (n < most && this._cursor < this.points) { const i = this._cursor++; if (O[i * POINT + STATE] > 0) list[n++] = i; } if (this._cursor >= this.points) { this._cursor = 0; this._rounds--; } } if (n && this._crew) this._crew.send(n, true); else if (n) { this._sent = n; this._batch(n); }
   }
-  _tell() { if (anew) { map.clearLayerUpdates(); map.needsUpdate = true; } const c = this._corner, n = this._n, s = this._step; AT[0].set((c[0] + SHIFT) * s, (c[1] + SHIFT) * s, (c[2] + SHIFT) * s, s); AT[1].set(...n, this.settings.strength); AT[2].set(...c.map((v, i) => (v % n[i] + n[i]) % n[i]), this._whole ? 1 : 0); AT[3].set(this.settings.keep, 0, 0, 0); }
+  _tell() { if (anew) { map.clearLayerUpdates(); map.needsUpdate = true; } const c = this._corner, n = this._n, s = this._step; AT[0].set((c[0] + SHIFT) * s, (c[1] + SHIFT) * s, (c[2] + SHIFT) * s, s); AT[1].set(...n, this.settings.strength); AT[2].set(...c.map((v, i) => (v % n[i] + n[i]) % n[i]), this._whole ? 1 : 0); AT[3].set(this.settings.keep, this._shown, 0, 0); }
 }
 const GROUND = {isMeshStandardMaterial: true, visible: true, opacity: 1, color: new Color(1, 1, 1), side: 0, vertexColors: true};

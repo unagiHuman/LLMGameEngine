@@ -1,4 +1,4 @@
-// js/engine/bounce.js.  ?view=room | house | in | garden | lamp | kinds   ?off=1: without it   ?at=90: that picture (updates of 1/60 s)   ?live=1: goes on   ?spacing=.5&keep=.2&strength=1: its settings   ?door=30: shuts the door at that picture
+// js/engine/bounce.js.  ?view=room | house | in | garden | lamp | kinds   ?off=1: without it   ?at=90: that picture (updates of 1/60 s)   ?live=1: goes on, in a browser with workers   ?spacing=.5&keep=.2&strength=1: its settings   ?door=30: shuts the door at that picture
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {Bounce} from '../js/engine/bounce.js';
@@ -24,7 +24,7 @@ if (view === 'room' || view === 'lamp') { // a closed box with a lamp under the 
   for (let i = 0; i < 14; i++) { const a = i * 2.4, r = 9 + i % 4 * 2; box(.5, 2.5, .5, wood, Math.cos(a) * r, 1.25, Math.sin(a) * r); const t = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5, 1), M(0x3f6b2a, {flatShading: true})); t.position.set(Math.cos(a) * r, 3.2, Math.sin(a) * r); t.castShadow = t.receiveShadow = true; scene.add(t); }
   if (view === 'in') { camera.position.set(3.4, 1.7, 2.4); camera.lookAt(-.6, 1.2, -1.6); } else { camera.position.set(9, 3.2, 10); camera.lookAt(0, 1.4, 0); }
 }
-const start = performance.now(), own = {}; for (const k of ['spacing', 'keep', 'strength', 'budget', 'points']) if (Q.has(k)) own[k] = +Q.get(k); const bounce = Q.has('off') ? null : new Bounce(renderer, scene, own); let n = 0, first = 0, slow = 0; const spent = {busy: [0, 0], calm: [0, 0]};
+const start = performance.now(), own = {}; for (const k of ['spacing', 'keep', 'strength', 'budget', 'points', 'workers']) if (Q.has(k)) own[k] = +Q.get(k); if (!Q.has('live')) own.workers ??= 0; /* pictures made without a pause between them: workers would have no time */ const bounce = Q.has('off') ? null : new Bounce(renderer, scene, own); let n = 0, first = 0, slow = 0; const spent = {busy: [0, 0], calm: [0, 0]};
 function step() { n++; if (ball) ball.position.set(Math.sin(n / 60) * 1.4, 1.9, 1.5); if (door && n === +Q.get('door')) door.position.z = 3.05; const t = performance.now(); bounce?.update(camera); const ms = performance.now() - t; if (n === 1) first = ms; else { slow = Math.max(slow, ms); const s = spent[bounce?.busy ? 'busy' : 'calm']; s[0] += ms; s[1]++; } }
 const until = +(Q.get('at') ?? 4); for (let i = 0; i < until; i++) step(); renderer.render(scene, camera);
 const gl = renderer.getContext(), size = renderer.getDrawingBufferSize(new THREE.Vector2()), pixels = new Uint8Array(size.x * size.y * 4); gl.readPixels(0, 0, size.x, size.y, gl.RGBA, gl.UNSIGNED_BYTE, pixels); let sum = 0, light = 0; for (let i = 0; i < pixels.length; i++) { sum = Math.imul(sum, 31) + pixels[i] | 0; light += pixels[i]; }
