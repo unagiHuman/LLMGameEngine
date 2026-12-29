@@ -131,6 +131,8 @@ if (typeof globalThis.__pageModuleAppend === 'function') {
 }
 // A module that waits at its top level (await) for a picture frame or for the player: the frames begin meanwhile, as in a browser. The
 // loading of files, and workers that have not answered, are waited for, so that the first frame shows a loaded game as before.
+// Many lamps (lamps.js) lies between three.js and its lights, so it comes before the page's scripts. No three.js: nothing to do.
+try { await import('./lamps.js'); } catch (e) { if (!/\bthree\b/.test(e?.message ?? '')) throw e; }
 let started = false;
 const running = scriptsOfPage.run(u => import(u)).then(() => { started = true; }, e => { if (!started) throw located(e); globalThis.__pageError(located(e)); });
 await Promise.race([running, new Promise(go => {

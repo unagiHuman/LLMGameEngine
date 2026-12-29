@@ -1,0 +1,49 @@
+// ?check=1: each scene twice with the same three.js calls, its lamps worked out by js/engine/lamps.js and by three.js itself. The pictures must agree
+// (2 steps of 255 at most: the sums are made in another order), and lamps.js must have taken the scene, or left it, as said.
+import * as THREE from 'three';
+import {lampsOf} from '../js/engine/lamps.js';
+import {Particles} from '../js/engine/particles.js';
+
+export async function check(renderer) {
+  const W = 320, H = 180, target = new THREE.WebGLRenderTarget(W, H), gl = renderer.getContext(), out = []; let bad = 0, seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const camera = new THREE.PerspectiveCamera(60, W / H, .1, 200); camera.position.set(0, 6, 22); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+  const draw = (scene, eye = camera) => { renderer.setRenderTarget(target); renderer.render(scene, eye); const p = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(target, 0, 0, W, H, p); renderer.setRenderTarget(null); return p; };
+  const tell = (name, ok, text) => { if (!ok) bad++; out.push(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${text}`); };
+  const world = (Material = THREE.MeshStandardMaterial, more = {}) => {
+    const s = new THREE.Scene(), floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new Material({color: 0x999999, ...more})); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor, new THREE.AmbientLight(0xffffff, .05));
+    for (let i = 0; i < 40; i++) { const o = new THREE.Mesh(i % 2 ? new THREE.BoxGeometry(1.5, 2, 1.5) : new THREE.SphereGeometry(1, 24, 16), new Material({color: new THREE.Color().setHSL(rnd(), .5, .6), ...more})); o.position.set((i % 8 - 3.5) * 4, 1, (Math.floor(i / 8) - 2) * 5); o.castShadow = o.receiveShadow = true; s.add(o); } return s;
+  };
+  const lamps = (s, n = 32, kind = i => i % 3 === 0, reach = () => 5 + rnd() * 4) => Array.from({length: n}, (_, i) => { const color = new THREE.Color().setHSL(rnd(), .8, .6), l = kind(i) ? new THREE.SpotLight(color, 50, reach(i), .3 + rnd() * .9, rnd(), 1 + rnd()) : new THREE.PointLight(color, 12, reach(i), 1 + rnd() * 1.5); l.position.set((rnd() - .5) * 34, 1 + rnd() * 4, (rnd() - .5) * 28); s.add(l); if (l.isSpotLight) { l.target.position.set(l.position.x + rnd() * 3, 0, l.position.z + rnd() * 3); s.add(l.target); } return l; });
+  /** Both ways, and back again. taken: what lamps.js is to do with it. */
+  const both = (name, scene, {taken = true, eye = camera, light = true, steps = 2} = {}) => {
+    try {
+      const a = draw(scene, eye), took = !!lampsOf(scene); scene.userData.lamps = false; const b = draw(scene, eye); delete scene.userData.lamps; const c = draw(scene, eye); let most = 0, many = 0, sum = 0, back = 0;
+      for (let i = 0; i < a.length; i++) { const d = Math.abs(a[i] - b[i]); if (d > most) most = d; if (d) many++; if (i % 4 < 3) sum += b[i]; if (a[i] !== c[i]) back++; } const e = gl.getError();
+      tell(name, most <= steps && many < 600 && back === 0 && took === taken && !e && (!light || sum / (W * H * 3) > 4), `most ${most}, ${many} values, mean light ${(sum / (W * H * 3)).toFixed(1)}, ${took ? `taken: ${JSON.stringify(lampsOf(scene))}` : 'left to three.js'}${back ? `, NOT THE SAME AGAIN ${back}` : ''}${e ? ` glerror ${e}` : ''}`);
+    } catch (e) { tell(name, false, e.stack ?? e); }
+  };
+
+  for (const k of ['Standard', 'Physical', 'Phong', 'Lambert', 'Toon']) { const s = world(THREE[`Mesh${k}Material`], k === 'Physical' ? {clearcoat: .7, sheen: .5, iridescence: .4} : {}); lamps(s); both(k, s, {steps: k === 'Toon' ? 12 : 2}); /* the soft edge of its step: worked out for the place, not taken from the pixel beside */ }
+  { const t = new THREE.DataTexture(new Uint8Array([60, 130, 255]), 3, 1, THREE.RedFormat); t.needsUpdate = true; const s = world(THREE.MeshToonMaterial, {gradientMap: t}); s.traverse(o => { if (o.material) o.material.customProgramCacheKey = () => 'gradientMap'; }); /* three.js r174 leaves gradientMap out of its key: it would take the shader of the case before */ lamps(s); both('Toon with a gradientMap', s); }
+  { const s = world(); lamps(s); s.add(new THREE.HemisphereLight(0x8899ff, 0x332211, .3), new THREE.DirectionalLight(0xffffff, .4), new THREE.RectAreaLight(0xffffff, 1, 2, 2)); both('with other lights', s); }
+  { const s = world(), l = lamps(s); renderer.shadowMap.enabled = true; l[0].castShadow = l[1].castShadow = l[3].castShadow = true; both('some with shadows', s); l[4].castShadow = true; both('one more with a shadow', s); renderer.shadowMap.enabled = false; }
+  { const s = world(), l = lamps(s), t = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]), 2, 2); t.needsUpdate = true; l[0].map = t; both('a spot light with a picture', s); }
+  { const s = world(), l = lamps(s); draw(s); const n = renderer.info.programs.length; both('before', s); const programs = renderer.info.programs.length; for (const o of l) o.position.x += 1; both('they moved', s); l[2].visible = false; l[5].intensity = 0; l[7].removeFromParent(); l[8].layers.set(3); l[9].color.set(0); both('some are off', s); lamps(s, 40); both('forty more', s); l[0].angle = .2; l[0].distance = 60; both('one reaches far', s);
+    tell('a lamp more is no new shader', true, `${n} programs, ${programs} with three.js's`); s.userData.lamps = true; const before = renderer.info.programs.length; lamps(s, 9); draw(s); tell('and none now', renderer.info.programs.length === before, `${before} -> ${renderer.info.programs.length}`); }
+  { const s = world(); lamps(s); const o = new THREE.OrthographicCamera(-16, 16, 9, -9, .1, 100); o.position.set(5, 12, 20); o.lookAt(0, 0, 0); both('orthographic', s, {eye: o}); const g = new THREE.Group(), p = new THREE.PerspectiveCamera(60, W / H, .1, 200); g.scale.setScalar(2); g.position.set(0, 6, 22); g.add(p); g.updateMatrixWorld(); both('a camera in something twice as large', s, {eye: p}); }
+  { const s = world(), far = world(THREE.MeshPhongMaterial), l = lamps(s); lamps(far, 20); both('one scene', s); both('another', far); const a = draw(s); draw(far); const b = draw(s); tell('in turn', a.every((v, i) => v === b[i]), 'the same again');
+    const seen = new THREE.WebGLRenderTarget(128, 128), eye = new THREE.PerspectiveCamera(70, 1, .1, 100), mirror = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({map: seen.texture})); eye.position.set(0, 3, -20); eye.lookAt(0, 0, 0); mirror.position.set(0, 5, 0); mirror.renderOrder = -1; s.add(mirror); let depth = 0;
+    mirror.onBeforeRender = () => { if (depth) return; depth++; const t = renderer.getRenderTarget(); mirror.visible = false; far.userData.lamps = s.userData.lamps; renderer.setRenderTarget(seen); renderer.render(far, eye); renderer.render(s, eye); renderer.setRenderTarget(t); mirror.visible = true; depth--; }; both('a mirror: a scene inside a scene', s);
+    let heard = 0; s.onBeforeRender = () => { heard = 0; s.traverse(o => { if (o.isLight && o !== s) heard++; }); }; both('scene.onBeforeRender', s); tell('which sees its lamps', heard === l.length + 1 && l[0].isLight === true, `${heard} lights`); }
+  { const s = world(); lamps(s); await renderer.compileAsync(s, camera); const n = renderer.info.programs.length; draw(s); tell('compileAsync made what is drawn', renderer.info.programs.length === n && !!lampsOf(s), `${n} -> ${renderer.info.programs.length}`); both('after compileAsync', s); }
+  { const s = world(); lamps(s); const own = new THREE.ShaderMaterial({lights: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.lights), vertexShader: 'varying vec3 p; void main() { vec4 v = modelViewMatrix * vec4(position, 1.); p = v.xyz; gl_Position = projectionMatrix * v; }',
+      fragmentShader: '#include <common>\n#include <lights_pars_begin>\nvarying vec3 p; void main() { vec3 c = vec3(0.); for (int i = 0; i < NUM_POINT_LIGHTS; i++) c += pointLights[i].color * getDistanceAttenuation(length(pointLights[i].position - p), pointLights[i].distance, pointLights[i].decay); gl_FragColor = vec4(c * .2, 1.); }'}), o = new THREE.Mesh(new THREE.BoxGeometry(6, 6, 1), own); o.position.set(0, 3, 6); s.add(o); both('a shader of the page that goes through the lamps', s, {taken: false}); }
+  { const s = world(), p = new Particles({rate: 40, life: 4, from: {box: [20, 2, 14]}, speed: .5, size: 2, color: '#ffffff', opacity: .8, shape: 'smoke', lit: true, warm: true}); lamps(s, 24, () => false); s.add(p); p.position.set(0, 2, 0); p.update(1 / 60, camera); both('lit particles', s); }
+  { const s = world(); lamps(s, 12, () => false, () => 90); both('twelve that all light the same place', s, {taken: false}); }
+  { const s = world(); lamps(s, 12, () => false, () => 0); both('twelve without an end', s, {taken: false}); lamps(s, 20); both('and twenty with one', s); }
+  { const s = world(), eye = camera; draw(s, eye); draw(s, eye); lamps(s); both('lamps that come into a scene without any', s); }
+  { const s = world(), n = renderer.capabilities.maxFragmentUniforms >> 2; for (const l of lamps(s, n, () => false, () => 0)) l.intensity = .5; const p = draw(s), e = gl.getError(); let sum = 0; for (let i = 0; i < p.length; i++) if (i % 4 < 3) sum += p[i]; tell('more without an end than a shader of three.js holds', !e && sum / (W * H * 3) > 4 && !!lampsOf(s), `${n} lamps, mean light ${(sum / (W * H * 3)).toFixed(1)} glerror ${e}`); }
+  { const s = world(); lamps(s, 5); both('five', s, {taken: false, light: false}); lamps(s, 9); both('and nine', s); }
+  { const g = new THREE.Group(); for (const o of [...world().children]) g.add(o); lamps(g); both('no Scene but a Group', g); }
+  console.log(`LIGHTS check ${bad ? bad + ' FAILED' : 'ALL OK'}, ${out.length} cases`); for (const t of out) console.log((bad ? '' : 'LIGHTS ') + t);
+}

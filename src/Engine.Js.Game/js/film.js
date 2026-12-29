@@ -59,6 +59,9 @@ void main() {
   #if NUM_POINT_LIGHTS > 0
   for (int n = 0; n < NUM_POINT_LIGHTS; n++) { vec3 far = pointLights[n].position - view.xyz; vLight += pointLights[n].color * getDistanceAttenuation(length(far), pointLights[n].distance, pointLights[n].decay) * .5; }
   #endif
+  #ifdef ENGINE_LAMPS
+  { uvec2 lamps = lampsAt(view.xyz); IncidentLight lamp; for (uint n = 0u; n < lamps.y; n++) if (!lampLight(lamps, n, view.xyz, lamp)) vLight += lamp.color * .5; } // many lamps: lamps.js
+  #endif
 #endif
   #include <logdepthbuf_vertex>
 }`;
