@@ -71,7 +71,7 @@ public static class MeatFlank
     }
     private static readonly Lazy<(double Out, double Round, double Y, double Z)[]> shoulder = new(MeatKitchen.ShoulderAlong);
     /// <summary>The same for the foreleg, which ends just above its elbow.</summary>
-    private static double ToShoulder(P3 p) { if (!Head || p.X > -.19 || p.X < -.44) return 1; p = Fold(p); var (n, t) = Row(p.X); return Off(p, Mixed(shoulder.Value, n, t)); }
+    internal static double ToShoulder(P3 p) { if (!Head || p.X > -.19 || p.X < -.44) return 1; p = Fold(p); var (n, t) = Row(p.X); return Off(p, Mixed(shoulder.Value, n, t)); }
     private static double Off(P3 p, (double Out, double Round, double Y, double Z) l)
     {
         if (l.Out == 0) return 1; double y = (p.Y - Core - l.Y) / l.Out, z = (p.Z - l.Z) / l.Round, r = Math.Sqrt(y * y + z * z); if (r < 1e-6) return -Math.Min(l.Out, l.Round);

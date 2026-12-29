@@ -30,6 +30,7 @@
     - `--socket` は脚を外した後の鹿と脚を、近景と遠景で撮る。`socket-deer-near.png`、`socket-deer-far.png`、`socket-leg-near.png`、`socket-leg-far.png` を見比べる。
     - `--rough 番号`、`--roots 位置`、`--places`、`--wild 番号`、`--bare`、`--ribs [番号] [--skinned]` も皮から始まる。`--bare` は最初のひと引きで指定箇所の皮が取れるか、`--skinned` はあばらの上に皮が残っていないかも調べる。`--knife [--limb]` は以前の流れ。
   - 速さは `hunt --anywhere 55 --hip --rate`（短縮形は `hunt --rate`）。`--rack` であばらを外す場合も測れる。
+  - のこぎりの検査は `campcheck <新フォルダ> --deer 3 --anywhere 55 --hip --saw 番号`。番号で線の位置が変わる。`--finger` で指の操作。
 - `menu`：これまでのステージの選択画面（作る人用）。`tour <新フォルダ> [始め 終わり]` は全ステージの出入りの検査
 - iPhone 用のビルドは `ios/build.sh`（シェーダーもまとめ直す）
 - `check [報告.txt]`：切り口の数値の検査

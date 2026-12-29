@@ -82,6 +82,31 @@ public sealed partial class MeatSound : IDisposable
     /// <summary>Hide that comes off the meat: small wet threads give way.</summary>
     public void Peel(float loud) => Hit(Teeth.Value.Tear[random.Next(4)], new(GainPermille: (int)(1000 * Math.Clamp(loud, .1f, .8f))));
     public void Rock() => Hit(Knife.Value.Rock[Cycle(34)], new(GainPermille: 750));
+    private static readonly Lazy<AudioClip> Rasp = new(SawStroke);
+    internal void Saw() => Hit(Rasp.Value, new(GainPermille: 770));
+    private static AudioClip SawStroke()
+    {
+        var grain = new Random(209);
+        int n = Rate * 2 / 5;
+        var ears = new[] { new double[n], new double[n] };
+        var drag = new double[n];
+        for (int i = 0; i < n; i++) drag[i] = grain.NextDouble() * 2 - 1;
+        Band(drag, 880, .77);
+        double body = .65 / Rms(drag);
+        foreach (var ear in ears)
+        {
+            for (int i = 0; i < n; i++) ear[i] = grain.NextDouble() * 2 - 1;
+            Band(ear, 3380, 1.2);
+            double grit = .80 / Rms(ear);
+            for (int i = 0; i < n; i++)
+            {
+                double phase = Math.Tau * i / n, speed = Math.Abs(Math.Sin(phase));
+                double teeth = .72 + .28 * Math.Cos(Math.Tau * 22 * Math.Cos(phase));
+                ear[i] = (drag[i] * body + grit * ear[i] * speed) * speed * teeth * (i < n / 2 ? 1 : .78);
+            }
+        }
+        return Clip(ears, .72 / ears.Max(e => e.Max(Math.Abs)));
+    }
     /// <summary>Two parts as the hand moves, a short push and a longer pull: a wet rub that rises and falls with the speed, thin steel over it, and small fibres that give way.</summary>
     private static AudioClip Drawn(int seed)
     {

@@ -258,6 +258,70 @@ internal sealed partial class MeatKitchen
         }
     }
 
+    private ForwardMesh? bowSaw;
+    internal ForwardMesh BowSaw(string hash)
+    {
+        if (bowSaw is not null) return bowSaw;
+        var s = new CampShape();
+        // X runs along the teeth. The bow rises in the XY plane.
+        const float half = .110f;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float z = .0007f * side;
+            Vector3 Point(float x, float y) => new(x * side, y, z);
+            s.Face(10, Vector4.One, Point(-half, 0), Point(half, 0), Point(half, .012f), Point(-half, .012f));
+            const int teeth = 47;
+            for (int j = 0; j < teeth; j++)
+            {
+                float x = -half + 2 * half * j / teeth;
+                s.Face(10, Vector4.One, Point(x, 0), Point(x + .0023f, -.0031f), Point(x + 2 * half / teeth, 0));
+            }
+        }
+        s.Face(10, Vector4.One, new(-half, .012f, .0007f), new(half, .012f, .0007f), new(half, .012f, -.0007f), new(-half, .012f, -.0007f));
+        int rim = s.V.Count;
+        // A bent steel strip with rolled corners.
+        Skin(s, 10, 48, (a, b) =>
+        {
+            var (sn, cs) = MathF.SinCos(a * MathF.Tau / 10);
+            float t = MathF.PI * b / 48;
+            return new((half + .001f + .0048f * cs) * MathF.Cos(t),
+                .005f + (.048f + .0048f * cs) * MathF.Sin(t), sn * .0045f);
+        }, 10, (_, _, _) => Vector3.One, true, _ => -Vector3.UnitY);
+        for (int j = 0; j < s.V.Count; j++)
+        {
+            var v = s.V[j]; var p = v.Position;
+            s.V[j] = v with { Uv = new(10.25f + p.X * 2, j < rim ? p.Y / .012f : .54f + v.Normal.Z * .28f) };
+        }
+        Vector3 grip = new(-.129f, .027f, 0);
+        var axis = Vector3.Normalize(new Vector3(-.66f, .75f, 0));
+        var across = new Vector3(axis.Y, -axis.X, 0);
+        Skin(s, 14, 18, (a, b) =>
+        {
+            float u = b / 9f - 1;
+            var (sn, cs) = MathF.SinCos(a * MathF.Tau / 14);
+            float taper = MathF.Sqrt(Math.Max(0, 1 - MathF.Pow(Math.Abs(u), 8))) * (.92f + .14f * u * u);
+            return grip + axis * (u * .045f) + (across * (.014f * cs) + Vector3.UnitZ * (.010f * sn)) * taper;
+        }, Gloss(.42f), (_, _, p) => Mix(new(.069f, .027f, .009f), new(.27f, .135f, .045f),
+            Spot(new(Vector3.Dot(p, axis) * 30, Vector3.Dot(p, across) * 380, p.Z * 250))), true, p => p - grip);
+        foreach (float u in new[] { -.021f, .021f })
+        {
+            var at = grip + u * axis;
+            Vector4 brass = new(.54f, .36f, .12f, 1);
+            s.Rod(at - Vector3.UnitZ * .0103f, at + Vector3.UnitZ * .0103f, .003f, 8, Gloss(.25f), colour: brass);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var cap = new Vector3[8];
+                for (int k = 0; k < cap.Length; k++)
+                {
+                    var (sn, cs) = MathF.SinCos(k * MathF.Tau / 8);
+                    cap[k] = at + new Vector3(cs * .003f, side * sn * .003f, side * .0103f);
+                }
+                s.Face(Gloss(.25f), brass, cap);
+            }
+        }
+        return bowSaw = s.Mesh("hunt-bow-saw", hash);
+    }
+
     private ForwardMesh[]? hunt;
     /// <summary>Everything of this stage but the fire, the knife and the words.</summary>
     public ForwardMesh[] HuntMeshes(string hash) => hunt ??= [.. HuntParts().Select(p => { var s = new CampShape(); p.Draw(s); return s.Mesh("hunt-" + p.Name, hash); })];

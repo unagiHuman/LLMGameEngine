@@ -24,7 +24,7 @@ public readonly record struct P3(double X, double Y, double Z)
 public sealed class MeatVolume
 {
     /// <summary>Where the surface crosses one link, seen from one end. T runs from the low grain (0) to the high grain (1).</summary>
-    internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut, Rounded; }
+    internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut, Rounded; public byte Saw; }
 
     // A private overlay for one stroke. No mesh, dirty bit or real link changes until confirmation.
     internal sealed class Stroke(int count)
@@ -32,6 +32,8 @@ public sealed class MeatVolume
         internal readonly List<(int Low, int Axis, Crossing Face)> Edges = [];
         private readonly Paged<byte> mask = new(count);
         internal List<int>? Retained;
+        internal List<int>? OpenSeam;
+        internal byte Saw;
         internal bool Cuts(int i, int axis) => (mask[i] & 1 << axis) != 0;
         // The lower three bits are the severed axes. Deduplicate both lips once per stroke.
         internal IEnumerable<int> TraceBanks(MeatVolume meat, List<int> banks)
@@ -67,8 +69,21 @@ public sealed class MeatVolume
     internal void Apply(Stroke stroke)
     {
         Severed.Clear();
-        foreach (var (i, axis, c) in stroke.Edges)
+        if (stroke.OpenSeam is { } seam)
         {
+            foreach (int i in seam)
+            {
+                int slot = link[i * 3 + SeamAxis];
+                if (slot == 0) continue;
+                // Both lips now face open air. Cut faces share the low end normal.
+                crossings[slot] = crossings[slot + 1] = crossings[slot] with { IsCut = true, Saw = stroke.Saw };
+                MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny));
+            }
+        }
+        foreach (var (i, axis, face) in stroke.Edges)
+        {
+            var c = face;
+            if (c.IsCut && stroke.Saw != 0) c.Saw = stroke.Saw;
             if (!Linked(i, axis) || !Inside[i + Step(axis)]) continue;
             int slot = NewSlot(i, axis);
             crossings[slot] = c;
@@ -246,7 +261,7 @@ public sealed class MeatVolume
     /// <summary>Whether the two sides still lie against each other here: both hang on the bone, and no blade went through the grains beside the place. Nobody can see in there.</summary>
     internal bool Shut(int i, int axis)
     {
-        if (axis != SeamAxis || !Crossed(i, axis)) return false; double low = Get(Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), axis) - SeamAt; if (low >= 0 || low + H < 0) return false; int j = i + Step(axis); if (!Inside[i] || !Inside[j] || Piece[i] != Piece[j]) return false;
+        if (axis != SeamAxis || !Crossed(i, axis) || SeenFrom(i, axis, false).Saw != 0) return false; double low = Get(Position(i % Nx, i / Nx % Ny, i / (Nx * Ny)), axis) - SeamAt; if (low >= 0 || low + H < 0) return false; int j = i + Step(axis); if (!Inside[i] || !Inside[j] || Piece[i] != Piece[j]) return false;
         foreach (int g in stackalloc[] { i, j }) for (int a = 0; a < 3; a++) { if (a == axis) { if (g == j ? Crossed(j, a) && Inside[j + Step(a)] : Crossed(i - Step(a), a) && Inside[i - Step(a)]) return false; continue; } if (g + Step(a) < Inside.Length && Inside[g + Step(a)] && Crossed(g, a)) return false; if (g - Step(a) >= 0 && Inside[g - Step(a)] && Crossed(g - Step(a), a)) return false; }
         return true;
     }
