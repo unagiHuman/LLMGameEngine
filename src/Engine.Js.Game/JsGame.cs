@@ -363,7 +363,7 @@ internal sealed class JsGameHost : IDisposable
         bool ownPackage = args.ShaderPackage == null && args.ShaderPackageOut == null && File.Exists(packed);
         backend = new WebGl2Backend(new WebGl2BackendOptions { SpirvCacheDirectory = args.ShaderCache, SpirvCacheMaxBytes = 512L << 20, CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage,
             // Beside the shaders, the pipelines of the same runs: several threads make them while the page loads.
-            PipelineList = ownPackage ? Path.Combine(root, "pipelines.txt") : null, RecordPipelines = args.ShaderPackageOut != null, GpuMarkers = args.GpuMarkers });
+            PipelineList = ownPackage ? Path.Combine(root, "pipelines.txt") : args.ShaderPackage != null ? Path.Combine(Path.GetDirectoryName(args.ShaderPackage)!, "pipelines.txt") : null, RecordPipelines = args.ShaderPackageOut != null, GpuMarkers = args.GpuMarkers });
         if (backend.ShaderPackageSummary() is { } package && package.TryGetValue("notUsed", out object why)) Console.Error.WriteLine("warn: JS_GAME_SHADER_PACKAGE_NOT_USED " + why);
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };

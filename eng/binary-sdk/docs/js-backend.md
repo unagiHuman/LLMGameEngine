@@ -1033,8 +1033,9 @@ prepare(renderer, scene, camera, {progress: k => { bar.style.width = `${k * 100}
   full-screen passes are made at the first picture, as before; textures go to the GPU then too.
 - It resolves to `{kinds, seconds, failed}`. A shader that the graphics system refuses is named on the console (`PREPARE_FAILED`) and the rest goes
   on; with `WebGLRenderer` three.js names it itself at the first picture.
-- iPhone app: it makes the first picture lighter, but not the one long stop (1.5 to 4 seconds) of the first start after installing, when the
-  phone builds its own pipelines. Later starts do not have it.
+- iPhone app: at the first start after installing, the phone builds its own pipelines for some seconds. `prepare` waits for those in the
+  app's `pipelines.txt`, with the loading picture going on. A game without `prepare` stops at its first picture instead. Give
+  `build-js-game-package.sh` a `--query` for each scene (and each renderer) the game starts with: the list holds what these runs draw.
 - In runs with fixed steps (`--capture`, `--self-test`) it waits for nothing, so that every run begins at the same frame.
 
 ### Render targets that share memory: `discardTarget`

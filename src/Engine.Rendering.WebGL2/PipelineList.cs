@@ -26,12 +26,12 @@ readonly record struct PipeState(bool Blend, int SrcRgb, int DstRgb, int SrcA, i
 unsafe sealed class PipelineList : IDisposable
 {
     private const string Magic = "WGL2PIPELINES1";
-    private sealed class Entry { public string Name; public int State; public Pipeline Pipe; } // 0 waiting, 1 being made, 2 made, 3 taken
-    private sealed class Shared { public GlProgram Program; public int Left; }
+    private sealed class Entry { public string Name; public volatile int State; public Pipeline Pipe; } // 0 waiting, 1 being made, 2 made, 3 taken
+    private sealed class Shared { public GlProgram Program; public int Left, First; }
     private readonly Gpu g; private readonly SpirvPackage package; private readonly int height;
     private readonly List<Entry> entries = []; private readonly Dictionary<string, Entry> byName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Shared> programs = new(StringComparer.Ordinal);
-    private readonly Thread[] threads; private int next, left; private volatile bool stop; private readonly ManualResetEventSlim run = new(true);
+    private readonly Thread[] threads; private int next, left, finished; private volatile bool stop; private readonly ManualResetEventSlim run = new(true);
     private readonly long start = System.Diagnostics.Stopwatch.GetTimestamp();
     public int Count => entries.Count; public int Made, Taken, Waited, Failed; public double Seconds, WaitedMilliseconds; public string Problem;
 
@@ -50,7 +50,7 @@ unsafe sealed class PipelineList : IDisposable
         if (lines.Length == 0 || lines[0] != Magic) { Problem = "not a pipeline list"; return; }
         foreach (string line in lines.Skip(1))
             if (line.Split('|').Length != 4) Problem ??= "a line is not a pipeline";
-            else if (byName.TryAdd(line, null)) { var e = new Entry { Name = line }; byName[line] = e; entries.Add(e); string p = line[..line.IndexOf('|')]; if (!programs.TryGetValue(p, out var s)) programs[p] = s = new(); s.Left++; }
+            else if (byName.TryAdd(line, null)) { var e = new Entry { Name = line }; byName[line] = e; entries.Add(e); string p = line[..line.IndexOf('|')]; if (!programs.TryGetValue(p, out var s)) programs[p] = s = new() { First = entries.Count - 1 }; s.Left++; }
         left = entries.Count; if (left == 0) return;
         threads = [.. Enumerable.Range(0, Math.Min(threadCount, left)).Select(i => new Thread(Work) { IsBackground = true, Name = "pipelines " + i })];
         foreach (var t in threads) t.Start();
@@ -70,8 +70,14 @@ unsafe sealed class PipelineList : IDisposable
     }
     /// <summary>The list has pipelines of this program (its stages' names in the package).</summary>
     public bool Has(string program) => program != null && programs.ContainsKey(program);
-    /// <summary>All of them are made, or were needed before that.</summary>
-    public bool Ready(string program) => !programs.TryGetValue(program, out var s) || Volatile.Read(ref s.Left) == 0;
+    /// <summary>Game thread. All of them are made, or were needed before that, and so are those the list has before them: the shadows of the same
+    /// picture, whose programs nobody can ask about before they are drawn. The list is made in its order, so that waiting for these takes no longer.</summary>
+    public bool Ready(string program)
+    {
+        if (!programs.TryGetValue(program, out var s)) return true;
+        while (finished < entries.Count && entries[finished].State >= 2) finished++;
+        return finished >= s.First && Volatile.Read(ref s.Left) == 0;
+    }
     /// <summary>true: no thread begins another one until false. The draw that needs one makes it itself.</summary>
     public void Hold(bool hold) { if (hold && !stop) run.Reset(); else run.Set(); }
     private void Done(Entry e, bool made)
