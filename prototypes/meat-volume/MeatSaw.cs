@@ -234,7 +234,6 @@ public sealed partial class MeatSoft
     }
 
     /// <summary>Which hide is in the way: the one before the eye, or the one behind the deer that one does not see.</summary>
-    internal string SkinFirst(int side) => (Skinned & (side > 0 ? 1 : 2)) == 0 ? "先に皮をはぐ" : "反対側に皮が残っている　先にはぐ";
 
     internal IEnumerable<int> SawPlan(Forecast plan, Vector2[] line, bool closed, int side,
         Matrix4x4 clip, Vector2 aim, float level, int seed, bool spans)
@@ -245,7 +244,6 @@ public sealed partial class MeatSoft
         bool fore = !closed && !across && level < -.20f;
         if (!closed && Math.Abs(line[^1].X - line[0].X) < Math.Max(.012f, Math.Abs(line[^1].Y - line[0].Y) * .45f))
         { plan.Reason = "骨を横切るように線を引く"; yield break; }
-        if (across && Skinned != 3) { plan.Reason = SkinFirst(side); yield break; }
         var ends = SawTips();
         int body = NailedPiece;
         if (body < 0) yield break;
@@ -301,7 +299,6 @@ public sealed partial class MeatSoft
                     if (ends[k] >= 0 && PieceOf(ends[k]) == body && mark[ends[k]] != 2) { anchor = ends[k]; break; }
                 if (anchor < 0)
                 {
-                    if (Skinned != 3) { plan.Reason = SkinFirst(side); yield break; }
                     plan.Last = true;
                     anchor = other;
                 }

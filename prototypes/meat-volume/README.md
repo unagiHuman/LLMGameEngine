@@ -32,6 +32,7 @@
   - 速さは `hunt --anywhere 55 --hip --rate`（短縮形は `hunt --rate`）。`--rack` であばらを外す場合も測れる。
   - のこぎりの検査は `campcheck <新フォルダ> --deer 3 --anywhere 55 --hip --saw 番号`。番号で線の位置が変わる。`--finger` で指の操作。
   - 大きな塊の検査は、同じ並びで `--off 番号` に `--head-only`（頭）・`--body-high`／`--body-low`（胴を高い所／低い所で）・`--last-only`（最後の脚まで切って岩へ落とす）のどれかを付ける。`--finger` も使える。
+  - 皮をはがずに切る検査は、`--saw` か `--off` の並びに `--furry` を足す。皮付きの上半身を引く間の速さは `hunt --anywhere 55 --hip --rate --sawn --slow`。
 - `menu`：これまでのステージの選択画面（作る人用）。`tour <新フォルダ> [始め 終わり]` は全ステージの出入りの検査
 - iPhone 用のビルドは `ios/build.sh`（シェーダーもまとめ直す）
 - `check [報告.txt]`：切り口の数値の検査

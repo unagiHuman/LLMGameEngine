@@ -8,18 +8,71 @@ namespace MeatVolumePrototype;
 /// </summary>
 internal sealed class MeatAim
 {
-    private const int Wide = 240, High = 135, Rim = 14, Nx = Wide + 2 * Rim, Ny = High + 2 * Rim; private readonly bool[] on = new bool[Nx * Ny];
-    /// <summary>The outline, closed, not too many corners; empty when nothing is in the picture.</summary>
-    public Vector2[] Outline { get; } = [];
-    public MeatAim(IEnumerable<Vector2> points)
+    private const int Wide = 240, High = 135, Rim = 14, Nx = Wide + 2 * Rim, Ny = High + 2 * Rim;
+    private const int Words = (Nx + 63) / 64, Stride = Words * 64;
+    private readonly ulong[] pixels = new ulong[Words * Ny];
+    public Vector2[] Outline { get; private set; } = [];
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal void Plot(Vector3 point, in Matrix4x4 view)
     {
-        int x0 = Nx, y0 = Ny, x1 = 0, y1 = 0; var seen = new bool[Nx * Ny]; foreach (var p in points) { int x = (int)MathF.Floor(p.X * Wide) + Rim, y = (int)MathF.Floor(p.Y * High) + Rim; if (x > 2 && y > 2 && x < Nx - 3 && y < Ny - 3) { seen[y * Nx + x] = true; x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); } }
-        if (x1 == 0) return; var box = (Math.Max(1, x0 - 3), Math.Max(1, y0 - 3), Math.Min(Nx - 2, x1 + 3), Math.Min(Ny - 2, y1 + 3)); // only where there is meat
-        // Points of the surface lie apart when the eye is close: gaps are closed, then the shape is brought back to its size.
-        var grown = Grow(Grow(seen, true, box), true, box); var shape = Grow(Grow(grown, false, box), false, box); var group = new int[shape.Length]; int best = 0, most = 0, groups = 0; var queue = new Queue<int>(); int[] near = [1, -1, Nx, -Nx];
-        for (int i = 0; i < shape.Length; i++) { if (!shape[i] || group[i] != 0) continue; group[i] = ++groups; queue.Enqueue(i); int many = 0; while (queue.TryDequeue(out int k)) { many++; foreach (int d in near) if (shape[k + d] && group[k + d] == 0) { group[k + d] = groups; queue.Enqueue(k + d); } } if (many > most) (best, most) = (groups, many); }
-        if (most < 3) return; for (int i = 0; i < on.Length; i++) on[i] = group[i] == best; Outline = Trace();
+        var c = Vector4.Transform(new Vector4(point, 1), view);
+        int x = (int)MathF.Floor((c.X / c.W * .5f + .5f) * Wide) + Rim;
+        int y = (int)MathF.Floor((c.Y / c.W * .5f + .5f) * High) + Rim;
+        if (x > 2 && y > 2 && x < Nx - 3 && y < Ny - 3)
+            pixels[y * Words + (x >> 6)] |= 1UL << (x & 63);
     }
+
+    // Close the same two-pixel gaps, 64 pixels at once. The three-pixel margin
+    // keeps both outside columns empty even on the second expansion.
+    private static void Grow(ulong[] from, ulong[] to, bool more)
+    {
+        for (int i = Words; i < from.Length - Words; i++)
+        {
+            ulong p = from[i], left = p << 1 | from[i - 1] >> 63, right = p >> 1 | from[i + 1] << 63;
+            to[i] = more ? p | left | right | from[i - Words] | from[i + Words]
+                         : p & left & right & from[i - Words] & from[i + Words];
+        }
+    }
+
+    internal void Finish()
+    {
+        var group = new ulong[pixels.Length];
+        Grow(pixels, group, true); Grow(group, pixels, true);
+        Grow(pixels, group, false); Grow(group, pixels, false);
+
+        // Four neighbours, first in scan order on a tie. Clear a pixel as it enters the queue.
+        var best = new ulong[pixels.Length];
+        int first = -1, most = 0;
+        var queue = new Queue<int>();
+        for (int i = Words; i < pixels.Length - Words; i++)
+        {
+            while (pixels[i] != 0)
+            {
+                int start = i * 64 + BitOperations.TrailingZeroCount(pixels[i]), many = 0;
+                Array.Clear(group);
+                Visit(start);
+                while (queue.TryDequeue(out int k))
+                {
+                    group[k >> 6] |= 1UL << (k & 63);
+                    many++;
+                    Visit(k + 1); Visit(k - 1); Visit(k + Stride); Visit(k - Stride);
+                }
+                if (many > most) { (best, group) = (group, best); first = start; most = many; }
+            }
+        }
+        if (most >= 3) Outline = Trace(best, first);
+
+        void Visit(int k)
+        {
+            ulong bit = 1UL << (k & 63);
+            ref ulong word = ref pixels[k >> 6];
+            if ((word & bit) == 0) return;
+            word ^= bit;
+            queue.Enqueue(k);
+        }
+    }
+
     // Prefer a point well inside the loop, even for an uneven or concave stroke.
     internal static Vector2 Interior(Vector2[] line)
     {
@@ -45,20 +98,33 @@ internal sealed class MeatAim
         return best;
     }
 
-    private static bool[] Grow(bool[] from, bool more, (int X0, int Y0, int X1, int Y1) box) { var to = new bool[from.Length]; for (int y = box.Y0; y <= box.Y1; y++) for (int x = box.X0; x <= box.X1; x++) { int i = y * Nx + x; to[i] = more ? from[i] || from[i - 1] || from[i + 1] || from[i - Nx] || from[i + Nx] : from[i] && from[i - 1] && from[i + 1] && from[i - Nx] && from[i + Nx]; } return to; }
     private static Vector2 At(Vector2 cell) => new((cell.X - Rim) / Wide, (cell.Y - Rim) / High);
     /// <summary>Walks along the edges between cells, the shape always on the right hand.</summary>
-    private Vector2[] Trace()
+    private static Vector2[] Trace(ulong[] on, int first)
     {
-        int first = Array.IndexOf(on, true), x = first % Nx, y = first / Nx, sx = x, sy = y, dx = 1, dy = 0; var path = new List<Vector2>(); bool In(int a, int b) => on[b * Nx + a];
+        int x = first % Stride, y = first / Stride, sx = x, sy = y, dx = 1, dy = 0;
+        var path = new List<Vector2>();
+        bool In(int a, int b) => (on[b * Words + (a >> 6)] & (1UL << (a & 63))) != 0;
         do
         {
             path.Add(new(x, y)); x += dx; y += dy; // cells ahead of this corner, to the left and to the right of the way
             var (left, right) = (dx, dy) switch { (1, 0) => (In(x, y - 1), In(x, y)), (0, 1) => (In(x, y), In(x - 1, y)), (-1, 0) => (In(x - 1, y), In(x - 1, y - 1)), _ => (In(x - 1, y - 1), In(x, y - 1)) };
             if (!right) (dx, dy) = (-dy, dx); else if (left) (dx, dy) = (dy, -dx);
         } while ((x != sx || y != sy) && path.Count < 4000);
-        for (int round = 0; round < 4; round++) { var from = path.ToArray(); for (int n = 0; n < from.Length; n++) path[n] = (from[(n + from.Length - 1) % from.Length] + from[n] * 2 + from[(n + 1) % from.Length]) / 4; }
-        int step = Math.Max(2, (path.Count + 119) / 120); return [.. path.Where((_, n) => n % step == 0).Select(At)];
+        for (int round = 0; round < 4; round++)
+        {
+            var before = path[^1]; var start = path[0];
+            for (int n = 0; n < path.Count; n++)
+            {
+                var current = path[n];
+                path[n] = (before + current * 2 + (n + 1 == path.Count ? start : path[n + 1])) / 4;
+                before = current;
+            }
+        }
+        int step = Math.Max(2, (path.Count + 119) / 120);
+        var outline = new Vector2[(path.Count + step - 1) / step];
+        for (int i = 0; i < outline.Length; i++) outline[i] = At(path[i * step]);
+        return outline;
     }
 }
 
