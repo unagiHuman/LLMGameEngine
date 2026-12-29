@@ -5636,7 +5636,9 @@ void Play()
         Press("closer to the fire", () => Screen(new(f.NetMiddle.X + .14f, f.Ground + .03f, f.NetMiddle.Y + .15f))); if (args.Contains("--garbage")) { using var g = new MemoryMap.Garbage(); Row("grilling, watched", 500, _ => { }); g.Say("grilling", 500); } else Row("grilling", 500, _ => { }); Go5(Work5); for (int n = 0; n < 100; n++) Round(); if (chops.Length > 0) Draw("to the plate", () => At(chops[0]), () => Screen(new(MeatKitchen.HuntDish.X, scene.BoardTop + .02f, MeatKitchen.HuntDish.Y)), 35, 200); Console.WriteLine($"lumps out {chops.Length}, hide left {scene.Skin!.Stuck(soft.PieceOf(loin))}, on the plate {Food5(p => scene.Dish!.Over(p))}");
         spent:
         moving?.Wait(); presenter.EndPresent(); foreach (var (name, v) in new[] { ("the whole", All5), ("the deer", Deer5), ("the work", Work5), ("the fire", Fire5), ("the plate", Dish5) }) { (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = View5(v); var gpu = new List<double>(); for (int n = 0; n < 14; n++) { var t = presenter.PresentWithTimings(scene.Frame(tick++, null)); if (n >= 4) gpu.Add(t.Passes.Sum(p => p.GpuMilliseconds ?? 0)); } gpu.Sort(); Console.WriteLine($"GPU at {name}: {gpu[gpu.Count / 2]:F2} ms"); }
+#if !IOS
         Console.WriteLine($"compiled beforehand: {Warm.Many} methods in {Warm.Took:F0} ms");
+#endif
         Console.WriteLine(new string([.. Shell($"footprint -p {Environment.ProcessId}").Split('\n').Where(l => l.Contains("Footprint")).SelectMany(l => l.Trim())]));
     }
     void Rate()

@@ -14,6 +14,7 @@ internal static class MemoryMap
         var i = GC.GetGCMemoryInfo(); double M(long b) => b / 1048576.0;
         Console.WriteLine($"== {when}: C# in use {M(GC.GetTotalMemory(false)):F0}, taken {M(i.TotalCommittedBytes):F0} MB, large {M(i.GenerationInfo[3].SizeAfterBytes):F0} (holes {M(i.GenerationInfo[3].FragmentationAfterBytes):F0}), old {M(i.GenerationInfo[2].SizeAfterBytes):F0}, collections {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, allocated so far {M(GC.GetTotalAllocatedBytes()):F0}");
         var s = new ProcessStartInfo("footprint", ["-p", $"{Environment.ProcessId}"]) { RedirectStandardOutput = true }; using (var p = Process.Start(s)!) { int n = 0; foreach (string l in p.StandardOutput.ReadToEnd().Split('\n')) if (l.Contains("Footprint") || l.Contains("MB") && n++ < 14) Console.WriteLine("   " + l.Trim()); p.WaitForExit(); }
+#if !IOS // walks every field by reflection, which an app compiled ahead of time cannot do
         if (!deep) return;
         GC.Collect(2, GCCollectionMode.Forced, true, false); Console.WriteLine($"   after a full collection in use {M(GC.GetTotalMemory(true)):F0} MB");
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance); var byPath = new Dictionary<string, long>(); var queue = new Queue<(object At, string Path)>(); var fields = new Dictionary<Type, FieldInfo[]>(); var holds = new Dictionary<Type, bool>();
@@ -31,6 +32,7 @@ internal static class MemoryMap
             all += size; string key = $"{q.Path} : {t.Name}"; byPath[key] = byPath.GetValueOrDefault(key) + size;
         }
         Console.WriteLine($"   found by walking {M(all):F0} MB"); foreach (var (k, v) in byPath.OrderByDescending(q => q.Value).Take(45)) Console.WriteLine($"   {M(v),7:F1}  {k}");
+#endif
     }
     /// <summary>Who makes the garbage: samples of what is allocated, by type, large ones apart.</summary>
     internal sealed class Garbage : System.Diagnostics.Tracing.EventListener
@@ -40,6 +42,8 @@ internal static class MemoryMap
         protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e) { if (e.EventName is null || !e.EventName.StartsWith("GCAllocationTick") || e.PayloadNames is null) return; object? Of(string name) => e.PayloadNames.IndexOf(name) is >= 0 and var n ? e.Payload![n] : null; long size = Convert.ToInt64(Of("ObjectSize") ?? 0), sum = Convert.ToInt64(Of("AllocationAmount64") ?? 0); bool large = Convert.ToInt32(Of("AllocationKind") ?? 0) == 1; string key = $"{(large ? "large" : "small")} {Of("TypeName")}{(large ? $" of about {size / 100000 * 100} kB" : "")}"; lock (by) { var (b, t) = by.GetValueOrDefault(key); by[key] = (b + sum, t + 1); } }
         internal void Say(string when, int frames) { double all = (GC.GetTotalAllocatedBytes() - before) / 1048576.0; Console.WriteLine($"== garbage, {when}: {all / frames:F2} MB a frame"); lock (by) foreach (var (k, v) in by.OrderByDescending(q => q.Value.Bytes).Take(40)) Console.WriteLine($"   {v.Bytes / 1048576.0 / frames,7:F3} MB a frame, {v.Times,5} times  {k}"); }
     }
-    private static readonly Dictionary<Type, int> sizes = []; private static readonly MethodInfo size = typeof(Unsafe).GetMethod("SizeOf")!;
-    private static int SizeOf(Type t) => sizes.TryGetValue(t, out int s) ? s : sizes[t] = (int)size.MakeGenericMethod(t).Invoke(null, null)!;
+#if !IOS
+    private static readonly Dictionary<Type, int> sizes = [];
+    private static int SizeOf(Type t) => sizes.TryGetValue(t, out int s) ? s : sizes[t] = RuntimeHelpers.SizeOf(t.TypeHandle);
+#endif
 }
