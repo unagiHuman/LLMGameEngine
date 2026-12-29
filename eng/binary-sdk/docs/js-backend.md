@@ -432,6 +432,29 @@ body.act([[.14, {rightUpperArm: {forward: -.5}, rightLowerArm: {bend: 2.1}, ches
 - A clip with left and right changed about: `anim.play('Punch', {mirror: true})`, for a blend `mirror(clip, model, 'StrafeRight')` from `human.js`.
 - Not there: falling over and getting up (`Ragdoll` is the falling), dancing, fighting styles: what has character of its own is better as a clip. Eyes that move by themselves.
 
+### Dogs, deer, horses: `Animal`
+
+Four-legged animals without clips. Do not write the swing of the legs with `Math.sin`: the feet slide, and nothing fits stones and slopes.
+
+```js
+import {Animal} from '../js/engine/animal.js';
+const deer = new Animal(gltf.scene, {level});       // the model standing; level: what it walks on. Or a Character: new Animal(hero)
+deer.object.position.z += speed * seconds;   deer.update(seconds);      // you move and turn it (or `Crowd`, a path); the rest follows
+
+deer.look(player);                                  // an Object3D, a Vector3, a function; null lets go
+deer.eat(true);                                     // the mouth to the ground; eat(trough): to its height; false: up again
+deer.rest('lie');                                   // 'sit', 'lie', null. It gets up by itself when you move it
+deer.wag = 1;                                       // 0..1, the tail
+```
+
+- It walks, trots and gallops by its speed for its size: the order of the feet, the back that bends and stretches, head, tail, leaning into a turn. A fox trots from 1.6 m/s and gallops from 4, a horse from 2.4 and 5.8; `trot`, `gallop` (metres a second) say otherwise, `Infinity`: never. `deer.values.gait`: `'stand'`, `'walk'`, `'trot'`, `'gallop'`, `'air'`; `deer.feet`: `[{name: 'frontLeft', air, position}]`, for sounds and prints.
+- Move it at a speed that such an animal has, and turn it the way it goes: speed 0 to 8 in one frame looks like it.
+- Bones: legs, hips, chest, back, neck, head and tail are found by names and form; `deer.names` tells what was found. Otherwise `feet: [...]` (the ends of the four legs, any order), `head`, `tail` (its first bone), `null`: it has none. An animal built in code wants a bone or a `Group` for each joint: hips, back, chest, neck, head, three or four a leg; plain groups with meshes in them will do.
+- In the air: `update(seconds, {grounded: false, up})` (a `Character` tells it by itself). Manner: `bounce`, `lively` (small movements while it stands), `stride`.
+- Over clips: `new Animal(model, {level, walk: false})`, then `anim.update`, `deer.update`: the feet of the clip come to the ground, the body tilts with it, and `look`, `eat`, `rest` work.
+- 100 foxes at a trot take about 3 ms a frame. After it: `Ragdoll`, `Cloth`, `Sway`.
+- Not there: swimming, climbing, jumping up and lying down as real animals do it (one end first), ears, eyes, jaws, claws, legs crossed under the body; the fast step of some horses and the sprawling of lizards. Check: `node eng/verify-js-animal.mjs`; sample: the page `animal`.
+
 ### Anything with legs: `Legs`
 
 ```js
@@ -440,7 +463,7 @@ const legs = new Legs(spider, {level});            // the model standing; legs a
 spider.position.z += speed * seconds;   legs.update(seconds);      // you move it, the legs follow
 ```
 
-Two legs or twenty, any number of joints, bones or plain groups. The trunk rises and tilts with the ground. `feet: ['Paw_FL', ...]` where they cannot be found; `stepHeight` (metres), `stride`, `sway`. Not there: gallop, tails and heads (`Sway`, `hold`). Check for both: `node eng/verify-js-body.mjs`; sample: the page `legs`.
+For spiders, birds, machines; four-legged animals: `Animal`. Two legs or twenty, any number of joints, bones or plain groups. The trunk rises and tilts with the ground. `feet: ['Paw_FL', ...]` where they cannot be found; `stepHeight` (metres), `stride`, `sway`. Not there: tails and heads. Check for both: `node eng/verify-js-body.mjs`; sample: the page `legs`.
 
 ### Hands and feet on things: `Limbs`
 
@@ -460,7 +483,7 @@ limbs.letGo('leftHand');                                // back to the clip
 - `hold(name, target, {fade: .15, turn})`: `'leftHand'`, `'rightHand'`, `'leftFoot'`, `'rightFoot'`; it is the wrist or the ankle that comes to the target, so put the target a hand's length before a handle. `turn: true` takes the rotation of the thing as well. Out of reach the arm is stretched towards it. A thing carried in two hands: give it two empty `Object3D`s as handles and hold both.
 - `feet: false`, `hands: false`: those stay with the clips. Arms and legs are found from the shape of the skeleton; where that fails (four legs, a tail): `bones: {leftHand: 'Hand_L', leftFoot: 'Foot_L'}`.
 - After it: `Ragdoll`, `Cloth`, `Sway`, a sword in the hand that is not a child of its bone. 100 people on uneven ground take about 2 ms a frame.
-- Not there: fingers, a back that bends to reach further, hands on walls and rails he only walks past (`hold`), the four legs of animals together with the back. The example `js-character` has its own older feet. Check: `node eng/verify-js-limbs.mjs`; samples: the pages `limbs`, `climb`, `push`.
+- Not there: fingers, a back that bends to reach further, hands on walls and rails he only walks past (`hold`), the four legs of animals (`Animal`, also over clips). The example `js-character` has its own older feet. Check: `node eng/verify-js-limbs.mjs`; samples: the pages `limbs`, `climb`, `push`.
 
 ### The camera behind somebody: `FollowCamera`
 

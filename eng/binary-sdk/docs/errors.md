@@ -2369,6 +2369,30 @@ A number is missing or is `NaN`.
 
 **Fix:** `way(right, ahead)` and `turn(right, down)` need two numbers, `update(seconds)` the time since the last frame.
 
+### ANIMAL_LEVEL
+
+`level` is not something to walk on.
+
+**Fix:** `new Animal(model, {level})` with a group, a mesh, the scene, or a list of them.
+
+### ANIMAL_MODEL
+
+There is no model, or not four legs, no common bone, or a name that is not in the model.
+
+**Fix:** The message lists the bones. `new Animal(gltf.scene, {feet: ['Paw_FL', 'Paw_FR', 'Paw_BL', 'Paw_BR'], head: 'Head', tail: 'Tail_01'})`; the ends of the legs in any order. Two legs: `Body`; six or eight: `Legs`.
+
+### ANIMAL_SETTING
+
+An option of Animal does not exist or is out of its range.
+
+**Fix:** The message lists the options and what they take. `rest('sit')`, `rest('lie')`, `rest(null)`.
+
+### ANIMAL_TARGET
+
+`look()` or `eat()` got something that is no place.
+
+**Fix:** `look(object)`, `look(vector)`, `look(() => vector)`, `look(null)`; `eat(true)` for the ground, `eat(trough)`, `eat(false)`.
+
 ### BODY_LEVEL
 
 `level` is not something to walk on.

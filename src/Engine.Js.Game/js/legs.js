@@ -1,5 +1,5 @@
 // Walking that is worked out, without clips: feet stand where they were put and step when they have to. For anything with legs: spiders,
-// dogs, birds, machines, two legs or twenty. (People: Body, in body.js.) Plain three.js.
+// birds, machines, two legs or twenty. (People: Body, in body.js. Dogs, horses, deer: Animal, in animal.js.) Plain three.js.
 //   import {Legs} from '../js/engine/legs.js';
 //   const legs = new Legs(spider, {level});                 // the model, standing; level: what it walks on
 //   each frame, after the game has moved and turned the model:   legs.update(seconds);
@@ -20,7 +20,7 @@ export const levelOf = level => { const list = [level].flat(); return list.every
  */
 export class Steps {
   constructor(homes, offsets, heels = null) {
-    this.feet = homes.map(([x, z], i) => ({i, x, z, offset: offsets[i], at: new Vector3(), n: new Vector3(0, 1, 0), yaw: 0, thing: null, local: new Vector3(), turned: 0, air: false, s: 0, u: 0, from: new Vector3(), yaw0: 0, to: new Vector3(), toN: new Vector3(0, 1, 0), toThing: null, peak: 0, foot: new Vector3(), skip: false, home: new Vector3(), late: 0}));
+    this.feet = homes.map(([x, z], i) => ({i, x, z, offset: offsets[i], at: new Vector3(), n: new Vector3(0, 1, 0), yaw: 0, thing: null, local: new Vector3(), turned: 0, air: false, s: 0, u: 0, from: new Vector3(), yaw0: 0, to: new Vector3(), toN: new Vector3(0, 1, 0), toThing: null, peak: 0, foot: new Vector3(), skip: false, early: false, home: new Vector3(), late: 0}));
     this.heels = heels; this.phase = 0; this.velocity = new Vector3(); this.spin = 0; this.speed = 0; this.go = 0; this.fresh = true; this.runs = false; this.carry = new Vector3(); this.duty = .62; this.rate = 1; this._was = new Vector3(); this._yaw = 0; this._on = null; this._mark = new Vector3(); this._markYaw = 0;
   }
   /** What is under a place: {y, n, thing}, or null. With no level a floor at the height of the model. */
@@ -59,7 +59,7 @@ export class Steps {
     this._was.copy(p); this._yaw = yaw; this._on = on; if (on) { this._mark.copy(p).applyMatrix4(on.inverse); this._markYaw = yaw - Math.atan2(on.matrix.elements[8], on.matrix.elements[10]); }
     if (this.fresh && !this.flew) { this.velocity.set(0, 0, 0); this.spin = 0; } this.flew = false; const v = this.velocity, speed = this.speed = Math.hypot(v.x, v.z), sin = Math.sin(yaw), cos = Math.cos(yaw), root = Math.sqrt(9.81 * size), froude = speed / root;
     // How people and animals step: longer and quicker the faster, the feet less and less on the ground.
-    const run = this.run = smooth((froude - (o.walkTo ?? .55)) / .35), stride = o.stride ?? 2.3; let duty = o.dutyWalk + (o.dutyRun - o.dutyWalk) * run; if (froude > 1) duty = Math.max(.6 * o.dutyRun, duty - .1 * (froude - 1)); this.duty += (duty - this.duty) * (this.fresh ? 1 : near(dt, .12)); const d = this.duty, moves = speed > .045 * root, still = !moves; this.go += ((moves ? 1 : 0) - this.go) * (this.fresh ? 1 : near(dt, .1));
+    const run = this.run = o.run ?? smooth((froude - (o.walkTo ?? .55)) / .35), stride = o.stride ?? 2.3; let duty = o.duty ?? o.dutyWalk + (o.dutyRun - o.dutyWalk) * run; if (o.duty === undefined && froude > 1) duty = Math.max(.6 * o.dutyRun, duty - .1 * (froude - 1)); this.duty += (duty - this.duty) * (this.fresh ? 1 : near(dt, .12)); const d = this.duty, moves = speed > .045 * root, still = !moves; this.go += ((moves ? 1 : 0) - this.go) * (this.fresh ? 1 : near(dt, .1));
     const slow = .26 * root / size, rate = this.rate = Math.max(moves ? speed / (stride * size * Math.pow(froude, .6)) : 0, slow, Math.min(3 * slow, Math.abs(this.spin) * .35)), T = 1 / rate, stand = d * T, swing = (1 - d) * T;
     const homeOf = (f, ahead, out) => { const a = yaw + this.spin * ahead, s = Math.sin(a), c = Math.cos(a), x = f.x * scale, z = f.z * scale; return out.set(p.x + v.x * ahead + x * c + z * s, p.y, p.z + v.z * ahead - x * s + z * c); };
     if (this.fresh) { this.fresh = false; this.runs = false; for (const f of this.feet) { homeOf(f, 0, _d); this._place(f, _d.x, _d.z, yaw); this._put(f, f.to, f.toN, f.toThing, yaw); f.air = false; f.foot.copy(f.at); f.s = 0; f.u = .5; } }
@@ -73,12 +73,13 @@ export class Steps {
     for (const f of this.feet) {
       const t = wrap(this.phase + f.offset), high = t >= d; if (!high) f.skip = false; f.u = this.runs ? clamp(t / d, 0, 1) : .5;
       if (!f.air && high && !f.skip && (this.runs || busy)) { if (still && f.miss < .45) f.skip = true; else { f.air = true; f.s = 0; f.from.copy(f.at); f.yaw0 = f.yaw; f.t0 = t; f.set = false; } }
+      if (!f.air && o.far && Math.hypot(f.at.x - f.home.x, f.at.z - f.home.z) > o.far * size) { f.air = true; f.s = 0; f.from.copy(f.at); f.yaw0 = f.yaw; f.t0 = t; f.set = false; f.early = true; } // left behind (a sudden start): it lifts before its turn and comes down with it
       if (!f.air) { f.foot.copy(f.at); continue; }
-      const s = f.s = Math.max(f.s, high ? clamp((t - f.t0) / (1 - f.t0), 0, 1) : 1), left = (1 - s) * swing;
+      const s = f.s = Math.max(f.s, high || (f.early && t >= f.t0) ? clamp((t - f.t0) / (1 - f.t0), 0, 1) : 1), left = (1 - s) * (f.early ? (1 - f.t0) * T : swing);
       // Where it will come down: under the hip when half of the time on the ground is over.
       if (!f.set || s < .75) { homeOf(f, left + stand * (.5 - .12 * run), _d); const aim = yaw + this.spin * (left + stand * .5); if (!f.set) { this._place(f, _d.x, _d.z, aim); f.peak = Math.max(f.from.y, f.to.y); if (this.ground) for (const k of [.3, .55, .8]) if (this.under(f.from.x + (f.to.x - f.from.x) * k, f.from.z + (f.to.z - f.from.z) * k, this._hit)) f.peak = Math.max(f.peak, this._hit.y); f.goal = (f.goal ?? new Vector3()).copy(f.to); f.goalYaw = aim; f.set = true; } else if (Math.hypot(_d.x - f.goal.x, _d.z - f.goal.z) > .05 * size) { this._place(f, _d.x, _d.z, aim); f.peak = Math.max(f.peak, f.to.y); } const k = near(dt, .05); f.goal.lerp(f.to, k); f.goalYaw += angle(aim - f.goalYaw) * k; }
       const e = smooth(s), over = 4 * s * (1 - s), line = f.from.y + (f.goal.y - f.from.y) * e, lift = (o.lift ?? .1) * size * (.45 + .55 * Math.min(1, froude * 2.2)); f.foot.lerpVectors(f.from, f.goal, e); f.foot.y = Math.max(line + over * lift * (1 + (o.liftRun ?? 0) * run), over > 0 ? line + (f.peak + lift * .6 - line) * smooth(over * 1.15) : line); f.yaw = f.yaw0 + angle(f.goalYaw - f.yaw0) * e; f.n.lerp(f.toN, e).normalize();
-      if (s >= 1) { f.air = false; this._put(f, f.goal, f.toN, f.toThing, f.yaw); if (this.under(f.goal.x, f.goal.z, this._hit3 ??= {y: 0, n: new Vector3(), thing: null})) { f.goal.y = this._hit3.y; this._put(f, f.goal, this._hit3.n, this._hit3.thing, f.yaw); } f.foot.copy(f.at); f.u = 0; }
+      if (s >= 1) { f.early = f.air = false; this._put(f, f.goal, f.toN, f.toThing, f.yaw); if (this.under(f.goal.x, f.goal.z, this._hit3 ??= {y: 0, n: new Vector3(), thing: null})) { f.goal.y = this._hit3.y; this._put(f, f.goal, this._hit3.n, this._hit3.thing, f.yaw); } f.foot.copy(f.at); f.u = 0; }
     }
     return this;
   }
@@ -91,6 +92,23 @@ function reach(points, lengths, goal, rounds = 30) {
   for (let r = 0; r < rounds; r++) { points[n].copy(goal); for (let i = n - 1; i > 0; i--) { _d.subVectors(points[i], points[i + 1]); points[i].copy(points[i + 1]).addScaledVector(_d, lengths[i] / (_d.length() || 1)); } for (let i = 1; i <= n; i++) { _d.subVectors(points[i], points[i - 1]); points[i].copy(points[i - 1]).addScaledVector(_d, lengths[i - 1] / (_d.length() || 1)); } if (points[n].distanceTo(goal) < 1e-4 * sum) break; }
 }
 
+/** What ends near the floor, at least two joints from the trunk. */
+function ending(nodes, model, at) { const is = new Set(nodes); let low = Infinity, high = -Infinity; for (const b of nodes) { low = Math.min(low, at.get(b).y); high = Math.max(high, at.get(b).y); } const deep = b => { let n = 0; for (let x = b; x && x !== model; x = x.parent) if (is.has(x)) n++; return n; }; return nodes.filter(b => !b.children.some(c => is.has(c)) && at.get(b).y < low + .15 * (high - low) && deep(b) > 2 && !/tail|尾/i.test(b.name)); }
+/** The legs of a model that stands: chains of joints that end on the floor, each from where it leaves the others. at: where every node is, in the space of the model. */
+export function legsOf(model, feet, code) {
+  model.updateWorldMatrix(true, false); model.updateMatrixWorld(true); const inverse = _m.copy(model.matrixWorld).invert().clone(), at = new Map(); let nodes = []; model.traverse(b => { if (b !== model) at.set(b, new Vector3().setFromMatrixPosition(b.matrixWorld).applyMatrix4(inverse)); if (b.isBone) nodes.push(b); }); const bones = nodes.length > 0; if (!bones) model.traverse(b => { if (b !== model && !b.isLight && !b.isCamera) nodes.push(b); }); if (!nodes.length) fail(code, 'the model has no bones and no parts');
+  if (!bones && !feet) { const joints = nodes.filter(b => !b.isMesh && !b.isSprite && !b.isLine); if (ending(joints, model, at).length > 1) nodes = joints; } // groups with meshes in them: the groups are the joints
+  const is = new Set(nodes), path = b => { const l = []; for (let n = b; n && n !== model; n = n.parent) if (is.has(n)) l.unshift(n); return l; }, names = nodes.slice(0, 60).map(b => b.name).join(', '); let ends, low = Infinity, high = -Infinity; for (const b of nodes) { low = Math.min(low, at.get(b).y); high = Math.max(high, at.get(b).y); }
+  if (feet) ends = [feet].flat().map(f => (f?.isObject3D ? f : model.getObjectByName(String(f)) ?? model.getObjectByName(PropertyBinding.sanitizeNodeName(String(f)))) ?? fail(code, `there is no foot '${f}'. There are: ${names}`));
+  else ends = ending(nodes, model, at);
+  if (ends.length < 2) fail(code, `${ends.length ? 'only one leg' : 'no legs'} to be found: a leg is a chain of joints that ends on the floor. Name the ends: feet: ['...', '...']. There are: ${names}`);
+  // Ends that meet just above the floor are toes of one foot: the longest counts.
+  const ways = ends.map(path), shared = (a, b) => { let n = 0; while (a[n] && a[n] === b[n]) n++; return n; }, one = []; let top = -Infinity; for (const w of ways) for (const b of w) top = Math.max(top, at.get(b).y);
+  for (const w of ways) { const i = feet ? -1 : one.findIndex(o => { const n = shared(o, w); return n && at.get(w[n - 1]).y < low + .3 * (top - low); }); if (i < 0) one.push(w); else if (w.length > one[i].length) one[i] = w; }
+  if (one.length < 2) fail(code, `only one leg to be found. Name the ends: feet: ['...', '...']. There are: ${names}`);
+  const chains = one.map(w => w.slice(Math.min(w.length - 2, Math.max(...one.map(o => o === w ? 0 : shared(o, w)))))), n = Math.min(...one.slice(1).map(w => shared(w, one[0]))); return {at, nodes, path, names, chains, trunk: n ? one[0][n - 1] : null};
+}
+
 const OPTIONS = {level: null, feet: null, stepHeight: undefined, stride: undefined, sway: 1};
 export class Legs {
   /**
@@ -100,14 +118,8 @@ export class Legs {
   constructor(who, options = {}) {
     if (options === null || typeof options !== 'object') fail('LEGS_SETTING', 'new Legs(model, {level, feet}) needs an object with settings'); for (const k in options) if (!(k in OPTIONS)) fail('LEGS_SETTING', `new Legs() has no '${k}'. It has: ${Object.keys(OPTIONS).join(', ')}`); const o = {...OPTIONS, ...options}; for (const k of ['stepHeight', 'stride', 'sway']) if (o[k] !== undefined && !(Number.isFinite(o[k]) && o[k] >= 0)) fail('LEGS_SETTING', `${k} is a number from 0, not ${o[k]}`);
     const hero = this.character = who instanceof Character ? who : null, model = this.object = hero?.object ?? who; if (!model?.isObject3D) fail('LEGS_MODEL', 'the first argument is the model, e.g. gltf.scene'); this.settings = o; this.ground = o.level === null ? hero?.world ?? null : levelOf(o.level) ?? fail('LEGS_LEVEL', 'level is a group, a mesh, the scene, or a list of them'); if (this.ground && !hero) this.ground.ignored.add(model); this._own = !hero || o.level !== null;
-    model.updateWorldMatrix(true, false); model.updateMatrixWorld(true); const inverse = _m.copy(model.matrixWorld).invert().clone(), at = new Map(); let nodes = []; model.traverse(b => { if (b !== model) at.set(b, new Vector3().setFromMatrixPosition(b.matrixWorld).applyMatrix4(inverse)); if (b.isBone) nodes.push(b); }); if (!nodes.length) model.traverse(b => { if (b !== model && !b.isLight && !b.isCamera) nodes.push(b); }); if (!nodes.length) fail('LEGS_MODEL', 'the model has no bones and no parts');
-    const is = new Set(nodes), path = b => { const l = []; for (let n = b; n && n !== model; n = n.parent) if (is.has(n)) l.unshift(n); return l; }, names = nodes.slice(0, 60).map(b => b.name).join(', '); let ends;
-    if (o.feet) ends = [o.feet].flat().map(f => (f?.isObject3D ? f : model.getObjectByName(String(f)) ?? model.getObjectByName(PropertyBinding.sanitizeNodeName(String(f)))) ?? fail('LEGS_MODEL', `there is no foot '${f}'. There are: ${names}`));
-    else { let low = Infinity, high = -Infinity; for (const b of nodes) { low = Math.min(low, at.get(b).y); high = Math.max(high, at.get(b).y); } ends = nodes.filter(b => !b.children.some(c => is.has(c)) && at.get(b).y < low + .15 * (high - low) && path(b).length > 2); }
-    if (ends.length < 2) fail('LEGS_MODEL', `${ends.length ? 'only one leg' : 'no legs'} to be found: a leg is a chain of joints that ends on the floor. Name the ends: feet: ['...', '...']. There are: ${names}`);
-    const ways = ends.map(path); let n = 0; while (ways.every(w => w[n] && w[n] === ways[0][n] && n < w.length - 2)) n++; this.trunk = n ? ways[0][n - 1] : null; // toes of one foot: only the longest counts
-    const byRoot = new Map(); ways.forEach(w => { const top = w[n], was = byRoot.get(top); if (!o.feet && was && was.at(-1) && w[n + 1] === was[n + 1]) { if (w.length > was.length) byRoot.set(top, w); } else byRoot.set(was ? w.at(-1) : top, w); });
-    this.legs = [...byRoot.values()].map(w => { let chain = w.slice(n); while (chain.length > 3 && at.get(chain[0]).distanceTo(at.get(chain[1])) < 1e-3) chain = chain.slice(1); const end = chain.at(-1), points = chain.map(b => at.get(b)); let long = 0; for (let i = 1; i < points.length; i++) long += points[i].distanceTo(points[i - 1]); return {chain, end, long, home: at.get(end).clone(), hip: points[0].clone(), points: chain.map(() => new Vector3()), lengths: new Array(chain.length - 1).fill(0), goal: new Vector3()}; }).filter(l => l.chain.length > 1 && l.long > 0);
+    const {at, chains, trunk} = legsOf(model, o.feet, 'LEGS_MODEL'); this.trunk = trunk;
+    this.legs = chains.map(chain => { while (chain.length > 3 && at.get(chain[0]).distanceTo(at.get(chain[1])) < 1e-3) chain = chain.slice(1); const end = chain.at(-1), points = chain.map(b => at.get(b)); let long = 0; for (let i = 1; i < points.length; i++) long += points[i].distanceTo(points[i - 1]); return {chain, end, long, home: at.get(end).clone(), hip: points[0].clone(), points: chain.map(() => new Vector3()), lengths: new Array(chain.length - 1).fill(0), goal: new Vector3()}; }).filter(l => l.chain.length > 1 && l.long > 0);
     // Rows from the front to the back; neighbours never step together.
     const mid = this.legs.reduce((s, l) => s + l.home.x, 0) / this.legs.length, sides = {left: this.legs.filter(l => l.home.x > mid).sort((a, b) => b.home.z - a.home.z), right: this.legs.filter(l => l.home.x <= mid).sort((a, b) => b.home.z - a.home.z)}, count = this.legs.length; for (const [s, list] of [[0, sides.left], [1, sides.right]]) list.forEach((l, row) => { l.offset = count === 4 && list.length === 2 ? wrap((row + s) % 2 * .5 + (row ? 0 : .12)) : wrap((row + s) % 2 * .5 + row * .04); });
     this.long = this.legs.reduce((s, l) => s + l.long, 0) / count; this.reach = this.legs.reduce((s, l) => s + l.home.distanceTo(l.hip), 0) / count; this.steps = new Steps(this.legs.map(l => [l.home.x, l.home.z]), this.legs.map(l => l.offset)); this.steps.ground = this.ground; const f = this.floor = Math.min(...this.legs.map(l => l.home.y)); this.floor = Math.abs(f) < .3 * this.reach ? Math.min(0, f) : f;
