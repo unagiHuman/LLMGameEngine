@@ -177,5 +177,5 @@ if (REVISION === '174' && ShaderChunk.lights_fragment_begin.includes('RE_Direct(
   for (const name in wrapped) Object.defineProperty(WebGLRenderer.prototype, name, {configurable: true, get() { return undefined; }, set(f) { Object.defineProperty(this, name, {value: wrapped[name](f), writable: true, configurable: true, enumerable: true}); }});
   for (const u of [UniformsLib.lights, ...['standard', 'physical', 'phong', 'lambert', 'toon'].map(k => ShaderLib[k].uniforms)]) Object.assign(u, {lampMap: {value: map}, lampAt: {value: AT}, lampShade: {value: shade}});
 }
-/** For looking at it: how many lamps, cells, and the most in one place; how many of them cast shadows, and the sides drawn for them in the last picture. */
-export const lampsOf = scene => { const s = scenes.get(scene); return s?.on && s.data ? {lamps: s.count, cells: s.cells, most: s.most, everywhere: s.at[1].w, shadows: s.casters.length, drew: s.casters.length ? s.shade.drew : 0} : null; };
+/** For looking at it: how many lamps, cells, and the most in one place; how many of them cast shadows, and the sides drawn for them in the last picture, of them those where only what moves was. */
+export const lampsOf = scene => { const s = scenes.get(scene); return s?.on && s.data ? {lamps: s.count, cells: s.cells, most: s.most, everywhere: s.at[1].w, shadows: s.casters.length, drew: s.casters.length ? s.shade.drew : 0, copied: s.casters.length ? s.shade.copied : 0} : null; };
