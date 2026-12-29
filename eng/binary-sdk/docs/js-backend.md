@@ -641,7 +641,7 @@ land.update(camera, seconds);
 ```js
 import {Sky} from '../js/engine/sky.js';
 const sky = new Sky({time: 8.5}); scene.add(sky);       // it brings sun, light of the sky and fog: no other lights outdoors
-sky.time = 18.2;   sky.setWeather('rain', 30);          // clear fair cloudy overcast rain storm snow fog, within 30 seconds
+sky.time = 18.2;   sky.setWeather('rain', 30);          // clear fair cloudy overcast rain storm snow fog mist, within 30 seconds
 // each frame, after the camera moved:
 sky.update(camera, seconds);
 ```
@@ -651,7 +651,14 @@ sky.update(camera, seconds);
 - A `Terrain` in the scene becomes wet with puddles, dries, turns white and windy by itself. Other things: `sky.soak(house, car)`. No rain in here: `sky.setShelter(house)` (boxes, 16); without it rain falls through roofs.
 - `shadow: 90` metres round the camera have shadows (0: none), `sun` strength, `haze` 0..1, `adapt` 0..1: how much brighter dusk and night are shown than they are, as eyes get used to the dark. `fog: false` leaves `scene.fog` alone.
 - Metal and glass: `scene.environment = sky.environment(renderer)`, again when the light has changed much. `renderer.toneMapping = THREE.ACESFilmicToneMapping` or AgX suits it.
-- Not there: clouds with a body that one flies through, shadows of clouds on the land, rainbows. Check: `node eng/verify-js-sky.mjs`.
+- **`volumetric: true`: clouds with a body.** `new Sky({time: 8.5, weather: 'cloudy', volumetric: true})` and nothing else: `renderer.render()` stays. One can stand under them, in them and above them; they hang on mountains, throw shadows that move over the land, and turn red in the evening.
+  - `weather: 'mist'`, or `setWeather({mist: .7}, 60)`: mist that lies in the valleys up to `sky.mistTop` (metres; with a `Terrain` a fifth of its height by itself, otherwise 8), in drifts that move with the wind. Low sun, a hill to look down from. `fog` is even everywhere, as before.
+  - `cloudBase: 900`, `cloudHeight: 900` metres: `cloudBase: 60, cloudHeight: 160` are low clouds round the hilltops. How many there are says the weather (`clouds`).
+  - Every material of three.js takes them by itself, also transparent ones, `Points`, `Line` and `Sprite`, through `scene.fog`: `fog: false` on a material leaves it out. A `ShaderMaterial` takes part with `fog: true` and the fog chunks of three.js. Works with `VolumetricLight`, `Bounce`, `EffectComposer`.
+  - The haze of the sky is then mixed in before tone mapping, so that land and sky meet in one colour: far land looks a little different from a sky without it.
+  - Cost at 1920 x 1080 on a fast card: 1 to 3 ms (mist 1.2, fair 1.9, cloudy 2.8). For phones `cloudSize: .3` (default .5, of the picture's size) and `cloudSteps: 24` (48). About 60 MB.
+  - Not there: rainbows, thunder clouds with an anvil, light shafts below the clouds (`VolumetricLight` knows the shadow map only), clouds in the picture of `sky.environment()` (it has the flat ones). `WebGLRenderer` and three.js r174 only.
+- Check: `node eng/verify-js-sky.mjs`, `node eng/verify-js-clouds.mjs`.
 
 ### Many lamps
 
