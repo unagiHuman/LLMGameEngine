@@ -1,5 +1,5 @@
 # Makes the external distribution package from a published engine SDK (J26, spec/engine-distribution-v1.md).
-#   pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>] [-AllInOne]
+#   pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>] [-AllInOne | -AndroidRuntime <dir>]
 # Modular SDK: core plus addons, csharp, windows-native and (with -Browser export) csharp-web.
 # -AllInOne retains the previous non-browser v1 format.
 # Input: the SDK named by artifacts/engine-sdk/current.json (or -Sdk) and the components it pins.
@@ -12,7 +12,8 @@ param(
     [string]$Sdk,
     [string]$OutputDirectory,
     [switch]$AllInOne,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [ValidateNotNullOrEmpty()][string]$AndroidRuntime
 )
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -47,6 +48,9 @@ $excluded = [Collections.Generic.List[object]]::new()
 $files = [Collections.Generic.List[object]]::new()
 foreach ($entry in $manifest.files) {
     $path = [string]$entry.path
+    if ($path -match '^(platforms[\\/])?android(-arm64)?[\\/]' -or $entry.pack -eq 'android-arm64') {
+        throw 'PACKAGE_ANDROID_SDK: use a plain SDK export and supply the device files separately via -AndroidRuntime.'
+    }
     if ($excludedPrefixes | Where-Object { $path.StartsWith($_, [StringComparison]::Ordinal) }) { $excluded.Add([ordered]@{ path = $path; bytes = $entry.bytes }); continue }
     $files.Add($entry)
 }
@@ -54,23 +58,46 @@ $manifest.files = @($files)
 $manifest.profiles = @($manifest.profiles | Where-Object { $_.templateId -cnotin $excludedProfiles })
 # v1 SDK exports and -AllInOne retain their original reader and layout.
 $modular = !$AllInOne -and (Test-Path -LiteralPath (Join-Path $Sdk 'game-modules.ps1'))
+if ($AndroidRuntime -and !$modular) { throw 'PACKAGE_ANDROID_SDK: -AndroidRuntime requires a split v2 package.' }
 if ($manifest.browser -and !$modular) { throw 'PACKAGE_BROWSER_SDK: use a modular export for separate C# Web delivery.' }
 $generated = @{}
+$androidSources = @{}
 if ($modular) {
-    $map = & node (Join-Path $PSScriptRoot 'modules/check.cjs') --catalog $Sdk | ConvertFrom-Json -AsHashtable
+    $catalogArgs = @('--catalog', $Sdk)
+    if ($AndroidRuntime) {
+        $AndroidRuntime = [IO.Path]::GetFullPath($AndroidRuntime)
+        $catalogArgs += $AndroidRuntime
+    }
+    $map = & node (Join-Path $PSScriptRoot 'modules/check.cjs') @catalogArgs | ConvertFrom-Json -AsHashtable
     if ($LASTEXITCODE -ne 0 -or !$map.addons) { throw 'PACKAGE_MODULE_CATALOG' }
     $manifest.schemaVersion = 2
     $manifest.contract = 'engine-binary-sdk-v2'
+    $catalog = [ordered]@{schemaVersion=1;id=$buildId;addons=$map.addons}
+    if ($AndroidRuntime) {
+        if (!$map.android.node -or !$map.android.registration -or !$map.androidFiles.Count) { throw 'PACKAGE_ANDROID_SDK: missing catalog' }
+        $catalog.android = $map.android
+        foreach ($entry in $map.androidFiles) {
+            if ($map.files[$entry.path] -cne 'android-arm64') { throw "PACKAGE_ANDROID_OWNER: $($entry.path)" }
+            $name = $entry.path.Substring('platforms/android-arm64/'.Length)
+            $androidSources[$entry.path] = if ($name.StartsWith('runtime/')) {
+                Join-Path $AndroidRuntime $name.Substring('runtime/'.Length)
+            } else { Join-Path $PSScriptRoot "binary-sdk/android/$name" }
+            $files.Add($entry)
+        }
+    }
     foreach ($file in $files) {
         $pack = $map.files[$file.path]
         if ($pack -cne 'core') { $file.pack = $pack }
     }
-    $data = [Text.Encoding]::UTF8.GetBytes(([ordered]@{schemaVersion=1;id=$buildId;addons=$map.addons} | ConvertTo-Json -Depth 8))
+    $data = [Text.Encoding]::UTF8.GetBytes(($catalog | ConvertTo-Json -Depth 8))
     $generated['EngineSdk/modules.json'] = $data
     $files.Add([ordered]@{path='modules.json';bytes=$data.Length;sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($data))})
     $manifest.files = @($files)
 }
 $manifestBytes = [Text.UTF8Encoding]::new($false).GetBytes(($manifest | ConvertTo-Json -Depth 12))
+if ($AndroidRuntime -and ($manifestBytes.Length -gt 1MB -or $files.Count -gt 4096 -or ($files | Measure-Object bytes -Sum).Sum -gt 2GB)) {
+    throw 'PACKAGE_ANDROID_SDK: combined inventory exceeds the binary SDK reader bounds.'
+}
 $manifestSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes)).ToLowerInvariant()
 
 $generated['EngineSdk/binary-sdk.json'] = $manifestBytes
@@ -78,7 +105,8 @@ $generated['EngineSdk/binary-sdk.json'] = $manifestBytes
 $items = [Collections.Generic.List[object]]::new()
 $items.Add([pscustomobject]@{ Zip = 'EngineSdk/binary-sdk.json'; Source = $manifestPath; Sha = $manifestSha; Bytes = [long]$manifestBytes.Length })
 foreach ($entry in $files) {
-    $items.Add([pscustomobject]@{ Zip = 'EngineSdk/' + $entry.path; Source = Join-Path $Sdk $entry.path; Sha = [string]$entry.sha256; Pack = $entry.pack; Bytes = [long]$entry.bytes })
+    $source = if ($entry.pack -ceq 'android-arm64') { $androidSources[$entry.path] } else { Join-Path $Sdk $entry.path }
+    $items.Add([pscustomobject]@{ Zip = 'EngineSdk/' + $entry.path; Source = $source; Sha = [string]$entry.sha256; Pack = $entry.pack; Bytes = [long]$entry.bytes })
 }
 $componentBytes = 0L
 . (Join-Path $PSScriptRoot 'binary-sdk/sdk-components.ps1')
@@ -198,7 +226,7 @@ if ($CheckOnly) { return }
 # supplies every destination, so the ZIP cannot supply a link destination.
 $packs = [ordered]@{}
 if ($modular) {
-    foreach ($pack in 'addons','csharp','csharp-web') {
+    foreach ($pack in 'addons','csharp','csharp-web','android-arm64') {
         $group = @($items | Where-Object Pack -CEQ $pack)
         if (!$group.Count) { continue }
         $archive = Join-Path $OutputDirectory "$pack-$buildId.zip"
@@ -317,6 +345,7 @@ $optional = @(
             'addons' { 'Extra JS templates and tools. In a js-three game, use "engine modules add ocean" to select ocean.' }
             'csharp' { 'C# templates and reference docs.' }
             'csharp-web' { 'C# browser templates. Add csharp first. Wasm builds also need Emscripten 3.1.56.' }
+            'android-arm64' { 'Android debug APK for js-three. In the game folder use JDK 21, Android SDK and engine build -Target android-arm64.' }
         }
         "   $($packs[$key].package) - $purpose"
         "     engine modules add $key --source D:\Downloads"

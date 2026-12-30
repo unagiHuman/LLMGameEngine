@@ -75,7 +75,12 @@ function checkProject(game) {
       sdk.propsPath !== 'build/profiles/js-three-v1.props' || !/^[a-f0-9]{64}$/.test(sdk.manifestSha256))
     fail('game-sdk-manifest.json', 'create a standard js-three game with this SDK');
   const project = name + '.csproj';
+  const marker = 'deliverables/delivery.json';
+  const prior = game.files.has(marker) && json(game.get(marker), marker);
+  const delivered = prior && prior.receiptKind === 'sdk-delivery-v1' && prior.status === 'passed' &&
+    prior.kind === 'js-nativeaot' && prior.game === name;
   for (const file of game.files) {
+    if (delivered && file.startsWith('deliverables/product/') && /\.(dll|exe)$/i.test(file)) continue;
     if (!['Directory.Build.props', 'Directory.Build.targets', project, 'Program.cs'].includes(file) && /\.(?:cs|csx|[cfv][sb]proj|dll|so|dylib|exe|node|targets|props)$/i.test(file))
       fail(file, 'the fixed host cannot include custom C#, build logic or native libraries');
   }
@@ -422,7 +427,17 @@ function stage(game, manifest, product, dest) {
     if (/\.node$/i.test(file)) fail(file,'native extensions cannot be packaged');
   }
   take('import.cjs',true);
-  for (const name of engineFiles) take('js/engine/' + name);
+  const selection = 'js/engine/selection.json';
+  const modular = game.files.has('engine.modules.lock.json');
+  const pins = modular && json(product.get(selection), selection).hashes;
+  if (modular) {
+    for (const name of ['engine.modules.json', 'engine.modules.lock.json'])
+      if (pins?.[name] !== hash(game.get(name))) fail(name, 'module selection changed after Windows build');
+  }
+  for (const name of engineFiles) {
+    const data = take('js/engine/' + name);
+    if (modular && pins[name] !== hash(data)) fail(name, 'SDK helper differs from Windows build');
+  }
   out.set('package.json',Buffer.from('{"type":"module"}\n'));
 
   // Required fixed shaders and the files read by MaterialShaderPackage.Load.
