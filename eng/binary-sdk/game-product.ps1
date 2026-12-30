@@ -302,11 +302,13 @@ function Assert-SkeletonFixedBuildInputs([string]$Game) {
 function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='', [switch]$Skeleton) {
     $root=[IO.Path]::GetFullPath($Game)
     $hasDelivery=Test-GameDelivery $root
+    $manifestPath=Join-Path $root 'game-sdk-manifest.json'
+    $js=[IO.File]::Exists($manifestPath) -and (Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json).templateId -like 'js-*'
     $lines=foreach($file in Get-ChildItem -LiteralPath $root -File -Recurse -Force){
         $relative=[IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/')
         if($hasDelivery -and $relative -match '^deliverables/'){continue}
         if($Skeleton -and $relative -match '^(work|reference)/'){continue}
-        if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if(!($js -and $relative -like 'src/*') -and $relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if(($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_PRODUCT_SOURCE_LINK'}
         if($IgnoreRelativePath -and $relative -ceq $IgnoreRelativePath){continue}
         $relative+':'+(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
