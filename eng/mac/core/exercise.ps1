@@ -112,7 +112,12 @@ function Invoke-CoreExercise {
         }
     }
     Invoke-Stage reinstall @('install') {
+        # A damaged file is repaired. What Finder leaves behind is not damage.
+        [IO.File]::AppendAllText("$store/versions/$id/EngineSdk/LICENSE",'damaged')
+        foreach ($dir in "$out/unpacked","$store/versions/$id/EngineSdk") { [IO.File]::WriteAllText("$dir/.DS_Store",'') }
         Invoke-Logged /bin/sh $install reinstall 180 "$out/unpacked"
+        if (!(Select-String -LiteralPath "$out/logs/reinstall.log" -Pattern 'Replacing the damaged copy' -Quiet)) { throw 'Damage not noticed' }
+        [IO.File]::WriteAllText("$store/versions/$id/EngineSdk/.DS_Store",'')
         if ((Read-Record "$store/current.json").id -cne $id) { throw 'Unexpected reinstallation' }
     }
     Invoke-Stage pinned @('new','reinstall') { Invoke-Logged $engine @('check') pinned 30 $test }

@@ -36,22 +36,31 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
         $file = 'silk.net.shaderc.native.2.23.0.nupkg'
         $url = "https://api.nuget.org/v3-flatcontainer/silk.net.shaderc.native/2.23.0/$file"
         $dest = "$sdk/packages/$file"
+        $shaderc = '50f67d5ebaefe97bd55f9b0eed4044f57c925675d55100d35a51718ccab948be'
         $local = if ($Downloads) { "$Downloads/$file" } else { "$version/EngineSdk/packages/$file" }
-        if ([IO.File]::Exists($local)) { [IO.File]::Copy($local,$dest) }
+        if ([IO.File]::Exists($local) -and (Get-Sha $local) -ceq $shaderc) { [IO.File]::Copy($local,$dest) }
         else {
             Write-Host "shaderc 2.23.0 (21247781 B) $url"
             Invoke-WebRequest -Uri $url -OutFile $dest -MaximumRetryCount 1 -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 180
         }
         if ([IO.FileInfo]::new($dest).Length -ne 21247781 -or
-            (Get-Sha $dest) -cne '50f67d5ebaefe97bd55f9b0eed4044f57c925675d55100d35a51718ccab948be') {
+            (Get-Sha $dest) -cne $shaderc) {
             throw "SDK_SHADERC: replace $file from $url"
         }
         Assert-Core $sdk $d
         [IO.File]::Copy("$Box/distribution.json","$stageDir/distribution.json")
         if ($IsMacOS) { [IO.File]::SetUnixFileMode("$sdk/devices",[IO.UnixFileMode]493) }
         if ([IO.Directory]::Exists($version)) {
-            Assert-Plain $version
-            Assert-Inventory @(Get-Payload $stageDir) @(Get-Payload $version)
+            # Installing the same version again repairs it: the checked copy
+            # takes the place of a damaged one, which comes back if that fails.
+            $damage = try { Assert-Inventory @(Get-Payload $stageDir) @(Get-Payload $version) } catch { $_.Exception.Message }
+            if ($damage) {
+                Write-Host "Replacing the damaged copy of ${id}: $damage"
+                $old = "$Store/.damaged-$([guid]::NewGuid().ToString('N'))"
+                [IO.Directory]::Move($version,$old)
+                try { [IO.Directory]::Move($stageDir,$version) } catch { [IO.Directory]::Move($old,$version); throw }
+                [IO.Directory]::Delete($old,$true)
+            }
         } else { [IO.Directory]::Move($stageDir,$version) }
         if (![IO.File]::Exists($launcher)) {
             $newLauncher = "$launcher.$([guid]::NewGuid().ToString('N'))"

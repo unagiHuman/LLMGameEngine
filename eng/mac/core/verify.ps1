@@ -25,6 +25,8 @@ function Assert-Plain($Path) {
 function Get-Payload($Root, $Prefix='') {
     Assert-Plain $Root
     foreach ($item in [IO.DirectoryInfo]::new($Root).EnumerateFileSystemInfos()) {
+        # Finder leaves its own view settings in any folder it has shown.
+        if ($item.Name -ceq '.DS_Store') { continue }
         $name = $Prefix + $item.Name
         Assert-PathName $name
         Assert-Plain $item.FullName
