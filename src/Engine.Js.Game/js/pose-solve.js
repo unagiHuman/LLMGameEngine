@@ -15,6 +15,8 @@
 // 53..56 flight and recovery, 57 hip offset, 58 clip, 59..60 floor heights.
 // For animals, 49..52 rise, landing, sit and lie, 53..55 grazing and unit,
 // 56..57 food present and grazing, 58 clip, 59..60 last bite and validity,
+// Animal 24..31: hind rest, wrist, arch gain, steering, neck, nod, tail, tail lift.
+// 122: head stabilization. 113..121: inertial offset, chest/hip pairs of sway, heave, roll and yaw.
 // 75 body length, 76..78 center between the four hips, 107..109 muzzle.
 // 64..78: frame, lengths and rig indices. 80..106: legs or head in model space.
 // In a bone row, slots 12..18 hold canonical rotation, side, share, parent part
@@ -35,6 +37,23 @@ function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
 function mix(a, b, t) { return a + (b - a) * t; }
 function smooth(t) { return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); }
 function near(dt, t) { return 1 - Math.exp(-dt / t); }
+// Retain support through breakover, but wait for a galloping paw to
+// come back from full extension before lowering the chest for touchdown.
+function contact(s, fast) {
+  return s < .2 ? smooth(1 - s / .2) : smooth((s - .55 - .28 * fast) / (.45 - .28 * fast));
+}
+// A deep kneel closes the wrist almost completely. Share the remaining
+// flexion with the elbow before the shoulder, keeping the upper arm down.
+function kneel(angle, sign, k, fromEnd, weight) {
+  const wrist = fromEnd === 1;
+  const initial = wrist ? 2.9 : fromEnd === 2 ? 1.5 : 1;
+  const slope = wrist ? .12 : fromEnd === 2 ? .83 : 1.05;
+  const target = initial + k * (k < 0 ? initial : slope);
+  return sign * mix(Math.min(2.65, angle * sign), Math.min(wrist ? 3.06 : 2.65, target), weight);
+}
+function neckAngle(bend, i, count, dip) {
+  return mix(bend / (count - 1), i === 0 ? bend : 0, .86 * dip);
+}
 function wave(t) { return Math.cos(2 * Math.PI * t); }
 function /*V*/ plus(/*V*/ a, /*V*/ b) { return new V(a.x + b.x, a.y + b.y, a.z + b.z); }
 function /*V*/ sub(/*V*/ a, /*V*/ b) { return new V(a.x - b.x, a.y - b.y, a.z - b.z); }
@@ -476,9 +495,9 @@ export class PoseSolve {
       this.putQ(80 + 4 * i, this.paw[i]);
       if (A[j + 7] !== 0) {
         bare++;
-        const hang = mix(.75, 1.25, ran) * amp;
+        const hang = mix(.75, 1.15, ran) * amp;
         this.pitch[i] = s < .4 ? mix(A[j + 13], hang, smooth(s / .4)) : mix(hang, -.12 * amp, smooth((s - .4) / .5));
-        A[j + 11] = Math.sin(Math.PI * Math.pow(s, .8)) * mix(.35, .8, ran) * amp;
+        A[j + 11] = Math.sin(Math.PI * Math.pow(s, .8)) * mix(.5, 1, ran) * amp;
         A[j + 14] = -.12 * amp;
       } else {
         pull += i < 2 ? 1 : -1;
@@ -501,16 +520,20 @@ export class PoseSolve {
     const gather = this.ease(36, walk ? clamp((this.ahead(2) + this.ahead(3) - this.ahead(0) - this.ahead(1)) / 2, -1, 1) * (1 - .6 * (sit + lie)) * (1 - fly) : 0, .03);
     const load = this.ease(37, clamp(pull, -1, 1) * fast, .07), hop = this.ease(38, walk ? (bare === 4 ? 1 : bare === 3 ? .1 : -.35) * ran : 0, .055), turn = this.ease(39, clamp(spin * .22, -.55, .55), .14);
     const life = (1 - go) * A[18] * (1 - lie), sway = (Math.sin(t * .47) * .6 + Math.sin(t * .21 + 1) * .4) * life;
-    const crouch = R * (.02 * go + .05 * ran + A[50] * .5), lift = high + hop * .055 * R * A[19];
-    front = new V(front.x + sway * .035 * R, front.y + (lift - (crouch + lie * .74 * R + A[53])), front.z);
-    back = new V(back.x - sway * .02 * R, back.y + (lift - (crouch + lie * .76 * R + sit * .7 * R)), back.z);
+    const crouch = R * (.02 * go + .05 * ran + A[50] * .5), lift = high + hop * (walk ? .026 : .055) * R * A[19];
+    if (walk) {
+      front = plus(front, scale(new V(A[114], A[116], A[113]), R));
+      back = plus(back, scale(new V(A[115], A[117], A[113]), R));
+    }
+    front = new V(front.x + sway * .035 * R, front.y + (lift - (crouch + lie * (walk && A[25] === 0 ? .68 : .74) * R + A[53])), front.z);
+    back = new V(back.x - sway * .02 * R, back.y + (lift - (crouch + A[24] * .76 * R + sit * .7 * R + (walk ? .36 * A[53] : 0))), back.z);
     const middle = mid(front, back);
-    const tilt = product(rz(roll), rx(pitch + load * .075 * A[19]));
+    const tilt = product(rz(roll), rx(pitch + load * (walk ? .028 : .075) * A[19]));
     front = plus(rotate(sub(front, middle), tilt), middle);
     back = plus(rotate(sub(back, middle), tilt), middle);
 
     if (sit > .001) {
-      const d = front.y - back.y, flat = Math.sqrt(Math.max(.04, A[75] * A[75] - d * d));
+      const d = front.y - back.y, flat = Math.sqrt(Math.max(walk ? .04 * R * R : .04, A[75] * A[75] - d * d));
       back = new V(back.x, back.y, mix(back.z, front.z - flat, sit));
     }
 
@@ -526,7 +549,7 @@ export class PoseSolve {
       let most = 0.0;
       for (let i = k * 2; i < k * 2 + 2; i++) {
         const j = FEET + FOOT * i;
-        const sure = A[j + 7] !== 0 ? smooth((A[j + 8] - .55) / .45) : 1;
+        const sure = A[j + 7] !== 0 ? contact(A[j + 8], fast) : 1;
         if (sure === 0) continue;
         const r = plus(rotate(this.v(BONES + index(A[j + 21]) * BONE + 16), tilt), root);
         const h = A[j + 16] - floor, dx = this.goal[i].x - r.x, dz = this.goal[i].z - r.z, far = A[j + 19];
@@ -537,7 +560,7 @@ export class PoseSolve {
       const lowered = new V(root.x, root.y - sag, root.z);
       if (k === 0) front = lowered; else back = lowered;
     }
-    this.spine(front, back, zero, tilt, gather * mix(.14, .52, fast), turn, sway);
+    this.spine(front, back, zero, tilt, gather * (walk ? A[26] : mix(.14, .52, fast)), turn, sway);
     this.faceAndTail(life);
     for (let i = 0; i < 4; i++) this.animalLeg(i, tilt, middle, fly);
     const frame = this.q(64);
@@ -554,8 +577,8 @@ export class PoseSolve {
 
   spine(/*V*/ front, /*V*/ back, /*V*/ zero, /*Q*/ tilt, arch, turn, sway) {
     const A = this.A;
-    const hind = new V(-arch * .62, -turn * .5, sway * .03);
-    const fore = new V(arch * .5, turn * .5, -sway * .02);
+    const hind = new V(-arch * .62, -turn * .5 + A[121], sway * .03 + A[119]);
+    const fore = new V(arch * .5, turn * .5 + A[120], -sway * .02 + A[118]);
     const root = A[70] === 0 && A[71] > 0 ? hind : A[71] === 0 && A[70] > 0 ? fore : new V(0, 0, 0);
     for (let i = 0; i < this.count; i++) {
       const role = A[BONES + i * BONE + 1];
@@ -597,7 +620,7 @@ export class PoseSolve {
 
   // Search in neck order. Each probe rebuilds the neck from the same
   // solved chest; the final pose is written by faceAndTail.
-  /*double*/ mouth(yaw, all, lean, angle) {
+  /*double*/ mouth(yaw, all, lean, angle, right) {
     const A = this.A;
     const count = index(A[73]);
     const dip = A[54];
@@ -606,12 +629,14 @@ export class PoseSolve {
       bone = index(A[BONES + k * BONE + 19]);
       this.setBone(bone);
       const last = k === count - 1;
-      const x = last ? all * .35 * (1 - dip) + (1.12 - .75 * angle - lean) * .9 : (all * .65 * (1 - dip) + angle) / (count - 1);
-      this.Rot[bone] = product(product(ry(yaw * (last ? .3 : .7 / (count - 1))), rx(x)), this.Rot[bone]);
+      const x = last ? all * .35 * (1 - dip) + (1.12 - .75 * angle - lean) * .9 : neckAngle(all * .65 * (1 - dip) + angle, k, count, A[58] === 0 ? dip : 0);
+      const lead = (A[27] - A[28]) * .66 * (1 - A[46]) * (1 - dip);
+      const joint = product(ry(yaw * (last ? .3 : .7 / (count - 1)) + (last ? lead : -lead / (count - 1))), rx(x));
+      this.Rot[bone] = product(k === 0 && right !== 0 ? product(rz(-right), joint) : joint, this.Rot[bone]);
     }
     return rotate(this.v(107), product(this.Rot[bone], inverse(this.Q0[bone]))).y + this.P[bone].y;
   }
-  /*double*/ graze(yaw, all, lean) {
+  /*double*/ graze(yaw, all, lean, right) {
     const A = this.A;
     const R = A[68], dip = A[54];
     if (A[60] === 0) { A[59] = A[69] + (A[FEET + 10] + A[FEET + FOOT + 10]) / 2; A[60] = 1; }
@@ -619,16 +644,16 @@ export class PoseSolve {
     const first = index(A[BONES + 19]);
     const last = index(A[BONES + (index(A[73]) - 1) * BONE + 19]);
     const delta = sub(this.P0[last], this.P0[first]);
-    const most = clamp(Math.atan2(delta.y, delta.z) + 1.15 - lean, .2, 2.4);
-    let lo = 0.0, hi = 0.0, low = this.mouth(yaw, all, lean, 0);
+    const most = clamp(Math.atan2(delta.y, delta.z) + (A[58] === 0 ? 1.38 : 1.15) - lean, .2, A[58] === 0 ? 2.7 : 2.4);
+    let lo = 0.0, hi = 0.0, low = this.mouth(yaw, all, lean, 0, right);
     while (low > to && hi < most - 1e-6) {
       lo = hi; hi = Math.min(most, hi + most / 6);
-      low = this.mouth(yaw, all, lean, hi);
+      low = this.mouth(yaw, all, lean, hi, right);
     }
     if (low < to) {
       for (let i = 0; i < 10; i++) {
         const m = (lo + hi) / 2;
-        if (this.mouth(yaw, all, lean, m) > to) lo = m; else hi = m;
+        if (this.mouth(yaw, all, lean, m, right) > to) lo = m; else hi = m;
       }
     } else lo = hi;
     const a = (lo + hi) / 2, miss = low > to ? low - to : -(1 - a / most) * .4 * R;
@@ -644,22 +669,27 @@ export class PoseSolve {
     const lean = Math.atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
     const idle = Math.sin(t * .53) * Math.sin(t * .19 + 2);
     const glance = life * (1 - A[46]) * .38 * smooth((Math.abs(idle) - .35) * 3) * Math.sign(idle);
-    const dip = A[54], yaw = mix(glance + clamp(spin * .2, -.4, .4), A[47], A[46]) * (1 - .9 * dip * A[57]);
-    const nod = A[58] === 0 ? go * (1 - trot) * .07 * Math.cos(4 * Math.PI * (phase + .1)) : 0;
-    const all = -lean * .85 + nod + fast * (.16 - .12 * A[36]) + mix(0, A[48], A[46]) * .9 * (1 - A[54]) - .02 * Math.sin(t * 1.5) * life;
+    const walk = A[58] === 0;
+    const stable = A[122] * (1 - A[54]);
+    const counter = stable * .9 * Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
+    const right = stable * .84 * Math.atan2(2 * (q.x * q.y + q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z));
+    const dip = A[54], yaw = mix(glance + (walk ? A[27] : clamp(spin * .2, -.4, .4)), A[47], A[46]) * (1 - .9 * dip * A[57]) - counter;
+    const nod = A[29];
+    const all = -lean * (walk ? .95 : .85) + nod + fast * (walk ? .13 - .035 * A[36] : .16 - .12 * A[36]) + mix(0, A[48], A[46]) * .9 * (1 - A[54]) - .02 * Math.sin(t * 1.5) * life;
     const neck = A[73], tail = A[74];
     let neckBend = all * .65, headBend = all * .35 + (neck < 2 ? dip * .9 : 0);
     if (dip >= .002 && neck >= 2) {
-      const a = this.graze(yaw, all, lean);
+      const a = this.graze(yaw, all, lean, right);
       neckBend = all * .65 * (1 - dip) + a * dip;
       headBend = all * .35 * (1 - dip) + (1.12 - .75 * a - lean) * .9 * dip;
     }
     if (dip < .002) A[53] *= 1 - near(dt, .2);
     if (tail > 0) A[44] += dt * mix(9, 17, wag);
     const flick = life * .22 * Math.sin(t * 2.6) * smooth(Math.sin(t * .41) * 2 - .4), step = go * (1 - fast) * .09 * Math.sin(2 * Math.PI * phase);
-    let aside = clamp(spin * .3, -.8, .8) + flick + step + wag * .55 * Math.sin(A[44]);
-    let up = fast * (.42 + .25 * A[36]) + trot * (1 - fast) * .2 + wag * .25 - A[52] * .1;
+    let aside = clamp(spin * .3, -.8, .8) + flick + step + A[30] + wag * .55 * Math.sin(A[44]);
+    let up = fast * (.42 + .25 * A[36]) + trot * (1 - fast) * .2 + wag * .25 - (walk ? 0 : A[52] * .1);
     let first = true;
+    let neckIndex = 0;
     for (let i = 0; i < this.count; i++) {
       const j = BONES + BONE * i;
       const role = A[j + 1];
@@ -668,12 +698,15 @@ export class PoseSolve {
       if (role === 6) {
         aside = this.ease(j + 12, aside, first ? .035 : .06);
         up = this.ease(j + 13, up, first ? .035 : .06);
+        this.Rot[i] = product(product(ry(-aside * 1.5 / Math.sqrt(tail) / (tail > 2 ? 1.3 : 1)), rx(up * 1.6 / tail + (first ? A[31] : 0))), this.Rot[i]);
         first = false;
-        this.Rot[i] = product(product(ry(-aside * 1.5 / Math.sqrt(tail) / (tail > 2 ? 1.3 : 1)), rx(up * 1.6 / tail)), this.Rot[i]);
       } else {
         const share = neck === 1 ? 1 : role === 5 ? .3 : .7 / (neck - 1);
-        const x = role === 5 ? headBend : neckBend / Math.max(1, neck - 1);
-        this.Rot[i] = product(product(ry(yaw * share), rx(x)), this.Rot[i]);
+        const x = role === 5 ? headBend : neckAngle(neckBend, neckIndex, neck, walk ? dip : 0);
+        const lead = neck > 1 ? (A[27] - A[28]) * .66 * (1 - A[46]) * (1 - dip) : 0;
+        const joint = product(ry(yaw * share + (role === 5 ? lead : -lead / (neck - 1))), rx(x));
+        this.Rot[i] = product(neckIndex === 0 && right !== 0 ? product(rz(-right), joint) : joint, this.Rot[i]);
+        neckIndex++;
         if (role === 5) {
           // Looking and eating use the mouth in head space.
           this.putV(110, this.P[i]); this.putQ(96, this.Rot[i]);
@@ -710,13 +743,16 @@ export class PoseSolve {
     const ax = rotate(new V(1, 0, 0), tilt);
     const hip = this.point[0];
     this.angle[0] = 0;
-    if (n > 1) this.fold(start, n, lengthOf(sub(hip, goal)), ax, A[f + 11]);
+    const wrist = i < 2 && A[25] !== 0 && A[58] === 0 ? smooth((A[52] - .18) / .82) : 0;
+    if (n > 1) this.fold(start, n, lengthOf(sub(hip, goal)), ax, A[f + 11], wrist);
     let p = hip;
     for (let j = 0; j < n; j++) {
       this.turn[j] = axis(ax, this.angle[j]);
       p = plus(p, rotate(sub(this.point[j + 1], this.point[j]), this.turn[j]));
     }
-    const swing = between(unitV(sub(p, hip)), unitV(sub(goal, hip)));
+    const direction = unitV(sub(goal, hip));
+    let swing = between(unitV(sub(p, hip)), direction);
+    if (A[58] === 0 && i >= 2 && A[24] > 0) swing = product(axis(direction, (i === 2 ? -.8 : .8) * A[24]), swing);
     for (let j = 0; j < n; j++) {
       const bone = this.joint(start + j);
       const q = product(swing, this.turn[j]);
@@ -726,7 +762,7 @@ export class PoseSolve {
     if (fly > .001) this.Rot[end] = blend(this.Rot[end], product(product(tilt, rx(pitch)), this.Q0[end]), fly);
   }
 
-  fold(/*int*/ start, /*int*/ n, want, /*V*/ ax, extra) {
+  fold(/*int*/ start, /*int*/ n, want, /*V*/ ax, extra, tuck) {
     const u = unitV(plus(new V(0, 0, 1), scale(ax, -ax.z)));
     const v = cross(ax, u);
     let side = 0.0, was = 0.0;
@@ -743,20 +779,21 @@ export class PoseSolve {
     // The first segment has zero turn throughout the search.
     const x0 = Math.cos(this.along[0]) * this.flat[0], y0 = Math.sin(this.along[0]) * this.flat[0];
     let lo = -1.0, hi = 9.0;
-    if (this.far(start, n, lo, side, extra, x0, y0) <= want || this.far(start, n, hi, side, extra, x0, y0) >= want) return;
+    if (this.far(start, n, lo, side, extra, x0, y0, tuck) <= want || this.far(start, n, hi, side, extra, x0, y0, tuck) >= want) return;
     for (let i = 0; i < 18; i++) {
       const k = (lo + hi) / 2;
-      if (this.far(start, n, k, side, extra, x0, y0) > want) lo = k; else hi = k;
+      if (this.far(start, n, k, side, extra, x0, y0, tuck) > want) lo = k; else hi = k;
     }
-    this.far(start, n, (lo + hi) / 2, side, extra, x0, y0);
+    this.far(start, n, (lo + hi) / 2, side, extra, x0, y0, tuck);
   }
-  /*double*/ far(/*int*/ start, /*int*/ n, k, side, extra, x0, y0) {
+  /*double*/ far(/*int*/ start, /*int*/ n, k, side, extra, x0, y0, tuck) {
     let x = x0, y = y0, t = 0.0;
     for (let i = 1; i < n; i++) {
       const sign = this.A[BONES + (start + i) * BONE + 23], bend = this.bend[i];
       const w = k < 0 ? k * bend : k * sign * (.3 + Math.min(1, Math.abs(bend)));
       let to = bend + w + (i === n - 1 ? extra : 0) * sign;
-      if (to * sign > 2.65) to = 2.65 * sign;
+      if (tuck !== 0) to = kneel(to, sign, k, n - i, tuck);
+      else if (to * sign > 2.65) to = 2.65 * sign;
       this.angle[i] = t += to - bend;
       const a = this.along[i] + t;
       x += Math.cos(a) * this.flat[i]; y += Math.sin(a) * this.flat[i];
@@ -769,6 +806,8 @@ export class PoseSolve {
 // -- page adapter
 // Set up once. Unsupported rigs use the general implementation. When a new
 // action needs it later, leave the walk path with the spring history intact.
+export {neckAngle, contact, kneel};
+
 // Body roles 1..12, followed by toes, fingers and thumb. Animal has its
 // own numbering, in the order of the groups in parts below.
 const roles = ['','hips','spine','chest','neck','head','Shoulder','UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot'];
@@ -977,6 +1016,11 @@ export function animalPose(a, dt, yaw, go, F, temp, grounded, unit) {
   A[20] = F; A[21] = a._trot; A[22] = a._fast; A[23] = clamp(Number(a.wag) || 0, 0, 1);
   A[12] = +!!grounded; A[14] = a.on; A[58] = +!a.settings.walk;
   A[46] = a._see.on; A[47] = a._see.turn; A[48] = a._see.bend;
+  const m = a._motion;
+  A[24] = m.hind; A[25] = +m.wrist; A[26] = m.arch; A[27] = m.steer;
+  A[28] = m.neck; A[29] = m.nod; A[30] = m.tail; A[31] = m.raise;
+  A[113] = m.z; A[114] = m.fx; A[115] = m.bx; A[116] = m.fy; A[117] = m.by;
+  A[118] = m.fr; A[119] = m.br; A[120] = m.fyaw; A[121] = m.byaw; A[122] = m.stable;
   A[49] = a._rise; A[50] = a._land; A[51] = a._sit; A[52] = a._lie;
   A[53] = a._low2; A[54] = a._down; A[55] = unit;
   A[56] = +!!a._eat; A[57] = +(a._eat === true);

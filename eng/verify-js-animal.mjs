@@ -70,6 +70,127 @@ const tests = {
   },
   'over clips: eating, sitting, looking'() { const m = fox(), a = new Animal(m, {level: group(floor()), walk: false, lively: 0}), mixer = new THREE.AnimationMixer(m); mixer.clipAction(foxFile.animations[0]).play(); a.update(0); const L = a.reach * a.size, step = n => { for (let i = 0; i < n; i++) { mixer.update(dt); a.update(dt); } }; step(30); const h = at(a.legs[2].bones[0]).y, y = at(a._head.bone).y; a.eat(); step(200); below(at(a._head.bone).y, y - .4 * L, 'head down'); a.eat(false); a.rest('sit'); step(200); below(at(a.legs[2].bones[0]).y, h - .4 * L, 'sits'); a.rest(); step(200); near(at(a.legs[2].bones[0]).y, h, .1 * L, 'up'); },
   'with a Character'() { const m = fox(), h = new Character(m, {level: group(floor(), box(0, .1, 3, 4, .2, 2)), height: 1, radius: .3}), a = new Animal(h); let high = 0; for (let i = 0; i < 240; i++) { h.update(dt, {x: 0, z: 1}); a.update(dt); high = Math.max(high, h.position.y); } above(high, .19, 'up on the box'); above(a.values.speed, 1, 'it moves'); },
+  'load passes from shoulder to shoulder, the head stays directed along the path'() {
+    const a = new Animal(beast(), {lively: 0}), x = [], y = [], roll = [], face = [];
+    for (let i = 0; i < 300; i++) {
+      a.object.position.z = go(1.2, i); a.update(dt);
+      if (i < 120) continue;
+      const [fl, fr, bl, br] = a.legs.map(l => at(l.bones[0]));
+      x.push((fl.x + fr.x) / 2); y.push((bl.y + br.y) / 2);
+      roll.push((bl.y - br.y) / bl.distanceTo(br));
+      face.push(V(0, 0, 1).applyQuaternion(a._head.q).x);
+    }
+    const range = l => Math.max(...l) - Math.min(...l);
+    above(range(x), .04, 'chest shifts'); above(range(y), .015, 'pelvis rises');
+    above(range(roll), .07, 'pelvis rolls'); below(range(face), .1, 'steady gaze');
+  },
+  'gallop keeps the feet separated and the long neck balanced'() {
+    for (const make of [beast, fox]) {
+      const a = new Animal(make(), {lively: 0}), extent = [], neck = [];
+      for (let i = 0; i < 360; i++) {
+        a.object.position.z = go(6, i); a.update(dt);
+        if (i < 120) continue;
+        const z = a.legs.map(l => at(l.bones.at(-1)).z);
+        extent.push(Math.max(...z) - Math.min(...z));
+        neck.push(at(a._head.bone).z - at(a._chest.bone).z);
+      }
+      const L = a.reach * a.size;
+      above(Math.min(...extent), .32 * L, 'gather'); above(Math.max(...extent), 1.9 * L, 'extension');
+      below(Math.max(...neck) - Math.min(...neck), .2 * L, 'neck travel');
+    }
+  },
+  'a pivot leads with the head, in either direction'() {
+    for (const sign of [-1, 1]) {
+      const a = new Animal(beast(), {lively: 0}); a.update(dt);
+      for (let i = 0; i < 4; i++) { a.object.rotation.y += sign * .03; a.update(dt); }
+      const turn = r => sign * V(0, 0, 1).applyQuaternion(r.q).x;
+      above(turn(a._head), turn(a._neck[0]) + .12, 'head leads');
+      above(turn(a._neck[0]), turn(a._chest) + .02, 'neck leads');
+      above(turn(a._chest), turn(a._trunk) + .03, 'chest leads hips');
+    }
+  },
+  'braces before a slow first step, brakes and collects after a hard stop'() {
+    const a = new Animal(beast(), {lively: 0}); a.update(dt);
+    const start = at(a._trunk.bone);
+    for (let i = 0; i < 4; i++) { a.object.position.z += .005; a.update(dt); }
+    assert.ok(a.feet.every(f => !f.air));
+    below(at(a._trunk.bone).z - a.object.position.z, start.z - .001, 'weight behind the first step');
+    for (const frames of [128, 135, 142, 149]) {
+      const b = new Animal(fox(), {lively: 0}); b.update(dt);
+      const center = () => (at(b._trunk.bone).z + at(b._chest.bone).z) / 2 - b.object.position.z;
+      const rest = center();
+      for (let i = 0; i < frames; i++) { b.object.position.z += 6 * dt; b.update(dt); }
+      let ahead = 0;
+      for (let i = 0; i < 125; i++) { b.update(dt); ahead = Math.max(ahead, center() - rest); }
+      above(ahead, .02, 'body catches up');
+      for (const f of b.steps.feet) { assert.ok(!f.air); below(f.at.distanceTo(f.home), .08 * b.size * b.reach, 'collected'); }
+    }
+  },
+  'kneeling, folding the wrist, resting on the haunches and rising in sequence'() {
+    for (const make of [beast, fox]) {
+      const a = new Animal(make(), {lively: 0}); a.update(dt);
+      const L = a.reach * a.size, wrist = make === beast;
+      const high = () => [0, 2].map(i => at(a.legs[i].bones[0]).y);
+      const [first, second] = wrist ? [0, 1] : [1, 0];
+      const from = high();
+      const advance = n => { for (let i = 0; i < n; i++) a.update(dt); };
+      a.rest('lie'); advance(22);
+      above(from[first] - high()[first], .13 * L, 'first pair folds');
+      below(from[second] - high()[second], .09 * L, 'second pair braces');
+      advance(140);
+      const down = high(), leg = a.legs[0].bones;
+      for (const l of a.legs) for (const b of l.bones) above(at(b).y, -.01 * L, b.name);
+      if (wrist) {
+        below(at(leg.at(-2)).y, .15 * L, 'wrist close to ground');
+        above(at(leg.at(-2)).z - at(leg.at(-1)).z, .2 * L, 'hoof folded back');
+        above(at(a.legs[2].bones[1]).x, .2 * L, 'hind leg out to the side');
+      }
+      for (const k of a.tail) above(at(k.r.bone).y, 0, 'tail above ground');
+      a.rest(); advance(22);
+      above(high()[second] - down[second], .13 * L, 'second pair rises first');
+      below(high()[first] - down[first], .09 * L, 'first pair still folded');
+      advance(140);
+      near(high()[0], from[0], .02 * L, 'chest up'); near(high()[1], from[1], .02 * L, 'hips up');
+    }
+  },
+  'ascending and descending six steps, then resting on a moving floor'() {
+    for (const direction of [1, -1]) {
+      const steps = Array.from({length: 6}, (_, i) => box(0, .04 * (i + 1), 1.2 + i * .4, 2, .08 * (i + 1), .4));
+      const level = group(floor(), ...steps, box(0, .24, 6.2, 2, .48, 5.6));
+      const a = new Animal(fox(), {level});
+      const o = run(a, 370, i => {
+        const z = direction > 0 ? go(1, i) : 5.45 - go(1, i);
+        return [0, .48 * Math.min(1, Math.max(0, (z - .8) / 2.4)), z, direction > 0 ? 0 : P];
+      });
+      below(o.slip, .02, 'slides on the stairs'); below(o.jerk, 32, o.who);
+      for (const f of a.steps.feet) near(f.at.y, direction > 0 ? .48 : 0, .002, 'last tread');
+    }
+    const level = group(floor()), a = new Animal(fox(), {level});
+    a.rest('lie'); run(a, 150, () => [0, 0, 0]);
+    const planted = a.steps.feet.map(f => f.at.clone());
+    run(a, 120, i => {
+      level.position.x = i * .01; level.updateMatrixWorld(true);
+      return [level.position.x + i * .0001, 0, 0];
+    });
+    a.steps.feet.forEach((f, i) => near(f.at.x - level.position.x, planted[i].x, 1e-6, 'resting paw'));
+  },
+  'ear motion is optional, and disabled over a clip'() {
+    for (const options of [{}, {walk: false}, {lively: 0}]) {
+      const m = beast(), ear = new THREE.Bone(); ear.name = 'earL'; ear.position.set(.05, .1, 0);
+      m.getObjectByName('head').add(ear);
+      const a = new Animal(m, options), q = ear.quaternion.clone(); let most = 0;
+      for (let i = 0; i < 320; i++) { a.update(dt); most = Math.max(most, ear.quaternion.angleTo(q)); }
+      if (options.walk === false || options.lively === 0) assert.equal(most, 0);
+      else { above(most, .2, 'flick'); below(most, .5, 'no accumulation'); }
+    }
+  },
+  'disabled gait thresholds and food callbacks keep a finite pose'() {
+    const a = new Animal(beast(), {trot: Infinity, gallop: Infinity, lively: 0});
+    a.update(dt); a.eat(() => V(0, 0, 2)); run(a, 210, () => [0, 0, 0]);
+    above(at(a._chest.bone).y, .64, 'uses the neck');
+    a.eat(false); run(a, 200, i => [0, 0, go(3, i)]);
+    assert.equal(a.values.gait, 'walk');
+  },
   'mistakes are named'() { stops('ANIMAL_MODEL', () => new Animal(null)); stops('ANIMAL_MODEL', () => new Animal(new THREE.Group())); stops('ANIMAL_SETTING', () => new Animal(fox(), {gait: 1}), 'trot'); stops('ANIMAL_LEVEL', () => new Animal(fox(), {level: 1})); stops('ANIMAL_MODEL', () => new Animal(fox(), {feet: ['b_LeftHand_011', 'b_RightHand_08']}), 'four'); stops('ANIMAL_MODEL', () => new Animal(fox(), {head: 'skull'}), 'b_Head_05'); const a = new Animal(fox()); stops('ANIMAL_TARGET', () => a.look(5)); stops('ANIMAL_SETTING', () => a.rest('sleep'), 'lie'); stops('ANIMAL_SETTING', () => a.update('x')); stops('ANIMAL_MODEL', () => new Animal(fox(), {head: null}).eat(), 'head'); },
   'the same twice, and what it costs'() { const once = () => { const a = new Animal(fox(), {level: group(floor())}); run(a, 120, i => [0, 0, go(2, i)]); return a.own.flatMap(o => at(o.bone).toArray()).join(); }; assert.equal(once(), once()); const level = group(floor()), all = Array.from({length: 100}, () => new Animal(fox(), {level})); let ms = Infinity; for (let r = 0; r < 6; r++) { const s = performance.now(); for (let i = 0; i < 20; i++) for (const [k, a] of all.entries()) { a.object.position.set(k, 0, a.object.position.z + 2 * dt); a.update(dt); } ms = Math.min(ms, (performance.now() - s) / 20); } console.log(`     ${ms.toFixed(2)} ms a frame for 100 foxes at a trot`); below(ms, 12, 'ms'); },
 };
