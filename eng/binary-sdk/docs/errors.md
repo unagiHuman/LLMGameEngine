@@ -339,6 +339,59 @@ The requested target is unknown or absent from the lock.
 
 **Fix:** Use a declared target and restore the matching declaration and lock.
 
+### ANDROID_TOOL_MISSING
+
+Check JDK 21 (JAVA_HOME), platforms/android-33 and build-tools/36.0.0 (ANDROID_HOME), and Node 24 on PATH.
+See [Android prerequisites](distribution.md#build-an-android-debug-apk). Reopen the terminal after changing the environment.
+
+### ANDROID_UNSUPPORTED
+
+Use a standard js-three launcher and core helpers. Check the reported file, exact path case, asset format
+and literal imports. Remove custom C#, native dependencies and Windows-only options from this build.
+
+### ANDROID_CONFIG
+
+Check android.json against the named field. Keep projectId and applicationId stable and use a positive
+integer versionCode at least as high as the previous build.
+
+### ANDROID_ID_CHANGED
+
+Restore the original applicationId to update that game. Give a separate game its own identity.
+
+### ANDROID_ID_COLLISION
+
+Another project already owns that applicationId. Choose an unused lower-case reverse-domain ID in
+the new game's android.json before its first successful build.
+
+### ANDROID_BUILD
+
+The Windows preparation build failed. Try engine build in this game and address the first reported error.
+The first shaderc restore requires NuGet access.
+
+### ANDROID_COOK_GPU
+
+Check the Windows Vulkan driver and run the indicated query with the specified frame count.
+Include late materials and menus in shader-package.json. Fix the first JS or shader error before rebuilding.
+
+### ANDROID_SIGN
+
+Check JAVA_HOME and restore the original debug key and protected password under the same Windows
+account. Compare the fingerprint with inspection.json. A fresh key cannot update an installed app.
+
+### ANDROID_APK_INVALID
+
+The package failed a manifest, payload, layout or signature check. Keep the previous product,
+verify the matching SDK and tools, then rebuild. Editing the APK invalidates its signature.
+
+### ANDROID_BUSY
+
+Wait for the other build using this application ID or game to finish.
+
+### ANDROID_OUTPUT
+
+Check the previous APK and inspection.json together. Preserve both in a safe backup before moving
+unrecognized files out of the output directory. Use local directories without links.
+
 ### SDK_MODULE_CATALOG_HASH
 
 The add-on catalog differs from the SDK manifest.

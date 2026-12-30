@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -505,7 +506,7 @@ internal sealed class JsGameHost : IDisposable
     internal static RenderSceneFrame Placeholder()
     {
         string state = "js-game";
-        string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(state)));
+        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
         var binding = new ForwardBinding("js-game", new string('c', 64), state, hash, new string('a', 64), 0, 1, 1);
         var material = new ForwardMaterial("unused", new(1, 1, 1, 1), 0, 1, [255, 255, 255, 255], new string('b', 64), "Engine.Js.Game");
         return new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad()).AddMaterial(material).AddCamera("camera", ForwardCamera.Patch)

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Numerics;
 
 namespace Engine.Rendering;
@@ -35,7 +36,7 @@ public sealed class RenderSceneLodGroup
             foreach (float distance in boundaries) writer.Write(distance);
             writer.Write(localCenter.X); writer.Write(localCenter.Y); writer.Write(localCenter.Z); writer.Write(hysteresis);
         }
-        Definition = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));
+        Definition = Convert.ToHexStringLower(SHA256.HashData(stream.ToArray()));
     }
     /// <summary>Exact boundary belongs to the farther level. Double intermediates avoid float distance overflow.</summary>
     public int SelectLevel(Vector3 eye, Matrix4x4 world)

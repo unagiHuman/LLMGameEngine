@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -135,7 +136,7 @@ public static unsafe partial class WindowsTextRasterizer
                 throw new TextAssetException("TEXT_EXTRUDE_EMPTY", "The selected text contains no drawable glyph outlines.");
             var vertexData = vertices.ToArray();
             var indexData = indices.ToArray();
-            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            using var hash = IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
             hash.AppendData(MemoryMarshal.AsBytes(vertexData.AsSpan()));
             hash.AppendData(MemoryMarshal.AsBytes(indexData.AsSpan()));
             var mesh = new ForwardMesh(id, vertexData, indexData, Convert.ToHexStringLower(hash.GetHashAndReset()), "WindowsTextRasterizer.Extrude");

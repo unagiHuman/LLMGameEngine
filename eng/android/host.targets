@@ -1,0 +1,24 @@
+<Project>
+  <!-- Imported only by build-host.sh. Keep Android's graph and lock files
+       outside the Windows SDK's fixed project and cache declarations. -->
+  <PropertyGroup Condition="'$(EngineAndroid)' == 'true'">
+    <NuGetLockFilePath>$(BaseIntermediateOutputPath)packages.android-arm64.lock.json</NuGetLockFilePath>
+    <DefineConstants>$(DefineConstants);ENGINE_ANDROID</DefineConstants>
+    <DefineConstants Condition="'$(EngineAndroidDiagnostics)' == 'true'">$(DefineConstants);ENGINE_ANDROID_DIAGNOSTICS</DefineConstants>
+    <AllowUnsafeBlocks Condition="'$(MSBuildProjectName)' == 'Engine.Core'">true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineAndroid)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../src/Engine.Core/Engine.Core.csproj" Condition="'$(MSBuildProjectName)' == 'Engine.Rendering'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineAndroid)' == 'true' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Engine[.](Core|Gameplay|Assets|Rendering|Rendering[.]WebGL2|Rendering[.]Vulkan|Js[.]Game|Js[.]Android)$'))">
+    <!-- SHA-256 is supplied by the JVM's MessageDigest on this target. -->
+    <Using Alias="SHA256" Include="Engine.Core.AndroidSha256" />
+    <Using Alias="IncrementalHash" Include="Engine.Core.AndroidIncrementalHash" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineAndroid)' == 'true'">
+    <Compile Remove="HtmlTextRasterizer.cs" Condition="'$(MSBuildProjectName)' == 'Engine.Assets'" />
+    <PackageReference Remove="Microsoft.JavaScript.LibNode.$(RuntimeIdentifier)" Condition="'$(MSBuildProjectName)' == 'Engine.Js'" />
+    <InternalsVisibleTo Include="libengine" Condition="'$(EngineAndroidDiagnostics)' == 'true' and
+        $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Engine[.](Assets|Rendering|Rendering[.]WebGL2|Js|Js[.]Game)$'))" />
+  </ItemGroup>
+</Project>

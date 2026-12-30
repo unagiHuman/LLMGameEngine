@@ -731,18 +731,37 @@ unsafe sealed partial class Executor : IDisposable {
 
     void UploadBuffer(GlBuffer b, ulong dst, ReadOnlySpan<byte> data) {
         if (data.Length == 0) return;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 12)
+            Console.WriteLine($"ANDROID_UPLOAD buffer={b.Buf.Handle} at={dst} size={data.Length} start={Convert.ToHexString(data[..Math.Min(data.Length, 24)])}");
+#endif
         if (dst + (ulong)data.Length > b.Size) throw new Exception("bufferSubData out of range");
         KeepForMotion(b);
         // Another part of a buffer copied since the last barrier: no barrier either.
         ulong end = dst + (ulong)data.Length; long before = barriers;
         bool apart = b.Written == barriers && (end <= b.WrittenFrom || dst >= b.WrittenTo);
         if (apart) b.Written = -1;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 12) Console.WriteLine("ANDROID_UPLOAD begin transfer");
+#endif
         var cmd = BeforeWrite(b.DrawnPass, ref b.Written, "upload");
         (b.WrittenFrom, b.WrittenTo) = apart && before == barriers ? (Math.Min(b.WrittenFrom, dst), Math.Max(b.WrittenTo, end)) : (dst, end);
         ulong off = Stage(data, out var p);
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 12) Console.WriteLine($"ANDROID_UPLOAD stage slot={g.Slot} off={off} length={data.Length} capacity={g.Staging.Size} writable={Gpu.CheckMapping(p, (ulong)data.Length)}");
+#endif
         data.CopyTo(new Span<byte>(p, data.Length));
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 12) Console.WriteLine("ANDROID_UPLOAD staging complete");
+#endif
         var region = new BufferCopy(off, dst, (ulong)data.Length);
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBuffer(cmd, g.Staging.Buffer, b.Buf, 1, &region);
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 12) Console.WriteLine("ANDROID_UPLOAD command recorded");
+#endif
         needBarrier = true; Uploads++; UploadBytes += data.Length;
     }
 
@@ -968,6 +987,9 @@ unsafe sealed partial class Executor : IDisposable {
             BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
             ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
         };
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += (long)n;
     }
@@ -1055,6 +1077,9 @@ unsafe sealed partial class Executor : IDisposable {
             BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
             ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
         };
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += need;
     }

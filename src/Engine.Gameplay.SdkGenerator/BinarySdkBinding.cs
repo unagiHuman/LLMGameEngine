@@ -5,6 +5,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
 
+// Lets the split packager detect a pre-Android manifest reader without loading its code.
+[assembly: System.Reflection.AssemblyMetadata("Engine.Sdk.Pack", "android-arm64")]
+
 namespace Engine.Gameplay.SdkGenerator;
 
 public sealed record BinarySdkFile(string Path, string Sha256, long Bytes,
@@ -95,9 +98,13 @@ internal sealed class BinarySdkBinding
                     throw new GameException("SDK_BINARY_FIXED_SHADER_MISSING: " + payload);
                 total = checked(total + file.Bytes);
                 if (total > 2_147_483_648L) throw new GameException("SDK_BINARY_PAYLOAD_BOUNDS");
+                const string android = "platforms/android-arm64/";
+                if (file.Path.StartsWith(android, StringComparison.OrdinalIgnoreCase) != (file.Pack == "android-arm64") ||
+                    file.Pack == "android-arm64" && !file.Path.StartsWith(android, StringComparison.Ordinal))
+                    throw new GameException("SDK_BINARY_FILE_SCHEMA");
                 if (file.Pack is string pack)
                 {
-                    if (!modular || pack is not ("addons" or "csharp" or "csharp-web") ||
+                    if (!modular || pack is not ("addons" or "csharp" or "csharp-web" or "android-arm64") ||
                         file.Path is "modules.json" or "build/profiles/js-three-v1.props")
                         throw new GameException("SDK_BINARY_FILE_SCHEMA");
                     bool present = File.Exists(payload);

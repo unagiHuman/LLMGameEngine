@@ -45,6 +45,9 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
     /// <summary>Opens the default device to learn its mix rate (the context's sampleRate); the graph is made for it.</summary>
     public static (double Rate, string Device) Probe()
     {
+#if ENGINE_ANDROID
+        return (48000, "AAudio");
+#else
         if (Apple) return ProbeMac();
         int hr = CoInitializeEx(0, 0);
         nint enumerator = 0, device = 0, client = 0;
@@ -61,6 +64,7 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
             return (rate, "default");
         }
         finally { Release(client); Release(device); Release(enumerator); if (hr >= 0) CoUninitialize(); }
+#endif
     }
 
     // wait: until the device is open (some 70 ms), so that its error and latency are known on return. Without it
@@ -98,7 +102,15 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
     private void Run()
     {
         Interlocked.Increment(ref Live); Interlocked.Increment(ref Started);
-        try { RunDevice(); } finally { Interlocked.Decrement(ref Live); }
+        try
+        {
+#if ENGINE_ANDROID
+            RunAndroid();
+#else
+            RunDevice();
+#endif
+        }
+        finally { Interlocked.Decrement(ref Live); }
     }
 
     private void RunDevice()
@@ -183,6 +195,10 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
         var sw = System.Diagnostics.Stopwatch.StartNew(); long done = 0;
         while (!stop)
         {
+#if ENGINE_ANDROID
+            if (Volatile.Read(ref held)) { sw.Stop(); Thread.Sleep(10); continue; }
+            sw.Start();
+#endif
             long due = (long)(sw.Elapsed.TotalSeconds * graph.SampleRate);
             while (done + 480 <= due) { Fill(buf, 480); done += 480; }
             Thread.Sleep(5);
@@ -252,7 +268,11 @@ internal static unsafe partial class AudioDecode
         else
         {
             string mime = Mime(bytes) ?? throw new AudioDecodeException("JS_AUDIO_FORMAT_UNKNOWN: not WAV, OGG, MP3, AAC or M4A (first bytes " + Convert.ToHexString(bytes, 0, 8) + ")");
+#if ENGINE_ANDROID
+            throw new AudioDecodeException($"JS_AUDIO_FORMAT_UNSUPPORTED_ANDROID: {mime}, use WAV or Ogg Vorbis");
+#else
             (ch, rate) = MediaFoundation(bytes, mime);
+#endif
         }
         if (ch.Length == 0 || ch[0].Length == 0) throw new AudioDecodeException("JS_AUDIO_DECODE_FAILED: no audio frames");
         if (rate != contextRate) for (int k = 0; k < ch.Length; k++) ch[k] = Resample(ch[k], rate, contextRate);

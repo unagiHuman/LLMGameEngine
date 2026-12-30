@@ -195,3 +195,82 @@ $lockFile="$game/engine.modules.lock.json"
 [IO.File]::WriteAllText($lockFile,[IO.File]::ReadAllText($lockFile).Replace('distort.js','other.js'))
 Assert-Rejected 'SDK_MODULE_LOCK' { & $script @invoke -Action Restore }
 Write-Output 'PASS v2 aliases, dependencies, release binding, independent games and locked restore'
+
+# A tiny stand-in for the Android pack. Never load the fixture as executable code.
+# Keep the preceding v2 build around as a release which predates Android.
+Assert-Rejected 'SDK_MODULE_UNAVAILABLE' { & $script @invoke -Action Require -Module android-arm64 }
+$id='20261230-000005-eeeeeee'
+$build=Join-Path $out "v2/builds/$id"
+$phone="$build/EngineSdk"
+$prefix='platforms/android-arm64'
+$tree=Join-Path $out 'android-fixture'
+$payload="$tree/EngineSdk/$prefix"
+$null=New-Item -ItemType Directory -Path "$payload/runtime",$phone
+Copy-Item "$sdk/game-modules.ps1","$sdk/sdk-components.ps1" $phone
+$spec=[ordered]@{node='26.15.0';registration='Engine.Js.Game.JsScreenGame'}
+@{schemaVersion=1;id=$id;addons=@{};android=$spec} | ConvertTo-Json -Depth 6 | Set-Content "$phone/modules.json"
+@{schemaVersion=1;target='android-arm64';template='js-three-v1';node=$spec.node;registration=$spec.registration} |
+    ConvertTo-Json | Set-Content "$payload/runtime/runtime.json"
+Set-Content "$payload/build.ps1" '# fixture'
+foreach($part in 'libengine.so','libnode.so','classes.dex'){Set-Content "$payload/runtime/$part" "fixture-$part"}
+$entries=@(foreach($root in $phone,"$tree/EngineSdk"){
+    foreach($file in Get-ChildItem -LiteralPath $root -Recurse -File | Sort-Object Name) {
+        $entry=[ordered]@{path=[IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/');sha256=Get-ModuleHash $file.FullName;bytes=$file.Length}
+        if ($root -ne $phone) { $entry.pack='android-arm64' }
+        $entry
+    }
+})
+@{schemaVersion=2;contract='engine-binary-sdk-v2';runtimeIdentifier='win-x64';components=@($pin);files=$entries
+    profiles=@(@{templateId='js-three-v1';propsPath='build/js.props'})} | ConvertTo-Json -Depth 6 | Set-Content "$phone/binary-sdk.json"
+$hash=Get-ModuleHash "$phone/binary-sdk.json"
+$source="$out/android-arm64-$id.zip"
+$info="$build/distribution.json"
+function Write-AndroidFixture([string]$Release) {
+    @{id=$Release;pack='android-arm64';binarySdkJsonSha256=$hash}|ConvertTo-Json|Set-Content "$tree/module.json"
+    if(Test-Path -LiteralPath $source){[IO.File]::Delete($source)}
+    [IO.Compression.ZipFile]::CreateFromDirectory($tree,$source)
+    $archive=@{package=[IO.Path]::GetFileName($source);packageSha256=Get-ModuleHash $source;packageBytes=(Get-Item $source).Length
+        unpackedBytes=($entries | Where-Object {$_.pack} | ForEach-Object {$_.bytes} | Measure-Object -Sum).Sum}
+    @{id=$id;binarySdkJsonSha256=$hash;packs=@{'android-arm64'=$archive}} | ConvertTo-Json -Depth 6 | Set-Content $info
+}
+Write-AndroidFixture 'old'
+$index=Get-ModuleCatalog $phone
+foreach($name in 'First','Second'){
+    $project="$out/$name"
+    $null=Get-GameModules $project $index -Create
+    $relative=[IO.Path]::GetRelativePath($project,$phone).Replace('\','/')
+    @{gameName=$name;templateId='js-three-v1';binarySdk=@{sdkRoot=$relative;manifestSha256=$hash;profileId='js-three-v1';propsPath='build/js.props'}} |
+        ConvertTo-Json | Set-Content "$project/game-sdk-manifest.json"
+    $null=New-Item -ItemType Directory "$project/src"
+}
+$project="$out/First"
+$lock="$project/engine.modules.lock.json"
+$empty=[IO.File]::ReadAllText($lock)
+$android=@{Sdk=$phone;Store="$out/v2/components";DistributionPath=$info;Module='android-arm64';Game=$project}
+Assert-Rejected 'SDK_MODULE_MISSING|SDK_MODULE_NOT_SELECTED' { & $script @android -Action Require }
+Assert-Rejected 'SDK_MODULE_ARCHIVE_HASH' { & $script @android -Action Add -Source $bad }
+Assert-Rejected 'SDK_MODULE_VERSION' { & $script @android -Action Add -Source $source }
+Set-Content "$payload/extra.js" 'unexpected'
+Write-AndroidFixture $id
+Assert-Rejected 'SDK_MODULE_EXTRA|SDK_MODULE_ENTRY' { & $script @android -Action Add -Source $source }
+Remove-Item -LiteralPath "$payload/extra.js"
+if((Test-Path "$phone/$prefix") -or [IO.File]::ReadAllText($lock) -cne $empty){throw 'Rejected archive changed the installation or selection'}
+Write-AndroidFixture $id
+& $script @android -Action Add -Source $out
+& $script @android -Action Require
+$first=Get-GameModules $project $index
+if(!$first.targets.'android-arm64' -or $first.targets.'android-arm64'.libnode.sha256 -cne (Get-ModuleHash "$payload/runtime/libnode.so") -or
+    (Get-GameModules "$out/Second" $index).targets.'android-arm64'){throw 'Incorrect Android selection or runtime pin'}
+$saved=[IO.File]::ReadAllText($lock)
+[IO.File]::WriteAllText($lock,$empty)
+Assert-Rejected 'SDK_MODULE_LOCK' { & $script @android -Action Restore -Source $source }
+if([IO.File]::ReadAllText($lock) -cne $empty){throw 'Rewrote a stale lock'}
+[IO.File]::WriteAllText($lock,$saved)
+Remove-Item -LiteralPath "$phone/$prefix/runtime/classes.dex"
+Assert-Rejected 'SDK_MODULE_INCOMPLETE' { & $script @android -Action Require }
+& $script @android -Action Restore -Source $source
+& $script @android -Action Require
+if([IO.File]::ReadAllText($lock) -cne $saved){throw 'Restore changed the lock'}
+& $script @android -Action Remove
+if([IO.File]::ReadAllText($lock) -cne $empty -or !(Test-Path "$phone/$prefix/runtime/classes.dex")){throw 'Did not restore original targets'}
+Write-Output 'PASS Android release binding, ZIP refusal, selection, stale lock, interrupted install, restore and removal'
