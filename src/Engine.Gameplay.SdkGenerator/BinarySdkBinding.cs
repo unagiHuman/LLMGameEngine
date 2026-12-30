@@ -7,7 +7,8 @@ using System.Xml.Linq;
 
 namespace Engine.Gameplay.SdkGenerator;
 
-public sealed record BinarySdkFile(string Path, string Sha256, long Bytes);
+public sealed record BinarySdkFile(string Path, string Sha256, long Bytes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Pack = null);
 public sealed record BinarySdkProfile(string TemplateId, string PropsPath, string[] PublicAssemblies,
     string BinariesPathCoreClr, string BinariesPathNativeAot,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BinariesPathWasm = null);
@@ -58,7 +59,8 @@ internal sealed class BinarySdkBinding
             using var strict = GameFormat.ParseStrict(bytes);
             var value = JsonSerializer.Deserialize(bytes, BinarySdkJson.Default.BinarySdkManifest)
                 ?? throw new GameException("SDK_BINARY_MANIFEST");
-            if (value.SchemaVersion != 1 || value.Contract != "engine-binary-sdk-v1" || value.SdkVersion != "10.0.403" ||
+            bool modular = value.SchemaVersion == 2 && value.Contract == "engine-binary-sdk-v2";
+            if (!modular && (value.SchemaVersion != 1 || value.Contract != "engine-binary-sdk-v1") || value.SdkVersion != "10.0.403" ||
                 value.TargetFramework != "net10.0" || value.RuntimeIdentifier != "win-x64" || value.SourcesPath != "sources" ||
                 value.Files is not { Length: > 0 and <= 4096 } || value.Profiles is not { Length: > 0 and <= 64 } ||
                 value.SourceRevision is { Length: > 256 } ||
@@ -75,6 +77,9 @@ internal sealed class BinarySdkBinding
                 throw new GameException("SDK_BINARY_COMPONENT_SCHEMA");
             var inventory = new Dictionary<string, BinarySdkFile>(StringComparer.OrdinalIgnoreCase);
             var largeFiles = new List<(FileStream Stream, string Sha256)>();
+            // The immutable inventory includes the absent packs too. A partially
+            // installed pack is never valid, including for unrelated profiles.
+            var installed = new Dictionary<string, bool>(StringComparer.Ordinal);
             long total = 0;
             foreach (var file in value.Files)
             {
@@ -90,6 +95,16 @@ internal sealed class BinarySdkBinding
                     throw new GameException("SDK_BINARY_FIXED_SHADER_MISSING: " + payload);
                 total = checked(total + file.Bytes);
                 if (total > 2_147_483_648L) throw new GameException("SDK_BINARY_PAYLOAD_BOUNDS");
+                if (file.Pack is string pack)
+                {
+                    if (!modular || pack is not ("addons" or "csharp" or "csharp-web") ||
+                        file.Path is "modules.json" or "build/profiles/js-three-v1.props")
+                        throw new GameException("SDK_BINARY_FILE_SCHEMA");
+                    bool present = File.Exists(payload);
+                    if (!installed.TryAdd(pack, present) && installed[pack] != present)
+                        throw new GameException("SDK_MODULE_INCOMPLETE: " + pack + " " + file.Path);
+                    if (!present) continue;
+                }
                 var stream = File.Open(payload, FileMode.Open, FileAccess.Read, FileShare.Read); streams.Add(stream);
                 if (stream.Length != file.Bytes) throw new GameException("SDK_BINARY_FILE_HASH");
                 if (file.Bytes >= 1024 * 1024) largeFiles.Add((stream, file.Sha256));
@@ -118,7 +133,9 @@ internal sealed class BinarySdkBinding
             if (value.FixedShaderContract >= 2)
                 foreach (string required in RequiredForwardFxaaShaders)
                     if (!inventory.ContainsKey(required)) throw new GameException("SDK_BINARY_FIXED_SHADER_MISSING: " + AssetCache.SafePath(root, required));
-            VerifyPayloadInventory(root, inventory);
+            VerifyPayloadInventory(root, inventory.Values
+                .Where(f => f.Pack == null || installed[f.Pack])
+                .ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase));
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in value.Profiles)
             {
@@ -181,6 +198,9 @@ internal sealed class BinarySdkBinding
             throw new GameException("SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。");
         profile = manifest.Profiles.SingleOrDefault(p => p.TemplateId == templateId)
             ?? throw new GameException("SDK_BINARY_PROFILE");
+        if (manifest.SchemaVersion == 2 && !File.Exists(AssetCache.SafePath(Root, profile.PropsPath)))
+            throw new GameException("SDK_MODULE_MISSING: engine modules add " +
+                manifest.Files.Single(f => f.Path == profile.PropsPath).Pack);
         if (publicAssemblies is not null && !profile.PublicAssemblies.SequenceEqual(publicAssemblies))
             throw new GameException("SDK_BINARY_PUBLIC_API");
     }

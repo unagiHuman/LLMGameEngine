@@ -122,6 +122,12 @@ internal sealed partial class JsDevWatcher : IDisposable
                 changed.Add(rel.Replace('\\', '/') + " (deleted)");
             }
         SourceError = null;
+        try { CheckModules(); }
+        catch (Exception e) when (e is IOException or JsonException or JsGameException)
+        {
+            SourceError = e.Message;
+            return changed;
+        }
         if (JsCompute.Any(source))
         {
             try
@@ -146,6 +152,24 @@ internal sealed partial class JsDevWatcher : IDisposable
             packagesFor = SourceError == null ? lines : null; // after a failure (npm install) every save looks again
         }
         return changed;
+    }
+
+    // The running product belongs to a particular selection. Never load a
+    // candidate against a different lock, even if its imports happen to work.
+    private void CheckModules()
+    {
+        string game = Path.GetDirectoryName(source);
+        string engine = Path.Combine(Path.GetDirectoryName(mirror), "js", "engine");
+        string file = Path.Combine(engine, "selection.json");
+        if (!File.Exists(file)) return;
+        using var selection = JsonDocument.Parse(File.ReadAllBytes(file));
+        foreach (var item in selection.RootElement.GetProperty("hashes").EnumerateObject())
+        {
+            string input = item.Name.StartsWith("engine.modules.", StringComparison.Ordinal)
+                ? Path.Combine(game, item.Name) : Path.Combine(engine, item.Name);
+            if (!File.Exists(input) || Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(input))) != item.Value.GetString())
+                throw new JsGameException("SDK_MODULE_LOCK: " + item.Name + " changed. Restore the locked files or run engine dev update.");
+        }
     }
 
     private string ImportLines()

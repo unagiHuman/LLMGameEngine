@@ -64,6 +64,24 @@ try{
         if($LASTEXITCODE -ne 0 -or -not(Test-Path -LiteralPath (Join-Path $built 'game-product.json'))){throw 'JS_WEB_BUILD_FAILED: see the build output above.'}
         $from=$built
     }
+    # -Product bypasses build-game. Bind the exported helper set to the same
+    # declaration and SDK, including files that were removed or replaced later.
+    if(Test-Path -LiteralPath (Join-Path $game 'engine.modules.json')){
+        . (Join-Path $sdk 'game-modules.ps1')
+        $catalog=Get-ModuleCatalog $sdk
+        $lock=Get-GameModules $game $catalog
+        if(!$lock.targets.Contains('web-js')){throw 'SDK_MODULE_TARGET: web-js'}
+        if($Product){
+            if($receipt.sdkManifestSha256 -cne $catalog.manifest){throw 'JS_WEB_PRODUCT_OLD: SDK changed.'}
+            foreach($helper in $catalog.owners.Keys){
+                $file=Join-Path $from "js/engine/$helper"
+                $selected=$lock.resolved.Contains($catalog.owners[$helper])
+                if([IO.File]::Exists($file) -ne $selected -or ($selected -and (Get-ModuleHash $file) -cne $catalog.files["js/engine/$helper"].sha256)){
+                    throw "SDK_MODULE_HASH: $helper differs from the lock. Rebuild the product."
+                }
+            }
+        }
+    }
     # The page: a file in src of the product, under the name it has there (a server tells large from small letters).
     $src=Join-Path $from 'src'
     $page=[IO.Path]::GetFullPath((Join-Path $from $Html))
@@ -100,25 +118,25 @@ try{
         if(-not(& $public $relative)){continue}
         Copy-One $file.FullName $relative
     }
-    Copy-One (Join-Path $from 'js/engine/compute.js') 'engine/compute.js'
-    Copy-One (Join-Path $from 'js/engine/motion.js') 'engine/motion.js'
-    Copy-One (Join-Path $from 'js/engine/lamps.js') 'js/engine/lamps.js'
-    Copy-One (Join-Path $from 'js/engine/lamp-shadows.js') 'js/engine/lamp-shadows.js'
-    Copy-One (Join-Path $from 'js/engine/light.js') 'js/engine/light.js'
-
     $sources=@(Get-ChildItem -LiteralPath (Join-Path $output 'src') -File -Recurse -Include '*.js','*.mjs','*.html')
     $scripts=($sources | ForEach-Object {[IO.File]::ReadAllText($_.FullName)}) -join "`n"
     if($scripts -match "['""]engine/physics['""]"){Write-Warning "JS_WEB_ENGINE_ONLY: the page imports 'engine/physics', which a browser does not have."}
     if(Test-Path -LiteralPath (Join-Path $game 'public')){Write-Warning "JS_WEB_PUBLIC_FOLDER: the folder 'public' of the game is in no build (not in a product either); put its files into src."}
-    # The engine's helpers that also run in a browser: all, when a page names their folder ('../js/engine/targets.js').
-    if($scripts.Contains('js/engine/')){
-        foreach($helper in 'animal.js','animator.js','bounce.js','bounce-solve.js','bounce-worker.js','brain.js','character.js','cloth.js','cloth-solve.js','clouds.js','cover.js','cutscene.js','distort.js','film.js','follow.js','haze.js','human.js','body.js','legs.js','fracture.js','fracture-cut.js','fracture-solve.js','impact.js','instances.js','language.js','limbs.js','lying.js','navigation.js','occlusion.js','ocean.js','outdoor.js','particles.js','parts.js','plants.js','prepare.js','pose-solve.js','ragdoll.js','ragdoll-solve.js','river.js','room.js','save.js','sky.js','targets.js','terrain.js','volumetric.js','world.js'){Copy-One (Join-Path $from "js/engine/$helper") "js/engine/$helper"}
-    }
-
+    # Only helpers in this product. Both spellings share one URL.
+    $helpers=@('compute','motion','lamps','lamp-shadows','light','prepare','ecs','animal','animator','bounce','bounce-solve','bounce-worker','brain','character','cloth','cloth-solve','clouds','cover','cutscene','distort','film','follow','haze','human','body','legs','fracture','fracture-cut','fracture-solve','impact','instances','language','limbs','lying','matrices','navigation','occlusion','ocean','outdoor','particles','parts','plants','pose-solve','ragdoll','ragdoll-solve','river','room','save','sky','targets','terrain','volumetric','world')
     # 'three' is the same file as on the engine, whatever else a page imports; both builds stand on three.core.js, so their classes are the same.
     $defaults=[ordered]@{'three'='node_modules/three/build/three.module.js';'three/webgpu'='node_modules/three/build/three.webgpu.js'
         'three/tsl'='node_modules/three/build/three.tsl.js';'three/addons'='node_modules/three/examples/jsm/Addons.js';'three/addons/'='node_modules/three/examples/jsm/'
-        'three/examples/'='node_modules/three/examples/';'engine/compute'='engine/compute.js';'engine/motion'='engine/motion.js'}
+        'three/examples/'='node_modules/three/examples/'}
+    foreach($helper in $helpers){
+        $relative="js/engine/$helper.js"
+        $source=Join-Path $from $relative
+        if(![IO.File]::Exists($source)){continue}
+        Copy-One $source $relative
+        if($helper -eq 'lamps' -and !$scripts.Contains('engine/lamps')){continue}
+        $defaults["engine/$helper"]=$relative
+        $defaults["engine/$helper.js"]=$relative
+    }
     if($packages){foreach($key in $packages.imports.Keys){if(-not $key.StartsWith('./')){$defaults[$key]=$packages.imports[$key].Substring(2)}}}
     # Follows what the pages import, as a browser does. Paths are relative to the folder.
     $exact=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

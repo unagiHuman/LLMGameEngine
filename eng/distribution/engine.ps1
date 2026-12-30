@@ -36,8 +36,10 @@ engine dev -Part enemies                one part of a js-three-parts game alone 
 engine parts [enemies -Base main]       js-three-parts: the borders between the parts; with a part, that only it was changed
 engine explain JS_FORM_INVALID          what an error code means and what to do (or the whole message in quotes)
 engine sdk                              print the game's SDK folder (otherwise the current SDK)
-engine modules list                     show the main SDK and windows-native status
+engine modules list                     show packs, add-ons, dependencies and game selection
+engine modules add ocean|csharp|csharp-web|addons [--source <folder-or-zip>]
 engine modules add windows-native --source <folder-or-zip>
+engine modules restore --locked [--source <folder-or-zip>]
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
 engine uninstall                        remove the SDK
 Run these in the game folder. Guide: <sdk>\QUICKSTART.md
@@ -130,6 +132,7 @@ if ($gameManifest) {
     }
 }
 $moduleArgs = @{ Sdk=$sdk; Store=(Join-Path $root 'components'); DistributionPath=$catalog }
+if ($gameManifest) { $moduleArgs.Game=$project }
 if ($verb -eq 'release' -or ($verb -eq 'build' -and $named.Runtime -eq 'NativeAOT')) {
     & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Require
 }
@@ -137,9 +140,15 @@ switch ($verb) {
     'modules' {
         if ($positional.Count -eq 1 -and $positional[0] -eq 'list') {
             & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action List
-        } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'add' -and $positional[1] -eq 'windows-native' -and $named.Source -is [string]) {
-            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Add -Source ([IO.Path]::GetFullPath($named.Source))
-        } else { throw 'Usage: engine modules list | engine modules add windows-native --source <folder-or-zip>' }
+        } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'restore' -and $positional[1] -eq '--locked') {
+            if (!$gameManifest -or !(Test-Path -LiteralPath (Join-Path $sdk 'modules.json'))) { throw 'SDK_MODULE_GAME: restore from a modular game.' }
+            $source=if ($named.Source -is [string]) { [IO.Path]::GetFullPath($named.Source) }
+            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Restore -Source $source
+        } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'add') {
+            $source=if ($named.Source -is [string]) { [IO.Path]::GetFullPath($named.Source) }
+            if ($positional[1] -cne 'windows-native' -and !(Test-Path -LiteralPath (Join-Path $sdk 'modules.json'))) { throw 'SDK_MODULE_UNAVAILABLE: this SDK has no add-on catalog.' }
+            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Add -Module $positional[1] -Source $source
+        } else { throw 'Usage: engine modules list | engine modules add <id> [--source <folder-or-zip>]' }
         exit 0
     }
     'new' {
@@ -161,6 +170,23 @@ switch ($verb) {
     'dev' {
         if ($positional.Count -eq 0 -or $positional[0] -like '-*') { $positional = @('start') + $positional }
         Set-Default 'Project' '.'
+        # An explicit dev after selecting a pack rebuilds the changed game.
+        # Check the candidate first, so a rejected lock keeps the window open.
+        if ($gameManifest -and $positional[0] -eq 'start' -and (Test-Path -LiteralPath (Join-Path $sdk 'modules.json'))) {
+            $session=Join-Path $project '.cache/js-dev-session.json'
+            $lock=Join-Path $project 'engine.modules.lock.json'
+            if ([IO.File]::Exists($session) -and [IO.File]::Exists($lock)) {
+                $product=Join-Path (Split-Path -Parent $project) ('.build/'+(Split-Path -Leaf $project)+'/js-dev')
+                $selection=Join-Path $product 'js/engine/selection.json'
+                if ([IO.File]::Exists($selection) -and (Get-Content -Raw -LiteralPath $selection | ConvertFrom-Json).hashes.'engine.modules.lock.json' -ne (Get-FileHash -LiteralPath $lock).Hash) {
+                    . (Join-Path $sdk 'game-modules.ps1')
+                    $index=Get-ModuleCatalog $sdk
+                    $resolved=Get-GameModules $project $index
+                    Assert-GameModules $project $index $resolved 'win-x64-dev'
+                    $positional[0]='update'
+                }
+            }
+        }
         Invoke-Sdk 'dev-game.ps1'
     }
     'build' { Set-Default 'Project' '.'; Invoke-Sdk 'build-game.ps1' }
