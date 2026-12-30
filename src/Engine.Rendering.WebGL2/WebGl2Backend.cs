@@ -229,6 +229,16 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         try
         {
             gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
+#if ENGINE_ANDROID_DIAGNOSTICS
+            if (AppContext.TryGetSwitch("Engine.WebGL2.AndroidCommandUploads", out bool uploads) && uploads)
+            {
+                // Keep the primary buffer outside rendering until the pass's
+                // uniforms have been transferred. Draws use a secondary buffer.
+                gpu.WholePasses = true;
+                gpu.CommandUploads = true;
+                Console.WriteLine("ANDROID_VULKAN_DIAGNOSTICS command uploads enabled");
+            }
+#endif
             if (request.DebugLabels) gpu.Labels = GpuLabels.For(gpu);
             deviceKey = renderer.RecorderDeviceKey; listHeight = renderer.RecorderOutputHeight;
             // Half of the processors, and one for the page. The graphics system's own compiler does most of it, in its own process.

@@ -104,6 +104,9 @@ unsafe sealed partial class Executor {
     void UpTable(UpImage i, short[] data) {
         ulong off = Stage(MemoryMarshal.AsBytes(data.AsSpan()).Length is var n ? (ulong)n : 0, out var p); MemoryMarshal.AsBytes(data.AsSpan()).CopyTo(new Span<byte>(p, n));
         var region = new BufferImageCopy { BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageExtent = new Extent3D(i.W, i.H, 1) };
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBufferToImage(g.Cmd, g.Staging.Buffer, i.Img, ImageLayout.General, 1, &region);
     }
     Upscaler UpCreate(uint rw, uint rh, uint dw, uint dh) {

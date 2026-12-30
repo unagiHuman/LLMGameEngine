@@ -63,6 +63,8 @@ internal static unsafe partial class GameHost
                 var options = new JsScreenGameOptions { Folder = folder, StorageFolder = storage, StartAudioAllowed = y != 0 };
 #if ENGINE_ANDROID_DIAGNOSTICS
                 diagnostics = z == 1;
+                AppContext.SetSwitch("Engine.WebGL2.AndroidCommandUploads",
+                    diagnostics && File.Exists(Path.Combine(folder, "diagnostics", "command-uploads")));
                 try { AndroidVulkan.Initialize(window, Log); }
                 catch (NotSupportedException e) when (diagnostics)
                 {

@@ -531,6 +531,9 @@ unsafe sealed partial class Executor {
     void Use(Attachment a) { if (Attached(a) is { } t) t.DrawnPass = Passes; }
     void ReplayPass() {
         var pass = g.ClosePass();
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Uniforms.UploadPending();
+#endif
         if (needBarrier) FullBarrier(); // the copies that came while the pass was open
         for (int k = 0; k < passColorCount; k++) if (((passGiven >> k) & 1) == 0) passColors[k] = Keep(passAttachments[k], passColors[k]);
         if ((passGiven & FreshDepth) == 0) passDepth = Keep(passDepthAttachment, passDepth);

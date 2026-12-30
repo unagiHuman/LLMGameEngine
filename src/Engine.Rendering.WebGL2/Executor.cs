@@ -755,6 +755,9 @@ unsafe sealed partial class Executor : IDisposable {
         if (Uploads < 12) Console.WriteLine("ANDROID_UPLOAD staging complete");
 #endif
         var region = new BufferCopy(off, dst, (ulong)data.Length);
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBuffer(cmd, g.Staging.Buffer, b.Buf, 1, &region);
 #if ENGINE_ANDROID_DIAGNOSTICS
         if (Uploads < 12) Console.WriteLine("ANDROID_UPLOAD command recorded");
@@ -984,6 +987,9 @@ unsafe sealed partial class Executor : IDisposable {
             BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
             ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
         };
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += (long)n;
     }
@@ -1071,6 +1077,9 @@ unsafe sealed partial class Executor : IDisposable {
             BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
             ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
         };
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += need;
     }

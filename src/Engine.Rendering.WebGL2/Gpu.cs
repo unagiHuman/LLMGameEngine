@@ -17,6 +17,7 @@ unsafe sealed class Gpu {
     public bool Divisors, Uint8Indices;
 #if ENGINE_ANDROID_DIAGNOSTICS
     public const DescriptorSetLayoutCreateFlags DescriptorFlags = 0;
+    internal bool CommandUploads;
     readonly AndroidDiagnosticDescriptors[] descriptors = [new(), new(), new()];
 #else
     public const DescriptorSetLayoutCreateFlags DescriptorFlags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr;
@@ -282,6 +283,7 @@ unsafe sealed class Gpu {
     public void Later(Action a) { if (Slot >= 0) garbage[Slot].Add(a); else a(); }
     public void PushDescriptors(PipelineLayout layout, DescriptorSetLayout set, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
 #if ENGINE_ANDROID_DIAGNOSTICS
+        if (point == PipelineBindPoint.Compute) Uniforms.UploadPending();
         descriptors[Slot].Bind(this, layout, set, count, writes, point);
 #else
         if (Core14) vk.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
@@ -370,7 +372,42 @@ unsafe sealed class HostRing : IDisposable {
     readonly Gpu gpu; public VkBuffer Buffer; DeviceMemory mem; public byte* Ptr; public ulong Size, Used; readonly ulong align;
     readonly BufferUsageFlags usage; readonly ulong first; ulong recent; int quiet; const int QuietFrames = 120;
     public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; first = size; Alloc(size); }
-    void Alloc(ulong size) { (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0; }
+    void Alloc(ulong size) {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (gpu.CommandUploads) {
+            ulong bytes = checked((size + 3) & ~3UL);
+            byte[] scratch = GC.AllocateArray<byte>(checked((int)bytes), pinned: true);
+            (Buffer, mem, _) = gpu.CreateBuffer(bytes, usage | BufferUsageFlags.TransferDstBit, false);
+            shadow = scratch;
+            fixed (byte* cpu = shadow) Ptr = cpu;
+            Size = bytes; Used = uploaded = 0;
+            return;
+        }
+#endif
+        (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0;
+    }
+#if ENGINE_ANDROID_DIAGNOSTICS
+    // Emulator only. vkCmdUpdateBuffer copies the bytes at record time, so the
+    // shadow can be released on growth. The GPU buffer lives until the slot fence.
+    byte[] shadow;
+    ulong uploaded;
+    internal void UploadPending() {
+        if (shadow == null || uploaded >= Used) return;
+        ulong end = (Used + 3) & ~3UL;
+        while (uploaded < end) {
+            ulong part = Math.Min(end - uploaded, 65536UL);
+            gpu.vk.CmdUpdateBuffer(gpu.Frame, Buffer, uploaded, part, Ptr + uploaded);
+            uploaded += part;
+        }
+        GC.KeepAlive(shadow);
+        var barrier = new MemoryBarrier {
+            SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.MemoryReadBit
+        };
+        gpu.vk.CmdPipelineBarrier(gpu.Frame, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
+            0, 1, &barrier, 0, null, 0, null);
+    }
+#endif
     // The buffer has another owner now. Until Alloc succeeds the ring has none, so that a failed one frees nothing twice.
     (VkBuffer, DeviceMemory) Leave() { var old = (Buffer, mem); Buffer = default; mem = default; Ptr = null; Size = Used = 0; return old; }
     // Makes room for n bytes in one buffer (switching buffers if needed). Returns true if the buffer changed.
@@ -383,6 +420,9 @@ unsafe sealed class HostRing : IDisposable {
     // J21: apart from Reserve, which runs at every draw: a lambda's captured locals are allocated at the start of the
     // method that declares them (about 40 bytes per call, even when the buffer is not replaced).
     void Grow(ulong n) {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        UploadPending(); // draws recorded earlier in this pass still refer to this buffer
+#endif
         var (ob, om) = (Buffer, mem);
         Alloc(Math.Max(Size * 2, (n + align) * 2)); // first: without memory for it the old one stays
         gpu.Later(() => gpu.DestroyBuffer(ob, om));
@@ -395,6 +435,9 @@ unsafe sealed class HostRing : IDisposable {
     }
     // The slot's fence has completed: nothing on the GPU reads this buffer.
     public void Reset() {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        uploaded = 0;
+#endif
         if (Size > first) {
             if (Used > Size / 4) { quiet = 0; recent = 0; }
             else {
