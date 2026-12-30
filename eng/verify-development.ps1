@@ -315,15 +315,26 @@ function Confirm-DevConsole([string]$CaseName, [string]$Directory, [string]$Comm
         } else { Assert-Dev ($taskSwitch.status -ceq 'failed' -and $taskSwitch.beforeSnapshotSha256 -ceq $taskSwitch.afterSnapshotSha256 -and $taskSwitch.newProcessId -eq 0) 'failed build/restore preserves old accepted process pair' }
         $taskMeasurements.Add([ordered]@{ category = 'candidate-restore-switch'; case = $CaseName; runtime = $Runtime; status = $taskSwitch.status; mode = $taskSwitch.mode; oldProcessId = $taskSwitch.oldProcessId; newProcessId = $taskSwitch.newProcessId; started = $taskSwitch.started; completed = $taskSwitch.completed; frequency = $taskSwitch.frequency; milliseconds = ($taskSwitch.completed - $taskSwitch.started) * 1000.0 / $taskSwitch.frequency; scope = $(if ($taskSwitch.status -ceq 'passed') { 'successful build is timed separately; candidate launch/restore/frame validation and retirement' } else { 'failure path may include failed build; excluded from restore performance samples' }) })
     }
-    $taskPairs = @(Read-DevJson (Join-Path $Directory 'paired-suffix.json')); Assert-Dev ($taskPairs.Count -eq 48) 'complete same-logic restored suffix65..112'
+    $taskPairs = @(Read-DevJson (Join-Path $Directory 'paired-suffix.json')); Assert-Dev ($taskPairs.Count -eq 39) 'complete 50 Hz same-logic restored suffix65..103'
     $taskTick = 64; foreach ($taskPair in $taskPairs) { $taskTick++; Assert-Dev ($taskPair.tick -eq $taskTick -and $taskPair.oldProcessId -ne $taskPair.resumedProcessId -and $taskPair.oldSnapshot -ceq $taskPair.resumedSnapshot) 'actual paired PID whole snapshot suffix bytes' }
-    foreach ($taskExpected in @(@{ tick = 65; raw = '402653184'; phase = 'playing' }, @{ tick = 112; raw = '13019119616'; phase = 'playing' }, @{ tick = 127; raw = '17045651456'; phase = 'playing' }, @{ tick = 128; raw = '17314086912'; phase = 'goal' })) {
+    foreach ($taskExpected in @(
+        @{ tick = 65; raw = '202722457'; phase = 'playing' }
+        @{ tick = 103; raw = '12970801235'; phase = 'playing' }
+        @{ tick = 112; raw = '16063177687'; phase = 'playing' }
+        @{ tick = 113; raw = '16406775071'; phase = 'playing' }
+        @{ tick = 115; raw = '17093969839'; phase = 'playing' }
+        @{ tick = 116; raw = '17437567223'; phase = 'goal' }
+    )) {
         $taskFound = @($taskRows | Where-Object { $_.goalThresholdRaw -ceq '17179869184' -and $_.tick -eq $taskExpected.tick -and $_.xRaw -ceq $taskExpected.raw -and $_.phase -ceq $taskExpected.phase })
-        Confirm-Dev ($CaseName + '-frozen-goal4-raw-' + $taskExpected.tick) ($taskFound.Count -gt 0) @{ observations = $taskFound.Count; tick = $taskExpected.tick; xRaw = $taskExpected.raw; phase = $taskExpected.phase }
+        Confirm-Dev ($CaseName + '-50hz-goal4-raw-' + $taskExpected.tick) ($taskFound.Count -gt 0) @{ observations = $taskFound.Count; tick = $taskExpected.tick; xRaw = $taskExpected.raw; phase = $taskExpected.phase }
     }
-    Confirm-Dev ($CaseName + '-old-rule112-and-new-release128') (@($taskRows | Where-Object { $_.goalThresholdRaw -ceq '12884901888' -and $_.tick -eq 112 -and $_.phase -ceq 'goal' -and $_.inputSequence -eq 2 -and $_.heldDriveRaw -ceq '4294967296' }).Count -gt 0 -and @($taskRows | Where-Object { $_.goalThresholdRaw -ceq '17179869184' -and $_.tick -eq 128 -and $_.phase -ceq 'goal' -and $_.inputCursor -eq 128 -and $_.inputSequence -eq 3 -and $_.heldDriveRaw -ceq '0' }).Count -gt 0) 'Actual compiled rules differ at old112/new128 while recorded raw input release remains lossless.'
+    Confirm-Dev ($CaseName + '-old-rule103-and-new-release116') (
+        @($taskRows | Where-Object { $_.goalThresholdRaw -ceq '12884901888' -and $_.tick -eq 103 -and $_.phase -ceq 'goal' -and $_.inputSequence -eq 2 -and $_.heldDriveRaw -ceq '4294967296' -and $_.pendingTicks.Count -eq 0 }).Count -gt 0 -and
+        @($taskRows | Where-Object { $_.goalThresholdRaw -ceq '17179869184' -and $_.tick -eq 112 -and $_.pendingTicks.Count -eq 1 -and $_.pendingTicks[0] -eq 113 }).Count -gt 0 -and
+        @($taskRows | Where-Object { $_.goalThresholdRaw -ceq '17179869184' -and $_.tick -eq 116 -and $_.phase -ceq 'goal' -and $_.inputCursor -eq 116 -and $_.inputSequence -eq 3 -and $_.heldDriveRaw -ceq '0' -and $_.pendingTicks.Count -eq 0 }).Count -gt 0
+    ) '50 Hz compiled rules stop at 103 and 116, on opposite sides of release113.'
     Confirm-Dev ($CaseName + '-frozen-data33-inverse41') (@($taskTxRows | Where-Object { $_.txId -ceq '66000000-0000-4000-8000-000000000001' -and $_.appliedTick -eq 33 -and $_.beforeRevision -eq 0 -and $_.afterRevision -eq 1 }).Count -eq 1 -and @($taskTxRows | Where-Object { $_.txId -ceq '6d77dee8-77cb-8e1b-aba7-c15e27099cca' -and $_.undoOf -ceq '66000000-0000-4000-8000-000000000001' -and $_.appliedTick -eq 41 -and $_.afterRevision -eq 2 }).Count -eq 1) 'Typed gate transaction and independently frozen deterministic inverse ID applied at actual fixed boundaries.'
-    Confirm-Dev ($CaseName + '-frozen-disabled65-and-goal136') (@($taskRows | Where-Object { $_.tick -eq 65 -and $_.xRaw -ceq '-2139095040' -and $_.vxRaw -ceq '536870912' }).Count -gt 0 -and @($taskRows | Where-Object { $_.tick -eq 136 -and $_.phase -ceq 'goal' -and $_.xRaw -ceq '13019119616' }).Count -gt 0) 'Actual disabled collider physical suffix, retaining old rule3.'
+    Confirm-Dev ($CaseName + '-50hz-disabled65-and-goal120') (@($taskRows | Where-Object { $_.tick -eq 65 -and $_.xRaw -ceq '-2133739753' -and $_.vxRaw -ceq '687194768' }).Count -gt 0 -and @($taskRows | Where-Object { $_.tick -eq 120 -and $_.phase -ceq 'goal' -and $_.xRaw -ceq '12970801232' }).Count -gt 0) 'Actual disabled collider physical suffix, retaining old rule3.'
     Write-DevJson (Join-Path $Directory 'outer-state-observations.json') $taskRows.ToArray()
     Write-DevJson (Join-Path $Directory 'outer-data-observations.json') $taskTxRows.ToArray()
     if ($Gpu) {

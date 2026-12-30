@@ -37,17 +37,20 @@ internal static class DevelopmentRealtimeProbe
         host.TimerMessage();host.PumpMessages();
         long ticks=host.RealtimeTicks;double seconds=host.RealtimeSeconds;
         int paints=host.UniqueFramePaints-paintStart;
-        Check("fixed-goal112",host.CurrentGameState is{Tick:112,Phase:"goal"},"No fixed physics tick/input was skipped; existing goal boundary preserved.");
+        Check("fixed-goal103",ticks==103&&host.CurrentGameState is
+            {PhysicsContract:SpherePhysics.Fixed50Contract,Tick:103,Phase:"goal",InputCursor:103,InputSequence:2,Body.Position.XRaw:12970801235},
+            "Default 50 Hz open fixture stops at x >= 3 before release113.");
+        int hz=SpherePhysics.TicksPerSecond(host.CurrentGameState.PhysicsContract);
         Check("actual-preview",config.Cpu||paints>0,"Counts unique WM_PAINT frame pairs, not monitor presentation FPS.");
         var report=new DevelopmentRealtimeReport(config.Runtime,ticks,seconds,ticks/seconds,paints,paints/seconds,host.MaximumTickDebt,
-            seconds<=ticks/64.0+DevelopmentSession.MaximumAdvanceTicks/64.0,
+            seconds<=(ticks+DevelopmentSession.MaximumAdvanceTicks)/(double)hz,
             "Actual visible Win32 Console + separate Runner; play clock stops on accepted goal preview. Full diagnostic acquisition happens outside this playback interval. Unique WM_PAINT counts are not physical display FPS; long-session performance unverified.",
             controller.Client.PreviewExchanges.Count,controller.Client.PreviewExchanges.Count==0?0:controller.Client.PreviewExchanges.Average(x=>x.ReplyBytes),
             controller.Client.PreviewExchanges.Count==0?0:controller.Client.PreviewExchanges.Max(x=>x.ReplyBytes));
         File.WriteAllText(Path.Combine(config.Output,"realtime-report.json"),JsonSerializer.Serialize(report,DevelopmentConsoleJson.Default.DevelopmentRealtimeReport)+"\n",DevelopmentFormat.Utf8);
 
-        var goalPreview=host.Preview;host.Click(DevelopmentGameViewHost.CaptureId);
-        Check("goal-full-checkpoint",host.Preview is null&&host.Accepted.Snapshot.State.Game.State is{Tick:112,Phase:"goal"}&&
+        var stopped=host.CurrentGameState;var goalPreview=host.Preview;host.Click(DevelopmentGameViewHost.CaptureId);
+        Check("goal-full-checkpoint",host.Preview is null&&host.Accepted.Snapshot.State.Game is {State:{Tick:103,Phase:"goal"},Pending:[]}&&host.Accepted.Snapshot.State.Game.State==stopped&&
             (goalPreview?.Frame is null||host.Accepted.Frame?.Key.ColorSha256==goalPreview.Frame.Key.ColorSha256),"Latest preview is reacquired as a real complete Snapshot/frame, never reconstructed from a display receipt.");
         host.Click(DevelopmentGameViewHost.ResetId);host.Click(DevelopmentGameViewHost.PlayId);
         Until(()=>host.CurrentGameState.Tick>=32);

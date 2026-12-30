@@ -83,13 +83,14 @@ public static class DevelopmentProgram
         GameFormat.NewDirectory(output); var checks = new List<GameCheck>(); var directories = new List<string>();
         const string runId = "65000000-0000-4000-8000-000000000099";
         void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_ADVANCE_SUITE_" + name); }
-        (DevelopmentSession Strict, DevelopmentSession Batched, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation, string Directory) Scenario(string name, InputTape tape)
+        (DevelopmentSession Strict, DevelopmentSession Batched, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation, string Directory) Scenario(string name, InputTape tape, bool legacy = false)
         {
             string directory = Path.Combine(output, name); Directory.CreateDirectory(directory); directories.Add(directory);
             var provider = Code(module, Path.Combine(directory, "code-evidence"), null, "exact");
             var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(directory, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
             var scene = module.CreateScene(); var strict = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
             var batched = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
+            if (legacy) { Restore64Hz(module, strict); Restore64Hz(module, batched); }
             var server = new DevelopmentServer(batched, provider, null, GameEvidence.Identity(), source, runId, 1, Path.Combine(directory, "operations"));
             _ = server.Ready(); return (strict, batched, server, provider, presentation, directory);
         }
@@ -132,13 +133,23 @@ public static class DevelopmentProgram
             Check("compact-bounded-binding", bytes.Length < 65536 && GameFormat.Hash(bytes) == first.Sha256 && observation.ActualAdvancedTicks == 1 && observation.BeforeTick == 0 && observation.AfterTick == 1 && observation.AfterStateSha256 == first.AfterStateSha256 && observation.FrameKey is null);
             Check("compact-no-whole-copy", !DevelopmentFormat.Utf8.GetString(bytes).Contains("beforeSnapshot", StringComparison.Ordinal) && !DevelopmentFormat.Utf8.GetString(bytes).Contains("canonicalState", StringComparison.Ordinal));
         }
-        var goal = Scenario("goal-partial-batch", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation) using (goal.Server)
+        foreach (bool legacy in new[] { false, true })
         {
+            int goalTick = legacy ? 112 : 103;
+            var goal = Scenario(legacy ? "goal-partial-batch-64hz" : "goal-partial-batch", GravityGateModule.Tape("open"), legacy);
+            using var code = goal.Code; using var presentation = goal.Presentation; using var server = goal.Server;
             int sequence = 0; DevReply Send(string action, int? count = null) => goal.Server.Execute(new(1, ++sequence, runId, 1, action, TickCount: count));
             goal.Strict.CommitPrepared(goal.Strict.PrepareCommand("play")); Check("goal-play", Send("play").Status == "ok");
-            for (int i = 0; i < 7; i++) { StrictTicks(goal.Strict, 15); Check("goal-prefix-" + i, Send("advance", 15).Status == "ok"); }
+            for (int i = 0; i < goalTick / 15; i++)
+            {
+                StrictTicks(goal.Strict, 15); var prefix = Send("advance", 15);
+                Check($"goal{goalTick}-prefix-{i}", prefix.Status == "ok" && prefix.Timings.Single().ActualAdvancedTicks == 15 &&
+                    prefix.Snapshot.State.Game.Pending is [var pending] && pending.Tick == (i + 1) * 15 + 1);
+            }
             StrictTicks(goal.Strict, 15); var final = Send("advance", 15);
-            Check("goal-stops112-after7", final.Status == "ok" && final.Timings.Single().ActualAdvancedTicks == 7 && final.Snapshot.State.Game.State is { Tick: 112, Phase: "goal" } && goal.Strict.CanonicalState == goal.Batched.CanonicalState);
+            Check($"goal-stops{goalTick}-after{goalTick % 15}", final.Status == "ok" && final.Timings.Single().ActualAdvancedTicks == goalTick % 15 &&
+                final.Snapshot.State.Game.State.Tick == goalTick && final.Snapshot.State.Game is { State.Phase: "goal", Pending: [] } &&
+                goal.Strict.CanonicalState == goal.Batched.CanonicalState);
         }
         var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation) using (end.Server)
         {
@@ -159,13 +170,14 @@ public static class DevelopmentProgram
         GameFormat.NewDirectory(output); var checks = new List<GameCheck>(); var directories = new List<string>();
         const string runId = "65000000-0000-4000-8000-000000000099";
         void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_PREVIEW_SUITE_" + name); }
-        (DevelopmentSession Strict, DevelopmentSession Preview, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation) Scenario(string name, InputTape tape)
+        (DevelopmentSession Strict, DevelopmentSession Preview, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation) Scenario(string name, InputTape tape, bool legacy = false)
         {
             string directory = Path.Combine(output, name); Directory.CreateDirectory(directory); directories.Add(directory);
             var provider = Code(module, Path.Combine(directory, "code-evidence"), null, "exact");
             var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(directory, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
             var scene = module.CreateScene(); var strict = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
             var preview = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
+            if (legacy) { Restore64Hz(module, strict); Restore64Hz(module, preview); }
             var server = new DevelopmentServer(preview, provider, null, GameEvidence.Identity(), source, runId, 1, Path.Combine(directory, "operations"));
             Check(name + "-capability", server.Ready().Capabilities.LightweightPreview == true);
             return (strict, preview, server, provider, presentation);
@@ -200,18 +212,22 @@ public static class DevelopmentProgram
             try { closed.Preview.CommitPreview(stale); Check("stale-candidate-reject", false); }
             catch (GameException error) { Check("stale-candidate-reject", error.Code == "DEV_CANDIDATE_STALE" && paused == closed.Preview.CanonicalState); }
         }
-        var goal = Scenario("goal", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation) using (goal.Server)
+        foreach (bool legacy in new[] { false, true })
         {
+            int goalTick = legacy ? 112 : 103;
+            var goal = Scenario(legacy ? "goal-64hz" : "goal", GravityGateModule.Tape("open"), legacy);
+            using var code = goal.Code; using var presentation = goal.Presentation; using var server = goal.Server;
             int sequence = 0; goal.Strict.CommitPrepared(goal.Strict.PrepareCommand("play"));
             Check("goal-play", goal.Server.Execute(new(1, ++sequence, runId, 1, "play")).Status == "ok");
             DevPreviewReply? final = null;
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i <= goalTick / 15; i++)
             {
                 goal.Strict.CommitPrepared(goal.Strict.PrepareTicks(15));
                 final = goal.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: 15));
-                Check("goal-equal-" + i, final.Status == "ok" && Equal(goal.Strict, goal.Preview));
+                Check($"goal{goalTick}-equal-{i}", final.Status == "ok" && final.Timings.Single().ActualAdvancedTicks == Math.Min(15, goalTick - i * 15) && Equal(goal.Strict, goal.Preview));
             }
-            Check("goal-partial7-stops112", final!.Timings.Single().ActualAdvancedTicks == 7 && final.View.Game is { Tick: 112, Phase: "goal" });
+            Check($"goal-partial{goalTick % 15}-stops{goalTick}", final!.View.Game.Tick == goalTick && final.View.Game.Phase == "goal" &&
+                goal.Preview.Snapshot().State.Game.Pending.Length == 0);
         }
         var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation) using (end.Server)
         {
@@ -224,16 +240,25 @@ public static class DevelopmentProgram
         GameEvidence.Write(Path.Combine(output, "report.json"), new DevelopmentSuiteReport("passed", Environment.ProcessId, GameEvidence.Identity(), source, checks.ToArray(), directories.ToArray(),
             "CPU typed lightweight preview; exact complete snapshot/journal equivalence with strict advance, bounded preview JSON and checkpoint safety. GPU/color timing verified separately."), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
     }
+    // Exercise the saved 64 Hz contract through the normal restore path. Fresh sessions stay at the default.
+    internal static void Restore64Hz(GravityGateModule module, DevelopmentSession session)
+    {
+        var initial = session.Snapshot().State;
+        var game = new GameSession(module, initial.RuntimeScene, initial.Game.InputTape, liveInput: false, fixedTicksPerSecond: 64);
+        session.Restore(DevelopmentFormat.Seal(initial with { Game = game.Snapshot() }), DevRestoreMode.Exact, initial.Goal);
+    }
+
     private static void Suite(GravityGateModule module, string input, string shaders, string developmentShaders, DevSourceIdentity source, string output)
     {
         GameFormat.NewDirectory(output); var checks = new List<GameCheck>(); var directories = new List<string>(); var tape = InputRouter.Read(input);
         void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_SUITE_" + name); }
-        (DevelopmentSession Session, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation) Scenario(string name, InputTape? selectedTape = null)
+        (DevelopmentSession Session, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation) Scenario(string name, InputTape? selectedTape = null, bool legacy = false)
         {
             string directory = Path.Combine(output, name); Directory.CreateDirectory(directory); directories.Add(directory);
             var provider = Code(module, Path.Combine(directory, "code-evidence"), null, "exact");
             var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(directory, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
             var session = new DevelopmentSession(module, module.CreateScene(), selectedTape ?? tape, provider.Identity, presentation.InitialVisual);
+            if (legacy) Restore64Hz(module, session);
             var server = new DevelopmentServer(session, provider, null, GameEvidence.Identity(), source, "65000000-0000-4000-8000-000000000099", 1, Path.Combine(directory, "operations"));
             _ = server.Ready(); return (session, server, provider, presentation);
         }
@@ -249,33 +274,71 @@ public static class DevelopmentProgram
             var forbidden = data.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, "pause", transaction)); Check("forbidden-payload-hold", forbidden.Status == "rejected" && before == data.Session.CanonicalState); Check("sequence-after-rejection", Send("snapshot").Status == "ok");
             var reset = Send("reset"); Check("reset-preserves-history", reset.Snapshot.State.DataRevision == 3 && reset.Snapshot.State.Game.State.Tick == 0 && reset.Snapshot.State.RuntimeScene.SceneSha256 == reset.Snapshot.State.EditedScene.SceneSha256 && reset.Snapshot.State.DataJournal.Length == 2);
         }
-        var contact = Scenario("contact64", GravityGateModule.Tape("closed")); using (contact.Code) using (contact.Presentation) using (contact.Server)
+        CheckContact(false);
+        CheckContact(true);
+        CheckMethod(false);
+        CheckMethod(true);
+
+        void CheckContact(bool legacy)
         {
-            int sequence = 0; DevReply Send(string action, DevDataTransaction? tx = null, string? undo = null) => contact.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, tx, undo));
-            _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("contact-prefix-" + i, Send("step").Status == "ok");
-            Check("real-last-contact-gate", contact.Session.Snapshot().State.Game.State.Body.LastContactId == GravityGateModule.GateId);
-            var tx = new DevDataTransaction("66000000-0000-4000-8000-000000000001", 0, "gate-disabled-after-contact", [new(GravityGateModule.GateId, 4, "bool", false)]);
-            Check("disable-existing-contact", Send("queueData", tx).Status == "ok"); var advanced = Send("step"); Check("disabled65-effect", advanced.Status == "ok" && advanced.Snapshot.State.Game.State.Body.Position.XRaw == -2139095040 && advanced.Snapshot.State.Game.State.Body.Velocity.XRaw == 536870912);
-            string held = contact.Session.CanonicalState; var rejected = Send("undo", undo: tx.TxId); Check("reenable-overlap-hold", rejected.Status == "rejected" && held == contact.Session.CanonicalState);
-            var body = advanced.Snapshot.State.Game.State.Body with { LastContactId = "66000000-0000-4000-8000-000000000099" };
-            try { SpherePhysics.ValidateRest(body, advanced.Snapshot.State.RuntimeScene.Boxes); Check("missing-contact-reject", false); } catch (GameException error) { Check("missing-contact-reject", error.Code == "PHYSICS_CONTACT_ID"); }
-        }
-        var method = Scenario("method"); using (method.Code) using (method.Presentation) using (method.Server)
-        {
-            int sequence = 0; DevReply Send(string action, DevMethodCandidate? candidate = null) => method.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, MethodCandidate: candidate));
-            _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("method-prefix-" + i, Send("step").Status == "ok");
-            var before = method.Session.Snapshot(); Check("pending65", before.State.Game.Pending is [{ Tick: 65 }]);
-            byte[] bytes = DevelopmentFormat.Utf8.GetBytes(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold));
-            var candidate = new DevMethodCandidate(Convert.ToBase64String(bytes), GameFormat.Hash(bytes), 1, "goal-threshold-4"); var changed = Send("method", candidate);
-            if (method.Code.MethodUpdateSupported)
+            var contact = Scenario(legacy ? "contact64-64hz" : "contact64", GravityGateModule.Tape("closed"), legacy); using (contact.Code) using (contact.Presentation) using (contact.Server)
             {
-                Check("actual-method-applied", changed.Status == "ok" && changed.CodeUpdate is { Applied: true, Classification: "method-body-applied" } && changed.Snapshot.State.CodeEpoch == 2 && changed.Snapshot.State.SimEpoch == 2 && JsonSerializer.Serialize(before.State.Game, GameJson.Default.GameSave) == JsonSerializer.Serialize(changed.Snapshot.State.Game, GameJson.Default.GameSave));
-                for (int i = 64; i < 128; i++) { var advanced = Send("step"); Check("method-suffix-" + i, advanced.Status == "ok"); if (i == 111) Check("threshold4-still-playing112", advanced.Snapshot.State.Game.State.Phase == "playing"); }
-                var final = method.Session.Snapshot(); Check("threshold4-goal128", final.State.Game.State.Tick == 128 && final.State.Game.State.Phase == "goal" && final.State.Game.State.Body.Position.XRaw == 17314086912 && final.State.Game.State.InputSequence == 3 && final.State.Game.State.HeldDriveRaw == 0);
-                string held = method.Session.CanonicalState; byte[] invalid = DevelopmentFormat.Utf8.GetBytes("public static class ReloadGameplay { public static long Step(long stateRaw,long deltaRaw) => ; }"); var failed = Send("method", candidate with { SourceUtf8Base64 = Convert.ToBase64String(invalid), SourceSha256 = GameFormat.Hash(invalid), ExpectedCodeEpoch = 2 }); Check("actual-compile-failure-hold", failed.Status == "rejected" && failed.CodeUpdate?.Classification == "compile-failed" && held == method.Session.CanonicalState);
+                int sequence = 0; DevReply Send(string action, DevDataTransaction? tx = null, string? undo = null) => contact.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, tx, undo));
+                _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("contact-prefix-" + i, Send("step").Status == "ok");
+                Check("real-last-contact-gate", contact.Session.Snapshot().State.Game.State.Body.LastContactId == GravityGateModule.GateId);
+                var tx = new DevDataTransaction("66000000-0000-4000-8000-000000000001", 0, "gate-disabled-after-contact", [new(GravityGateModule.GateId, 4, "bool", false)]);
+                Check("disable-existing-contact", Send("queueData", tx).Status == "ok");
+                var advanced = Send("step");
+                var body65 = advanced.Snapshot.State.Game.State.Body;
+                Check("disabled65-effect", advanced.Status == "ok" && body65.Position.XRaw == (legacy ? -2139095040 : -2133739753) &&
+                    body65.Velocity.XRaw == (legacy ? 536870912 : 687194768));
+                string held = contact.Session.CanonicalState; var rejected = Send("undo", undo: tx.TxId); Check("reenable-overlap-hold", rejected.Status == "rejected" && held == contact.Session.CanonicalState);
+                var body = advanced.Snapshot.State.Game.State.Body with { LastContactId = "66000000-0000-4000-8000-000000000099" };
+                try { SpherePhysics.ValidateRest(body, advanced.Snapshot.State.RuntimeScene.Boxes); Check("missing-contact-reject", false); } catch (GameException error) { Check("missing-contact-reject", error.Code == "PHYSICS_CONTACT_ID"); }
+                int end = legacy ? 136 : 120;
+                for (int tick = 66; tick <= end; tick++) Check("disabled-step-" + tick, Send("step").Status == "ok");
+                var final = contact.Session.Snapshot().State.Game;
+                Check("disabled-goal" + end, final.State.Tick == end && final.State.Phase == "goal" && final.Pending.Length == 0 &&
+                    final.State.Body.Position.XRaw == (legacy ? 13019119616 : 12970801232));
             }
-            else Check("native-method-explicit-unsupported", changed.Status == "rejected" && changed.Code == "DEV_METHOD_UNSUPPORTED_RUNTIME" && DevelopmentFormat.SnapshotJson(before) == DevelopmentFormat.SnapshotJson(method.Session.Snapshot()));
-            DevelopmentFormat.WriteSnapshot(Path.Combine(output, "method-final-snapshot.json"), method.Session.Snapshot());
+        }
+
+        void CheckMethod(bool legacy)
+        {
+            var method = Scenario(legacy ? "method-64hz" : "method", legacy: legacy); using (method.Code) using (method.Presentation) using (method.Server)
+            {
+                int sequence = 0; DevReply Send(string action, DevMethodCandidate? candidate = null) => method.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, MethodCandidate: candidate));
+                _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("method-prefix-" + i, Send("step").Status == "ok");
+                var before = method.Session.Snapshot(); Check("pending65", before.State.Game.Pending is [{ Tick: 65 }]);
+                byte[] bytes = DevelopmentFormat.Utf8.GetBytes(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold));
+                var candidate = new DevMethodCandidate(Convert.ToBase64String(bytes), GameFormat.Hash(bytes), 1, "goal-threshold-4"); var changed = Send("method", candidate);
+                if (method.Code.MethodUpdateSupported)
+                {
+                    Check("actual-method-applied", changed.Status == "ok" && changed.CodeUpdate is { Applied: true, Classification: "method-body-applied" } && changed.Snapshot.State.CodeEpoch == 2 && changed.Snapshot.State.SimEpoch == 2 && JsonSerializer.Serialize(before.State.Game, GameJson.Default.GameSave) == JsonSerializer.Serialize(changed.Snapshot.State.Game, GameJson.Default.GameSave));
+                    int end = legacy ? 128 : 116;
+                    for (int tick = 65; tick <= end; tick++)
+                    {
+                        var advanced = Send("step");
+                        var game = advanced.Snapshot.State.Game;
+                        Check("method-suffix-" + tick, advanced.Status == "ok" && game.State.Tick == tick);
+                        if (tick == 65) Check("threshold4-first", game.State.Body.Position.XRaw == (legacy ? 402653184 : 202722457));
+                        if (tick == (legacy ? 112 : 103)) Check("threshold4-past-goal3", game.State.Phase == "playing" &&
+                            game.State.Body.Position.XRaw == (legacy ? 13019119616 : 12970801235));
+                        if (tick == 112) Check("threshold4-still-playing112", game.State.Phase == "playing" && game.Pending is [{ Tick: 113, Events.Length: 1 }] &&
+                            game.State.Body.Position.XRaw == (legacy ? 13019119616 : 16063177687));
+                        if (tick == 113) Check("threshold4-release113", game.State is { InputSequence: 3, HeldDriveRaw: 0 } && game.Pending is [{ Tick: 114 }]);
+                        if (tick == end - 1) Check("threshold4-before-goal", game.State.Phase == "playing" &&
+                            game.State.Body.Position.XRaw == (legacy ? 17045651456 : 17093969839));
+                    }
+                    var final = method.Session.Snapshot().State.Game;
+                    Check("threshold4-goal" + end, final.State.Tick == end && final.State.InputCursor == end &&
+                        final.State is { Phase: "goal", InputSequence: 3, HeldDriveRaw: 0 } && final.Pending.Length == 0 &&
+                        final.State.Body.Position.XRaw == (legacy ? 17314086912 : 17437567223));
+                    string held = method.Session.CanonicalState; byte[] invalid = DevelopmentFormat.Utf8.GetBytes("public static class ReloadGameplay { public static long Step(long stateRaw,long deltaRaw) => ; }"); var failed = Send("method", candidate with { SourceUtf8Base64 = Convert.ToBase64String(invalid), SourceSha256 = GameFormat.Hash(invalid), ExpectedCodeEpoch = 2 }); Check("actual-compile-failure-hold", failed.Status == "rejected" && failed.CodeUpdate?.Classification == "compile-failed" && held == method.Session.CanonicalState);
+                }
+                else Check("native-method-explicit-unsupported", changed.Status == "rejected" && changed.Code == "DEV_METHOD_UNSUPPORTED_RUNTIME" && DevelopmentFormat.SnapshotJson(before) == DevelopmentFormat.SnapshotJson(method.Session.Snapshot()));
+                DevelopmentFormat.WriteSnapshot(Path.Combine(output, legacy ? "method-64hz-final-snapshot.json" : "method-final-snapshot.json"), method.Session.Snapshot());
+            }
         }
         GameEvidence.Write(Path.Combine(output, "report.json"), new DevelopmentSuiteReport("passed", Environment.ProcessId, GameEvidence.Identity(), source, checks.ToArray(), directories.ToArray(), "CPU data/actual CoreCLR method subset; actual GPU/rebuild process tests are external"), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
     }
