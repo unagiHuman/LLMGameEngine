@@ -1,5 +1,30 @@
 # JS backend (three.js pages on the engine)
 
+## Improve the look
+
+| What looks wrong | What to try | One line to start with |
+|---|---|---|
+| Everything looks like new plastic | PBR, edge wear and dirt | `wear(model)` on standard or physical materials |
+| The scene looks flat, even in sunlight | Volumetric lighting / god rays | `const air = new VolumetricLight(renderer)` with a shadow-casting sun |
+| Far hills look painted on | Atmospheric perspective | `const sky = new Sky({haze: .6, hazeSun: 1}); scene.add(sky)` |
+| Every distance is sharp, like a model | DOF / bokeh | `const lens = new Lens(renderer, {focus: hero})` |
+| I already have a composer and want simple DOF | three.js BokehPass | `composer.addPass(new BokehPass(scene, camera, {focus: 4, aperture: .002, maxblur: .012}))` |
+| The water looks like a blue board | Planar reflections on waves | `const sea = new Ocean({mirror: true}); scene.add(sea)` |
+| A polished floor needs a reflection | three.js Reflector | `scene.add(new Reflector(new THREE.PlaneGeometry(10, 10)).rotateX(-Math.PI / 2))` |
+| Feet look as if they float | Contact shadows, AO | `composer.addPass(new GTAOPass(scene, camera, w, h))` |
+| Unlit sides are black | Sky and ground fill | `scene.add(new THREE.HemisphereLight(0xdbeaff, 0x83654a, 1))` |
+| A bright lamp has no glow | Bloom | `composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), .65, .35, 1))` with emissive intensity above 1 |
+| Highlights lose colour | Tone mapping | `renderer.toneMapping = THREE.ACESFilmicToneMapping` |
+
+Import `wear`, `Lens`, `VolumetricLight`, `Ocean`, `Sky` from `engine/wear`, `engine/lens`, `engine/volumetric`, `engine/ocean`, `engine/sky` respectively (see **Select helpers** below).
+Keep `sky` and `sea` in variables. Call `sky.update(camera, dt)` and `sea.update(dt)` before drawing, in seconds.
+Replace `renderer.render(scene, camera)` with `air.render(scene, camera)` or `lens.render(scene, camera, dt)`. For both, pass `air` to [Lens](#lens) and call only the latter.
+See [wear](#wear) for choosing the material.
+
+The three.js passes are named imports from `three/addons/postprocessing/<Name>.js`, Reflector from `three/addons/objects/Reflector.js`.
+Use pixel dimensions for `w, h`. Put the passes between `new RenderPass(scene, camera)` and `new OutputPass()` in an `EffectComposer` and call `composer.render(dt)`.
+Checked separately with r174, WebGLRenderer, Windows Vulkan and Chrome. BokehPass draws depth again. Use Lens for moving focus, HDR highlights and the near edge spreading over the background.
+
 ## Select helpers
 
 In a modular Windows installation `engine new js-three` starts with core and
@@ -783,6 +808,47 @@ bounce.update(camera);
 - Only one `Bounce` at a time: a new one takes the place of the old. `Terrain` gives its colours back; plants of `land.plant()`, `InstancedLod`, water, characters and `BatchedMesh` are lit but give nothing back; no `RectAreaLight`; reflections are dimmed where it is dark but show no walls. `WebGLRenderer` only.
 - **It is worked out behind the picture**, in the exe and the iPhone app by C#, in a browser by up to six workers (nothing to write, no special headers): the game does not stop. For the first half second to a second the flat light of three.js is seen, then the other comes in softly. To have it in the first picture: `await bounce.prepare(camera)` while the game loads. `workers: 0` has the first light at once, and in a browser does all on the page's own thread, as happens by itself where no worker can be made. Pictures made in a loop without a pause (tests) need `workers: 0`; `--capture` does so by itself.
 - Cost: about half a millisecond of script while light is worked out, nothing when all is at rest; in a browser each worker keeps a copy of the grid: about 100 MB for 4,200 points and six workers (`workers: 2` or fewer `points` for phones); 1 to 2 ms of GPU time at 1920 x 1080 on a fast card. One more texture for each lit material. Check: `node eng/verify-js-bounce.mjs`.
+
+### Lens
+
+```js
+import {Lens} from 'engine/lens';
+const lens = new Lens(renderer, {focus: hero}); // hero = gltf.scene
+// in the frame callback
+lens.render(scene, camera, dt);                 // replaces renderer.render(scene, camera)
+```
+
+- With no options, the plane in focus is **4 metres** in front of the camera. One unit is one metre. Set `lens.focus` at any time to a distance, a world `Vector3`, `[x,y,z]`, an Object3D, or a function of the camera returning one of those. For a figure it looks for named eyes, then a head. Otherwise it tracks the object's origin. Pick a particular bone or add a child at the point of interest for an off-centre pivot. A point behind the camera holds the previous focus.
+- The first picture is in focus. Subsequent movement or a new target pulls focus over `pull` seconds (.28 to cover 90% of the change in optical power, 0 for immediate). Supply elapsed seconds as the third argument (default 1/60). Call `lens.reset()` on a cut. Read `lens.distance` in metres after drawing.
+- **More blur**: lower `lens.fStop` from 2 to 1.4. **More in focus**: raise it to 5.6. The other defaults are `focalLength: 50` and `sensorWidth: 36`, both in mm. These set the amount of blur independently of the camera's field of view. Radius stops at 16 drawing-buffer pixels. Bright points need linear values above 1, for example an emissive material with high intensity.
+- **Light in the air**: pass an existing `VolumetricLight` as `new Lens(renderer, {focus: hero, air})`. Keep `air.update(dt)` for drifting air. Draw only with Lens. It gets the scene depth and lit colour from the same scene draw. Set `samples` on the light in this case. Otherwise Lens matches canvas antialiasing by default, or set `samples: 0`, `2` or `4` at construction.
+- **Sky, clouds, Ocean**: leave their updates in place. The sky blurs at the far end. The reflection blurs at the depth of the water. Water still uses its own internal views. **Particles, glass, transparency**: the nearest depth written at the pixel decides for the entire pixel. Smoke without depth writes gets the blur of the background. Draw overlays that must stay sharp afterwards. Cutouts with alphaTest and depth writes work better for leaves.
+- **EffectComposer**: replace its RenderPass with the following first pass. Add your other colour passes and finally OutputPass. This writes colour only. Put any effect needing the scene depth before Lens. For a scene you have already drawn into a linear target with a DepthTexture, set a different output target and call `lens.over(input, scene, camera, dt)`. The input stays yours.
+
+```js
+composer.addPass({
+  enabled: true, needsSwap: false, setSize() {},
+  render(renderer, write, read, dt) {
+    renderer.setRenderTarget(read);
+    lens.render(scene, camera, dt);
+  }
+});
+```
+
+Use a full-frame WebGLRenderer and PerspectiveCamera, ordinary depth and an opaque background. A single depth layer can leave a fringe where the background is hidden, especially on fine edges. Tone mapping applies to the whole picture, including flat colours. Call `lens.dispose()` when done. It leaves the renderer and any light you supplied alive.
+
+### Wear
+
+```js
+import {wear} from 'engine/wear';
+const finish = wear(crate);    // or wear(crate, {kind: 'painted metal', edges: .6, dirt: .3})
+```
+
+- Call once on a mesh or a group. Its meshes get private copies of the geometry and standard or physical materials. Existing colour, normal and roughness maps still run. Edit the mesh's current material for subsequent changes. Other users of the originals stay clean. `finish.dispose()` restores originals and releases the copies.
+- `kind` defaults to `'auto'`. Material name, mesh name and finally metalness give hints. Choose `'metal'`, `'painted metal'`, `'wood'`, `'stone'`, `'leather'`, `'cloth'` or `'plastic'` if the hints are poor. Bare metal polishes, chipped paint shows metal, wood follows the longest local axis. Stone pits, leather scuffs, cloth fades and plastic goes pale.
+- `edges: .65`, `dirt: .42`, `scratches: .55` each take 0 to 1. `scale: 1` assumes metres. Raise it for larger marks. Each mesh gets a different pattern. Set an integer `seed` to repeat a whole treatment. Use a different seed or leave it out for the next copy.
+- UVs are optional. Marks use the rest shape and local up (+Y). They travel with a skinned mesh or a moving object. With InstancedMesh they follow the instance slot, so keep slot numbers stable. Apply after setting up the model's scale. Large meshes cost extra memory because triangles need independent corners. Hard folds within a mesh give the strongest edges. Gaps between separate meshes have no shared edge.
+- BatchedMesh, basic, unlit and custom shader materials are refused. Select just the suitable meshes of a mixed model. For custom `onBeforeCompile`, keep the standard vertex and normal map includes. The engine's lights and `sky.soak` can be used with wear.
 
 ### Light in the air: `VolumetricLight`
 

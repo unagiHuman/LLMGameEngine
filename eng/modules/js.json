@@ -145,6 +145,12 @@
   "authoring/effect-preview": [
     "effect.js"
   ],
+  "addons/lens": [
+    "lens.js"
+  ],
+  "addons/wear": [
+    "wear.js"
+  ],
   "addons/volumetric": [
     "volumetric.js"
   ],

@@ -1,5 +1,8 @@
 # js-three
 
+For lighting, reflections, worn materials, DOF and shadows, start with **Improve the look** at the top of
+`docs/js-backend.md` in the SDK named by `sdk-path.txt`.
+
 A three.js page on the engine. Edit `src/index.html` and `src/index.js` as for a browser: `import * as THREE from 'three'`
 and `three/addons/...` resolve from `node_modules` (the SDK's three.js r174 unless this folder has its own
 `node_modules/three`). `Program.cs` only starts the engine. Physics: `import * as CANNON from 'cannon-es'` gives the engine's

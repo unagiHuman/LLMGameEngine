@@ -2239,6 +2239,54 @@ A `ShaderMaterial` has `#include <engine_light>` and one of three.js's own light
 
 **Fix:** Use the three.js of the engine.
 
+### LENS_RENDERER
+
+Lens cannot recover distance from this renderer or camera.
+
+**Fix:** Use a WebGLRenderer without reversed or logarithmic depth and a PerspectiveCamera with 0 < near < far.
+
+### LENS_SETTING
+
+Lens received an unknown option, an invalid number or another renderer's light.
+
+**Fix:** Check fStop, focalLength and sensorWidth against the range in the message. Pass elapsed seconds, samples of 0, 2 or 4 and a VolumetricLight on the same renderer.
+
+### LENS_FOCUS
+
+The target, or the value returned by the focus function, has no usable distance.
+
+**Fix:** Pass positive metres, a finite world point (Vector3 or three numbers in an array), or an Object3D such as gltf.scene.
+
+### LENS_DEPTH
+
+Lens needs scene depth and cannot read and write the same target.
+
+**Fix:** Attach a DepthTexture before drawing the scene. Set a different output target or null before over(). Alternatively use lens.render(scene, camera).
+
+### WEAR_OBJECT
+
+The object has no usable triangles, is batched or already has wear.
+
+**Fix:** Pass an ordinary mesh, SkinnedMesh, InstancedMesh or group of meshes. Dispose of a previous wear treatment before applying another one.
+
+### WEAR_MATERIAL
+
+A mesh under the selected object uses a material that cannot take wear.
+
+**Fix:** Select just the meshes with MeshStandardMaterial or MeshPhysicalMaterial. Check every entry of a material array.
+
+### WEAR_SETTING
+
+The kind, amounts, scale, seed or option name do not match the wear settings.
+
+**Fix:** Use a kind listed in the message, edges, dirt and scratches from 0 to 1, positive scale and an integer seed.
+
+### WEAR_SHADER
+
+Another shader modification has removed an insertion point used by wear.
+
+**Fix:** Keep the begin_vertex and normal_fragment_maps includes in onBeforeCompile, or apply wear before modifying their contents.
+
 ### VOLUMETRIC_SETTING
 
 A setting of `VolumetricLight` is unknown, or `wind` is not `[x, y, z]`.

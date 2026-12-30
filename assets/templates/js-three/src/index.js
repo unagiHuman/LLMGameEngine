@@ -1,5 +1,6 @@
 // The game's module script: plain three.js, as in a browser. 'three' resolves from node_modules (the SDK's r174 copy
 // unless the game has its own node_modules/three). Save this file during `dev-game.ps1 start` to see the change.
+// Lighting, reflections, wear and focus: "Improve the look" in the SDK's docs/js-backend.md.
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {prepare} from '../js/engine/prepare.js';
