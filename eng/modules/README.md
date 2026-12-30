@@ -13,4 +13,8 @@
 リポジトリ直下で `node eng/modules/check.cjs`（ビルド機に Node.js 22 以降、npm install 不要）。
 固定 TypeScript で import、再 export、文字列リテラルの import() と require() を調べる。
 実行時に組み立てる名前や DLL 内の登録は対象外。出力一式は `node eng/modules/check.cjs <SDKのパス>`。
-SDK ビルドでも開始時と出力確定時に検査する。所属は配布単位の設計で、今は windows-native だけ別送できる。
+SDK ビルドでも開始時と出力確定時に検査する。配布時は `node eng/modules/check.cjs --catalog <SDKのパス>` で
+所属から転送単位とアドオンの依存を生成する。新しい配布はコアと addons、csharp、windows-native、
+ブラウザ入りの場合は csharp-web。SDK 公開用の v1 と別に、分割配布の v2 は全パスに同じ
+ハッシュを固定し、任意のパスに pack を付ける。各 pack は全件が存在するか全件が未導入のどちらか。
+共通 IL はコアで一度だけ格納する。`modules.json` とゲームの lock の版は配布 ID に合わせる。

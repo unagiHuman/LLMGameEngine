@@ -1,7 +1,7 @@
 {
   "core": [
     "binary-sdk.json", "global.json", "NuGet.Config", "NuGet.js.Config", "LICENSE", "THIRD-PARTY-NOTICES.md", "QUICKSTART.md", "README.md",
-    "new-game.ps1", "dev-game.ps1", "dev-js.ps1", "build-game.ps1", "build-failure-hints.ps1", "check.ps1", "check-game.ps1", "run-game.ps1",
+    "game-modules.ps1", "new-game.ps1", "dev-game.ps1", "dev-js.ps1", "build-game.ps1", "build-failure-hints.ps1", "check.ps1", "check-game.ps1", "run-game.ps1",
     "window-script.ps1", "command-output.ps1", "dev-session-notice.ps1", "dotnet-host.ps1", "game-product.ps1", "sdk-components.ps1", "sdk-path.ps1", "explain-error.ps1",
     "templates/js-three/**", "build/profiles/js-three-v1.props", "build/Engine.BinarySdk.props", "build/components.props", "build/scene-window.props", "build/js.props", "build/framework-downloads.json",
     "docs/js-backend.md", "docs/errors.md", "docs/distribution.md", "docs/sdk-location.md",
