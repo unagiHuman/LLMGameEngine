@@ -1,7 +1,7 @@
 #Requires -Version 7.5
 # Used by the installed launcher and (through pwsh) the Windows PowerShell installer.
 param(
-    [ValidateSet('Install','List','Add','Require','Restore')][string]$Action,
+    [ValidateSet('Install','List','Add','Remove','Require','Restore')][string]$Action,
     [string]$Sdk, [string]$Store, [string]$DistributionPath, [string]$Source,
     [switch]$NativeAot, [string]$BundleStore, [string]$Game, [string]$Module="windows-native"
 )
@@ -150,6 +150,19 @@ function Install-Pack([string]$Pack) {
         $guard.Dispose()
         if ([IO.Directory]::Exists($pending)) { [IO.Directory]::Delete($pending,$true) }
     }
+}
+
+if ($Action -eq 'Remove') {
+    if (!$catalog.packs -or !$Game) { throw 'SDK_MODULE_GAME: remove requires a modular js-three game.' }
+    . (Join-Path $Sdk 'game-modules.ps1')
+    if (!(Get-Command Get-GameModules -CommandType Function).Parameters.ContainsKey('Remove')) {
+        throw 'SDK_MODULE_UNAVAILABLE: this pinned SDK predates modules remove.'
+    }
+    $selection=Get-GameModules $Game (Get-ModuleCatalog $Sdk) -Remove $Module
+    if (!$selection) { throw 'SDK_MODULE_GAME: legacy games have no selection to remove.' }
+    $remaining=if ($selection.resolved.Count) { $selection.resolved.Keys -join ', ' } else { 'core only' }
+    Write-Output ("Removed $Module. Game: "+$remaining+'. Restart an open session with engine dev update.')
+    return
 }
 
 if ($catalog.packs -and $Action -in 'List','Add','Restore') {

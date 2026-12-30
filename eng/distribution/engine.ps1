@@ -39,6 +39,7 @@ engine sdk                              print the game's SDK folder (otherwise t
 engine modules list                     show packs, add-ons, dependencies and game selection
 engine modules add ocean|csharp|csharp-web|addons [--source <folder-or-zip>]
 engine modules add windows-native --source <folder-or-zip>
+engine modules remove <id>              drop a game add-on, keep downloaded files
 engine modules restore --locked [--source <folder-or-zip>]
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
 engine uninstall                        remove the SDK
@@ -148,7 +149,9 @@ switch ($verb) {
             $source=if ($named.Source -is [string]) { [IO.Path]::GetFullPath($named.Source) }
             if ($positional[1] -cne 'windows-native' -and !(Test-Path -LiteralPath (Join-Path $sdk 'modules.json'))) { throw 'SDK_MODULE_UNAVAILABLE: this SDK has no add-on catalog.' }
             & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Add -Module $positional[1] -Source $source
-        } else { throw 'Usage: engine modules list | engine modules add <id> [--source <folder-or-zip>]' }
+        } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'remove' -and $positional[1] -and !$named.ContainsKey('Source')) {
+            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Remove -Module $positional[1]
+        } else { throw 'Usage: engine modules list | add <id> [--source <folder-or-zip>] | remove <id> | restore --locked' }
         exit 0
     }
     'new' {

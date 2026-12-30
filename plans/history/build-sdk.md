@@ -1,3 +1,5 @@
+2026-12-30：[SDK モジュール 第2段階 c](../engine-modules-stage2c-progress.md)。fir と modules remove を追加。配布用ランチャーの成功・拒否、Windows・Chrome 各12場面と既存画像の一致を確認。
+
 2026-12-30：[SDK モジュール分離 第2段階 b](../engine-modules-stage2b-progress.md)。コア 102.25 MB と追加4種の配布、ゲーム別の依存解決・固定復元を実装。海の Web と NativeAOT、既存3ページの画像一致を確認。
 
 2026-12-30：[SDK モジュール分離 第2段階 a](../engine-modules-stage2a-progress.md)。Windows 外部配布を本体 213.63 MB と NativeAOT 部品 255.02 MB に分けた。旧一括形式、ゲームの固定先、JS の配置を維持。SDK 出力の所属とコア JS の依存を検査する。
