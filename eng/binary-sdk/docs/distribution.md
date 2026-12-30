@@ -42,6 +42,9 @@ templates keep the legacy selection. Do not remove their SDK.
 
 ## Build an Android debug APK
 
+**Experimental: no real Android device has run it yet.** Drawing, touch, sound and saves were checked only in
+an emulator with a diagnostic build. The APK asks for no permissions, so a game cannot use the network.
+
 Use Windows x64 and a game made with `engine new js-three Lake`. Work inside the game folder.
 Look up its release ID and exact ZIP size with `engine modules list`. If Android is absent from that release,
 make a new game with a supporting core and move the game's JS and assets into its `src` directory.

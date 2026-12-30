@@ -345,7 +345,7 @@ $optional = @(
             'addons' { 'Extra JS templates and tools. In a js-three game, use "engine modules add ocean" to select ocean.' }
             'csharp' { 'C# templates and reference docs.' }
             'csharp-web' { 'C# browser templates. Add csharp first. Wasm builds also need Emscripten 3.1.56.' }
-            'android-arm64' { 'Android debug APK for js-three. In the game folder use JDK 21, Android SDK and engine build -Target android-arm64.' }
+            'android-arm64' { 'Experimental, not yet run on a real device. Android debug APK for js-three. In the game folder use JDK 21, Android SDK and engine build -Target android-arm64.' }
         }
         "   $($packs[$key].package) - $purpose"
         "     engine modules add $key --source D:\Downloads"
