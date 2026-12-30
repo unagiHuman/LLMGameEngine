@@ -1,6 +1,7 @@
 # Makes the external distribution package from a published engine SDK (J26, spec/engine-distribution-v1.md).
 #   pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>] [-AllInOne]
-# Default: windows-native-<id>.zip next to the SDK ZIP. -AllInOne embeds it as before.
+# Modular SDK: core plus addons, csharp, windows-native and (with -Browser export) csharp-web.
+# -AllInOne retains the previous non-browser v1 format.
 # Input: the SDK named by artifacts/engine-sdk/current.json (or -Sdk) and the components it pins.
 # Output (nothing is uploaded): <out>/engine-sdk-<id>-windows-x64.zip, which holds install.bat, install.ps1, engine.cmd,
 # engine.ps1, README.txt, distribution.json and engine-sdk-<id>.zip (the SDK; files the SDK keeps twice are stored once
@@ -29,7 +30,6 @@ $manifestPath = Join-Path $Sdk 'binary-sdk.json'
 if (-not [IO.File]::Exists($manifestPath)) { throw "PACKAGE_NO_SDK: $manifestPath is missing." }
 $manifestText = [IO.File]::ReadAllText($manifestPath)
 $manifest = $manifestText | ConvertFrom-Json -AsHashtable
-if ($manifest.browser) { throw 'PACKAGE_BROWSER_SDK: package the default (non-browser) SDK; the browser parts are not part of the distribution.' }
 $buildId = Split-Path -Leaf (Split-Path -Parent $Sdk)
 if ($buildId -cnotmatch '^\d{8}-\d{6}-[0-9a-f]{7}$') { $buildId = 'local-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') }
 $parent = Split-Path -Parent $Sdk
@@ -52,25 +52,45 @@ foreach ($entry in $manifest.files) {
 }
 $manifest.files = @($files)
 $manifest.profiles = @($manifest.profiles | Where-Object { $_.templateId -cnotin $excludedProfiles })
+# v1 SDK exports and -AllInOne retain their original reader and layout.
+$modular = !$AllInOne -and (Test-Path -LiteralPath (Join-Path $Sdk 'game-modules.ps1'))
+if ($manifest.browser -and !$modular) { throw 'PACKAGE_BROWSER_SDK: use a modular export for separate C# Web delivery.' }
+$generated = @{}
+if ($modular) {
+    $map = & node (Join-Path $PSScriptRoot 'modules/check.cjs') --catalog $Sdk | ConvertFrom-Json -AsHashtable
+    if ($LASTEXITCODE -ne 0 -or !$map.addons) { throw 'PACKAGE_MODULE_CATALOG' }
+    $manifest.schemaVersion = 2
+    $manifest.contract = 'engine-binary-sdk-v2'
+    foreach ($file in $files) {
+        $pack = $map.files[$file.path]
+        if ($pack -cne 'core') { $file.pack = $pack }
+    }
+    $data = [Text.Encoding]::UTF8.GetBytes(([ordered]@{schemaVersion=1;id=$buildId;addons=$map.addons} | ConvertTo-Json -Depth 8))
+    $generated['EngineSdk/modules.json'] = $data
+    $files.Add([ordered]@{path='modules.json';bytes=$data.Length;sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($data))})
+    $manifest.files = @($files)
+}
 $manifestBytes = [Text.UTF8Encoding]::new($false).GetBytes(($manifest | ConvertTo-Json -Depth 12))
 $manifestSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes)).ToLowerInvariant()
 
+$generated['EngineSdk/binary-sdk.json'] = $manifestBytes
 # Every file in the zip: (zip path, source path, sha256, bytes). The manifest does not list itself; it goes in rewritten.
 $items = [Collections.Generic.List[object]]::new()
 $items.Add([pscustomobject]@{ Zip = 'EngineSdk/binary-sdk.json'; Source = $manifestPath; Sha = $manifestSha; Bytes = [long]$manifestBytes.Length })
 foreach ($entry in $files) {
-    $items.Add([pscustomobject]@{ Zip = 'EngineSdk/' + $entry.path; Source = Join-Path $Sdk $entry.path; Sha = [string]$entry.sha256; Bytes = [long]$entry.bytes })
+    $items.Add([pscustomobject]@{ Zip = 'EngineSdk/' + $entry.path; Source = Join-Path $Sdk $entry.path; Sha = [string]$entry.sha256; Pack = $entry.pack; Bytes = [long]$entry.bytes })
 }
 $componentBytes = 0L
 . (Join-Path $PSScriptRoot 'binary-sdk/sdk-components.ps1')
-if (@($manifest.components).Count -ne 1 -or $manifest.components[0].name -cne 'windows-native') { throw 'PACKAGE_COMPONENT_PIN: expected windows-native.' }
+if (@($manifest.components | Where-Object name -CEQ windows-native).Count -ne 1) { throw 'PACKAGE_COMPONENT_PIN: expected windows-native.' }
 foreach ($pin in @($manifest.components)) {
+    $groupName = if ($pin.name -cne 'windows-native') { 'csharp-web' }
     $dir = Confirm-SdkComponent $store $pin
     foreach ($file in [IO.Directory]::EnumerateFiles($dir, '*', [IO.SearchOption]::AllDirectories)) {
         $relative = [IO.Path]::GetRelativePath($store, $file).Replace('\', '/')
         $bytes = (Get-Item -LiteralPath $file).Length
-        $componentBytes += $bytes
-        $items.Add([pscustomobject]@{ Zip = 'components/' + $relative; Source = $file; Sha = $null; Bytes = $bytes })
+        if (!$groupName) { $componentBytes += $bytes }
+        $items.Add([pscustomobject]@{ Zip = 'components/' + $relative; Pack = $groupName; Source = $file; Sha = $null; Bytes = $bytes })
     }
 }
 
@@ -146,8 +166,9 @@ $scanned = 0L
 foreach ($item in $items) {
     foreach ($pattern in $namePatterns) { if ($item.Zip -match $pattern) { $problems.Add("file name: $($item.Zip)") } }
     # .nupkg components are compressed: their file list is checked by name above; their contents come from nuget.org.
+    if ($item.Sha -and !$generated.ContainsKey($item.Zip) -and (Get-FileHash -LiteralPath $item.Source).Hash -ne $item.Sha) { throw "PACKAGE_FILE_HASH: $($item.Zip)" }
     if ($item.Zip -like '*.nupkg') { continue }
-    $data = [IO.File]::ReadAllBytes($item.Source)
+    $data = if ($generated.ContainsKey($item.Zip)) { ,$generated[$item.Zip] } else { ,[IO.File]::ReadAllBytes($item.Source) }
     $scanned += $data.Length
     $hits = [PackageScan]::Scan($data, $needles, $confirm, 4)
     $kinds = @{}
@@ -172,6 +193,42 @@ if ($problems.Count) {
 }
 Write-Host "Check: $($items.Count) files, $([Math]::Round($scanned / 1MB)) MB scanned in $([Math]::Round($clock.Elapsed.TotalSeconds)) s, nothing unwanted; $($excluded.Count) sample files left out."
 if ($CheckOnly) { return }
+
+# Only store identical bytes once per archive. The signed-off inventory
+# supplies every destination, so the ZIP cannot supply a link destination.
+$packs = [ordered]@{}
+if ($modular) {
+    foreach ($pack in 'addons','csharp','csharp-web') {
+        $group = @($items | Where-Object Pack -CEQ $pack)
+        if (!$group.Count) { continue }
+        $archive = Join-Path $OutputDirectory "$pack-$buildId.zip"
+        $pending = $archive + '.' + [guid]::NewGuid().ToString('N')
+        $seen = @{}
+        try {
+            $zip = [IO.Compression.ZipFile]::Open($pending, 'Create')
+            try {
+                $binding = $zip.CreateEntry('module.json')
+                $s = $binding.Open()
+                try { $s.Write([Text.Encoding]::UTF8.GetBytes((@{ id=$buildId; pack=$pack; binarySdkJsonSha256=$manifestSha } | ConvertTo-Json))) }
+                finally { $s.Dispose() }
+                foreach ($item in $group) {
+                    if ($item.Sha -and $seen[$item.Sha]) { continue }
+                    if ($item.Sha) { $seen[$item.Sha]=$true }
+                    $level = if ($item.Zip -like '*.nupkg') { 'NoCompression' } else { 'Optimal' }
+                    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$item.Source,$item.Zip,$level)
+                }
+            } finally { $zip.Dispose() }
+            [IO.File]::Move($pending,$archive,$true)
+        } finally { [IO.File]::Delete($pending) }
+        $packs[$pack]=[ordered]@{
+            package=[IO.Path]::GetFileName($archive)
+            packageSha256=(Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+            packageBytes=(Get-Item -LiteralPath $archive).Length
+            unpackedBytes=($group | Measure-Object Bytes -Sum).Sum
+        }
+    }
+    $items = @($items | Where-Object { !$_.Pack })
+}
 
 # The optional archive has no links or dependencies on entries in the SDK archive.
 $native = $null
@@ -223,9 +280,9 @@ try {
         if ($item.Zip.StartsWith('components/')) { $installedPath = $item.Zip.Replace('/', '\') }
         $longest = [Math]::Max($longest, $installedPath.Length)
         $unpacked += $item.Bytes
-        if ($item.Zip -ceq 'EngineSdk/binary-sdk.json') {
+        if ($generated.ContainsKey($item.Zip)) {
             $e = $zip.CreateEntry($item.Zip, [IO.Compression.CompressionLevel]::Optimal)
-            $s = $e.Open(); try { $s.Write($manifestBytes, 0, $manifestBytes.Length) } finally { $s.Dispose() }
+            $s = $e.Open(); try { $s.Write($generated[$item.Zip]) } finally { $s.Dispose() }
             continue
         }
         $sha = $item.Sha
@@ -251,6 +308,7 @@ $distribution = [ordered]@{
     unpackedBytes = $unpacked; files = $items.Count; storedOnce = $links.Count; longestInstalledPath = $longest
     excluded = @($excluded | ForEach-Object { $_.path }); excludedProfiles = $excludedProfiles
 }
+if ($modular) { $distribution.packs = $packs }
 if ($native) { $distribution.windowsNative = $native }
 [IO.File]::WriteAllText((Join-Path $stage 'distribution.json'), ($distribution | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
 $readme = @"
@@ -262,7 +320,9 @@ Engine SDK $buildId for Windows x64
    unpacks the SDK to C:\EngineSdk, adds the 'engine' command and builds a small test game.
    install.bat -WhatIf only checks and lists what it would install. install.bat -Uninstall removes the SDK.
 3. In a new terminal:  engine new js-three MyGame C:\games\MyGame   then   cd C:\games\MyGame   and   engine dev
-4. For engine release, check engine modules list. If missing, get windows-native-$buildId.zip (about 255 MB)
+4. Run engine modules list. Place matching optional ZIPs beside install.bat. In a modular game,
+   engine modules add ocean selects ocean and its dependencies. Use engine modules add csharp for C# templates.
+5. For engine release, check engine modules list. If missing, get windows-native-$buildId.zip (about 255 MB)
    and run engine modules add windows-native --source D:\Downloads. Or put it beside install.bat before -NativeAot.
 
 The files are not signed: Windows may warn before running install.bat (More info > Run anyway).
@@ -281,6 +341,7 @@ try {
 $outerSha = (Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant()
 $sums = @("$outerSha  $([IO.Path]::GetFileName($outer))", "$innerSha  $name/$name.zip")
 if ($native) { $sums += "$($native.packageSha256)  $($native.package)" }
+foreach ($part in $packs.Values) { $sums += "$($part.packageSha256)  $($part.package)" }
 foreach ($file in ($scripts + 'distribution.json')) { $sums += "$((Get-FileHash -LiteralPath (Join-Path $stage $file) -Algorithm SHA256).Hash.ToLowerInvariant())  $name/$file" }
 [IO.File]::WriteAllLines((Join-Path $OutputDirectory 'SHA256SUMS.txt'), $sums)
 $summary = [ordered]@{
@@ -288,6 +349,6 @@ $summary = [ordered]@{
     sdkZipBytes = $innerBytes; unpackedBytes = $unpacked; files = $items.Count; storedOnce = $links.Count
     sdkApparentBytes = ($items | Where-Object { $_.Zip.StartsWith('EngineSdk/') } | Measure-Object Bytes -Sum).Sum; componentBytes = $componentBytes
     longestInstalledPath = $longest; folder = $stage
-    windowsNative = $native
+    packs = $packs; windowsNative = $native
 }
 $summary | ConvertTo-Json | Write-Output

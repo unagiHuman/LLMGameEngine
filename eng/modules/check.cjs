@@ -36,7 +36,7 @@ function* files(dir, prefix = '') {
     }
 }
 
-function checkImports(file, text, modules) {
+function checkImports(file, text, modules, edge) {
     const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
     function visit(node) {
         let spec;
@@ -53,9 +53,12 @@ function checkImports(file, text, modules) {
                 target = 'js/engine/' + id.replace(/\.js$/, '') + '.js';
             }
             if (target && target.startsWith('js/engine/') && modules.get(target) !== 'core') {
-                const line = tree.getLineAndCharacterOfPosition(spec.getStart(tree)).line + 1;
-                throw Error('SDK_MODULE_CORE_DEPENDENCY: ' + file + ':' + line + ' -> ' + name +
-                    ' (' + (modules.get(target) || 'outside core') + '). Move the import to an addon or extract a shared core API.');
+                if (edge) edge(modules.get(file), modules.get(target), target);
+                else {
+                    const line = tree.getLineAndCharacterOfPosition(spec.getStart(tree)).line + 1;
+                    throw Error('SDK_MODULE_CORE_DEPENDENCY: ' + file + ':' + line + ' -> ' + name +
+                        ' (' + (modules.get(target) || 'outside core') + '). Move the import to an addon or extract a shared core API.');
+                }
             }
         }
         ts.forEachChild(node, visit);
@@ -112,9 +115,48 @@ function checkSdk(sdk) {
 }
 
 try {
-    if (process.argv[2]) checkSdk(path.resolve(process.argv[2]));
+    if (process.argv[2] === '--catalog') catalog(process.argv[3]);
+    else if (process.argv[2]) checkSdk(path.resolve(process.argv[2]));
     else checkSources();
 } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
+}
+// The distribution pack is a transfer unit. The finer owners remain the game's
+// selection units. Shared CoreCLR/NativeAOT IL is stored just once in core.
+function catalog(sdk) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(sdk, 'binary-sdk.json'), 'utf8'));
+    const files = {}, modules = new Map(), addons = {};
+    for (const {path: file} of manifest.files) {
+        const owner = ownerOf(file);
+        let pack = 'core';
+        if (owner.startsWith('addons/') || ['authoring/js','authoring/effect-preview'].includes(owner)) pack = 'addons';
+        else if (manifest.browser && (['platforms/web','platforms/web-wasm','authoring/web-check'].includes(owner) ||
+            /^(templates\/browser-|build\/(profiles\/)?browser-|shaders\/browser-|publish-browser-|webgpu-)/.test(file))) pack = 'csharp-web';
+        else if (owner.startsWith('authoring/') || owner === 'platforms/web-wasm') pack = 'csharp';
+        files[file] = pack;
+        if (file.startsWith('js/engine/')) modules.set(file, owner);
+        if (owner.startsWith('addons/')) {
+            const id = owner.slice(7);
+            const entry = addons[id] ??= {requires: [], files: []};
+            entry.files.push(file);
+        }
+    }
+    for (const [file, owner] of modules) {
+        if (!owner.startsWith('addons/')) continue;
+        const entry = addons[owner.slice(7)];
+        checkImports(file, fs.readFileSync(path.join(sdk, file), 'utf8'), modules, (_, target, name) => {
+            if (!target?.startsWith('addons/')) throw Error('SDK_MODULE_DEPENDENCY: ' + file + ' -> ' + name);
+            const dep = target.slice(7);
+            if (target !== owner && !entry.requires.includes(dep)) entry.requires.push(dep);
+        });
+    }
+    addons.offload.requires.push('ecs-fast');
+    addons['ecs-fast'].requires.push('ecs');
+    function visit(id, stack) {
+        if (stack.includes(id)) throw Error('SDK_MODULE_CYCLE: ' + [...stack,id].join(' -> '));
+        for (const dep of addons[id].requires) visit(dep, [...stack,id]);
+    }
+    for (const id of Object.keys(addons)) visit(id, []);
+    console.log(JSON.stringify({files, addons}));
 }

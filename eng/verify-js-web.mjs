@@ -32,8 +32,11 @@ try {
   for (const [r, code] of [[outside, 'JS_WEB_HTML_OUTSIDE'], [climbing, 'JS_WEB_HTML_OUTSIDE'], [none, 'JS_WEB_HTML_MISSING'], [plain, 'JS_WEB_NO_SCRIPT'], [wrong, 'JS_WEB_PRODUCT_OTHER'], [old, 'JS_WEB_PRODUCT_OLD'], [bare, 'JS_WEB_PRODUCT_RECEIPT'], [exists, 'JS_WEB_OUTPUT_EXISTS']]) { assert.notEqual(r.status, 0, code); assert.match(r.stderr, new RegExp(code)); } assert.equal(fs.readFileSync(path.join(tmp, 'secret/index.html'), 'utf8'), secret); assert.deepEqual(fs.readdirSync(tmp).filter(f => /^c\d|part-/.test(f)), [], 'nothing is left of a failed one');
   const print = (await run(`. ${sdk('game-product.ps1')}; Get-GameSourceFingerprint ${at('game-public')}`)).stdout.trim(); other('p-public', d => write(d + '/game-product.json', JSON.stringify({gameName: 'T', sourceFingerprint: print}))); const pub = await web('p', '', 'p-public', 'game-public'); assert.equal(pub.status, 0, pub.stderr); assert.match(pub.stdout, /JS_WEB_PUBLIC_FOLDER/);
   // The list of helpers that go out: whatever one of them loads must be on it (the export above has made-up empty files, and would not notice).
-  const listed = new Set(/foreach\(\$helper in ([^)]*)\)/.exec(fs.readFileSync(path.join(root, 'eng/binary-sdk/publish-js-web.ps1'), 'utf8'))[1].match(/[\w-]+\.js/g)), helpers = path.join(root, 'src/Engine.Js.Game/js'); listed.add('lamp-shadows.js'); listed.add('light.js'); listed.add('lamps.js'); let loads = 0;
-  for (const f of listed) for (const [, g] of fs.readFileSync(path.join(helpers, f), 'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|new URL\(\s*)['"]\.\/([\w-]+\.js)['"]/g)) { loads++; assert(listed.has(g), `publish-js-web.ps1 does not send ${g}, which ${f} loads`); } assert(loads > 20, 'found no imports');
+  const listed = new Set(/\$helpers=@\(([^)]*)\)/.exec(fs.readFileSync(path.join(root, 'eng/binary-sdk/publish-js-web.ps1'), 'utf8'))[1].match(/[\w-]+/g).map(x => x + '.js'));
+  const helpers = path.join(root, 'src/Engine.Js.Game/js'); let loads = 0;
+  assert.equal(m['engine/ocean'], '../js/engine/ocean.js');
+  assert.equal(m['engine/ocean.js'], m['engine/ocean']);
+  for (const f of listed) for (const [, g] of fs.readFileSync(path.join(['compute.js','motion.js'].includes(f) ? path.join(root,'src/Engine.Js/js') : f === 'ecs.js' ? path.join(root,'src/Engine.Js.Ecs/js') : helpers, f), 'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|new URL\(\s*)['"]\.\/([\w-]+\.js)['"]/g)) { loads++; assert(listed.has(g), `publish-js-web.ps1 does not send ${g}, which ${f} loads`); } assert(loads > 20, 'found no imports');
   console.log('  export: what is public, the pages, three, what is missing');
 } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
 

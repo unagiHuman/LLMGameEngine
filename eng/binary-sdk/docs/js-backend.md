@@ -1,5 +1,35 @@
 # JS backend (three.js pages on the engine)
 
+## Select helpers
+
+In a modular Windows installation `engine new js-three` starts with core and
+the bundled three.js r174. Run `engine modules list` in the game to see the
+installed packs, direct choices and their dependencies. Use
+`engine modules add ocean --source D:\Downloads` once, then restart an open
+window with `engine dev update`. After that, save edits as usual. A failed
+import on reload keeps the last working page. An error such as
+`src/index.js:3 engine/ocean requires ocean` gives the ZIP size and the command.
+Saving never installs anything.
+
+```js
+import { Ocean } from 'engine/ocean';
+const sea = new Ocean({wind: 4});
+scene.add(sea);
+// In the frame callback, before renderer.render(scene, camera)
+sea.update(deltaSeconds);
+```
+
+The name after `engine/` is the file stem. For example `engine/animator` comes
+from the `animation` add-on. Relative imports such as `../js/engine/ocean.js`
+resolve to the same file, including in the Web import map and iPhone bundle.
+Use `engine modules add physics` for the Windows physics hook and
+`engine modules add compute` for kernels. Use `engine build` for locked games.
+The product includes the declared set and its dependencies, even for dynamic
+imports. A browser worker has no document import map, so use relative paths there.
+For full SDKs and games without a module record, all helpers remain available.
+
+## Templates
+
 A JS game is an HTML page and its module script, as in a browser. three.js runs unmodified in Node (libnode) on the
 game thread; its WebGL2 calls run on the engine's Vulkan device and draw the window. Two templates:
 
@@ -189,7 +219,7 @@ antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render
 
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
 relative paths: upload the folder as it is (itch.io, any web server; no special headers). The import map of every page gets the
-entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons`, `three/addons/`, `engine/compute`, `engine/motion`, and the game's npm packages). What only the engine has does not
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons`, `three/addons/`, selected `engine/*` helpers and the game's npm packages). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
 Everything in `src` becomes public, except what only the making of the game needs: source maps, TypeScript, `.md` notes, keys, sources of
@@ -620,7 +650,7 @@ heat.update(seconds); shield.material.update(seconds); pool.material.update(seco
 ### The sea, a lake, and things that float
 
 ```js
-import {Ocean} from '../js/engine/ocean.js';
+import {Ocean} from 'engine/ocean';
 const sea = new Ocean({wind: 6, ground: terrain}); scene.add(sea);   // to the horizon; sea.position.y is the level
 sea.float(boat);          // an Object3D rides on the waves; x, z and rotation.y stay yours
 sea.float(crateBody);     // a cannon-es Body swims or sinks by its mass
@@ -1379,8 +1409,9 @@ with `JS_AUDIO_UNSUPPORTED_<name>`. The graph carries two channels: a merger inp
 `Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `ConvexPolyhedron({vertices, faces})` (J24c: 4..64 vertices, faces counter-clockwise seen from outside; checked when made, `SOFT_CONVEX_<problem>`; the body position is the vertex origin, it turns about the solid's centre of mass), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
 `endContact` / `sleep` / `wakeup` events, `addBody` / `removeBody` at any time, dynamic / static / kinematic bodies,
 `collisionFilterGroup` / `collisionFilterMask` and triggers (`isTrigger`, `collisionResponse = false`: events, no push). An import map that points `cannon-es` at a CDN
-gets the same module (the engine has no network); one that points at a file of the game loads that file. Every JS game has it
-(`build/js.props`; `<EnginePhysics>false</EnginePhysics>` leaves it out); pages that never import it are unchanged.
+gets the same module (the engine has no network); one that points at a file of the game loads that file. In a modular js-three game, select it with
+`engine modules add physics`. Other JS games enable it by default in `build/js.props` unless the project sets
+`<EnginePhysics>false</EnginePhysics>`.
 
 - `world.step()` runs SoftStep (the deterministic float32 solver, [SoftStep](softstep.md)) on the page's thread, with its
   workers (`--physics-threads N`, default half the logical CPUs, 1..8). The page and C# share the body state; nothing is copied

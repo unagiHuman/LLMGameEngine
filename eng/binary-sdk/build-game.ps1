@@ -165,6 +165,21 @@ try {
         & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --write-receipt $receipt
     }
     if($LASTEXITCODE -ne 0){$commandExit=$LASTEXITCODE;return}
+    $selection=$null
+    $moduleArgs=@()
+    if($binding.profileId -like 'js-*'){
+        . (Join-Path $sdk 'game-modules.ps1')
+        $catalog=Get-ModuleCatalog $sdk
+        $selection=Get-GameModules $gameRoot $catalog
+        if($selection){
+            Assert-GameModules $gameRoot $catalog $selection $(if($Runtime -eq 'NativeAOT'){'windows-native'}else{'win-x64-dev'})
+            $moduleArgs+=('-p:EngineModulesVerified='+$selection.resolutionSha256)
+            if(!$selection.resolved.Contains('physics')){$moduleArgs+='-p:EnginePhysics=false'}
+            elseif([IO.File]::ReadAllText($projectPath) -match '<EnginePhysics>\s*false\s*</EnginePhysics>'){throw 'SDK_MODULE_CONFLICT: EnginePhysics=false'}
+        }elseif($catalog -and !(Test-Path -LiteralPath (Join-Path $sdk 'js/engine/ocean.js'))){
+            throw 'SDK_MODULE_MISSING: legacy games use all add-ons. engine modules add addons'
+        }
+    }
     Write-BuildTiming 'prepare-and-sdk-verify'
     if($binding.profileId -ceq 'browser-surface-v1'){
         if(-not $CookedDirectory){
@@ -189,6 +204,7 @@ try {
         $restoreConfig=Join-Path $gameRoot '.cache/NuGet.js.nativeaot.config';[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($restoreConfig));$jsConfig.Save($restoreConfig)
     }
     $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',$restoreConfig,'-p:NuGetAudit=false')
+    $arguments+=$moduleArgs
     $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
     $sourceLock=Join-Path $gameRoot $lockName
     . (Join-Path $sdk 'game-product.ps1')
@@ -251,6 +267,7 @@ try {
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    $buildArguments+=$moduleArgs
     if($productLock){$buildArguments+=('-p:NuGetLockFilePath='+$productLock)}
     if($developmentMarkers){$buildArguments+='-p:SkeletonDevelopmentMarkers=true'}
     if($authorCooked){
@@ -309,6 +326,10 @@ try {
             Add-SkeletonRuntimeShaders $sdk $output $binding.manifestSha256 $true
         }
         # GPU kernels in TypeScript: the finished product converts src/**/*.compute.ts of the game into its own src
+        if($selection){
+            if(($selection | ConvertTo-Json -Depth 12) -cne ((Get-GameModules $gameRoot $catalog) | ConvertTo-Json -Depth 12)){throw 'SDK_MODULE_LOCK_CHANGED'}
+            Copy-GameModules $gameRoot $sdk $output $catalog $selection
+        }
         # (spec/js-compute-build-v1.md). Before the receipt, which lists the product's files.
         if($manifest.templateId -like 'js-*' -and (Get-ChildItem -LiteralPath (Join-Path $gameRoot 'src') -File -Recurse -Filter '*.compute.ts' | Select-Object -First 1)){
             $compute=@('--compute-convert',$gameRoot,'--compute-tools',(Join-Path $sdk 'tools/compute'))

@@ -108,11 +108,29 @@ globalThis.finish = () => JSON.stringify({node: process.version, three, unknown:
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
 if (!scriptsOfPage.steps.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script> to run (module or classic)');
-// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries. 'engine/motion' (motion.js) too.
+// Both spellings lead to the same module URL (and the same singleton).
+// Explicit page maps retain precedence. The build only ships selected files.
 process.getBuiltinModule('node:module').registerHooks({
   resolve(specifier, context, next) {
-    const own = specifier === 'engine/compute' ? './compute.js' : specifier === 'engine/motion' ? './motion.js' : null;
-    return own ? {url: new URL(own, import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
+    const m = /^engine\/([a-z][a-z0-9-]*)(?:\.js)?$/.exec(specifier);
+    const own = m && m[1] !== 'physics' ? './' + m[1] + '.js' : null;
+    const parent = context.parentURL;
+    const target = own ? new URL(own, import.meta.url) :
+      parent?.startsWith('file:') && /^\.{1,2}\//.test(specifier) ? new URL(specifier, parent) : null;
+    if (target && target.href.startsWith(new URL('./', import.meta.url).href) && !fs.existsSync(target)) {
+      const table = new URL('./selection.json', import.meta.url);
+      if (fs.existsSync(table)) {
+        const selection = JSON.parse(fs.readFileSync(table, 'utf8'));
+        const id = selection.owners[target.pathname.split('/').pop()];
+        if (id) {
+          const src = parent?.startsWith('file:') ? fs.readFileSync(new URL(parent), 'utf8') : '';
+          const line = src.slice(0, Math.max(0, src.indexOf(specifier))).split('\n').length;
+          throw Error('SDK_MODULE_MISSING: ' + parent + ':' + line + ' ' + specifier + ' requires ' + id +
+            ' (' + selection.bytes + ' B). engine modules add ' + id + ' then engine dev update');
+        }
+      }
+    }
+    return own ? {url: target.href, format: 'module', shortCircuit: true} : next(specifier, context);
   },
 });
 // J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load
