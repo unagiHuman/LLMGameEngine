@@ -22,7 +22,9 @@ const _m = new Matrix4(), _c = new Color(), _v = new Vector3(), _p = new Vector3
 // ---------------------------------------------------------------- the shader
 const same = v => { v.clone = () => v; return v; }; // three.js copies the uniforms of a material; these are one for all
 const AT = [0, 1, 2, 3].map(() => same(new Vector4())), map = same(new DataArrayTexture(new Uint16Array(4), 1, 1, 1)); map.format = RGBAFormat; map.type = HalfFloatType; map.magFilter = map.minFilter = LinearFilter; map.generateMipmaps = false; map.needsUpdate = true;
-const MOVERS = 14, BONES = 40, MOTION = 2 + (MOVERS + 4) * 4 + BONES * 2;
+// How many things that move are followed closely, how many more while they change places, bones in all, bones of one.
+// A browser may allow a fragment shader only 224 vectors (WebGL2 promises no more): there the nearest few, and the rest as balls.
+let MOVERS = 14, SPARE = 4, BONES = 40, OWN = 20;
 let motion; // allocated with the first Bounce, shared by the lit materials
 const crowd = same(new Vector4(0, 0, 0, 0));
 const PARS = `
@@ -30,7 +32,7 @@ const PARS = `
 uniform highp sampler2DArray bounceMap; uniform vec4 bounceAt[4]; // corner, metres between | points each way, strength | cell of the corner (round the grid), fade | how much of the flat light stays, 0..1: how far it has come in
 // Records in world space. The first two vectors bound the whole list. A group
 // bounds the capsules of one skin (or one solid). Boxes follow the last group.
-uniform vec4 bounceMotion[${MOTION}];
+uniform vec4 bounceMotion[MOTION_SIZE];
 uniform vec4 bounceCrowd;
 vec4 bounceEntry(int i) {
   return texelFetch(bounceMap, ivec3(i%192, i/192, int(bounceAt[3].z)+1), 0);
@@ -223,10 +225,11 @@ vec4 bounceLight(vec3 p, vec3 n) {
   #endif
 #endif
 `;
-let patched = false; function patch() {
+let patched = false; function patch(renderer) {
   if (patched) return; patched = true;
-  motion = new Float32Array(MOTION * 4);
-  for (const k of ['lights_physical_pars_fragment', 'lights_phong_pars_fragment', 'lights_lambert_pars_fragment', 'lights_toon_pars_fragment']) ShaderChunk[k] += PARS; ShaderChunk.lights_fragment_maps = BEFORE + ShaderChunk.lights_fragment_maps + AFTER;
+  if (renderer.capabilities?.maxFragmentUniforms < 512) { MOVERS = 3; SPARE = 2; BONES = OWN = 20; }
+  const size = 2 + (MOVERS + SPARE) * 4 + BONES * 2; motion = new Float32Array(size * 4);
+  for (const k of ['lights_physical_pars_fragment', 'lights_phong_pars_fragment', 'lights_lambert_pars_fragment', 'lights_toon_pars_fragment']) ShaderChunk[k] += PARS.replace('MOTION_SIZE', size); ShaderChunk.lights_fragment_maps = BEFORE + ShaderChunk.lights_fragment_maps + AFTER;
   for (const u of [UniformsLib.lights, ...['standard', 'physical', 'phong', 'lambert', 'toon'].map(k => ShaderLib[k].uniforms)]) Object.assign(u, {bounceAt: {value: AT}, bounceMap: {value: map}, bounceMotion: {value: motion}, bounceCrowd: {value: crowd}});
 }
 
@@ -722,13 +725,13 @@ class Moving {
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       if (i >= MOVERS) a.fade = Math.max(0, a.fade - .125);
-      else if (a.fade || used < MOVERS + 4) {
+      else if (a.fade || used < MOVERS + SPARE) {
         if (!a.fade) used++;
         a.fade = !a.fade && list.length <= MOVERS ? 1 : Math.min(1, a.fade + .125);
       }
       if (!a.fade) { a.detail = 0; continue; }
       if (a.parts) {
-        const n = Math.min(a.parts.length, BONES / 2); // leave room for a second actor
+        const n = Math.min(a.parts.length, OWN); // leaves room for a second actor
         if (a.detail && n !== a.count) a.detail = 0;
         if (i < MOVERS && n <= wanted) {
           wanted -= n;
@@ -800,7 +803,7 @@ export class Bounce {
   constructor(renderer, scene, options = {}) {
     if (!renderer?.isWebGLRenderer) fail('BOUNCE_RENDERER', 'new Bounce(renderer, scene): the WebGLRenderer'); if (!scene?.isScene) fail('BOUNCE_SCENE', 'new Bounce(renderer, scene): the Scene');
     for (const k in options) if (!Object.hasOwn(DEFAULTS, k)) fail('BOUNCE_SETTING', `Bounce has no '${k}'. It has ${Object.keys(DEFAULTS).join(', ')}`); const o = this.settings = {...DEFAULTS, ...options}; for (const k in LIMITS) if (o[k] !== null && !(o[k] >= LIMITS[k][0] && o[k] <= LIMITS[k][1])) fail('BOUNCE_SETTING', `${k} is ${o[k]}; it is a number from ${LIMITS[k][0]} to ${LIMITS[k][1]}`);
-    const prior = active; prior?._release(scene); active = this; patch(); this.renderer = renderer; this.scene = scene; this.points = 0; this.spacing = 0; this.updates = 0; const native = globalThis.__engineBounce, s = this._solve = native ? native.create() : new BounceSolve(); this._batch = native ? n => { s.begin(n); } : n => { s.run(n); }; this._wait = native ? () => { s.finish(); } : () => {}; this._crew = null; this._opening = -1; this._shown = 0; this._hide = false; this._behind = !!native && o.workers !== 0 && !native.deterministic;
+    const prior = active; prior?._release(scene); active = this; patch(renderer); this.renderer = renderer; this.scene = scene; this.points = 0; this.spacing = 0; this.updates = 0; const native = globalThis.__engineBounce, s = this._solve = native ? native.create() : new BounceSolve(); this._batch = native ? n => { s.begin(n); } : n => { s.run(n); }; this._wait = native ? () => { s.finish(); } : () => {}; this._crew = null; this._opening = -1; this._shown = 0; this._hide = false; this._behind = !!native && o.workers !== 0 && !native.deterministic;
     if (!native && o.workers !== 0 && typeof Worker === 'function') try { this._crew = new Crew(s, o.workers ?? Math.min(6, Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2)), {D: directions().D, W: directions().weight, K: directions().K, G: directions().G}); } catch { /* where there are none the page does it */ } this._budget = o.budget ?? (native ? 256 : this._crew ? 32 * this._crew.workers.length : 24);
     renderer.domElement?.addEventListener?.('webglcontextlost', releaseMap);
     renderer.domElement?.addEventListener?.('webglcontextrestored', restoreMap);

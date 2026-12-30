@@ -200,6 +200,18 @@ const tests = {
   },
   'an empty scene is no mistake'() { on(new Bounce(fake(), new T.Scene()), 3); },
   'mistakes are named'() { const s = new T.Scene(); code('BOUNCE_RENDERER', () => new Bounce({}, s)); code('BOUNCE_SCENE', () => new Bounce(fake(), camera)); code('BOUNCE_SETTING', () => new Bounce(fake(), s, {rays: 3})); code('BOUNCE_SETTING', () => new Bounce(fake(), s, {spacing: 0})); const a = new Bounce(fake(), s); code('BOUNCE_CAMERA', () => a.update()); new Bounce(fake(), s); code('BOUNCE_DISPOSED', () => a.update(camera)); },
+  // Last: a second copy of the module, for a device that promises no more than WebGL2 does.
+  async 'a small device follows fewer things, but the nearest person whole'() {
+    const {Bounce: Small} = await import('../src/Engine.Js.Game/js/bounce.js?small'), s = new T.Scene(), eye = new T.PerspectiveCamera(), root = new T.Group(); s.add(root);
+    const g = box(.12, .38, .12).toNonIndexed(), p = g.attributes.position, many = 12, index = [], weight = [];
+    for (let i = 0; i < p.count; i++) { index.push(i % many, 0, 0, 0); weight.push(1, 0, 0, 0); const j = Math.floor(i / many); p.setXYZ(i, i % many * .1 + j * .01, j * j * .02, j % 2 * .03); }
+    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(index, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4));
+    const bones = Array.from({length: many}, () => new T.Bone()); root.add(...bones); const mesh = new T.SkinnedMesh(g, grey(.5)); root.add(mesh); mesh.bind(new T.Skeleton(bones));
+    const boxes = new T.InstancedMesh(box(.3, .3, .3), grey(.4), 9); for (let i = 0; i < 9; i++) boxes.setMatrixAt(i, new T.Matrix4().makeTranslation(3 + i, .15, 0)); s.add(boxes); put(s, box(8, .2, 4), grey(.6), 0, -.1, 0);
+    const b = new Small({...fake(), capabilities: {maxFragmentUniforms: 224}}, s, {points: 64, workers: 0}), data = T.ShaderLib.standard.uniforms.bounceMotion.value; assert.equal(data.length, 62 * 4); assert.ok(T.ShaderChunk.lights_physical_pars_fragment.includes('bounceMotion[62]'));
+    for (let i = 0; i < 30; i++) { boxes.instanceMatrix.needsUpdate = true; b.update(eye); assert.ok(data[7] * 4 <= data.length); } assert.ok(T.ShaderLib.standard.uniforms.bounceCrowd.value.w > 0);
+    assert.equal(data[3] - 4, 2 * many, 'every bone of the person'); b.dispose();
+  },
 };
 let bad = 0; const begin = Date.now(); for (const [name, f] of Object.entries(tests)) { const t = Date.now(); try { await f(); console.log('ok  ', name, Date.now() - t, 'ms'); } catch (e) { bad++; console.log('FAIL', name, '\n', (e.code?.startsWith?.('BOUNCE') || e.name === 'AssertionError' ? e.message : e.stack).slice(0, 600)); } }
 console.log(bad ? `${bad} FAILED` : 'ALL OK', Date.now() - begin, 'ms'); process.exit(bad ? 1 : 0);
