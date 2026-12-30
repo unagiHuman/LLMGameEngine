@@ -1,3 +1,5 @@
+2026-12-30：[Mac 用 js-three 段 0](plans/engine-mac-module-stage0-progress.md)。初回試験を準備し、Windows で CoreCLR ビルドと NativeAOT 復元まで確認。Mac 実機は未確認。
+
 2026-12-30：[Windows 配布 ZIP の点検](plans/engine-package-hosted-progress.md)。GPU なしの見本 Cook と分割導入を手元で確認。修正版の GitHub 実行と公開は依頼側。
 
 2026-12-30：[モミとアドオン解除](plans/engine-modules-stage2c-progress.md)。Windows・Chrome の近景から林まで、従来3画像の一致、解除と拒否を確認。画質は未受理。
