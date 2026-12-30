@@ -1,6 +1,6 @@
 2026-12-30：[レビュー修正](plans/engine-review-fixes-progress.md)。優先10件と追加12件を修正し Windows で主要確認。GravityGate の既存のゴール時刻差は継続。
 
-2026-12-30：[Mac 用 js-three 段 0](plans/engine-mac-module-stage0-progress.md)。初回試験を準備し、Windows で CoreCLR ビルドと NativeAOT 復元まで確認。Mac 実機は未確認。
+2026-12-30：[Mac 用 js-three 段 1](plans/engine-mac-module-stage1-progress.md)。固定 SDK、導入と開発窓を実装。Windows で模擬 ZIP と locked ビルドを確認、段 1 の Mac 実機は未確認。
 
 2026-12-30：[Windows 配布 ZIP の点検](plans/engine-package-hosted-progress.md)。GPU なしの見本 Cook と分割導入を手元で確認。修正版の GitHub 実行と公開は依頼側。
 

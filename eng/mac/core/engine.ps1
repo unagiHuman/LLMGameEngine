@@ -1,0 +1,88 @@
+$ErrorActionPreference = 'Stop'
+trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+if (!$IsMacOS -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'Arm64') { throw 'SDK_HOST: use a native Apple Silicon terminal.' }
+. "$PSScriptRoot/verify.ps1"
+$store = [IO.Path]::GetFullPath("$PSScriptRoot/../../..")
+$game = (Get-Location).Path
+$verb = $args[0]
+if (!$verb -or $verb -in 'help','--help') {
+    'engine new js-three Name | sdk | doctor | explain CODE | check | build | uninstall [--yes]'
+    'engine dev [start|status|update|iterate|stop] [-Capture new.png]'
+    exit 0
+}
+if ($verb -eq 'new' -and $args[1] -eq 'list') { 'js-three'; exit 0 }
+if ($verb -notin 'new','sdk','doctor','explain','check','build','dev','uninstall' -or
+    ($verb -eq 'new' -and $args[1] -cne 'js-three')) {
+    throw "SDK_UNAVAILABLE: $verb $($args[1]). This Apple Silicon core supports js-three development only. Add-ons, release and C# games require later modules."
+}
+$guard = [IO.File]::Open("$store/guard",'OpenOrCreate','ReadWrite','None')
+try {
+    $current = Read-Record "$store/current.json"
+    $id = $current.id
+    $manifest = if ($verb -notin 'new','explain' -and [IO.File]::Exists("$game/game-sdk-manifest.json")) {
+        Read-Record "$game/game-sdk-manifest.json"
+    }
+    if ($manifest) { $id = $manifest.binarySdk.id }
+    Assert-Name $id
+    $dir = "$store/versions/$id"
+    $sdk = "$dir/EngineSdk"
+    if ($current.host -cne 'osx-arm64' -or !$current.versions.Contains($id) -or
+        (Get-Sha "$dir/distribution.json") -cne $current.versions[$id]) { throw "SDK_VERSION: reinstall $id for macos-arm64." }
+    $d = Read-Record "$dir/distribution.json"
+    Assert-Distribution $d $id
+    Assert-Plain "$store/versions"
+    Assert-Plain $dir
+    Assert-Core $sdk $d
+    if ($manifest -and ($manifest.binarySdk.binarySdkJsonSha256 -cne $d.binarySdkJsonSha256 -or
+        $manifest.binarySdk.sdkRoot -cne [IO.Path]::GetRelativePath($game,$sdk).Replace('\','/'))) { throw 'SDK_GAME_BINDING' }
+    . "$sdk/game-modules.ps1"
+    . "$sdk/game.ps1"
+    . "$sdk/dev.ps1"
+    $dotnet = $current.dotnet
+    if ($verb -in 'new','build','check','dev','doctor' -and !($verb -eq 'dev' -and $args[1] -in 'stop','status','iterate')) {
+        Push-Location -LiteralPath $sdk
+        try {
+            $version = & $dotnet --version
+            if ($LASTEXITCODE -or $version -cne '10.0.403') { throw 'SDK_DOTNET: reinstall .NET 10.0.403 arm64.' }
+        } finally { Pop-Location }
+    }
+    if ($verb -in 'check','build','dev' -and !$manifest) { throw 'SDK_GAME: run inside a js-three game.' }
+    switch ($verb) {
+        sdk { $sdk }
+        explain {
+            if (!$args[1]) { throw 'engine explain CODE' }
+            & "$sdk/explain-error.ps1" ($args[1..($args.Count-1)] -join ' ')
+            exit $LASTEXITCODE
+        }
+        doctor {
+            "SDK $id osx-arm64 verified; pwsh $($PSVersionTable.PSVersion); .NET $version; local feed verified"
+            & "$sdk/devices" "$sdk/libMoltenVK.dylib"
+            if ($LASTEXITCODE) { throw "SDK_GPU: MoltenVK enumeration failed ($LASTEXITCODE). Rendering untested." }
+        }
+        new {
+            if ($args.Count -ne 3) { throw 'engine new js-three Name' }
+            $path = Join-Path $game $args[2]
+            New-CoreGame $sdk $args[2] $path
+            $path
+        }
+        check { Assert-CoreGame $game $sdk $manifest; 'SDK_GAME_OK' }
+        build {
+            if ($args.Count -gt 1) { throw 'SDK_UNAVAILABLE: CoreCLR development build only' }
+            $run = "$game/.cache/runs/$([guid]::NewGuid().ToString('N'))"
+            Build-CoreGame $game $sdk $manifest $dotnet $run
+            $run
+        }
+        dev {
+            $action = 'start'
+            $n = 1
+            if ($args[1] -in 'start','status','iterate','update','stop') { $action = $args[1]; $n++ }
+            if ($args.Count -gt $n -and ($args.Count -ne $n+2 -or $args[$n] -ne '-Capture' -or $action -in 'stop','status')) { throw 'engine dev [start|update|iterate] [-Capture new.png]' }
+            Invoke-Window $action $args[($n+1)]
+        }
+        uninstall {
+            "Remove SDK $id from $dir. Games pinned to it will need reinstallation. Games, saves and tools remain."
+            if ($args.Count -ne 2 -or $args[1] -cne '--yes') { 'Confirm with engine uninstall --yes'; break }
+            Remove-CoreVersion $store $current $id $d
+        }
+    }
+} finally { $guard.Dispose() }

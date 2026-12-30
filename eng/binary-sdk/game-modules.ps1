@@ -5,10 +5,12 @@ function Get-ModuleHash([string]$File) {
 function Get-ModuleDigest([string]$Text) {
     [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text)))
 }
-function Get-ModuleCatalog([string]$Sdk) {
+function Get-ModuleCatalog([string]$Sdk,[switch]$MacCore) {
     $binary=Join-Path $Sdk 'binary-sdk.json'
     $index=Get-Content -LiteralPath $binary -Raw | ConvertFrom-Json -AsHashtable
     if($index.schemaVersion -ne 2){return}
+    if($MacCore -and ($index.runtimeIdentifier -cne 'osx-arm64' -or $index.browser -ne $false -or
+        $index.components.Count -ne 1 -or $index.components[0].name -cne 'macos-arm64')){throw 'SDK_MODULE_HOST'}
     $files=@{}
     foreach($f in $index.files){$files[$f.path]=$f}
     $path=Join-Path $Sdk 'modules.json'
@@ -23,7 +25,12 @@ function Get-ModuleCatalog([string]$Sdk) {
         }
     }
     [pscustomobject]@{id=$catalog.id;manifest=(Get-ModuleHash $binary);catalog=$files['modules.json'].sha256
-        addons=$catalog.addons;files=$files;owners=$owners;bytes=$bytes}
+        macCore=[bool]$MacCore;addons=$catalog.addons;files=$files;owners=$owners;bytes=$bytes}
+}
+
+function Get-ModuleTargets($Catalog) {
+    if($Catalog.macCore){return 'osx-arm64-dev','macos-arm64'}
+    'win-x64-dev','windows-native','web-js'
 }
 
 function Resolve-ModuleLock($Catalog,$Request) {
@@ -45,7 +52,7 @@ function Resolve-ModuleLock($Catalog,$Request) {
     foreach($id in $Request.addons){Add-Dependency $id}
     $targets=[ordered]@{}
     foreach($target in $Request.targets){
-        if($target -cnotin 'win-x64-dev','windows-native','web-js'){throw "SDK_MODULE_TARGET: $target"}
+        if($target -cnotin (Get-ModuleTargets $Catalog)){throw "SDK_MODULE_TARGET: $target"}
         $registrations=@()
         if($target -cne 'web-js'){$registrations=@('instances','ragdoll','cloth','fracture','bounce')}
         $targets[$target]=[ordered]@{implementation=$(if($target -ceq 'web-js'){'browser-js'}else{'libnode'});registrations=$registrations}
@@ -79,7 +86,7 @@ function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create,[st
             [IO.File]::Delete($backup)
         }
         if($Create){
-            $request=[ordered]@{schemaVersion=1;addons=@();targets=@('win-x64-dev','windows-native','web-js');include=@()}
+            $request=[ordered]@{schemaVersion=1;addons=@();targets=@(Get-ModuleTargets $Catalog);include=@()}
         }else{
             if(![IO.File]::Exists($requestPath) -or ![IO.File]::Exists($lockPath)){throw 'SDK_MODULE_LOCK: restore both engine.modules*.json files.'}
             $before=[IO.File]::ReadAllText($requestPath)
