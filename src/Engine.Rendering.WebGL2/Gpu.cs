@@ -98,8 +98,15 @@ unsafe sealed class Gpu {
         descriptors[slot].Reset(this);
 #endif
         if (staging[slot] == null) {
-            staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
-            uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
+#if ENGINE_ANDROID
+            // These rings grow on demand. Keep first allocations small on mobile,
+            // especially for a page that draws only a few objects.
+            const ulong initialStaging = 256 << 10, initialUniforms = 128 << 10;
+#else
+            const ulong initialStaging = 8 << 20, initialUniforms = 4 << 20;
+#endif
+            staging[slot] = new HostRing(this, initialStaging, BufferUsageFlags.TransferSrcBit, 16);
+            uniforms[slot] = new HostRing(this, initialUniforms, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
             // Timestamps are optional on mobile queues. The frame fence still
             // retires every resource when the queue cannot measure GPU time.
 #if ENGINE_ANDROID
@@ -187,6 +194,26 @@ unsafe sealed class Gpu {
         Check(Renderer.AllocateRecorderMemory(in mai, Owner, out var m));
         return m;
     }
+#if ENGINE_ANDROID_DIAGNOSTICS
+    // Only report whether this process's upload span fits in its writable mapping.
+    internal static string CheckMapping(void* start, ulong bytes)
+    {
+        try
+        {
+            ulong address = (ulong)start;
+            foreach (var line in File.ReadLines("/proc/self/maps"))
+            {
+                int end = line.IndexOf(' '), dash = line.IndexOf('-');
+                if (dash < 0 || dash >= end) continue;
+                ulong low = Convert.ToUInt64(line[..dash], 16), high = Convert.ToUInt64(line[(dash + 1)..end], 16);
+                if (address < low || address >= high) continue;
+                return line[end + 2] == 'w' && bytes <= high - address ? "yes" : "no";
+            }
+            return "absent";
+        }
+        catch (Exception) { return "unavailable"; }
+    }
+#endif
     public (VkBuffer, DeviceMemory, nint) CreateBuffer(ulong size, BufferUsageFlags usage, bool host) {
         var bci = new BufferCreateInfo { SType = StructureType.BufferCreateInfo, Size = Math.Max(size, 4), Usage = usage, SharingMode = SharingMode.Exclusive };
         VkBuffer b; Check(vk.CreateBuffer(Device, &bci, null, &b));
@@ -209,7 +236,7 @@ unsafe sealed class Gpu {
                 Check(vk.MapMemory(Device, m, 0, req.Size, 0, &ptr));
                 if (ptr == null) throw new InvalidOperationException("ANDROID_VULKAN_MAP_NULL");
 #if ENGINE_ANDROID_DIAGNOSTICS
-                Console.WriteLine($"ANDROID_MAP size={req.Size} usage={usage} slot={Slot}");
+                Console.WriteLine($"ANDROID_MAP size={req.Size} usage={usage} slot={Slot} writable={CheckMapping(ptr, req.Size)}");
 #endif
             }
 #else
