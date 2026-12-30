@@ -63,6 +63,7 @@ engine release -Target ios-arm64 -Run
 
 The first plays every scene on this Mac and needs no signature. The second also makes
 deliverables/ios-arm64/product/<name>.app. Look at the pictures in deliverables/ios-arm64/pictures.
+The next release replaces that folder: do not keep files of your own in it.
 Only -Run installs it on the iPhone, starts it and waits for its first 120 frames.
 Use -Device with several iPhones and -Team with several teams.
 
@@ -83,5 +84,6 @@ Keep the bundle ID across updates: the saves on the iPhone belong to it.
 A page can open the licenses with `window.showLicenses?.()`. Put notices of your own assets in THIRD-PARTY-NOTICES.txt here.
 If the game sends data anywhere, describe it in a PrivacyInfo.xcprivacy here.
 
-The physics module, compute and offload are not available on iPhone. The app contains your developer certificate
+The physics module, compute, offload and npm packages are not available on iPhone (JS_BUNDLE_RESOLVE names a
+package the page imports: copy its code into src instead, if its license allows). The app contains your developer certificate
 and profile: keep it to yourself. The summary names the day the signature ends. Release and -Run again after it.

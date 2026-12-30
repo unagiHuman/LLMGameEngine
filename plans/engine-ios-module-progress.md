@@ -31,6 +31,11 @@ iPhone 16 Pro Max（A18 Pro）
 - 最初の 1 回は、アプリは動いたのに `IOS_NO_ANSWER` になった。アプリの文字は `devicectl` の標準エラーに出るのに、標準出力だけを読んでいたため。両方を読むように直した。失敗した回も、Mac で合格した製品は残り、`device` は `not checked` のままだった。
 - `engine`（`1082e562`、Android 対応を含む）を取り込んだ SDK `20261230-234407-b73a1ea` で、一連の試験の 71 段階が合格。その ZIP を別の場所に導入し、`engine new` → `engine add ios-arm64` → `engine release -Target ios-arm64 -Run` で iPhone に入れて同じ応答を得た（76 秒）。
 
+Windows（別のセッションによる確認、`96e03ac8`）
+
+- `check.cjs` と Mac 用の依存表、`verify-js-packages.mjs` 11 件、`verify-js-network-apple.mjs` が合格。`bundle.mjs` の出力は変更前と全バイト一致。公開 SDK の作成はまだ試していない。
+- 指摘を受けて、製品のフォルダーが入れ替わることと、npm が使えないことを README に足した。npm を import するゲームは `JS_BUNDLE_RESOLVE` で署名の前に止まる。
+
 まだ確かめていないこと
 
 - iPhone での絵の見え方、指、音、復帰、保存。2 分を超える動作、速さ、発熱。
