@@ -73,6 +73,9 @@ PY
 cd out/Release
 # Keep host generators cheap. Apply the Android linker options only to the target.
 sed -i -E 's/^(cc|cxx|cc_host|cxx_host) = /\1 = ccache /; s@^(ld|ldxx) = (.*)$@\1 = \2 -static-libstdc++ -Wl,-z,defs,-z,max-page-size=16384,-z,common-page-size=16384@' build.ninja
+# clang 21 at -O0 emits __atomic_compare_exchange in the x64 V8
+# generators. Keep libatomic on that host link even before object inputs.
+sed -i -E '/^ldxx_host = /s/$/ -Wl,--no-as-needed -latomic -Wl,--as-needed/' build.ninja
 find obj.host -name '*.ninja' -exec sed -i -E 's/-O[23]/-O0/g' {} +
 find obj -name '*.ninja' -exec sed -i -E 's/-O3/-O2/g' {} +
 cp build.ninja "$logs/"
