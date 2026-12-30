@@ -15,7 +15,7 @@ fi
 echo '{"stages":{"bootstrap":{"status":"failed","reason":"Interrupted, see logs/bootstrap.log"}}}' > result.json
 list="$here/downloads.txt"
 if [ "${4:-}" = core ]; then
-    grep -Ev 'ilcompiler|nativeaot' "$list" > downloads.txt
+    cp "$list" downloads.txt
     list="$PWD/downloads.txt"
 fi
 while read -r bits hash bytes url; do

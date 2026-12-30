@@ -5,19 +5,25 @@ if (!$IsMacOS -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitect
 $store = [IO.Path]::GetFullPath("$PSScriptRoot/../../..")
 $game = (Get-Location).Path
 $verb = $args[0]
+. "$PSScriptRoot/release-options.ps1"
+if ($verb -eq 'release') {
+    $options = Get-ReleaseOptions $args $game
+    $game = $options.Project
+}
 $moduleWords = @($args)
 if ($verb -eq 'modules') { $moduleWords = @($args | Select-Object -Skip 1) }
 elseif ($verb -in 'add','remove','restore','list') { $verb = 'modules' }
 if (!$verb -or $verb -in 'help','--help') {
     'engine new js-three Name | sdk | doctor | explain CODE | check | build | uninstall [--yes]'
     'engine [modules] list | add <id> [--source <folder-or-zip>] | remove <id> | restore --locked [--source <folder-or-zip>]'
+    'engine release [-Project folder] [-Deliver deliverables] [-Include src/path] [--source folder-or-zip] (local ad hoc .app)'
     'engine dev [start|status|update|iterate|stop] [-Capture new.png]'
     exit 0
 }
 if ($verb -eq 'new' -and $args[1] -eq 'list') { 'js-three'; exit 0 }
-if ($verb -notin 'new','sdk','doctor','explain','check','build','dev','modules','uninstall' -or
+if ($verb -notin 'new','sdk','doctor','explain','check','build','dev','modules','release','uninstall' -or
     ($verb -eq 'new' -and $args[1] -cne 'js-three')) {
-    throw "SDK_UNAVAILABLE: $verb $($args[1]). This Apple Silicon core supports js-three development only. Conversion tools, release and C# games are unavailable."
+    throw "SDK_UNAVAILABLE: $verb $($args[1]). This Apple Silicon core supports js-three development and local ad hoc release. Conversion tools and C# games are unavailable."
 }
 $guard = [IO.File]::Open("$store/guard",'OpenOrCreate','ReadWrite','None')
 try {
@@ -43,14 +49,14 @@ try {
     . "$sdk/game.ps1"
     . "$sdk/dev.ps1"
     $dotnet = $current.dotnet
-    if ($verb -in 'new','build','check','dev','doctor' -and !($verb -eq 'dev' -and $args[1] -in 'stop','status','iterate')) {
+    if ($verb -in 'new','build','check','dev','doctor','release' -and !($verb -eq 'dev' -and $args[1] -in 'stop','status','iterate')) {
         Push-Location -LiteralPath $sdk
         try {
             $version = & $dotnet --version
             if ($LASTEXITCODE -or $version -cne '10.0.403') { throw 'SDK_DOTNET: reinstall .NET 10.0.403 arm64.' }
         } finally { Pop-Location }
     }
-    if ($verb -in 'check','build','dev' -and !$manifest) { throw 'SDK_GAME: run inside a js-three game.' }
+    if ($verb -in 'check','build','dev','release' -and !$manifest) { throw 'SDK_GAME: run inside a js-three game.' }
     switch ($verb) {
         sdk { $sdk }
         modules {
@@ -60,10 +66,25 @@ try {
         }
         explain {
             if (!$args[1]) { throw 'engine explain CODE' }
+            if ($args[1] -match '^(SDK_(APP|PRODUCT|RELEASE)_|ENGINE_RELEASE_)') {
+                'For a local ad hoc .app use engine doctor, engine list and engine release --source <folder-or-zip>.'
+                'Check macos.json, keep secrets and local paths out of src, and install Xcode Command Line Tools (xcode-select --install). See the game README.'
+                break
+            }
             & "$sdk/explain-error.ps1" ($args[1..($args.Count-1)] -join ' ')
             exit $LASTEXITCODE
         }
+        release {
+            Assert-AppleTools
+            Install-ProductPack $dir $d $current.sources[$id] $options.Source
+            $tools = Get-ProductRoot $dir $d
+            . "$tools/release.ps1"
+            Invoke-MacRelease $game $sdk $manifest $dotnet $tools $options
+        }
         doctor {
+            Get-ProductStatus $dir $d
+            try { Assert-AppleTools; 'NativeAOT: clang and macOS SDK found. Developer ID and notarization unavailable.' }
+            catch { "Optional for release: $_" }
             "SDK $id osx-arm64 verified; pwsh $($PSVersionTable.PSVersion); .NET $version; local feed verified"
             & "$sdk/devices" "$sdk/libMoltenVK.dylib"
             if ($LASTEXITCODE) { throw "SDK_GPU: MoltenVK enumeration failed ($LASTEXITCODE). Rendering untested." }

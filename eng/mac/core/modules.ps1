@@ -60,6 +60,7 @@ function Invoke-MacModules($Words,$Sdk,$Game,$Manifest,$Distribution,$Folder) {
     $selection = if ($Manifest) { Assert-CoreGame $Game $Sdk $Manifest -SelectionOnly }
     if ($action -eq 'list') {
         "core $($Distribution.id): installed"
+        Get-ProductStatus (Split-Path $Sdk) $Distribution
         $info = $Distribution.packs.addons
         $state = if ([IO.Directory]::Exists($index.addonRoot)) { 'installed' }
                  else { "missing. Get $($info.package) and run: engine modules add addons --source <folder-or-zip>" }
@@ -68,6 +69,16 @@ function Invoke-MacModules($Words,$Sdk,$Game,$Manifest,$Distribution,$Folder) {
             $use = if ($selection -and $key -cin $selection.direct) { 'direct' }
                    elseif ($selection -and $selection.resolved.Contains($key)) { 'dependency' } else { '-' }
             "  {0,-15} {1,-12} {2}" -f $key,$use,($index.addons[$key].requires -join ', ')
+        }
+        return
+    }
+    if ($module -ceq 'macos-arm64') {
+        $version = Split-Path $Sdk
+        if ($action -eq 'add') { Install-ProductPack $version $Distribution $Folder $source }
+        elseif ([IO.Directory]::Exists("$version/components")) {
+            Assert-ProductFiles $version $Distribution $Distribution.packs['macos-arm64']
+            [IO.Directory]::Delete("$version/components",$true)
+            'Removed macos-arm64 from this SDK. Existing products and saves remain.'
         }
         return
     }
