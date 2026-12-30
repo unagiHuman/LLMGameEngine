@@ -150,7 +150,7 @@ const int Pole5 = 6, PoleSpot = -8;
 MeatPole? pole7 = null;
 (bool Handle, MeatPole.Load? Meat)? twist7 = null;
 bool knot7 = false, taught7 = false, widePole7 = false;
-int teach7 = -999, fullPole7 = -999; MeatVerdict? verdict7 = null; bool snap7 = false; (string Text, int Tick)? snapped7 = null;
+int teach7 = -999, fullPole7 = -999; MeatVerdict? verdict7 = null; bool snap7 = false, air6 = false, far6 = false; (string Text, int Tick)? snapped7 = null;
 int loin = -1, laidAt = -1, seenAt = 0, rounding = -1, ending = -1, stuckWas = 0, spread = 0; bool freed = false; (int Tick, Quaternion By)? laying = null; float lying = 0; Vector2 layOff = default; Vector3 face = Vector3.UnitZ; var chat = new MeatChat(whim); HashSet<int> browned = [], blackened = []; var EndAt = new UiBounds(OperatingSystem.IsBrowser() ? 1420 : 1660, 44, 212, MeatFlank.Socket ? 92 : 84); /* the page has its own button for the whole screen in that corner */ const int All5 = 0, Deer5 = 1, Work5 = 2, Rock5 = 3, Fire5 = 4, Dish5 = 5; UiBounds LayAt = new(1640, 880, 220, 92);
 try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else if (mode == "leg") LookAtLeg(); else if (mode == "butcher") Butcher(); else if (mode == "film") Film(); else if (mode == "jiggle") Jiggle(); else if (mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "drip" or "spark") Grill(); else if (mode is "frybench" or "smoke") FryBench(); else if (mode == "bench") Bench(); else if (mode == "cost") Cost(); else if (mode == "drive") passed = Drive(); else if (mode == "knife") passed = Knife(); else if (mode is "peel" or "skinning") passed = Peel(); else if (mode == "nightcheck") passed = NightCheck(); else if (mode == "campcheck") passed = CampCheck(); else Play(); }
 finally { sound?.Dispose(); presenter.Dispose(); renderer.Dispose();
@@ -2654,10 +2654,25 @@ static List<Vector2> Even6(IReadOnlyList<Vector2> way, float step)
 }
 void Trace6(Hand hand, Vector2 at, (Vector3 At, int Sheet, int Point)? lip)
 {
-    plan6 = null; glide = null; lip6 = lip; trace6 = [at]; beside6 = 0; on6 = []; hided6 = false; traced6 = -1; grab6 = false; hand.Lining = true; Under6(at);
+    plan6 = null; glide = null; lip6 = lip; trace6 = [at]; beside6 = 0; far6 = false; on6 = []; hided6 = false; traced6 = -1; grab6 = false; hand.Lining = true; Under6(at);
 }
 // One place in every picture is looked up on the body, so that the line stays there when one walks round it.
 void Under6(Vector2 at) { if (traced6 == tick) return; traced6 = tick; if (Skin6(at) is { } s) { on6.Add(s.At); hided6 |= s.Hide; } }
+// Whether a stroke that has just set out in the air leads onto the deer, within three tenths of the height of the picture. From farther off one walks round, either way.
+bool Aims6(Vector2 from, Vector2 at)
+{
+    var wide = new Vector2(16f / 9, 1); var go = Vector2.Normalize((at - from) * wide);
+    for (int n = 1; n <= 30; n++) if (from + go * (.010f * n) / wide is var p && p.X is > 0 and < 1 && p.Y is > 0 and < 1 && OnSide6(p)) return true;
+    return false;
+}
+// Of the way through the air only the last finger's breadth is part of the cut.
+void Trim6(Hand hand, List<Vector2> way)
+{
+    int on = way.FindIndex(OnSide6); if (on < 1) return;
+    Vector2 a = way[on - 1], b = way[on]; for (int n = 0; n < 6; n++) { var m = (a + b) / 2; if (OnSide6(m)) b = m; else a = m; }
+    way.RemoveRange(0, on); way.Insert(0, b); if (on > 0 && Wide6(hand.Began, b) is > .001f and var far) way.Insert(0, Vector2.Lerp(b, hand.Began, Math.Min(1, .040f / far)));
+    hand.Began = way[0];
+}
 void Tracing6(Hand hand, Vector2 at, bool done, bool lifted, bool tap)
 {
     var way = trace6!; if (Wide6(way[^1], at) > .004f) way.Add(at); Under6(at);
@@ -2681,9 +2696,9 @@ void Tracing6(Hand hand, Vector2 at, bool done, bool lifted, bool tap)
     if (beside6 != 0 && Wide6(hand.Began, at) > .020f)
     {
         // Begun in the air beside the body: towards it the finger draws, any other way it walks round.
-        var go = (at - hand.Began) * new Vector2(16f / 9, 1); bool to = OnSide6(at) || go.X * beside6 > .5f * go.Length(); beside6 = 0; if (!to) { trace6 = null; hand.Lining = false; if (!done) hand.Looking = true; return; }
+        var go = (at - hand.Began) * new Vector2(16f / 9, 1); bool to = OnSide6(at) || go.X * beside6 > .5f * go.Length() || Flow6() && Aims6(hand.Began, at); beside6 = 0; if (!to) { trace6 = null; hand.Lining = false; if (!done) hand.Looking = true; return; }
     }
-    if (!done) return; trace6 = null; hand.Lining = false; if (!lifted) return; float all = 0; for (int n = 1; n < way.Count; n++) all += Wide6(way[n - 1], way[n]); float broad = way.Max(q => Wide6(q, way[0]));
+    if (!done) return; if (far6 && lifted) Trim6(hand, way); trace6 = null; hand.Lining = false; if (!lifted) return; float all = 0; for (int n = 1; n < way.Count; n++) all += Wide6(way[n - 1], way[n]); float broad = way.Max(q => Wide6(q, way[0]));
     if (bow6 && on6.Count == 0 && !tap) { tipSaw6 = tick; return; }
     if (Flow6() && (tap || all < .035f || broad < .020f) && keep6 is { } kept6 && OnSide6(at)) { plan6 = kept6.Plan; if (!HideStage6()) { if (bow6) SawPredict6(); else if (kept6.AsDrawn) { drawn6 = (kept6.Plan, true); Drawn6b(); } else Guess6(); } keep6 = null; return; } // a mere touch does not take the line away
     if (tap || all < .035f || Flow6() && broad < .020f || on6.Count == 0) { if (tap && !OnSide6(at)) { if (plan6 is not null) { plan6 = null; Forget6(); } else if (new[] { -.033f, -.022f, -.011f, .011f, .022f, .033f }.Any(x => OnSide6(at + new Vector2(x, 0)))) told6 = tick; /* missed by a finger's breadth: one does not step back for that */ else if (!cleared6 && !closed7) Closer5(at); } else told6 = tick; return; }
@@ -3361,7 +3376,7 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
     if (shinHand6 is not null && kind != PointerEventKind.Down) { Shinning6(hand, at, done, lifted); hand.Last = at; if (done) press6 = null; return; }
     if (kind == PointerEventKind.Down)
     {
-        if (button != PointerButton.Primary) return; shinHand6 = null; hand.Began = hand.Last = at; hand.BeganAt = tick; hand.Still = true; hand.Spent = false; hand.Looking = false; pick5 = false; /* a press that was spent may have left it, and every stroke after would turn the view */ hand.Grain = -1; if (ending >= 0) { hand.Spent = true; if (Ended() && MeatWords.Inside(done7 ? MeatWords.AnewAt : MeatWords.AgainAt, at)) { sound?.Button(); Next = MeatStage.Home; leaving = true; } else if (Ended() && done7 && MeatWords.Inside(MeatWords.OnwardAt, at)) Onward7();
+        if (button != PointerButton.Primary) return; shinHand6 = null; hand.Began = hand.Last = at; hand.BeganAt = tick; hand.Still = true; hand.Spent = false; hand.Looking = false; air6 = false; pick5 = false; /* a press that was spent may have left it, and every stroke after would turn the view */ hand.Grain = -1; if (ending >= 0) { hand.Spent = true; if (Ended() && MeatWords.Inside(done7 ? MeatWords.AnewAt : MeatWords.AgainAt, at)) { sound?.Button(); Next = MeatStage.Home; leaving = true; } else if (Ended() && done7 && MeatWords.Inside(MeatWords.OnwardAt, at)) Onward7();
             else if (Ended() && done7 && MeatAlbum.Here && MeatWords.Inside(MeatWords.ShootAt, at)) snap7 = true;
             else if (Ended() && done7 && MeatAlbum.Here && MeatWords.Inside(MeatWords.AlbumAt, at)) { sound?.Button(); MeatAlbum.Open(); } return; }
         press6 = null; if (Flow6() && Buttons7().FirstOrDefault(b => MeatWords.Inside(b.At, at)) is { Do: not null } own7) { press6 = own7.Text; hand.Spent = true; return; } // it acts when it is let go of, and not at all when one slides off it
@@ -3405,7 +3420,7 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         if (Drawn6())
         {
             cleared6 = false; foreach (var (_, box6, act6) in Choices6()) if (MeatWords.Inside(box6, at)) { hand.Spent = true; act6(); return; } if (ready5) { Forget6(); ready5 = false; line = null; sheet5 = null; cleared6 = true; }
-            if (seenAt == Deer5) { keep6 = Flow6() && plan6 is { } on7 ? (on7.Hide || !drawn6.Any ? on7 : drawn6.Plan, !on7.Hide && guess6 is null) : null; if (Flow6() && !sure6 && AtKnife5(at) && !OnSide6(at)) { hand.Looking = true; return; } if (Begin6(hand, at)) { plan6 = null; Forget6(); return; } if (!AtKnife5(at) && new[] { .011f, -.011f, .022f, -.022f, .033f, -.033f, .044f, -.044f, .055f, -.055f }.FirstOrDefault(x => OnSide6(at + new Vector2(x, 0))) is not 0 and var to6) { var kept = plan6; Trace6(hand, at, null); plan6 = kept; beside6 = MathF.Sign(to6); return; } hand.Looking = true; return; }
+            if (seenAt == Deer5) { keep6 = Flow6() && plan6 is { } on7 ? (on7.Hide || !drawn6.Any ? on7 : drawn6.Plan, !on7.Hide && guess6 is null) : null; if (Flow6() && !sure6 && AtKnife5(at) && !OnSide6(at)) { hand.Looking = true; return; } if (Begin6(hand, at)) { plan6 = null; Forget6(); return; } if (!AtKnife5(at) && new[] { .011f, -.011f, .022f, -.022f, .033f, -.033f, .044f, -.044f, .055f, -.055f }.FirstOrDefault(x => OnSide6(at + new Vector2(x, 0))) is not 0 and var to6) { var kept = plan6; Trace6(hand, at, null); plan6 = kept; beside6 = MathF.Sign(to6); return; } hand.Looking = true; air6 = Flow6(); return; }
         }
         if (MeatFlank.On && armed && seenAt == Deer5) { if (AtKnife5(at)) { armed = false; sound?.Button(); hand.Spent = true; return; } if (!OnSide6(at) && !Beside6(at)) { hand.Looking = true; return; } hand.Lining = true; blade6 = null; soft.LiftBlade(); scene.Skin!.Begin(); cut6 = (0, 0); var edge6 = OnSide6(at) ? at : new[] { -.025f, .025f, -.050f, .050f }.Select(x => at + new Vector2(x, 0)).FirstOrDefault(OnSide6, at); if (edge6 != at) sink6 = 0; sunk6 = Skin6(edge6) is { } on6 && (!on6.Hide && scene.Skin.Clear(on6.At) || scene.Skin.Open(on6.At, finger ? .022f : .017f)); return; } if (armed) { if (AtKnife5(at) && Under(at).Kind != What.Meat && before is not null) { Knife5(hand); return; } glide = null; /* one need not wait until the eye has come to rest */ hand.Lining = true; lumps = seenAt == Deer5 ? [] : Cuttable(); return; }
         if (up5) { Beside5(); return; }
@@ -3470,7 +3485,15 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         hand.Last = at; if (!done) return; hand.Spent = false; string? told7 = press6; press6 = null;
         if (told7 == "deer-hit") { if (tap && InDeer()) Travel7(Deer5); return; }
         if (lifted && told7 is not null && Buttons7().FirstOrDefault(b => b.Text == told7 && MeatWords.Inside(b.At, at)) is { Do: not null } still7) still7.Do(); return;
-    } if (MeatFlank.On && hand.Looking && !hand.Still && !done && (Roam6() || plan6 is not null)) { if (seenAt == Deer5) Walk6((hand.Last.X - at.X) * 3.6f, (at.Y - hand.Last.Y) * 1.5f); else Shift6(hand.Last, at); } hand.Last = at; // beside the deer a finger walks round it
+    }
+    if (air6 && hand.Looking)
+    {
+        // Begun well clear of the body. Which way it sets out decides: at the deer it is a line already, any other way one walks round.
+        if (Wide6(hand.Began, at) <= .020f) { if (!done) { hand.Last = at; return; } }
+        else if (!done || lifted) { if (Aims6(hand.Began, at)) { hand.Looking = false; Trace6(hand, hand.Began, null); far6 = true; } }
+        air6 = false;
+    }
+    if (MeatFlank.On && hand.Looking && !hand.Still && !done && (Roam6() || plan6 is not null)) { if (seenAt == Deer5) Walk6((hand.Last.X - at.X) * 3.6f, (at.Y - hand.Last.Y) * 1.5f); else Shift6(hand.Last, at); } hand.Last = at; // beside the deer a finger walks round it
     if (hand.Peeling)
     {
         if (!done) return; hand.Peeling = false; var hide = scene.Skin!;
@@ -5662,6 +5685,18 @@ bool CampCheck()
                     // Beside the deer, up, down and away from it.
                     for (int n = 0; n < 24; n++) { bool right = n % 2 == 0; var a = new Vector2(right ? bodyHigh.X + Any9(.03f, .20f) : bodyLow.X - Any9(.03f, .20f), Any9(.25f, .75f)); if (Buttons7().Any(b => MeatWords.Inside(b.At, a))) continue; var go = new Vector2((right ? 1 : -1) * Any9(0, .12f), Any9(-.2f, .2f)); int left = Left9(); tries++; Drag7(a, Vector2.Clamp(a + go, new(.02f), new(.98f)), 14); Still(2); if (plan6 is not null) { lines++; plan6 = null; Forget6(); } if (Left9() != left) tore++; if (seenAt != Deer5) { Go5(Deer5); } scene.Yaw = side6 = .02f; Go5(Deer5); Rest9(); }
                     Say2($"{tries} strokes beside the deer: lines {lines}, torn {tore}", lines == 0 && tore == 0);
+                    // Begun well clear of the deer and drawn onto it, it is a line; up and down beside it one still walks round.
+                    int drew9 = 0, strokes9 = 0; string how9 = "";
+                    foreach (float aside9 in new[] { .03f, .07f, .11f, .15f }) foreach (bool right in new[] { false, true }) foreach (float end in new[] { .5f, 1.25f })
+                    {
+                        float y = .40f + .5f * aside9, lowX = 9, highX = -9; for (int k = 0; k <= 200; k++) if (new Vector2(.30f + .002f * k, y) is var q && OnSide6(q)) { lowX = Math.Min(lowX, q.X); highX = Math.Max(highX, q.X); }
+                        var a = new Vector2(right ? highX + aside9 : lowX - aside9, y - .02f); if (Buttons7().Any(b => MeatWords.Inside(b.At, a))) continue;
+                        var b9 = new Vector2(right ? highX + (lowX - highX) * end : lowX + (highX - lowX) * end, y + .02f); float yaw9 = scene.Yaw; strokes9++;
+                        Drag7(a, b9, 20); Still(2); bool line9 = plan6 is not null && MathF.Abs(scene.Yaw - yaw9) < .001f; if (line9) drew9++; else how9 += $" {aside9} {(right ? "right" : "left")} {end}: {plan6 is not null}, turned {scene.Yaw - yaw9:F3}";
+                        if (aside9 == .15f && end > 1) Shot(right ? "stray-0-from-the-right" : "stray-0-from-the-left"); plan6 = null; Forget6();
+                    }
+                    Say2($"drawn onto the deer from outside: {drew9} lines of {strokes9}{how9}", strokes9 > 8 && drew9 == strokes9);
+                    { float yaw9 = scene.Yaw; var a = new Vector2(bodyLow.X - .10f, .5f); Drag7(a, a - new Vector2(.12f, 0), 14); Say2($"drawn away from it one still walks round: {scene.Yaw - yaw9:F2}", plan6 is null && MathF.Abs(scene.Yaw - yaw9) > .1f); scene.Yaw = side6 = .02f; Go5(Deer5); Rest9(); }
                     // A trembling press on whole hide, long and short, and a press that takes the line away.
                     lines = 0; for (int n = 0; n < 12; n++) { var a = On6(Any9(-.12f, .12f), Any9(-.6f, .4f)); To(PointerEventKind.Down, a); for (int k = 0; k < 4 + n * 6; k++) { To(PointerEventKind.Move, a + new Vector2(Any9(-.004f, .004f), Any9(-.007f, .007f))); Frame(); } To(PointerEventKind.Up, pointed); Frame(); if (plan6 is not null) { lines++; plan6 = null; Forget6(); } }
                     Say2($"12 trembling presses on the hide: lines {lines}", lines == 0);
