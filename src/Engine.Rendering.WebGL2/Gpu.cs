@@ -201,7 +201,20 @@ unsafe sealed class Gpu {
             m = Allocate(req, host ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit);
             Check(vk.BindBufferMemory(Device, b, m, 0));
             void* ptr = null;
+#if ENGINE_ANDROID
+            // Match the explicit byte ranges used by Forward's Android upload
+            // buffers, including for the persistently mapped WebGL rings.
+            if (host)
+            {
+                Check(vk.MapMemory(Device, m, 0, req.Size, 0, &ptr));
+                if (ptr == null) throw new InvalidOperationException("ANDROID_VULKAN_MAP_NULL");
+#if ENGINE_ANDROID_DIAGNOSTICS
+                Console.WriteLine($"ANDROID_MAP size={req.Size} usage={usage} slot={Slot}");
+#endif
+            }
+#else
             if (host) Check(vk.MapMemory(Device, m, 0, Vk.WholeSize, 0, &ptr));
+#endif
             return (b, m, (nint)ptr);
         } catch { DestroyBuffer(b, m); throw; }
     }

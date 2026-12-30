@@ -741,12 +741,24 @@ unsafe sealed partial class Executor : IDisposable {
         ulong end = dst + (ulong)data.Length; long before = barriers;
         bool apart = b.Written == barriers && (end <= b.WrittenFrom || dst >= b.WrittenTo);
         if (apart) b.Written = -1;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 2) Console.WriteLine("ANDROID_UPLOAD begin transfer");
+#endif
         var cmd = BeforeWrite(b.DrawnPass, ref b.Written, "upload");
         (b.WrittenFrom, b.WrittenTo) = apart && before == barriers ? (Math.Min(b.WrittenFrom, dst), Math.Max(b.WrittenTo, end)) : (dst, end);
         ulong off = Stage(data, out var p);
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 2) Console.WriteLine($"ANDROID_UPLOAD stage slot={g.Slot} off={off} length={data.Length} capacity={g.Staging.Size}");
+#endif
         data.CopyTo(new Span<byte>(p, data.Length));
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 2) Console.WriteLine("ANDROID_UPLOAD staging complete");
+#endif
         var region = new BufferCopy(off, dst, (ulong)data.Length);
         vk.CmdCopyBuffer(cmd, g.Staging.Buffer, b.Buf, 1, &region);
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 2) Console.WriteLine("ANDROID_UPLOAD command recorded");
+#endif
         needBarrier = true; Uploads++; UploadBytes += data.Length;
     }
 
