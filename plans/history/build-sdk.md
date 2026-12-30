@@ -1,3 +1,5 @@
+2026-12-30：[Mac 用 js-three 段 3](../engine-mac-module-stage3-progress.md)。製品部品、NativeAOT と ad hoc 署名、起動検査後の交換を実装。Windows で模擬導入・修復と locked restore を確認。実機での製品確認は未実施。
+
 2026-12-30：[Mac 用 js-three 段 2](../engine-mac-module-stage2-progress.md)。物理を含む33件の追加、復元、更新と削除順を実装。Windows 配布版の依存表・代表選択と比較。実機の窓、初回取得、生成時間は Mac 側へ。
 
 2026-12-30：[Mac 用 js-three 段 1](../engine-mac-module-stage1-progress.md)。コアの生成、検証付き導入、作成と保存更新の試験入口を追加。Windows で 17 lock と模擬配布、旧 Windows の依存解決を確認。実機確認待ち。
