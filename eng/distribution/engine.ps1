@@ -222,6 +222,7 @@ switch ($verb) {
             $log = $stage + '.log'
             $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stage)
             $buildArgs = @{ Project = $project; Runtime = 'NativeAOT'; OutputDirectory = $stage }
+            if ($named.ContainsKey('Include')) { $buildArgs.Include = $named.Include }
             if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) { $buildArgs.Dotnet = $record.dotnet }
             Write-Host "Building the native product (NativeAOT). Compiling and linking can take several minutes. Log: $log"
             & (Join-Path $sdk 'build-game.ps1') @buildArgs *> $log

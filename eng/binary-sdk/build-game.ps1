@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
-      [switch]$DetailedOutput,[switch]$DeliveryBuild,[switch]$SkipShaderPackage)
+      [switch]$DetailedOutput,[switch]$DeliveryBuild,[switch]$SkipShaderPackage,[string[]]$Include=@())
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($EmsdkRoot){$EmsdkRoot=Resolve-SdkPath $EmsdkRoot}
 if($CookedDirectory){$CookedDirectory=Resolve-SdkPath $CookedDirectory}
@@ -328,6 +328,10 @@ try {
             . (Join-Path $sdk 'standard-release-common.ps1')
             Add-SkeletonRuntimeShaders $sdk $output $binding.manifestSha256 $true
         }
+        if($manifest.templateId -like 'js-*' -and $Runtime -eq 'NativeAOT'){
+            if($selection){$Include+=@($selection.include)}
+            Copy-JsProductSource $gameRoot $output $Include
+        }
         # GPU kernels in TypeScript: the finished product converts src/**/*.compute.ts of the game into its own src
         if($selection){
             if(($selection | ConvertTo-Json -Depth 12) -cne ((Get-GameModules $gameRoot $catalog) | ConvertTo-Json -Depth 12)){throw 'SDK_MODULE_LOCK_CHANGED'}
@@ -381,7 +385,7 @@ try {
             if($DeliveryBuild){
                 . (Join-Path $sdk 'distribution-product.ps1')
                 $inventory=(Get-DistributionProductIdentity $output).files
-            }else{$inventory=@(Get-GameProductFiles $output)}
+            }else{$inventory=@(Get-GameProductFiles $output -Js:($manifest.templateId -like 'js-*'))}
             [ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
             sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
             files=$inventory} | ConvertTo-Json -Depth 6 |

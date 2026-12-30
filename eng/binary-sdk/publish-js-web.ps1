@@ -95,17 +95,8 @@ try{
         if(-not(Test-Path -LiteralPath $js)){throw "JS_WEB_PRODUCT_OLD: $from has no $([IO.Path]::GetFileName($js)); build the game again."}
     }
     $null=[IO.Directory]::CreateDirectory($output)
-    $private='(?i)(^|/)\.|\.(map|tsx?|mts|cts|tsbuildinfo|pem|key|pfx|p12|psd|blend1?|kra|xcf|aseprite|bak|orig|log)$|(^|/)(tsconfig[^/]*\.json|thumbs\.db|desktop\.ini)$'
-    $notes='(?i)\.md$'
-    $licence='(?i)(licen[cs]e|notice|copying|credits|copyright|attribution)[^/]*$'
-    $left=[Collections.Generic.List[string]]::new()
-    $public={param($relative) foreach($p in $Include){if($relative -like $p.Replace('\','/')){return $true}}
-        return $relative -notmatch $private -and ($relative -notmatch $notes -or $relative -match $licence)}
-    foreach($file in Get-ChildItem -LiteralPath $src -File -Recurse -Force){
-        $relative=[IO.Path]::GetRelativePath($from,$file.FullName).Replace('\','/')
-        if(-not(& $public $relative)){$left.Add($relative);continue}
-        Copy-One $file.FullName $relative
-    }
+    if($lock){$Include+=@($lock.include)}
+    Copy-JsProductSource $from $output $Include -Web
     $modules=Join-Path $from 'node_modules'
     $listFile=Join-Path $modules 'packages.json'
     $packages=if(Test-Path -LiteralPath $listFile){Get-Content -LiteralPath $listFile -Raw | ConvertFrom-Json -AsHashtable}
@@ -115,7 +106,7 @@ try{
         if($relative -eq 'node_modules/packages.json'){continue}
         # the parts of three.js a page can load
         if($relative -like 'node_modules/three/*' -and $relative -notmatch '^node_modules/three/(LICENSE|package\.json|examples/.+|build/three\.(core|module|webgpu|tsl)(\.min)?\.js)$'){continue}
-        if(-not(& $public $relative)){continue}
+        if(-not(Test-JsPublicFile $relative $Include)){continue}
         Copy-One $file.FullName $relative
     }
     $sources=@(Get-ChildItem -LiteralPath (Join-Path $output 'src') -File -Recurse -Include '*.js','*.mjs','*.html')
@@ -217,7 +208,6 @@ try{
     $address=($Html.Split('/') | ForEach-Object {[Uri]::EscapeDataString($_)}) -join '/'
     [IO.File]::WriteAllText((Join-Path $output 'index.html'),"<!doctype html>`n<meta charset=`"utf-8`">`n<title></title>`n<script>location.replace('$address' + location.search + location.hash);</script>`n",[Text.UTF8Encoding]::new($false))
     for($try=1;;$try++){try{[IO.Directory]::Move($output,$target);break}catch{if($try -ge 20 -or (Test-Path -LiteralPath $target)){throw};Start-Sleep -Milliseconds 250}} # a virus scanner may still read it
-    if($left.Count){Write-Output ("JS_WEB_LEFT_OUT {0} file(s) that a player does not need (-Include '<pattern>' takes them along): {1}" -f $left.Count,(($left|Select-Object -First 20) -join ', ')+$(if($left.Count -gt 20){', ...'}))}
     $files=@(Get-ChildItem -LiteralPath $target -File -Recurse)
     Write-Output ('JS_WEB_SITE {0} ({1} files, {2:F1} MB, {3} compute file(s)). Open it through a web server; file: does not load modules.' -f $target,$files.Count,(($files|Measure-Object Length -Sum).Sum/1MB),$kernels.Count)
 }finally{

@@ -126,7 +126,7 @@ function Write-SdkJsProps {
   <ItemGroup>
     <None Remove="src/**;node_modules/**" />
     <!-- *.compute.ts: build-game.ps1 puts the converted .js into the product (spec/js-compute-build-v1.md). -->
-    <Content Include="src/**" Exclude="src/**/*.compute.ts" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Condition="'$(PublishAot)' != 'true'" Include="src/**" Exclude="src/**/*.compute.ts" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Condition="'$(EngineModulesVerified)' == ''" Include="$(EngineBinarySdkRoot)js/engine/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(_EngineJsThree)**" Exclude="$(_EngineJsThree)README.md;$(_EngineJsThree)SHA256SUMS.txt" Condition="'$(_EngineJsThree)' != ''" Link="node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- the game's other npm packages: build-game.ps1 puts what its pages import into the product (tools/packages). -->

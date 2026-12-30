@@ -1564,3 +1564,6 @@ gets the same module (the engine has no network); one that points at a file of t
 
 `build-game.ps1 -Runtime NativeAOT` publishes one exe with the JS modules, three.js and libnode.dll beside it.
 NodeApi's runtime-code warnings IL3000/IL3002 are not errors for JS games (the host does not marshal game types).
+### Files in a JS product
+
+NativeAOT and Web print the names excluded from src (dot files, keys, originals, notes, source maps and TypeScript). Use `-Include 'src/data/*.md'` on build, release or web for a runtime asset, or use exact paths in the module request's `include`. Check the list for dynamically constructed paths. A quoted .ts path in HTML or JavaScript keeps regular .ts modules for Node. Browsers still require JavaScript. Compute kernels ship as generated JS. Keep secrets outside src. Development still mirrors src.
