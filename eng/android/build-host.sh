@@ -21,13 +21,24 @@ test -s "$out/AndroidManifest.xml"
 work=$(mktemp -d)
 aarch64-linux-android33-clang -Os -Wall -Werror -fvisibility=hidden -fPIC \
     -fstack-protector-strong -c eng/android/platform/bridge.c -o "$work/bridge.o"
+# Each project restores into its own intermediate directory (Directory.Build.targets).
+# Seed it from the reviewed Linux lock set, separate from Windows and Apple targets.
+for file in eng/android/locks/*.lock.json; do
+    project=$(basename "$file" .lock.json)
+    mkdir -p "$work/obj/obj/$project"
+    cp "$file" "$work/obj/obj/$project/packages.android-arm64.lock.json"
+done
 dotnet publish src/Engine.Js.Android/Engine.Js.Android.csproj -c Release \
     --source https://api.nuget.org/v3/index.json --artifacts-path "$work/obj" -o "$work/public" \
-    -p:EngineAndroid=true -p:EngineAndroidDiagnostics="$diagnostics" -p:AndroidBridge="$work/bridge.o" -p:RuntimeIdentifier=linux-bionic-arm64 \
+    -p:RestoreLockedMode=true -p:EngineAndroid=true -p:EngineAndroidDiagnostics="$diagnostics" -p:AndroidBridge="$work/bridge.o" -p:RuntimeIdentifier=linux-bionic-arm64 \
     -p:PublishAotUsingRuntimePack=true \
     -p:PathMap="$PWD=/_/" -p:ContinuousIntegrationBuild=true -p:StripSymbols=true \
     -p:IlcGenerateMapFile=true
 cp "$work/public/libengine.so" "$out/"
+if [[ $diagnostics == true ]]; then
+    mkdir -p "$out/diagnostics"
+    cp eng/android/checks/{intl.mjs,required-node-symbols.txt} "$out/diagnostics/"
+fi
 if [[ -s "$work/public/libengine.so.dbg" ]]; then cp "$work/public/libengine.so.dbg" "$checks/"; fi
 lib="$out/libengine.so"
 llvm-readelf -hldnW "$lib" | tee "$checks/engine.elf"
@@ -44,7 +55,9 @@ for lib in libc.so libdl.so liblog.so libm.so libz.so libandroid.so libaaudio.so
         | sed "s/^/$lib /" >> "$checks/system-api33.txt"
 done
 for file in "$work"/obj/obj/*/packages.android-arm64.lock.json; do
-    if [[ -s $file ]]; then cp "$file" "$checks/$(basename "$(dirname "$file")").lock.json"; fi
+    project=$(basename "$(dirname "$file")")
+    cmp "$file" "eng/android/locks/$project.lock.json"
+    cp "$file" "$checks/$project.lock.json"
 done
 
 notices=$out/notices
@@ -66,3 +79,4 @@ cp eng/mac/core/NodeApi-LICENSE.txt "$notices/node-api-net.txt"
 cd "$out"
 for f in notices/*.txt; do test -s "$f"; done
 sha256sum classes.dex AndroidManifest.xml libengine.so notices/*.txt > SHA256SUMS
+if [[ $diagnostics == true ]]; then sha256sum diagnostics/* >> SHA256SUMS; fi
