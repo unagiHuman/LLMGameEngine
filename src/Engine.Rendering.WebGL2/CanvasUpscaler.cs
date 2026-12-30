@@ -27,7 +27,7 @@ unsafe sealed class CanvasUpscaler : IDisposable {
         var sci = new SamplerCreateInfo { SType = StructureType.SamplerCreateInfo, AddressModeU = SamplerAddressMode.ClampToEdge, AddressModeV = SamplerAddressMode.ClampToEdge, AddressModeW = SamplerAddressMode.ClampToEdge };
         Sampler s; Gpu.Check(vk.CreateSampler(g.Device, &sci, null, &s)); sampler = s;
         var binding = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        var dci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr, BindingCount = 1, PBindings = &binding };
+        var dci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = Gpu.DescriptorFlags, BindingCount = 1, PBindings = &binding };
         DescriptorSetLayout d; Gpu.Check(vk.CreateDescriptorSetLayout(g.Device, &dci, null, &d)); set = d;
         var range = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Parameters));
         var lci = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &d, PushConstantRangeCount = 1, PPushConstantRanges = &range };
@@ -105,7 +105,7 @@ unsafe sealed class CanvasUpscaler : IDisposable {
         vk.CmdBindPipeline(g.Cmd, PipelineBindPoint.Graphics, pipeline); vk.CmdSetViewport(g.Cmd, 0, 1, &view); vk.CmdSetScissor(g.Cmd, 0, 1, &area);
         var image = new DescriptorImageInfo(sampler, from, fromLayout);
         var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &image };
-        g.PushDescriptors(layout, 1, &write);
+        g.PushDescriptors(layout, set, 1, &write);
         vk.CmdPushConstants(g.Cmd, layout, ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Parameters), &p);
         vk.CmdDraw(g.Cmd, 3, 1, 0, 0); vk.CmdEndRendering(g.Cmd);
     }

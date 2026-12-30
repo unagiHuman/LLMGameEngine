@@ -20,6 +20,23 @@ internal static unsafe partial class WindowsRgbaImageDecode
     /// <summary>Decodes into memory of the caller's choice: <paramref name="allocate"/> gets the byte count once the extent is known.</summary>
     internal static (int Width, int Height) Decode(byte[] owned, Func<uint, uint, long> validateExtent, Func<int, Span<byte>> allocate)
     {
+#if ENGINE_ANDROID
+        fixed (byte* source = owned)
+        {
+            int width, height;
+            if (android_image(source, owned.Length, &width, &height, null, 0) != 0)
+                throw new RenderContractException("IMAGE_ANDROID_EXTENT", "Android could not read the image dimensions.");
+            long bytes = validateExtent((uint)width, (uint)height);
+            if (bytes != checked((long)width * height * 4)) throw new RenderContractException("IMAGE_ANDROID_SIZE");
+            Span<byte> pixels = allocate(checked((int)bytes));
+            int decodedWidth, decodedHeight;
+            fixed (byte* destination = pixels)
+                if (pixels.Length < bytes || android_image(source, owned.Length, &decodedWidth, &decodedHeight, destination, pixels.Length) != 0 ||
+                    decodedWidth != width || decodedHeight != height)
+                    throw new RenderContractException("IMAGE_ANDROID_DECODE", "Android could not decode this image.");
+            return (width, height);
+        }
+#else
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
             return MacCoreGraphics.Decode(owned, validateExtent, bytes => allocate(bytes));
         nint factory = 0, stream = 0, decoder = 0, frame = 0, converter = 0;
@@ -62,9 +79,13 @@ internal static unsafe partial class WindowsRgbaImageDecode
             pin.Free();
             if (initialized >= 0) CoUninitialize();
         }
+#endif
     }
     private static nint* Vtable(nint value) => *(nint**)value;
     private static void Release(nint value) { if (value != 0) _ = ((delegate* unmanaged[Stdcall]<nint, uint>)Vtable(value)[2])(value); }
+#if ENGINE_ANDROID
+    [DllImport("__Internal")] private static extern int android_image(byte* data, int size, int* width, int* height, byte* rgba, int capacity);
+#endif
     private static void Hr(int result) { if (result < 0) throw new RenderContractException("IMAGE_DECODE", "WIC HRESULT 0x" + result.ToString("X8")); }
     [LibraryImport("ole32.dll")] private static partial int CoInitializeEx(nint reserved, uint apartment);
     [LibraryImport("ole32.dll")] private static partial void CoUninitialize();

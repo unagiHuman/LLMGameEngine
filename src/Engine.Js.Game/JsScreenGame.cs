@@ -13,6 +13,12 @@ public sealed record JsScreenGameOptions
 {
     /// <summary>The packed game (eng/ios/build-js-game-package.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
     public string Folder { get; init; }
+#if ENGINE_ANDROID
+    public bool StartAudioAllowed { get; init; } = true;
+#endif
+#if ENGINE_ANDROID_DIAGNOSTICS
+    public bool TestWithoutGraphics { get; init; }
+#endif
     /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The image is enlarged to the
     /// screen's pixels, evenly or by <see cref="JsGameOptions.Upscale"/> (in <see cref="Game"/>); with the latter the visible HTML has all the screen's pixels.</summary>
     public double PixelRatio { get; init; } = 2;
@@ -70,11 +76,19 @@ public sealed class JsScreenGame : IDisposable
         string root = Path.GetFullPath(options.Folder), html = Path.Combine(root, options.Game.Html);
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
         CollectDropped();
-        JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
+        JsWebGl2Host.AppRoot = root;
+#if ENGINE_ANDROID
+        JsWebGl2Host.Bundle = null; // libnode resolves the game's own modules from the unpacked tree.
+#else
+        JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
+#endif
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Game.Upscale, UpscaleSharpness = options.Game.UpscaleSharpness, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg"), PipelineList = Path.Combine(root, "pipelines.txt"), OutputHeight = Output(height), RecordPipelines = options.RecordPipelines });
         current = placeholder; presentFrame = PresentFrame;
         try
         {
+#if ENGINE_ANDROID_DIAGNOSTICS
+            if (!options.TestWithoutGraphics)
+#endif
             present.Invoke(() =>
             {
                 renderer = ForwardRenderer.CreateWindowRenderer(JsGameHost.Shaders(root), Output(width), Output(height), backend, WindowPresentPath.RendererDevice);
@@ -149,8 +163,16 @@ public sealed class JsScreenGame : IDisposable
             Html = File.ReadAllText(html), Url = new Uri(html).AbsoluteUri + options.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = Ratio,
             RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi, Seed = options.FixedSteps ? 1u : 0u,
         }, JsGameJson.Default.JsGameConfig);
-        js = new JsWebGl2Host(backend, Submit, null, ringParts: 2, partBytes: 2 << 20) { LoadTimeout = TimeSpan.FromMinutes(5) };
+#if ENGINE_ANDROID
+        string node = JsWebGl2Host.LibNodeFileName;
+#else
+        string node = null;
+#endif
+        js = new JsWebGl2Host(backend, Submit, node, ringParts: 2, partBytes: 2 << 20) { LoadTimeout = TimeSpan.FromMinutes(5) };
         audio = new Audio.WebAudioHost(options.FixedSteps); storage = new JsStorage(options.FixedSteps ? null : options.StorageFolder); sessionStorage = new JsStorage(null);
+#if ENGINE_ANDROID
+        SoundAllowed(options.StartAudioAllowed);
+#endif
         try
         {
             js.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
@@ -158,6 +180,24 @@ public sealed class JsScreenGame : IDisposable
                 g["__gameConfig"] = config;
                 g["__audio"] = audio.Bind(); g["__storage"] = storage.Bind(); g["__sessionStorage"] = sessionStorage.Bind();
                 if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
+#if ENGINE_ANDROID
+                // game.js uses performance.now() for requestAnimationFrame. Freeze the same
+                // clock for games that also sample it themselves (e.g. THREE.Clock).
+                g["__holdPageClock"] = JSValue.RunScript("""
+                    (() => {
+                        const now = performance.now.bind(performance);
+                        let stopped = null, elapsed = 0;
+                        Object.defineProperty(performance, 'now', {
+                            configurable: true, writable: true, value: () => (stopped ?? now()) - elapsed
+                        });
+                        return hold => {
+                            if (hold) stopped ??= now();
+                            else if (stopped !== null) { elapsed += now() - stopped; stopped = null; }
+                        };
+                    })()
+                    """);
+                if (options.Game.HtmlUi) g["__uiAdvances"] = JSValue.CreateFunction("uiAdvances", a => JSValue.CreateStringUtf16(JsHtmlUi.Advances((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
+#endif
                 if (options.Game.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 foreach (var x in JsPageExtensions.All) x.Setup(Extension(g));
                 if (options.Game.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
@@ -235,9 +275,35 @@ public sealed class JsScreenGame : IDisposable
     /// <summary>The layer changed its size or scale. The page keeps running and gets a resize event.</summary>
     public void Resize(int width, int height, double scale)
     {
+#if ENGINE_ANDROID
+        UpdateAndroidSurface(0, width, height, scale);
+    }
+
+    /// <summary>After Suspend, return the old display to Android. The page and renderer stay alive.</summary>
+    public void DetachAndroidSurface() => present.Invoke(() => presenter?.DetachAndroidSurface());
+
+    /// <summary>Bind the new display on the render thread before running any JS resize handler.</summary>
+    public void AttachAndroidSurface(nint window, int width, int height, double scale)
+    {
+        if (window == 0) throw new ArgumentException("ANDROID_WINDOW", nameof(window));
+        UpdateAndroidSurface(window, width, height, scale);
+    }
+
+    private void UpdateAndroidSurface(nint window, int width, int height, double scale)
+    {
+        bool changed = this.width != width || this.height != height || this.scale != scale;
+        this.width = width; this.height = height; this.scale = scale;
+        present.Invoke(() =>
+        {
+            if (window != 0) presenter?.AttachAndroidSurface(window, (uint)width, (uint)height, OutputScale);
+            else presenter?.ResizeAndroidSurface((uint)width, (uint)height, OutputScale);
+        });
+        if (!changed) return;
+#else
         if (scale != this.scale) throw new JsGameException("JS_SCREEN_SCALE: the layer's pixels per point cannot change while the game runs");
         this.width = width; this.height = height;
-        present.Invoke(() => presenter.Resize((uint)width, (uint)height));
+        present.Invoke(() => presenter?.Resize((uint)width, (uint)height));
+#endif
         uiForce = true; Guard(() => js.Resize(CssWidth, CssHeight, PagePixelRatio));
     }
 
@@ -246,14 +312,24 @@ public sealed class JsScreenGame : IDisposable
     {
         held.Clear(); heldSeconds = 0; waited = sinceSkip = 0; patience = MinimumPatience; WaitMilliseconds = 0; // fingers and time of before the pause
         backend.HoldPipelineList(true);
+#if ENGINE_ANDROID
+        js.Call("__holdPageClock", 1);
+#endif
         Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); });
         PrintLogs(); storage.Flush();
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
-        present.Invoke(presenter.DiscardForPause);
+        if (presenter != null) present.Invoke(presenter.DiscardForPause);
         if (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds is > 500 and var ms) Console.WriteLine($"warn: JS_SCREEN_PAUSE_SLOW: the GPU needed {ms:F0} ms to finish");
     }
     /// <summary>The app is back; the page gets focus.</summary>
-    public void Resume() { backend.HoldPipelineList(false); Guard(() => { js.Focus(true); js.RunEventLoop(); }); }
+    public void Resume()
+    {
+        backend.HoldPipelineList(false);
+#if ENGINE_ANDROID
+        js.Call("__holdPageClock", 0);
+#endif
+        Guard(() => { js.Focus(true); js.RunEventLoop(); });
+    }
     /// <summary>Stops or restarts the device's sound; the page's audio time waits meanwhile.</summary>
     public void SoundAllowed(bool allowed) { int status = audio?.Hold(!allowed) ?? 0; if (status != 0) Console.WriteLine("JS_AUDIO_HOLD " + status); }
     /// <summary>The system's sound service restarted: open the device again for the same sound.</summary>
@@ -261,6 +337,14 @@ public sealed class JsScreenGame : IDisposable
 
     private void Submit(WebGl2CommandFrame frame, bool wait)
     {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        // The diagnostic-only path has no presentation device. Never fake a successful readback.
+        if (options.TestWithoutGraphics)
+        {
+            if (wait) throw new NotSupportedException("ANDROID_DIAGNOSTIC_GPU_READBACK");
+            return;
+        }
+#endif
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         present.Wait(); // the previous frame: its ring part is free after this
         WaitMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;

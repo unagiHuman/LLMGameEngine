@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -51,7 +52,7 @@ internal static unsafe partial class WebFonts
         if (!OperatingSystem.IsWindows()) return "UNSUPPORTED: a page's own fonts are read on Windows only";
         lock (gate)
         {
-            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+            string hash = Convert.ToHexString(SHA256.HashData(data));
             if (known.TryGetValue(hash, out int id)) return Name(id);
             nint file = 0;
             try

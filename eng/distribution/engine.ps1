@@ -25,6 +25,7 @@ engine dev                              open the game in a development window; s
 engine dev iterate -Capture shot.png    reload and save a picture
 engine dev stop                         close the development window
 engine build [-Runtime NativeAOT]       build the game into a folder
+engine build -Target android-arm64      build a signed debug APK for a js-three game
 engine check -Gpu                       build and run the game's self-check
 engine web <new folder>                 a js-three game as a folder for a browser (itch.io, any web server)
 engine split <file.glb> <new folder>    one large world into squares that load as the player goes (-Size 64)
@@ -39,7 +40,8 @@ engine sdk                              print the game's SDK folder (otherwise t
 engine modules list                     show packs, add-ons, dependencies and game selection
 engine modules add ocean|csharp|csharp-web|addons [--source <folder-or-zip>]
 engine modules add windows-native [--source <folder-or-zip>]
-engine modules remove <id>              drop a game add-on, keep downloaded files
+engine modules add android-arm64 [--source <folder-or-zip>]
+engine modules remove <id>              drop a game selection, keep downloaded files
 engine modules restore --locked [--source <folder-or-zip>]
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
 engine uninstall                        remove the SDK
@@ -190,11 +192,20 @@ if ($gameManifest) {
 }
 $moduleArgs = @{ Sdk=$sdk; Store=(Join-Path $root 'components'); DistributionPath=$catalog }
 if ($gameManifest) { $moduleArgs.Game=$project }
-if ($verb -eq 'release' -or ($verb -eq 'build' -and $named.Runtime -eq 'NativeAOT')) {
+if ($verb -eq 'build' -and $named.ContainsKey('Target')) {
+    if ($named.Target -isnot [string] -or $named.Target -cne 'android-arm64' -or $positional.Count -or
+        @($named.Keys | Where-Object { $_ -notin 'Target','Project','Dotnet' }).Count) {
+        throw 'SDK_MODULE_TARGET: use engine build -Target android-arm64 [-Project <game>] [-Dotnet <path>] without -Runtime or output options.'
+    }
+    & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Require -Module android-arm64
+} elseif ($verb -eq 'release' -or ($verb -eq 'build' -and $named.Runtime -eq 'NativeAOT')) {
     & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Require
 }
 switch ($verb) {
     'modules' {
+        if ($named.ContainsKey('Source') -and ($named.Source -isnot [string] -or !$named.Source)) {
+            throw 'SDK_MODULE_SOURCE: expected --source <folder-or-zip>'
+        }
         if ($positional.Count -eq 1 -and $positional[0] -eq 'list') {
             & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action List
         } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'restore' -and $positional[1] -eq '--locked') {

@@ -55,34 +55,119 @@ export class Steps {
   update(dt, o) {
     const {position: p, yaw, size, scale = 1} = o; this.base = p.y; this.size = size; this.above = o.above ?? .55 * size; this.below = o.below ?? .75 * size; this.most = o.most ?? this.above; // looked for from far above, so as not to begin inside a step
     // How it moves over what it stands on.
+    let stopped = false;
     let on = null; if (this.ground) { const h = this._hit0 ??= {y: 0, n: new Vector3(), thing: null}; if (this.under(p.x, p.z, h)) on = h.thing; } this.carry.set(0, 0, 0);
     if (dt > 0 && (!this.fresh || this.flew)) {
       let bx = this._was.x, bz = this._was.z, by = this._yaw; if (this._on && this._on === on) { _a.copy(this._mark).applyMatrix4(on.matrix); this.carry.subVectors(_a, this._was); bx = _a.x; bz = _a.z; by = this._markYaw + Math.atan2(on.matrix.elements[8], on.matrix.elements[10]); }
-      const dx = p.x - bx, dz = p.z - bz, turn = angle(yaw - by); if (Math.hypot(dx, dz) > 1.2 * size + 20 * size * dt) { this.fresh = true; this.flew = false; } else { const k = near(dt, .05), v = this.velocity; v.x += (dx / dt - v.x) * k; v.z += (dz / dt - v.z) * k; this.spin += (turn / dt - this.spin) * k; }
+      const dx = p.x - bx, dz = p.z - bz, turn = angle(yaw - by); if (o.quadruped) stopped = dx * dx + dz * dz < 1e-8 * size * size && Math.abs(turn) < 1e-5;
+      if (Math.hypot(dx, dz) > 1.2 * size + 20 * size * dt) { this.fresh = true; this.flew = false; } else { const k = near(dt, .05), v = this.velocity; v.x += (dx / dt - v.x) * k; v.z += (dz / dt - v.z) * k; this.spin += (turn / dt - this.spin) * k; }
     }
     this._was.copy(p); this._yaw = yaw; this._on = on; if (on) { this._mark.copy(p).applyMatrix4(on.inverse); this._markYaw = yaw - Math.atan2(on.matrix.elements[8], on.matrix.elements[10]); }
     if (this.fresh && !this.flew) { this.velocity.set(0, 0, 0); this.spin = 0; } this.flew = false; const v = this.velocity, speed = this.speed = Math.hypot(v.x, v.z), sin = Math.sin(yaw), cos = Math.cos(yaw), root = Math.sqrt(9.81 * size), froude = speed / root;
     // How people and animals step: longer and quicker the faster, the feet less and less on the ground.
     const run = this.run = o.run ?? smooth((froude - (o.walkTo ?? .55)) / .35), stride = o.stride ?? 2.3; let duty = o.duty ?? o.dutyWalk + (o.dutyRun - o.dutyWalk) * run; if (o.duty === undefined && froude > 1) duty = Math.max(.6 * o.dutyRun, duty - .1 * (froude - 1)); this.duty += (duty - this.duty) * (this.fresh ? 1 : near(dt, .12)); const d = this.duty, moves = speed > .045 * root, still = !moves; this.go += ((moves ? 1 : 0) - this.go) * (this.fresh ? 1 : near(dt, .1));
-    const slow = .26 * root / size, rate = this.rate = Math.max(moves ? speed / (stride * size * Math.pow(froude, .6)) : 0, slow, Math.min(3 * slow, Math.abs(this.spin) * .35)), T = 1 / rate, stand = d * T, swing = (1 - d) * T;
-    const homeOf = (f, ahead, out) => { const a = yaw + this.spin * ahead, s = Math.sin(a), c = Math.cos(a), x = f.x * scale, z = f.z * scale; return out.set(p.x + v.x * ahead + x * c + z * s, p.y, p.z + v.z * ahead - x * s + z * c); };
+    const slow = .26 * root / size;
+    const cadence = Math.max(moves ? speed / (stride * size * Math.pow(froude, .6)) : 0, slow, Math.min(3 * slow, Math.abs(this.spin) * .35));
+    const rate = this.rate = o.quadruped ? Math.min(.27 / Math.max(dt, .001), Math.max(cadence, this.runs && still ? slow * 1.55 : 0)) : cadence;
+    const T = 1 / rate, stand = d * T, swing = (1 - d) * T;
+    // A turning quadruped follows an arc. Rotate the velocity to the middle
+    // of the prediction interval (plus its filter lag), then use the chord.
+    // Each shoulder and hip sweeps its own radius, including a pivot in place.
+    const animal = o.quadruped;
+    const homeOf = (f, ahead, out) => {
+      const a = yaw + this.spin * ahead, s = Math.sin(a), c = Math.cos(a), x = f.x * scale, z = f.z * scale;
+      if (animal && ahead && Math.abs(this.spin) > .01) {
+        const half = .5 * this.spin * ahead, chord = ahead * Math.sin(half) / half;
+        const lead = half + clamp(this.spin * .045, -.2, .2), u = Math.cos(lead), w = Math.sin(lead);
+        return out.set(p.x + (v.x * u + v.z * w) * chord + x * c + z * s, p.y, p.z + (v.z * u - v.x * w) * chord - x * s + z * c);
+      }
+      return out.set(p.x + v.x * ahead + x * c + z * s, p.y, p.z + v.z * ahead - x * s + z * c);
+    };
     if (this.fresh) { this.fresh = false; this.runs = false; for (const f of this.feet) { homeOf(f, 0, _d); this._place(f, _d.x, _d.z, yaw); this._put(f, f.to, f.toN, f.toThing, yaw); f.air = false; f.foot.copy(f.at); f.s = 0; f.u = .5; } }
     // What stands on something that moves goes with it.
     let need = null, worst = 0; const limit = (o.tolerance ?? .14) * size;
     for (const f of this.feet) { if (f.thing && !f.air) { f.at.copy(f.local).applyMatrix4(f.thing.matrix); f.yaw = f.turned + Math.atan2(f.thing.matrix.elements[8], f.thing.matrix.elements[10]); } homeOf(f, 0, f.home); const off = Math.hypot(f.at.x - f.home.x, f.at.z - f.home.z), miss = off / limit + Math.abs(angle(f.yaw - yaw)) / .5; f.miss = f.air ? 0 : miss; if (!f.air && miss > worst) { worst = miss; need = f; } if (!f.air && off > 1.3 * size) { this._place(f, f.home.x, f.home.z, yaw); this._put(f, f.to, f.toN, f.toThing, yaw); } }
-    const wants = moves || worst > 1 || (this.runs && worst > .45); if (wants && !this.runs) { // off it goes: first the foot that is farthest behind
+    // Kneeling uses the progression of the fold instead of waiting for
+    // another walking cycle. Plant each foot again before resuming steps.
+    const settling = animal?.settling && still && !this.runs && Math.abs(this.spin) < .05;
+    if (settling || this.kneeling) {
+      for (const f of this.feet) {
+        if (settling && f.tuck !== (f.tucked ?? 0)) {
+          this._place(f, f.home.x, f.home.z, yaw);
+          this._put(f, f.to, f.toN, f.toThing, yaw);
+          f.tucked = f.tuck;
+        }
+        f.foot.copy(f.at); f.air = f.early = false; f.u = .5;
+        if (settling && f.tuck > 0 && f.tuck < 1) {
+          f.air = true; f.s = f.tuck; f.from.copy(f.at);
+          f.goal = (f.goal ?? new Vector3()).copy(f.at);
+          f.foot.y += .05 * size * 4 * f.s * (1 - f.s);
+        }
+      }
+      this.kneeling = !!settling;
+      if (settling) return this;
+      for (const f of this.feet) f.tucked = 0;
+    }
+    // At a gentle start, leave time to shift weight before lifting the
+    // first paw. A hard start or a pivot must not leave a foot behind.
+    const brace = animal && !this.runs && worst < .56 && this.go < .5 && froude < .5;
+    const wants = (moves && !stopped && !brace) || worst > 1 || (this.runs && worst > .45); if (wants && !this.runs) { // off it goes: first the foot that is farthest behind
       let first = need ?? this.feet[0]; if (moves) { let most = -Infinity; for (const f of this.feet) { const behind = (f.home.x - f.at.x) * v.x + (f.home.z - f.at.z) * v.z - 1e-4 * f.offset; if (behind > most) { most = behind; first = f; } } } this.phase = wrap(d - first.offset + 1e-4); this.runs = true; for (const f of this.feet) if (f !== first) f.skip = wrap(this.phase + f.offset) >= d;
     }
     const busy = this.feet.some(f => f.air); if (!wants && !busy) this.runs = false; if (this.runs || busy) this.phase = wrap(this.phase + rate * dt);
     for (const f of this.feet) {
       const t = wrap(this.phase + f.offset), high = t >= d; if (!high) f.skip = false; f.u = this.runs ? clamp(t / d, 0, 1) : .5;
-      if (!f.air && high && !f.skip && (this.runs || busy)) { if (still && f.miss < .45) f.skip = true; else { f.air = true; f.s = 0; f.from.copy(f.at); f.yaw0 = f.yaw; f.t0 = t; f.set = false; } }
+      if (!f.air && high && !f.skip && (this.runs || busy)) { if ((still || stopped) && f.miss < .45) f.skip = true; else { f.air = true; f.s = 0; f.from.copy(f.at); f.yaw0 = f.yaw; f.t0 = animal ? d : t; f.set = false; } }
       if (!f.air && o.far && Math.hypot(f.at.x - f.home.x, f.at.z - f.home.z) > o.far * size) { f.air = true; f.s = 0; f.from.copy(f.at); f.yaw0 = f.yaw; f.t0 = t; f.set = false; f.early = true; } // left behind (a sudden start): it lifts before its turn and comes down with it
       if (!f.air) { f.foot.copy(f.at); continue; }
+      // On an abrupt stop the old destination can be several leg lengths
+      // ahead. Rebase the horizontal curve on the current paw, leaving a
+      // nearly landed paw in place for a separate collecting step.
+      if (animal && !f.set) f.halt = 0;
+      if (stopped && (!f.set || !f.braking)) {
+        f.halt = f.s;
+        f.from.x = f.foot.x; f.from.z = f.foot.z;
+        const dx = f.foot.x - f.home.x, dz = f.foot.z - f.home.z;
+        const keep = Math.min(smooth((f.s - .48) / .4), .54 * size / (Math.hypot(dx, dz) || size));
+        this._place(f, f.home.x + dx * keep, f.home.z + dz * keep, yaw);
+        f.goal = (f.goal ?? new Vector3()).copy(f.to);
+        f.goalYaw = yaw; f.peak = Math.max(f.from.y, f.to.y); f.set = true;
+      }
+      if (animal) f.braking = stopped;
       const s = f.s = Math.max(f.s, high || (f.early && t >= f.t0) ? clamp((t - f.t0) / (1 - f.t0), 0, 1) : 1), left = (1 - s) * (f.early ? (1 - f.t0) * T : swing);
       // Where it will come down: under the hip when half of the time on the ground is over.
-      if (!f.set || s < .75) { homeOf(f, left + stand * (.5 - .12 * run), _d); const aim = yaw + this.spin * (left + stand * .5); if (!f.set) { this._place(f, _d.x, _d.z, aim); f.peak = Math.max(f.from.y, f.to.y); if (this.ground) for (const k of [.3, .55, .8]) if (this.under(f.from.x + (f.to.x - f.from.x) * k, f.from.z + (f.to.z - f.from.z) * k, this._hit)) f.peak = Math.max(f.peak, this._hit.y); f.goal = (f.goal ?? new Vector3()).copy(f.to); f.goalYaw = aim; f.set = true; } else if (Math.hypot(_d.x - f.goal.x, _d.z - f.goal.z) > .05 * size) { this._place(f, _d.x, _d.z, aim); f.peak = Math.max(f.peak, f.to.y); } const k = near(dt, .05); f.goal.lerp(f.to, k); f.goalYaw += angle(aim - f.goalYaw) * k; }
-      const e = smooth(s), over = 4 * s * (1 - s), line = f.from.y + (f.goal.y - f.from.y) * e, lift = (o.lift ?? .1) * size * (.45 + .55 * Math.min(1, froude * 2.2)); f.foot.lerpVectors(f.from, f.goal, e); f.foot.y = Math.max(line + over * lift * (1 + (o.liftRun ?? 0) * run), over > 0 ? line + (f.peak + lift * .6 - line) * smooth(over * 1.15) : line); f.yaw = f.yaw0 + angle(f.goalYaw - f.yaw0) * e; f.n.lerp(f.toN, e).normalize();
+      if (!stopped && (!f.set || s < .75)) {
+        const lead = animal ? Math.min(stand * (.5 - (f.i < 2 ? .06 : .035) * run), .5 * size / (speed || root)) : stand * (.5 - .12 * run);
+        homeOf(f, left + lead, _d);
+        const aim = yaw + this.spin * (left + stand * .5);
+        if (!f.set) {
+          this._place(f, _d.x, _d.z, aim);
+          f.peak = Math.max(f.from.y, f.to.y);
+          if (this.ground) for (const k of [.3, .55, .8]) {
+            if (this.under(f.from.x + (f.to.x - f.from.x) * k, f.from.z + (f.to.z - f.from.z) * k, this._hit)) f.peak = Math.max(f.peak, this._hit.y);
+          }
+          f.goal = (f.goal ?? new Vector3()).copy(f.to); f.goalYaw = aim; f.set = true;
+        } else if (Math.hypot(_d.x - f.goal.x, _d.z - f.goal.z) > .05 * size) {
+          this._place(f, _d.x, _d.z, aim);
+          f.peak = Math.max(f.peak, f.to.y);
+        }
+        const k = near(dt, .05);
+        f.goal.lerp(f.to, k); f.goalYaw += angle(aim - f.goalYaw) * k;
+      }
+      // Hooves clear the ground quickly, then reach down. The forefoot
+      // recovers before the hindfoot passes it. Keep zero horizontal speed
+      // at both ends, and keep the obstacle envelope for stairs and stones.
+      const over = 4 * s * (1 - s), fore = f.i < 2;
+      const e = smooth(animal ? s + (fore ? .025 : -.025) * animal.fast * over : s);
+      const line = f.from.y + (f.goal.y - f.from.y) * e;
+      let lift = (o.lift ?? .1) * size * (.45 + .55 * Math.min(1, froude * 2.2));
+      if (animal) {
+        const outside = (f.i % 2 ? 1 : -1) * clamp(this.spin * size / root, -.6, .6);
+        lift *= (1 + .22 * outside) * (fore ? 1 + .26 * run : .92) * (1 + (.5 - s) * (fore ? .98 : .48));
+      }
+      f.foot.lerpVectors(f.from, f.goal, animal && f.halt ? smooth((s - f.halt) / (1 - f.halt)) : e);
+      f.foot.y = Math.max(line + over * lift * (1 + (o.liftRun ?? 0) * run), over > 0 ? line + (f.peak + lift * .6 - line) * smooth(over * 1.15) : line);
+      f.yaw = f.yaw0 + angle(f.goalYaw - f.yaw0) * e; f.n.lerp(f.toN, e).normalize();
       if (s >= 1) { f.early = f.air = false; this._put(f, f.goal, f.toN, f.toThing, f.yaw); if (this.under(f.goal.x, f.goal.z, this._hit3 ??= {y: 0, n: new Vector3(), thing: null})) { f.goal.y = this._hit3.y; this._put(f, f.goal, this._hit3.n, this._hit3.thing, f.yaw); } f.foot.copy(f.at); f.u = 0; }
     }
     return this;

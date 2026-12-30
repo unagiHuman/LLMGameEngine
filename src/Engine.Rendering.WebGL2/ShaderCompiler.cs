@@ -39,6 +39,9 @@ unsafe sealed class ShaderCompiler : IDisposable {
             catch (Exception e) when (packageOptional && e is InvalidOperationException or IOException or UnauthorizedAccessException) { PackageNote = e.Message; }
             if (package != null && !packageOptional) return;
         }
+#if ENGINE_ANDROID
+        if (package == null || packageOptional) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REQUIRED: Android requires the complete shader package from Windows");
+#endif
         if (OperatingSystem.IsIOS()) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REQUIRED: iOS has no GLSL translator; set WebGl2BackendOptions.ShaderPackage to a package made on a Mac");
         if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes, unfused ? SpirvDiskCache.RulesVersion : SpirvDiskCache.RulesVersion + ", but arithmetic may be fused");
         if (package == null) StartTranslator();

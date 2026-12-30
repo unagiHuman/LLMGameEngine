@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -138,7 +139,7 @@ public sealed partial class HtmlUiPainter
     // The quads as a name: the same for the same pixels, wherever the area is.
     private static string Name(IReadOnlyList<UiImageQuad> quads, Area area)
     {
-        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); Span<float> v = stackalloc float[24];
+        using var hash = IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); Span<float> v = stackalloc float[24];
         foreach (var q in quads)
         {
             v.Clear(); var b = q.Bounds; float At(float a, int from) => MathF.Round((a - from) * 1024);

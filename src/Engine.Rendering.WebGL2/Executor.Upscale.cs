@@ -104,6 +104,9 @@ unsafe sealed partial class Executor {
     void UpTable(UpImage i, short[] data) {
         ulong off = Stage(MemoryMarshal.AsBytes(data.AsSpan()).Length is var n ? (ulong)n : 0, out var p); MemoryMarshal.AsBytes(data.AsSpan()).CopyTo(new Span<byte>(p, n));
         var region = new BufferImageCopy { BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageExtent = new Extent3D(i.W, i.H, 1) };
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Staging.UploadPending();
+#endif
         vk.CmdCopyBufferToImage(g.Cmd, g.Staging.Buffer, i.Img, ImageLayout.General, 1, &region);
     }
     Upscaler UpCreate(uint rw, uint rh, uint dw, uint dh) {
@@ -144,7 +147,7 @@ unsafe sealed partial class Executor {
             var list = UpscaleCode.Bindings[k];
             for (int j = 0; j < list.Length; j++) b[j] = new(list[j].Binding, UpType(list[j].Name), 1, ShaderStageFlags.ComputeBit);
             b[list.Length] = new(30, DescriptorType.Sampler, 1, ShaderStageFlags.ComputeBit); b[list.Length + 1] = new(31, DescriptorType.Sampler, 1, ShaderStageFlags.ComputeBit);
-            var sl = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr, BindingCount = (uint)list.Length + 2, PBindings = b };
+            var sl = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = Gpu.DescriptorFlags, BindingCount = (uint)list.Length + 2, PBindings = b };
             DescriptorSetLayout set; Gpu.Check(vk.CreateDescriptorSetLayout(g.Device, &sl, null, &set)); upSets[k] = set;
             var pl = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &set };
             PipelineLayout layout; Gpu.Check(vk.CreatePipelineLayout(g.Device, &pl, null, &layout)); upLayouts[k] = layout;
@@ -239,7 +242,7 @@ unsafe sealed partial class Executor {
             }
             Mark("fsr2 " + UpscaleCode.Passes[k]);
             vk.CmdBindPipeline(g.Cmd, PipelineBindPoint.Compute, upPipes[k]);
-            g.PushDescriptors(upLayouts[k], n, writes, PipelineBindPoint.Compute);
+            g.PushDescriptors(upLayouts[k], upSets[k], n, writes, PipelineBindPoint.Compute);
             vk.CmdDispatch(g.Cmd, x, y, 1); Dispatches++;
             FullBarrier();
         }

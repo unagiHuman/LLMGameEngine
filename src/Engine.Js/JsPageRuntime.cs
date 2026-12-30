@@ -33,19 +33,45 @@ internal sealed class NodePageRuntime : JsPageRuntime
     private static NodeEmbeddingPlatform? platform;
     private static string? platformLibnode;
     private static readonly object platformLock = new();
+#if ENGINE_ANDROID
+    // ART, NativeAOT and Android own the process and its signal handlers. Never let Node reset them.
+    private static NodejsRuntime.NodeEmbeddingPlatformFlags PlatformFlags =>
+        NodejsRuntime.NodeEmbeddingPlatformFlags.NoDefaultSignalHandling |
+        NodejsRuntime.NodeEmbeddingPlatformFlags.NoStdioInitialization |
+        NodejsRuntime.NodeEmbeddingPlatformFlags.NoAdjustResourceLimits |
+        NodejsRuntime.NodeEmbeddingPlatformFlags.DisableNodeOptionsEnv;
+    private static NodejsRuntime.NodeEmbeddingRuntimeFlags RuntimeFlags =>
+        NodejsRuntime.NodeEmbeddingRuntimeFlags.DefaultFlags |
+        NodejsRuntime.NodeEmbeddingRuntimeFlags.NoStartDebugSignalHandler;
+#else
     // macOS: .NET suspends threads with SIGUSR1. Node would otherwise reset every signal handler at start and open its
     // debugger port on that signal.
     private static NodejsRuntime.NodeEmbeddingPlatformFlags? PlatformFlags => OperatingSystem.IsMacOS()
         ? NodejsRuntime.NodeEmbeddingPlatformFlags.NoDefaultSignalHandling : null;
     private static NodejsRuntime.NodeEmbeddingRuntimeFlags? RuntimeFlags => OperatingSystem.IsMacOS()
         ? NodejsRuntime.NodeEmbeddingRuntimeFlags.DefaultFlags | NodejsRuntime.NodeEmbeddingRuntimeFlags.NoStartDebugSignalHandler : null;
+#endif
     private readonly NodeEmbeddingRuntime runtime;
 
     public NodePageRuntime(string libnodePath, string[]? nodeArgs)
     {
         lock (platformLock)
         {
-            if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath, Args = nodeArgs is { Length: > 0 } ? ["node", .. nodeArgs] : null, PlatformFlags = PlatformFlags }); platformLibnode = Path.GetFullPath(libnodePath); }
+            if (platform is null)
+            {
+#if ENGINE_ANDROID
+                // createRequire(process.execPath) needs an absolute path even if Android denies /proc/self/exe.
+                string[] args = [Path.Combine(AppContext.BaseDirectory, "node")];
+#if ENGINE_ANDROID_DIAGNOSTICS
+                if (AppContext.TryGetSwitch("Engine.Android.DiagnosticJit", out bool jit) && jit)
+                    args = [args[0], "--allow-natives-syntax"];
+#endif
+#else
+                string[]? args = nodeArgs is { Length: > 0 } ? ["node", .. nodeArgs] : null;
+#endif
+                platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath, Args = args, PlatformFlags = PlatformFlags });
+                platformLibnode = Path.GetFullPath(libnodePath);
+            }
             else if (!string.Equals(platformLibnode, Path.GetFullPath(libnodePath), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
         }

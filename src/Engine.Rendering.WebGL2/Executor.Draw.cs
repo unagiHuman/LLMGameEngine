@@ -197,7 +197,11 @@ unsafe sealed partial class Executor {
     void CreateProgramObjects(GlProgram p) => CreateProgramObjects(g, p);
     internal static void CreateProgramObjects(Gpu g, GlProgram p) {
         var vk = g.vk; ShaderModule Module(uint[] words) => Executor.Module(g, words);
-        p.Vs = Module(p.VsWords); if (!p.IsCompute) p.Fs = Module(p.FsWords);
+        var vertexWords = p.VsWords;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (!p.IsCompute) vertexWords = AndroidDiagnosticDepth.ConvertVertex(vertexWords);
+#endif
+        p.Vs = Module(vertexWords); if (!p.IsCompute) p.Fs = Module(p.FsWords);
         var both = p.IsCompute ? ShaderStageFlags.ComputeBit : ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         if (p.FsFlipWords != null) p.FsFlip = Module(p.FsFlipWords);
         var binds = new List<DescriptorSetLayoutBinding>();
@@ -208,7 +212,7 @@ unsafe sealed partial class Executor {
         foreach (var b in p.Storage) binds.Add(new DescriptorSetLayoutBinding(b.Binding, DescriptorType.StorageBuffer, 1, both));
         var arr = binds.ToArray();
         fixed (DescriptorSetLayoutBinding* pb = arr) {
-            var ci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr, BindingCount = (uint)arr.Length, PBindings = pb };
+            var ci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = Gpu.DescriptorFlags, BindingCount = (uint)arr.Length, PBindings = pb };
             DescriptorSetLayout dsl; Gpu.Check(vk.CreateDescriptorSetLayout(g.Device, &ci, null, &dsl)); p.SetLayout = dsl;
         }
         var sl = p.SetLayout;
@@ -527,6 +531,9 @@ unsafe sealed partial class Executor {
     void Use(Attachment a) { if (Attached(a) is { } t) t.DrawnPass = Passes; }
     void ReplayPass() {
         var pass = g.ClosePass();
+#if ENGINE_ANDROID_DIAGNOSTICS
+        g.Uniforms.UploadPending();
+#endif
         if (needBarrier) FullBarrier(); // the copies that came while the pass was open
         for (int k = 0; k < passColorCount; k++) if (((passGiven >> k) & 1) == 0) passColors[k] = Keep(passAttachments[k], passColors[k]);
         if ((passGiven & FreshDepth) == 0) passDepth = Keep(passDepthAttachment, passDepth);
@@ -1021,6 +1028,14 @@ unsafe sealed partial class Executor {
         }
         if (Breakdown != null) Lap(4);
         if (!BindResources(p, PipelineBindPoint.Graphics)) return;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Draws is 0 or 1 or 60 or 61)
+        {
+            string block = p.VsData == null ? "none" : string.Join(",",
+                System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(p.VsData.AsSpan(0, Math.Min(192, p.VsData.Length))).ToArray());
+            Console.WriteLine($"ANDROID_DRAW {Draws} n={count}x{instances} mask={colorMask} viewport={viewport.X},{viewport.Y},{viewport.Width},{viewport.Height} scissor={sc.Offset.X},{sc.Offset.Y},{sc.Extent.Width},{sc.Extent.Height} depth={renderDepthFmt} test={depthTest} samples={renderSamples} slot={g.Slot} layout={layoutNames[layout]} vs={p.VsOff} fs={p.FsOff} uniforms={block}");
+        }
+#endif
         if (Breakdown != null) Lap(5);
         if (indexed) {
             VkBuffer from = loop; ulong at = 0;
@@ -1102,7 +1117,7 @@ unsafe sealed partial class Executor {
             }
             writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
         }
-        if (wc > 0) g.PushDescriptors(p.Layout, wc, writes, bindPoint);
+        if (wc > 0) g.PushDescriptors(p.Layout, p.SetLayout, wc, writes, bindPoint);
         return true;
     }
     void RejectBlock(GlProgram p, BlockBinding k, string kind) {

@@ -92,7 +92,11 @@ public sealed class JsWebGl2Host : IDisposable
     }
 
     /// <summary>The libnode file name of this platform (it sits beside the executable).</summary>
+#if ENGINE_ANDROID
+    public static string LibNodeFileName => "libnode.so";
+#else
     public static string LibNodeFileName => OperatingSystem.IsMacOS() ? "libnode.dylib" : "libnode.dll";
+#endif
 
     /// <summary>Longest wait for the entry module (and a page's load-time work) to settle.</summary>
     public TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(60);
@@ -185,9 +189,14 @@ public sealed class JsWebGl2Host : IDisposable
             });
             // Canvas 2D text (js/engine/canvas2d.js, J9b): an OS font by family name through DirectWrite, its metrics and the
             // glyph outlines of a string (JsFontOutlines).
+#if ENGINE_ANDROID
+            host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(AndroidFontOutlines.Read((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), null)));
+            host["glyphs"] = JSValue.CreateFunction("glyphs", a => JSValue.CreateStringUtf16(AndroidFontOutlines.Read((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+#else
             host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
             host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
                 JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+#endif
             host["endFrame"] = JSValue.CreateFunction("endFrame", a =>
             {
                 if (!inFrame || firstFrameKeepsPart) return JSValue.Undefined; // a page that draws while its module loads
