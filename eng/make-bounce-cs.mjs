@@ -13,9 +13,9 @@ internal sealed class JsBounceSolve
 {
 ${names.join('\n')}
 
-    public readonly double[] S = new double[WHOLE], D = new double[SETS * RAYS * 3], Y = new double[SETS * RAYS * 3], W = new double[SETS * FACES * RAYS], G = new double[SETS * SPOTS * NEAR];
+    public readonly double[] C = new double[TABLE], S = new double[WHOLE], D = new double[SETS * RAYS * 3], Y = new double[SETS * RAYS * 3], W = new double[SETS * FACES * RAYS], G = new double[SETS * SPOTS * NEAR];
     public readonly int[] K = new int[SETS * SPOTS * NEAR];
-    public double[] T = [], B = [], M = [], J = [], P = [], L = [], O = [], R = [], V = [], Z = [];
+    public double[] T = [], B = [], M = [], J = [], P = [], L = [], O = [], R = [], V = [], F = [], Z = [];
     public int[] batch = [];
     private double[] boxes = [], A = new double[RAYS * 3], Q = new double[RAYS];
     private int[] I = [], U = [], stack = new int[128], low = new int[128];
@@ -27,7 +27,7 @@ ${names.join('\n')}
     public void scenery(int things, int lights) { this.things = things; this.lights = lights; M = new double[things * THING]; U = new int[things]; J = new double[Math.Max(1, 2 * things) * NODE]; L = new double[lights * LIGHT]; }
     public void lamps(int lights) { this.lights = lights; L = new double[lights * LIGHT]; }
     public void pictures(int count) { P = new double[count * SIDEP * SIDEP * 4]; }
-    public void grid(int points) { O = new double[points * POINT]; R = new double[points * FACES * 3]; V = new double[points * SPOTS * 2]; Z = new double[points * FOUND]; batch = new int[points]; }
+    public void grid(int points) { F = new double[points * SLOTS * 4]; O = new double[points * POINT]; R = new double[points * FACES * 3]; V = new double[points * SPOTS * 2]; Z = new double[points * FOUND]; batch = new int[points]; }
     /// <summary>One more that looks at points of the same scene, for another thread.</summary>
     public JsBounceSolve another() { var o = (JsBounceSolve)MemberwiseClone(); (o.A, o.Q, o.stack, o.low) = (new double[RAYS * 3], new double[RAYS], new int[128], new int[128]); return o; }
 
