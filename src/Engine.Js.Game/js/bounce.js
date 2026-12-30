@@ -9,6 +9,7 @@
 // indirect light from the points around it. When a lamp, the sun or a wall changes, the light follows, in the exe within about a second. The materials stay as they are.
 // WebGLRenderer; plain three.js: the same in a browser. Docs: spec/js-bounce-v1.md.
 import {BackSide, BufferAttribute, BufferGeometry, Camera, Color, CubeCamera, DataArrayTexture, DataUtils, DoubleSide, FloatType, HalfFloatType, LinearFilter, Matrix4, Mesh, NoBlending, NoToneMapping, RGBAFormat, Scene, ShaderChunk, ShaderLib, ShaderMaterial, UniformsLib, Vector3, Vector4, WebGLCubeRenderTarget, WebGLRenderTarget} from 'three';
+import {takesLight} from './light.js';
 import {BounceSolve, TRI, ROOT, SIDE, COLOR, GLOW, MAP, GLOWMAP, UV, CUT, CAST, LOW, TINTED, THING, KIND, PLACE, TOWARDS, POWER, REACH, DECAY, CONE, INNER, SHADE, LIGHT, FOUND, SETS, RAYS, EDGE, FACES, WIDE, SPOTS, NEAR, POINT, STATE, AGE, NX, NY, NZ, STEP, SHIFTED, CX, CY, CZ, MIX, SIDEP} from './bounce-solve.js';
 
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
@@ -171,7 +172,7 @@ export class Bounce {
 
   /** Every lit material takes part; one that is new does so before it is drawn for the first time. */
   _dress() { this.scene.traverse(o => { const m = o.material; if (!m) return; if (Array.isArray(m)) for (const one of m) this._dressed(one); else this._dressed(m); }); }
-  _dressed(m) { if (LIT(m) && m.defines?.ENGINE_BOUNCE === undefined) { m.defines = {...m.defines, ENGINE_BOUNCE: ''}; m.needsUpdate = true; } }
+  _dressed(m) { if ((LIT(m) || takesLight(m)) && m.defines?.ENGINE_BOUNCE === undefined) { m.defines = {...m.defines, ENGINE_BOUNCE: ''}; m.needsUpdate = true; } }
   _walk(o, see, light) {
     if (!o.visible) return; const own = o.userData.bounce; if (o.isLight) { if (own !== false) light(o); } else if (own === false || o.isInstancedLod || o.isOcean) return; else if (o.isTerrain) { let g = this._grounds.get(o); if (g?.version !== o.version) { g = {version: o.version, geometry: ground(o)}; this._grounds.set(o, g); } see(o, g.geometry, GROUND); return; }
     else if (o.isMesh && !o.isSkinnedMesh && !o.isBatchedMesh && o.geometry?.attributes?.position) see(o, o.geometry, o.material); if (o.isLOD) { for (const c of o.children) if (!o.levels.some((l, i) => i && l.object === c)) { const was = c.visible; if (c === o.levels[0]?.object) c.visible = true; this._walk(c, see, light); c.visible = was; } } else for (const c of o.children) this._walk(c, see, light);

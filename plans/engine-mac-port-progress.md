@@ -145,3 +145,11 @@ HTML の画面を多く持つ three.js のゲームを Mac の窓へ移したと
 - 確認：同じコマで直す前の計算と比べ、表示の一覧は 3 場面 2,769 コマで完全に一致。`verify-js-html`（見張る項目を足した。直す前の版では落ちる）、`language`、`save`、`cutscene`、`parts`、`errors` は合格。`verify-js-web` は PowerShell が無く、この Mac では直す前から動かない。
 - 使えない CSS の知らせ（`JS_UI_CSS_UNSUPPORTED`）は、隠れた所の分が、現れた時に出るようになる。
 - 未確認：Windows、iPhone。SDK は公開していない。
+
+## 自作シェーダーに場面の光を渡す、黙って絵が変わる所を直す（2026-12-30）
+
+- `#include <engine_light>`（`js/engine/light.js`）：`ShaderMaterial` が 1 行で、灯り・影・`Bounce` を標準の材質と同じに受ける。仕様と確認は [js-shader-light-v1.md](../spec/js-shader-light-v1.md)。見本ページ `shaderlight` の `?check=1` は、Mac の窓と Chrome で全項目合格。
+- WebGL のキャンバス自身の背景は、描いた絵の後ろにする（前は絵の上に塗って隠していた。知らせも出なかった）。
+- CSS の `env(safe-area-inset-*)` は 0、ほかの `env()` は予備の値にする。`font:` の大きさに `clamp()`・`min()`・`max()`・`calc()` を書ける。
+- 確認：`verify-js-html`（項目を足した）、`errors`、`language`、`parts`、`bounce`、`clouds`、`film`、`particles`、`sky` は合格。
+- 未確認：Windows、iPhone（切り欠きの幅は 0 のまま）、書き出したブラウザ版。キャンバスの `toDataURL()` と、WebGL のキャンバスを写す `drawImage()` は、今も無い。

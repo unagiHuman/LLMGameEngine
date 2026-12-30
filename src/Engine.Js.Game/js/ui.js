@@ -437,7 +437,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       case 'font': {
         if (/^(inherit|initial|unset|revert)$/i.test(value.trim())) { for (const p of ['font-style', 'font-weight', 'font-size', 'line-height', 'font-family']) set(p, value.trim().toLowerCase()); return; }
-        const m = /^(.*?)([\d.]+(?:px|em|rem|%|pt)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)(?:\s*\/\s*([^\s]+))?\s+(.+)$/i.exec(value.trim());
+        const m = /^(.*?)([\d.]+(?:px|em|rem|%|pt)|(?:calc|min|max|clamp)\((?:[^()]|\([^()]*\))*\)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)(?:\s*\/\s*([^\s]+))?\s+(.+)$/i.exec(value.trim());
         if (!m) { note('JS_UI_CSS_UNSUPPORTED', 'font: ' + value); return; }
         let weight = 'normal', style = 'normal';
         for (const p of m[1].trim().split(/\s+/).filter(Boolean)) { if (/^(bold|bolder|lighter|normal|\d00)$/i.test(p)) weight = p; if (/^(italic|oblique)$/i.test(p)) style = p; }
@@ -559,6 +559,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         if (d.prop.startsWith('--')) continue;
         let value = d.value;
         if (value.includes('var(')) { value = substitute(value, vars); if (value == null) { note('JS_UI_CSS_UNSUPPORTED', d.prop + ': ' + d.value + ' (an undefined var())'); continue; } }
+        if (value.includes('env(')) value = surround(value);
         const set = (p, v) => { spec[p] = v; if (d.important) (fixed ??= new Set()).add(p); };
         const l = LOGICAL[d.prop];
         if (l) { const v = l.length > 1 && !WHOLE.has(d.prop) ? splitValues(value) : [value]; l.forEach((p, i) => { if (way === 'rtl' && !/block|size|page|gap|overflow/.test(d.prop)) p = turned(p); const one = v[i] ?? v[0]; if (SHORT.has(p)) expand(p, one, set); else set(p, one); }); }
@@ -796,12 +797,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     return r;
   }
+  // env(): the window has no notch, so its insets are 0; any other name has only its fallback.
+  const surround = value => value.replace(/\benv\(\s*([\w-]+)[^,()]*(?:,((?:[^()]|\([^()]*\))*))?\)/gi, (_, name, or) => /^(safe-area|titlebar-area|keyboard)-inset-/i.test(name) ? '0px' : or?.trim() ?? '');
   // property -> [{offset, value, ease}] of one @keyframes, for this element (var(), em and currentcolor are its own).
   function tracks(k, s, parent) {
     if (k.tracks) return k.tracks;
     const out = new Map(); let own = false;
     for (const f of k.frames) for (const d of f.decls) {
-      let value = d.value; if (value.includes('var(')) { own = true; value = substitute(value, s.vars); if (value == null) continue; }
+      let value = d.value; if (value.includes('var(')) { own = true; value = substitute(value, s.vars); if (value == null) continue; } if (value.includes('env(')) value = surround(value);
       const set = (p, v) => {
         if (!SUPPORTED.has(p)) { if (!QUIET.has(p)) note('JS_UI_CSS_UNSUPPORTED', p); return; }
         if (v === 'inherit' || v === 'unset' && INHERITED.has(p)) { own = true; v = parent[p]; } else if (v === 'initial' || v === 'unset') v = INITIAL[p];
@@ -2137,7 +2140,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         else if (op === 1 && !g.sealed) backdropOf(list, b, rect, clip, o); g = {...g, sealed: true}; // inside one with an opacity or a backdrop-filter Chrome shows only what is in that
       }
       if (b.part === 'cell' && visible && !empty) for (const u of b.under ?? []) under(list, u, rect, clip, o);
-      if (plain && visible) touch(rect, clip); else if (visible && (b.display !== 'inline' || b.pic)) { const n = list.length; box(list, b, rect, clip, o); if (b.el === document.documentElement || b.el === document.body) for (let k = n; k < list.length; k++) list[k].root = true; if (b.el !== document.documentElement && b.el !== document.body) touch(rect, clip); }
+      if (plain && visible) touch(rect, clip); else if (visible && (b.display !== 'inline' || b.pic)) { const n = list.length; box(list, b.tag === 'canvas' && b.el._kind === 'webgl2' ? {...b, s: {...s, 'background-color': null, 'background-image': null}} : b, rect, clip, o); /* the canvas's own background is behind its picture too */ if (b.el === document.documentElement || b.el === document.body) for (let k = n; k < list.length; k++) list[k].root = true; if (b.el !== document.documentElement && b.el !== document.body) touch(rect, clip); }
       if (b.display === 'inline' && b.frags?.size && !b.el.pseudo && !boxes.has(b.el)) boxes.set(b.el, b);
       if (visible && b.display === 'inline' && b.frags) for (const r of b.frags.values()) {
         const fr = [r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0];

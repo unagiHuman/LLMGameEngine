@@ -2215,6 +2215,30 @@ The C# half of `js/engine/bounce.js` was asked for more things, lamps, pictures 
 
 **Fix:** Leave small things out with `userData.bounce = false`.
 
+### LIGHT_TWICE
+
+A `ShaderMaterial` has `#include <engine_light>` and one of three.js's own light chunks (`lights_pars_begin`, `shadowmap_pars_fragment`, `lights_..._pars_fragment`). Both declare the same uniforms.
+
+**Fix:** Take three.js's chunk out; `engineLight(place, facing)` has all of its lights and shadows.
+
+### LIGHT_IN_VERTEX_SHADER
+
+`#include <engine_light>` is in a `vertexShader`. The light is worked out for each pixel.
+
+**Fix:** Move it into the `fragmentShader`; hand the place and the normal in the world over as varyings.
+
+### LIGHT_RAW_SHADER
+
+`#include <engine_light>` is in a `RawShaderMaterial`, which gets no `viewMatrix` and no light settings from three.js.
+
+**Fix:** Use a `ShaderMaterial` and take out the lines it adds itself (`precision`, `position`, `projectionMatrix`, ...).
+
+### LIGHT_THREE_VERSION
+
+`#include <engine_light>` is built from the shaders of three.js r174, and the page uses another version.
+
+**Fix:** Use the three.js of the engine.
+
 ### VOLUMETRIC_SETTING
 
 A setting of `VolumetricLight` is unknown, or `wind` is not `[x, y, z]`.

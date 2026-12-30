@@ -707,6 +707,25 @@ scene.add(lamp);
 - A `ShaderMaterial` with `lights: true` that goes through `pointLights` or `spotLights` itself keeps its scene with three.js; a line in the console names it. To take part, behind `#include <lights_pars_begin>`: `#ifdef ENGINE_LAMPS uvec2 lamps = lampsAt(p); IncidentLight light; for (uint n = 0u; n < lamps.y; n++) { lampLight(lamps, n, p, light); ... light.color, light.direction ... } #endif` (each on its own line; `p` as the camera sees it).
 - `scene.userData.lamps = false` leaves a scene to three.js. In a browser build the pages get it by `publish-js-web.ps1`; `WebGLRenderer` and three.js r174 only. One more texture for each lit material.
 
+### The light of the scene in a shader of your own
+
+A `ShaderMaterial` knows nothing of the lamps of its scene. One line gives it all of them:
+
+```glsl
+#include <engine_light>                                  // in the fragmentShader, before main()
+varying vec3 place, facing;                              // in the world: (modelMatrix * vec4(position, 1.)).xyz and mat3(modelMatrix) * normal
+void main() { gl_FragColor = vec4(colour * engineLight(place, facing), 1.); }
+```
+
+- **Nothing else to write**: no import in a game, no `lights: true`, no uniforms, nothing in the vertex shader. Lamps, the sun, their shadows, `AmbientLight`, `HemisphereLight`, `LightProbe`, the many lamps above, the light of `Bounce` and the shadows of clouds are in it. A white surface looks as a white `MeshLambertMaterial` does. Receiving shadows takes `mesh.receiveShadow = true`, as ever.
+- Wet or polished: `vec3 shine; vec3 light = engineLight(place, facing, .4, shine); gl_FragColor = vec4(colour * light + shine, 1.);` with the roughness .05 to 1.
+- Without a normal: `engineLight(place)` takes the flat faces as they lie on the screen. The light from behind, for a leaf or a thin membrane: add some of `engineLight(place, -facing)`.
+- `colour` is linear; what is drawn to the canvas ends with `#include <tonemapping_fragment>` and `#include <colorspace_fragment>`.
+- Light a shader works out by itself (a glow, water that swallows red) stays the page's: multiply or add it.
+- The page may have its own `PI`, `pow2()` or `#include <common>`; `#include <lights_pars_begin>` beside it is an error (`LIGHT_TWICE`).
+- **What it does not have**: `RectAreaLight` and the reflections of `scene.environment` (nor has `MeshLambertMaterial`; the light of `scene.environment` comes with `Bounce`). A vertex shader that moves the corners throws the shadow of the unmoved mesh unless the mesh has a `customDepthMaterial`. For `Bounce` a `ShaderMaterial` gives grey light back: `mesh.userData.bounce = {color: 0x884422}` says its colour.
+- `WebGLRenderer` and three.js r174 only. In a page that no engine built, `import '../js/engine/lamps.js'` first.
+
 ### Light that surfaces give back: `Bounce`
 
 Global illumination: a red wall reddens the floor beside it, a room is lit by its window and its lamps, under a roof it is dark, a glowing panel (`emissive`) lights the room.

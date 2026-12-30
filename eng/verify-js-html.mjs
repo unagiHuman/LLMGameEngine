@@ -422,4 +422,8 @@ open('#p{width:100px}#p.off{display:none}.k{width:50%;color:#010203;transition:o
   id('p').className = 'wide'; at(310); assert.equal(id('a').offsetWidth, 80); id('a').className = 'one'; at(320); assert.equal(id('a').offsetWidth, 100);
 }
 
+// The background of the WebGL canvas is behind its picture; env() without a notch, and its fallback; font: with a function for its size.
+open('#g{display:block;width:100px;height:50px;background:linear-gradient(red,blue) #123;border:2px solid #fff}#a{position:absolute;top:0;left:0;width:40px;height:9px;background:#fff;padding-left:max(6px,env(safe-area-inset-left));padding-right:calc(3px + env(safe-area-inset-right, 20px));margin-top:env(nothing-known, 4px);font:italic 600 clamp(10px, calc(1vw + 2px), 14px)/1.5 serif}', '<canvas id="g"></canvas><div id="a">x</div>');
+{ id('g')._kind = 'webgl2'; const l = at(0); assert.ok(!l.some(i => i[0] === 'g' || i[0] === 'f' && i[3] > 90), JSON.stringify(l)); assert.ok(l.some(i => i[0] === 'b' || i[0] === 'B')); assert.equal(id('a').offsetWidth, 49); assert.equal(id('a').offsetTop, 4); assert.deepEqual(['font-size', 'font-weight', 'font-style', 'font-family'].map(p => style('a', p)), ['12px', '600', 'italic', 'serif']); }
+
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');
