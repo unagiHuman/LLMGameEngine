@@ -15,6 +15,13 @@ const said = []; for (const k of ['warn', 'error']) console[k] = t => said.push(
 const near = (a, b) => assert(a.distanceTo(b) < 1e-9, `${a.toArray()} is not ${b.toArray()}`), mesh = (x = 0) => { const m = new Mesh(); m.position.x = x; return m; };
 
 const tests = {
+  'aside is also a legal slot'() {
+    const storage = new Storage(), save = new Save('g', {storage});
+    assert(save.write('slot.aside')); const original = storage.getItem('g/save/slot.aside');
+    storage.setItem('g/save/slot', 'bad'); assert(save.write('slot'));
+    assert.equal(storage.getItem('g/save/slot.aside'), original);
+    assert.deepEqual(save.list().map(x => x.slot).sort(), ['slot', 'slot.aside']);
+  },
   'autosave during loading keeps both directions and new edits'() {
     const storage = new Storage(), begin = full => {
       const save = new Save('auto', {storage}), a = {hp: 1}, b = {};
@@ -83,7 +90,7 @@ const tests = {
     const storage = new Storage(), old = new Save('g', {storage}), was = {money: 5, bag: {a: 1, b: 2}}; old.keep('me', was); delete was.bag.a; old.keep('gone', {x: 1}); old.write();
     const start = (settings, me = {coins: 0, bag: {a: 1, b: 2}, energy: 80, spot: new Vector3(1, 1, 1)}) => { const save = new Save('g', {storage, ...settings}); save.keep('me', me); return [save, me]; }; const text = storage.getItem('g/save/auto');
     const [s, me] = start({version: 3, upgrade: {1: d => { d.me.coins = d.me.money; delete d.me.money; }, 2: d => ({...d, me: {...d.me, coins: d.me.coins * 10}})}}); me.energy = 3; me.spot.set(9, 9, 9); assert(s.read(), said.at(-1)); assert.equal(me.coins, 50); assert.equal(me.energy, 80, 'newer than the save: as at the start'); near(me.spot, new Vector3(1, 1, 1)); assert.deepEqual(me.bag, {b: 2}, 'taken away before it was saved');
-    const [n, mine] = start({version: 2}); mine.coins = 4; assert.equal(n.read(), false); assert.equal(n.problem, 'SAVE_UPGRADE'); assert.equal(mine.coins, 4); assert.equal(storage.getItem('g/save/auto'), text); assert(n.write()); assert.equal(storage.getItem('g/save/auto.aside'), text, 'never lost'); assert.equal(n.list().length, 1);
+    const [n, mine] = start({version: 2}); mine.coins = 4; assert.equal(n.read(), false); assert.equal(n.problem, 'SAVE_UPGRADE'); assert.equal(mine.coins, 4); assert.equal(storage.getItem('g/save/auto'), text); assert(n.write()); assert.equal(storage.getItem('g/save/auto/aside'), text, 'never lost'); assert.equal(n.list().length, 1);
     const [first] = start({}); assert.equal(first.read(), false); assert.equal(first.problem, 'SAVE_NEWER'); assert.equal(first.list()[0].broken, 'SAVE_NEWER');
     for (const bad of ['', 'x', text.slice(0, -5), text.replace('"b"', '"b')]) { storage.setItem('g/save/auto', bad); assert.equal(first.read(), false); assert.equal(first.problem, 'SAVE_DAMAGED'); assert.equal(first.list()[0].slot, 'auto'); }
   },

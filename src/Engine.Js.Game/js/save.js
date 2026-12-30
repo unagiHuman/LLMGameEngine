@@ -113,7 +113,7 @@ export class Save {
     this.problem = null; const text = this._text(info), key = this._key(slot);
     try {
       const s = this._storage(), old = s.getItem(key);
-      if (old !== null && (this.bad.has(slot) || this._head(old).broken)) { s.setItem(key + '.aside', old); this.bad.delete(slot); } // never lost because the game could not read it
+      if (old !== null && (this.bad.has(slot) || this._head(old).broken)) { s.setItem(key + '/aside', old); this.bad.delete(slot); } // never lost because the game could not read it
       s.setItem(key, text); return true;
     } catch (e) { return this._no(e?.name === 'QuotaExceededError' ? 'SAVE_FULL' : 'SAVE_CLOSED', `'${slot}' is not written: ${e?.message ?? e}`); }
   }
@@ -139,7 +139,7 @@ export class Save {
   reset() { this.waiting = null; this.problem = null; return this._apply({}, [...this.kept.values()], this.ids = new Map()); }
   /** The slots, the newest first: {slot, at (Date), version, info, broken: null or why it cannot be read}. */
   list() {
-    const found = [], start = this._key(''); let s; try { s = this._storage(); for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k.startsWith(start) && !k.endsWith('.aside')) found.push(k); } } catch { return []; }
+    const found = [], start = this._key(''); let s; try { s = this._storage(); for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k.startsWith(start) && !k.slice(start.length).includes('/')) found.push(k); } } catch { return []; }
     return found.map(k => { const h = this._head(s.getItem(k)); return {slot: decodeURIComponent(k.slice(start.length)), at: new Date(h.at ?? 0), version: h.version ?? null, info: h.info ?? null, broken: h.broken}; }).sort((a, b) => b.at - a.at);
   }
   has(slot = 'auto') { try { return this._storage().getItem(this._key(slot)) !== null; } catch { return false; } }
