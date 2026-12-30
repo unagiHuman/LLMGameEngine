@@ -1,3 +1,17 @@
+# NativeAOT 10 hands its static libraries to clang without quotes, so a space in
+# this path breaks the link. Games may live anywhere: build away from them.
+function New-NativeWork {
+    $name = "llmgameengine-release-$([guid]::NewGuid().ToString('N'))"
+    foreach ($base in [IO.Path]::GetTempPath(),'/private/tmp') {
+        $path = [IO.Path]::TrimEndingDirectorySeparator($base)
+        if ($IsMacOS) { $path = & /bin/sh -c 'cd -P "$1" && pwd' sh $path }
+        if ($path -cmatch '\A[A-Za-z0-9_./:\\~+-]+\z') {
+            [void][IO.Directory]::CreateDirectory("$path/$name")
+            return "$path/$name"
+        }
+    }
+    throw 'ENGINE_RELEASE_WORK: set TMPDIR to a folder without spaces'
+}
 # The project is fixed by the product archive. No game-provided build targets.
 function New-NativeProject($Work,$Sdk,$Tools) {
     [void][IO.Directory]::CreateDirectory($Work)
@@ -36,6 +50,6 @@ function Build-NativePlayer($Work,$Sdk,$Tools,$Dotnet,$Modules,$MinimumOS) {
         if ($Modules.resolved.Contains('physics')) { $flags += '-p:EnginePhysics=true' }
         Restore-NativeProject $Work $Sdk $Tools $Dotnet $flags
         & $Dotnet publish Product.csproj --no-restore -o "$Work/native" @flags | Out-Host
-        if ($LASTEXITCODE) { throw 'ENGINE_RELEASE_BUILD_FAILED: check Xcode Command Line Tools and macOS SDK.' }
+        if ($LASTEXITCODE) { throw 'ENGINE_RELEASE_BUILD_FAILED: see the compiler or linker lines above.' }
     } finally { Pop-Location }
 }
