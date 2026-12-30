@@ -79,7 +79,8 @@
     "legs.js",
     "limbs.js",
     "body.js",
-    "animal.js"
+    "animal.js",
+    "pose-solve.js"
   ],
   "addons/navigation": [
     "navigation.js"

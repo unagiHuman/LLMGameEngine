@@ -12,7 +12,11 @@ const fail = (code, text) => { const e = new Error(`${code}: ${text}`); e.code =
 const near = (dt, time) => 1 - Math.exp(-dt / time), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), wrap = v => v - Math.floor(v), angle = v => Math.atan2(Math.sin(v), Math.cos(v)), UP = new Vector3(0, 1, 0);
 const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _d = new Vector3(), _n = new Vector3(), _q = new Quaternion(), _r = new Quaternion(), _m = new Matrix4();
 /** The ground made of a group, a mesh, a scene or a list of them; null if it is none of these. */
-export const levelOf = level => { const list = [level].flat(); return list.every(l => l?.isObject3D) ? new Ground(list, null) : null; };
+export const levelOf = (level, model) => {
+  const list = [level].flat();
+  if (!list.every(l => l?.isObject3D)) return null;
+  return model ? Ground.forFeet(list, model) : new Ground(list, null);
+};
 
 /**
  * Feet on the ground of a thing that moves: when each lifts, where it comes down, how it goes there. In the space of the world.
@@ -117,7 +121,7 @@ export class Legs {
    */
   constructor(who, options = {}) {
     if (options === null || typeof options !== 'object') fail('LEGS_SETTING', 'new Legs(model, {level, feet}) needs an object with settings'); for (const k in options) if (!(k in OPTIONS)) fail('LEGS_SETTING', `new Legs() has no '${k}'. It has: ${Object.keys(OPTIONS).join(', ')}`); const o = {...OPTIONS, ...options}; for (const k of ['stepHeight', 'stride', 'sway']) if (o[k] !== undefined && !(Number.isFinite(o[k]) && o[k] >= 0)) fail('LEGS_SETTING', `${k} is a number from 0, not ${o[k]}`);
-    const hero = this.character = who instanceof Character ? who : null, model = this.object = hero?.object ?? who; if (!model?.isObject3D) fail('LEGS_MODEL', 'the first argument is the model, e.g. gltf.scene'); this.settings = o; this.ground = o.level === null ? hero?.world ?? null : levelOf(o.level) ?? fail('LEGS_LEVEL', 'level is a group, a mesh, the scene, or a list of them'); if (this.ground && !hero) this.ground.ignored.add(model); this._own = !hero || o.level !== null;
+    const hero = this.character = who instanceof Character ? who : null, model = this.object = hero?.object ?? who; if (!model?.isObject3D) fail('LEGS_MODEL', 'the first argument is the model, e.g. gltf.scene'); this.settings = o; this.ground = o.level === null ? hero?.world ?? null : levelOf(o.level, model) ?? fail('LEGS_LEVEL', 'level is a group, a mesh, the scene, or a list of them'); this._own = !hero || o.level !== null;
     const {at, chains, trunk} = legsOf(model, o.feet, 'LEGS_MODEL'); this.trunk = trunk;
     this.legs = chains.map(chain => { while (chain.length > 3 && at.get(chain[0]).distanceTo(at.get(chain[1])) < 1e-3) chain = chain.slice(1); const end = chain.at(-1), points = chain.map(b => at.get(b)); let long = 0; for (let i = 1; i < points.length; i++) long += points[i].distanceTo(points[i - 1]); return {chain, end, long, home: at.get(end).clone(), hip: points[0].clone(), points: chain.map(() => new Vector3()), lengths: new Array(chain.length - 1).fill(0), goal: new Vector3()}; }).filter(l => l.chain.length > 1 && l.long > 0);
     // Rows from the front to the back; neighbours never step together.

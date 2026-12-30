@@ -386,7 +386,7 @@ hero.update(seconds, {x, z, run, crouch});                              // the w
 anim.update(seconds, hero.values);                                      // Animator: speed, x, z, grounded, up, landed, pushing, holding, crouching, climbing, hanging, mounting, swimming, under
 ```
 
-- The level is every visible mesh in `level` as it is (terrain of any size, `InstancedMesh`), without people, skinned meshes, `userData.solid = false` and `userData.sight = false` (on a mesh or a group; `solid = true` on the mesh for a pane of glass). Nothing has to be prepared: added, removed and hidden meshes count at once.
+- The level includes visible meshes, terrain and `InstancedMesh`. It skips Character models, skinned meshes and objects marked `userData.solid = false` or `userData.sight = false` on a mesh or group. Set `solid = true` on the mesh to walk on a pane of glass. Add, remove, hide or move platforms before the first `update` of the step.
 - What moves carries who stands on it, turns them with it, gives its speed to a jump and pushes who is in the way: lifts, turntables, rafts, doors, a mesh whose parent moves. Move them however you like, before `update`, by less than the character's radius in a frame. Between two things: event `crushed`, and he is back at the last safe place.
 - With `physics`, boxes are pushed by walking against them (the heavier the slower; `strength: 500` N moves up to a quarter as many kg), pulled after `hero.grab()`, stood on, and they fall over edges. They stay level on the floor while they are pushed. Things up to 0.45 m are kicked aside. One that comes fast hits him: `hero.addEventListener('hit', ({body, speed}) => ...)`. The mesh of a dynamic body is known by its place: copy the bodies to the meshes before `update`.
 - **Edges** need nothing: in the air, going towards a wall, he takes hold of its edge when he can reach it (1.2 times his height over his feet) and there is room above; on towards it or `jump()` pulls him up, sideways goes along, away or `crouch` lets go, away with `jump()` jumps off. `ledges: false`: not in this game.
@@ -448,6 +448,14 @@ const anim = new Animator(hero.scene, [...hero.animations, soldier], {move: {Idl
 
 Standing, walking, running, stairs, jumps, crouching and swimming are worked out from how the model moves. Any human model will do, whatever its bones are called; feet stand where they were put and do not slide.
 
+For a crowd, use the same `level` for everyone. `Body`, `Animal`, `Legs`, `Limbs` and `Character` share one ground scan per step for the same object or the same list of objects in the same order. A separate physics world or different exclusions can require a separate scan. Each model skips its own meshes. A box on another model can still be a platform.
+
+Move the platforms first. Then move each model and call its `update(seconds)` once in the same loop. You can read its bones, feet and values immediately. A repeated update starts the next scan, even when simulating several steps before drawing. Keep the first caller consistent if you change which models run between steps in one callback. Check with `node eng/verify-js-crowd.mjs`.
+
+On Windows the exe solves poses in C# for supported models, including those moved by a `Character`. Looking at a target, jumping, landing, taking a hit, editing `pose`, resting and layering over clips (`walk: false`) work in the same loop. The first call can take longer on CoreCLR. The calculation finishes inside each `update`, so another model can stand on a moving part of the first one.
+
+The ground checks and your callbacks still run in JavaScript. Some poses use JavaScript temporarily, including a human `act`, swimming or climbing, a squat over a clip, and an animal eating from a function target. The next supported pose uses C# again. Web builds and unusual rigs use JavaScript throughout.
+
 ```js
 import {Body} from '../js/engine/body.js';
 const body = new Body(hero);                       // a Character; or a model you move yourself: new Body(gltf.scene, {level})
@@ -489,7 +497,7 @@ deer.wag = 1;                                       // 0..1, the tail
 - Bones: legs, hips, chest, back, neck, head and tail are found by names and form; `deer.names` tells what was found. Otherwise `feet: [...]` (the ends of the four legs, any order), `head`, `tail` (its first bone), `null`: it has none. An animal built in code wants a bone or a `Group` for each joint: hips, back, chest, neck, head, three or four a leg; plain groups with meshes in them will do.
 - In the air: `update(seconds, {grounded: false, up})` (a `Character` tells it by itself). Manner: `bounce`, `lively` (small movements while it stands), `stride`.
 - Over clips: `new Animal(model, {level, walk: false})`, then `anim.update`, `deer.update`: the feet of the clip come to the ground, the body tilts with it, and `look`, `eat`, `rest` work.
-- 100 foxes at a trot take about 3 ms a frame. After it: `Ragdoll`, `Cloth`, `Sway`.
+- The ground scan is shared with people and other animals on the same `level`. After `deer.update` you can run `Ragdoll`, `Cloth` or `Sway` on the current pose.
 - Not there: swimming, climbing, jumping up and lying down as real animals do it (one end first), ears, eyes, jaws, claws, legs crossed under the body; the fast step of some horses and the sprawling of lizards. Check: `node eng/verify-js-animal.mjs`; sample: the page `animal`.
 
 ### Anything with legs: `Legs`

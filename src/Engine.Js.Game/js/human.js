@@ -171,16 +171,53 @@ export function mirror(clip, model, name = clip?.name) {
 // ---- Several that change bones one after the other in a frame: first a clip, then Body, then Limbs ----
 // A mixer writes a bone only when its clip's value changes. So before the next frame's changes everybody gets back what was there before their own.
 // entry: {bone, turn, place, madeTurn, madePlace}, one for each who changes a bone.
-const changes = new WeakMap();
-/** What this one, and those after it, did to the bone is taken back, unless something else has been written since. */
-export function undo(entry) {
-  const {bone} = entry, list = changes.get(bone), i = list ? list.indexOf(entry) : -1; if (i >= 0) { for (let k = list.length - 1; k >= i; k--) { const e = list[k]; if (e.madeTurn && bone.quaternion.equals(e.madeTurn)) bone.quaternion.copy(e.turn); if (e.madePlace && bone.position.equals(e.madePlace)) bone.position.copy(e.place); } list.length = i; }
-  entry.turn.copy(bone.quaternion); entry.place.copy(bone.position); entry.madeTurn = entry.madePlace = null;
+const changes = new WeakMap(), writers = Symbol();
+// A function, a custom world update, or a target attached to this actor
+// may inspect rotations between undo and the next pose. Check every step
+// because a held object can move from one model to another.
+export function independentTarget(model, target) {
+  if (!target || target.isVector3) return true;
+  if (typeof target === 'function') return false;
+  for (let n = target; n; n = n.parent) {
+    if (n === model || n.updateWorldMatrix !== Object3D.prototype.updateWorldMatrix || n.updateMatrix !== Object3D.prototype.updateMatrix) return false;
+  }
+  return true;
+}
+/** Unwind this writer and those after it, preserving external edits. */
+export function undo(entry, replaceTurn = false) {
+  const {bone} = entry, list = entry[writers] ?? changes.get(bone);
+  if (replaceTurn && list?.length === 1 && list[0] === entry) {
+    // The pose solver takes its input directly from entry.turn, then
+    // replaces the rotation before returning. No intermediate Euler update.
+    list.pop();
+    if (!entry.madeTurn || !bone.quaternion.equals(entry.madeTurn)) entry.turn.copy(bone.quaternion);
+    if (entry.madePlace && bone.position.equals(entry.madePlace)) bone.position.copy(entry.place);
+  } else {
+    const i = list ? list.indexOf(entry) : -1;
+    if (i >= 0) {
+      for (let k = list.length - 1; k >= i; k--) {
+        const e = list[k];
+        if (e.madeTurn && bone.quaternion.equals(e.madeTurn)) bone.quaternion.copy(e.turn);
+        if (e.madePlace && bone.position.equals(e.madePlace)) bone.position.copy(e.place);
+      }
+      list.length = i;
+    }
+    entry.turn.copy(bone.quaternion);
+  }
+  entry.place.copy(bone.position);
+  entry.madeTurn = entry.madePlace = null;
 }
 /** After the change. */
 export function did(entry) {
-  const {bone} = entry; if (!bone.quaternion.equals(entry.turn)) entry.madeTurn = (entry._turn ??= new Quaternion()).copy(bone.quaternion); if (!bone.position.equals(entry.place)) entry.madePlace = (entry._place ??= new Vector3()).copy(bone.position);
-  if (entry.madeTurn || entry.madePlace) { let list = changes.get(bone); if (!list) changes.set(bone, list = []); if (!list.includes(entry)) list.push(entry); }
+  const {bone} = entry;
+  if (!bone.quaternion.equals(entry.turn)) entry.madeTurn = (entry._turn ??= new Quaternion()).copy(bone.quaternion);
+  if (!bone.position.equals(entry.place)) entry.madePlace = (entry._place ??= new Vector3()).copy(bone.position);
+  if (entry.madeTurn || entry.madePlace) {
+    let list = entry[writers] ?? changes.get(bone);
+    if (!list) changes.set(bone, list = []);
+    entry[writers] = list;
+    if (!list.length || !list.includes(entry)) list.push(entry);
+  }
 }
 /** Models whose feet are put on the ground by Body: Limbs then leaves them alone. */
 export const walking = new WeakSet();

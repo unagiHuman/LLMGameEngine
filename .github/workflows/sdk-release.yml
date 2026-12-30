@@ -40,8 +40,9 @@ jobs:
           pwsh -NoProfile -File C:\e\eng\engine.ps1 sdk setup
           exit $LASTEXITCODE
       - name: Build and verify the SDK
+        # Without -Browser: the C# Web parts (csharp-web) are cooked on a GPU, which these machines do not have.
         run: |
-          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Browser -Destination C:\s
+          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Destination C:\s
           exit $LASTEXITCODE
       - name: Check split packages and reject damaged or mismatched components
         run: |
@@ -228,7 +229,7 @@ jobs:
           \`\`\`
 
           - Vulkan 1.3 に対応した GPU と、4 GB 以上の空きが必要です。
-          - JS の追加機能は addons、C# 制作は csharp、C# の Web 出力にはさらに csharp-web の ZIP を同じ版から取得します。engine modules list で一覧を確認できます。
+          - JS の追加機能は addons、C# 制作は csharp の ZIP を同じ版から取得します。C# のゲームを Web に出す部品（csharp-web）は、この Release にはありません（js-three の Web 出力には要りません）。engine modules list で一覧を確認できます。
           - Windows 製品を作る時は \`windows-native-${SDK_ID}.zip\`（約255 MB）も取得し、ゲームのフォルダーで \`engine modules add windows-native --source <ZIPのパス>\` を実行します。別途 Visual Studio C++ ツールが必要です。
           - 署名をしていないため、Windows が警告を出すことがあります。\`SHA256SUMS.txt\` でファイルを確かめられます。
           - 導入、js-three のゲームの作成とビルド、ブラウザー向けの書き出し、削除は、GitHub の Windows で確認しました。その Windows には GPU がないので、描画は確認していません。
