@@ -114,7 +114,29 @@ try{
     if($scripts -match "['""]engine/physics['""]"){Write-Warning "JS_WEB_ENGINE_ONLY: the page imports 'engine/physics', which a browser does not have."}
     if(Test-Path -LiteralPath (Join-Path $game 'public')){Write-Warning "JS_WEB_PUBLIC_FOLDER: the folder 'public' of the game is in no build (not in a product either); put its files into src."}
     # Only helpers in this product. Both spellings share one URL.
-    $helpers=@('compute','motion','lamps','lamp-shadows','light','prepare','ecs','animal','animator','bounce','bounce-solve','bounce-worker','brain','character','cloth','cloth-solve','clouds','cover','cutscene','distort','film','follow','haze','human','body','legs','fracture','fracture-cut','fracture-solve','impact','instances','language','limbs','lying','matrices','navigation','occlusion','ocean','outdoor','particles','parts','plants','pose-solve','ragdoll','ragdoll-solve','river','room','save','sky','targets','terrain','volumetric','lens','wear','world')
+    $index=Join-Path $sdk 'web-js.json'
+    if(![IO.File]::Exists($index)){$index=Join-Path $sdk '../modules/js.json'}
+    $groups=Get-Content -LiteralPath $index -Raw | ConvertFrom-Json -AsHashtable
+    $helpers=foreach($group in $groups.Keys){
+        if($group -eq 'core/web' -or $group -like 'addons/*'){
+            foreach($file in $groups[$group]){
+                if($file -cnotmatch '^([a-z0-9-]+)\.js$'){throw "JS_WEB_MODULE: unsupported helper $file"}
+                $Matches[1]
+            }
+        }
+    }
+    if($lock){
+        foreach($id in $lock.resolved.Keys){
+            $files=$groups["addons/$id"]
+            if(!$files){throw "JS_WEB_MODULE: $id has no Web implementation."}
+            foreach($path in $lock.resolved[$id].files.Keys){
+                if(!$path.StartsWith('js/engine/') -or $path.Substring(10) -cnotin $files){throw "JS_WEB_MODULE: cannot export $path for $id"}
+            }
+            foreach($file in $files){
+                if(![IO.File]::Exists((Join-Path $from "js/engine/$file"))){throw "JS_WEB_MODULE: missing $file for $id"}
+            }
+        }
+    }
     # 'three' is the same file as on the engine, whatever else a page imports; both builds stand on three.core.js, so their classes are the same.
     $defaults=[ordered]@{'three'='node_modules/three/build/three.module.js';'three/webgpu'='node_modules/three/build/three.webgpu.js'
         'three/tsl'='node_modules/three/build/three.tsl.js';'three/addons'='node_modules/three/examples/jsm/Addons.js';'three/addons/'='node_modules/three/examples/jsm/'

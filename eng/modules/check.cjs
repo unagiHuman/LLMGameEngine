@@ -4,6 +4,8 @@ const path = require('node:path');
 const ts = require('../../third_party/typescript-5.7.3/typescript.js');
 const root = path.resolve(__dirname, '../..');
 const js = require('./js.json');
+js.core.push(...js['core/web']);
+delete js['core/web'];
 const owners = require('./owners.json');
 const rules = [];
 for (const [catalog, prefix] of [[js, 'js/engine/'], [owners, '']]) {
