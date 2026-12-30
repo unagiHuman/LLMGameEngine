@@ -100,7 +100,16 @@ function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties,$LockedFrom) {
     $project = "$factory/src/$Entry/$Entry.csproj"
     $dirs = @($Ids | ForEach-Object { "$factory/src/$_" })
     Invoke-RestorePair $Kind $project $dirs "$out/feed" $Properties $LockedFrom
-    Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $common + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
+    $buildFlags = $common
+    if ($LockedFrom) {
+        # Independent projects may compile together. Keep locked restore, analyzers
+        # and the isolated compiler processes. Bound workers on small machines.
+        $buildFlags = @($common -ne '-m:1') + @('-m:3','-clp:PerformanceSummary')
+        $stage.restoreSeconds = [math]::Round($timer.Elapsed.TotalSeconds,3)
+    }
+    $compile = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $buildFlags + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
+    $stage.buildSeconds = [math]::Round($compile.Elapsed.TotalSeconds,3)
     $bin = "$factory/src/$Entry/bin/Release/net10.0/osx-arm64"
     foreach ($id in $Dlls) { Copy-Item -LiteralPath "$bin/$id.dll" -Destination "$candidate/lib" }
     if ($Kind -eq 'js') { Copy-Inputs "$bin/js" "$candidate/js" }

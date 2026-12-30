@@ -33,7 +33,19 @@ case "$out" in
 esac
 echo 'Mac SDK core candidate: allow 8 GB free and 5-10 minutes. Up to 489 MB downloaded without --downloads.'
 df -k "$parent"
-revision=$(git -c 'safe.directory=*' -C "$here" rev-parse HEAD)
+repo=$(cd -P "$here/../../.." && pwd)
+checkout() { git -c 'safe.directory=*' -C "$repo" "$@"; }
+revision=$(checkout rev-parse --verify HEAD)
+# A partial clone can have a successful HEAD lookup and an incomplete checkout.
+# Check the index as well as the files, including sparse/assume-unchanged entries.
+changes=$(checkout status --porcelain=v1 --untracked-files=all --ignore-submodules=none)
+flags=$(checkout ls-files -v)
+if [ -n "$changes" ] || printf '%s\n' "$flags" | grep -q '^[a-zS] '; then
+    echo 'SDK_CHECKOUT: use a complete, clean checkout (including staged and untracked files).' >&2
+    printf '%s\n' "$changes" >&2
+    printf '%s\n' "$flags" | grep '^[a-zS] ' >&2 || :
+    exit 2
+fi
 mkdir "$out" || exit 2
 cd "$out"
 mkdir home tmp logs downloads powershell dotnet
