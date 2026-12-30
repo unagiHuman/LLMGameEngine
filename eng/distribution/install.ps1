@@ -407,12 +407,34 @@ if ($Check) {
 Write-Step '4. Engine SDK'
 $current = Read-Record
 $sdkDir = $null
+function Install-NativeComponent([string]$Sdk, [string]$BundleStore) {
+    $arguments = @('-Action','Install','-Sdk',$Sdk,'-Store',(Join-Path $InstallDir 'components'),
+        '-DistributionPath',$sidecar,'-Source',(Split-Path -Parent $packagePath))
+    if ($NativeAot) { $arguments += '-NativeAot' }
+    if ($BundleStore) { $arguments += '-BundleStore', $BundleStore }
+    & $pwsh.Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'modules.ps1') @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Native component verification failed. Check the matching windows-native ZIP or existing component.' }
+}
 if ($distribution) {
     $sdkDir = Join-Path $InstallDir ('builds\' + $distribution.id + '\EngineSdk')
     $manifestPath = Join-Path $sdkDir 'binary-sdk.json'
     $alreadyInstalled = (Test-Path -LiteralPath $manifestPath) -and ((Get-Sha256 $manifestPath) -eq $distribution.binarySdkJsonSha256)
-    if ($alreadyInstalled) {
+    if ((Test-Path -LiteralPath $sdkDir) -and -not $alreadyInstalled) {
+        Stop-Install 'ENGINE_INSTALL_SDK_CONFLICT' "Different or damaged SDK at $sdkDir." 'Keep the existing installation and use a separate -InstallDir.'
+    }
+    $extractBundle = $false
+    if ($distribution.windowsNative) {
+        Write-Info ("Optional windows-native: {0:N1} MB. To add: engine modules add windows-native --source <folder-or-zip>" -f ($distribution.windowsNative.packageBytes / 1000000))
+    } elseif ($alreadyInstalled) {
+        $pin = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).components[0]
+        $extractBundle = -not (Test-Path -LiteralPath (Join-Path $InstallDir ('components\windows-native-' + $pin.sha256.Substring(0,16))))
+    }
+    if ($alreadyInstalled -and -not $extractBundle) {
         Write-Ok "SDK $($distribution.id) is already installed ($sdkDir)."
+        if (-not $WhatIf) {
+            try { Install-NativeComponent $sdkDir }
+            catch { Stop-Install 'ENGINE_INSTALL_COMPONENT_FAILED' $_.Exception.Message 'Check the component and the ZIP from the same release.' }
+        }
     } else {
         Write-Info "Package $packagePath"
         Write-Info ("SDK $($distribution.id): {0:N0} MB to unpack into $sdkDir" -f ($distribution.unpackedBytes / 1MB))
@@ -436,15 +458,9 @@ if ($distribution) {
                 }
                 Remove-Item -LiteralPath (Join-Path $staging 'links.json') -Force
                 if ((Get-Sha256 (Join-Path $staging 'EngineSdk\binary-sdk.json')) -ne $distribution.binarySdkJsonSha256) { throw 'binary-sdk.json differs from distribution.json' }
+                Install-NativeComponent (Join-Path $staging 'EngineSdk') (Join-Path $staging 'components')
                 $null = New-Item -ItemType Directory -Path (Split-Path -Parent $sdkDir) -Force
-                if (Test-Path -LiteralPath $sdkDir) { Remove-Item -LiteralPath $sdkDir -Recurse -Force }
-                Move-Item -LiteralPath (Join-Path $staging 'EngineSdk') -Destination $sdkDir
-                $components = Join-Path $InstallDir 'components'
-                $null = New-Item -ItemType Directory -Path $components -Force
-                foreach ($component in @(Get-ChildItem -LiteralPath (Join-Path $staging 'components') -Directory -ErrorAction SilentlyContinue)) {
-                    $to = Join-Path $components $component.Name
-                    if (-not (Test-Path -LiteralPath $to)) { Move-Item -LiteralPath $component.FullName -Destination $to }
-                }
+                if (-not $alreadyInstalled) { [IO.Directory]::Move((Join-Path $staging 'EngineSdk'), $sdkDir) }
             } catch {
                 Stop-Install 'ENGINE_INSTALL_EXTRACT_FAILED' "Unpacking failed: $($_.Exception.Message)" 'Check free space and that no program holds files in the folder, then run install.bat again.'
             } finally {
@@ -463,7 +479,11 @@ Write-Step '5. The engine command'
 $bin = Join-Path $InstallDir 'bin'
 if (-not $WhatIf -and $sdkDir) {
     $null = New-Item -ItemType Directory -Path $bin -Force
-    foreach ($name in 'engine.cmd', 'engine.ps1', 'install.ps1', 'install.bat') {
+    if ($distribution) {
+        $catalog = Join-Path (Split-Path -Parent $sdkDir) 'distribution.json'
+        if ($distribution.windowsNative -or -not (Test-Path -LiteralPath $catalog)) { Save-Json $distribution $catalog }
+    }
+    foreach ($name in 'engine.cmd', 'engine.ps1', 'install.ps1', 'install.bat', 'modules.ps1') {
         $source = Join-Path $here $name
         $target = Join-Path $bin $name
         if ((Test-Path -LiteralPath $source) -and ([IO.Path]::GetFullPath($source) -ne [IO.Path]::GetFullPath($target))) { Copy-Item -LiteralPath $source -Destination $target -Force }
@@ -575,6 +595,7 @@ Write-Info 'Make a game:'
 Write-Info '  engine new js-three MyGame C:\games\MyGame'
 Write-Info '  cd C:\games\MyGame'
 Write-Info '  engine dev          (window; saving src\*.js reloads the page)'
-Write-Info '  engine release      (native product in deliverables\; needs the C++ tools)'
+Write-Info '  engine modules list'
+Write-Info '  engine release      (needs windows-native and C++ tools)'
 Write-Info "Guide: $sdkDir\QUICKSTART.md"
 exit 0

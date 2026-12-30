@@ -211,13 +211,13 @@ A path is not on a disk (for example a registry path).
 
 A shared part of the SDK (native build libraries) is not in `components`.
 
-**Fix:** Run install.bat again.
+**Fix:** For Windows products, get the matching windows-native ZIP (about 255 MB) and run `engine modules add windows-native --source D:\Downloads` in the game folder.
 
 ### SDK_COMPONENT_HASH
 
 A shared part of the SDK was changed or damaged.
 
-**Fix:** Delete the folder named and run install.bat again.
+**Fix:** Keep the damaged folder aside. Restore the matching part from its original ZIP with `engine modules add windows-native --source D:\Downloads` or reinstall the matching all-in-one package.
 
 ### SDK_COMPONENT_LINK
 

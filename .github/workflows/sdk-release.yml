@@ -43,6 +43,10 @@ jobs:
         run: |
           pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Destination C:\s
           exit $LASTEXITCODE
+      - name: Check split packages and reject damaged or mismatched components
+        run: |
+          pwsh -NoProfile -File C:\e\eng\verify-engine-modules.ps1 -OutputDirectory C:\module-test
+          exit $LASTEXITCODE
       - name: Pack it
         id: pack
         run: |
@@ -92,6 +96,10 @@ jobs:
           Set-Location C:\g\Hello
           & $engine build -OutputDirectory C:\o\coreclr
           if ($LASTEXITCODE -ne 0) { throw "engine build exit $LASTEXITCODE" }
+          $list = & $engine modules list | Out-String
+          if ($LASTEXITCODE -ne 0 -or $list -notmatch 'windows-native.*missing') { throw "Expected a split SDK: $list" }
+          & $engine modules add windows-native --source C:\d
+          if ($LASTEXITCODE -ne 0) { throw "engine modules add exit $LASTEXITCODE" }
           & $engine build -Runtime NativeAOT -OutputDirectory C:\o\native
           if ($LASTEXITCODE -ne 0) { throw "engine build -Runtime NativeAOT exit $LASTEXITCODE" }
           & $engine web C:\o\web
@@ -212,6 +220,7 @@ jobs:
           \`\`\`
 
           - Vulkan 1.3 に対応した GPU と、4 GB 以上の空きが必要です。
+          - Windows 製品を作る時は \`windows-native-${SDK_ID}.zip\`（約255 MB）も取得し、ゲームのフォルダーで \`engine modules add windows-native --source <ZIPのパス>\` を実行します。別途 Visual Studio C++ ツールが必要です。
           - 署名をしていないため、Windows が警告を出すことがあります。\`SHA256SUMS.txt\` でファイルを確かめられます。
           - 導入、js-three のゲームの作成とビルド、ブラウザー向けの書き出し、削除は、GitHub の Windows で確認しました。その Windows には GPU がないので、描画は確認していません。
           - 消す時は \`engine uninstall\` です。
@@ -219,4 +228,4 @@ jobs:
           元のコード：${COMMIT}
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md package/engine-sdk-*-windows-x64.zip package/SHA256SUMS.txt
+          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md package/engine-sdk-*-windows-x64.zip package/windows-native-*.zip package/SHA256SUMS.txt

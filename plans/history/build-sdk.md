@@ -1,3 +1,5 @@
+2026-12-30：[SDK モジュール分離 第2段階 a](../engine-modules-stage2a-progress.md)。Windows 外部配布を本体 213.63 MB と NativeAOT 部品 255.02 MB に分けた。旧一括形式、ゲームの固定先、JS の配置を維持。SDK 出力の所属とコア JS の依存を検査する。
+
 2026-11-29：[B-2のフレーム費用 第7回](../engine-b2-frame-cost-progress.md#第7回)。開発セッションの `stats` でFPS、分位点、CPU区間、GPUパスを計測する。製品との比較とSDK公開は専用報告を参照。
 
 2026-11-28：[シェーダーの非有限値 S4c](../engine-shader-budget-s4c-progress.md)。開発セッションで FinalOutput の材質を自動再検査し、GLSL の位置と所要時間を報告。互換確認と統合・公開は専用報告を参照。

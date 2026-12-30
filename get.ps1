@@ -9,10 +9,11 @@ param(
     [switch]$WhatIf,
     [switch]$Yes,
     [switch]$NativeAot,
+    [switch]$NoPath,
     [string]$InstallDir,
     # A release's id (20261227-055611-cc5a152) instead of the newest.
     [string]$Id,
-    # For tests: a folder that holds the two files, instead of the releases.
+    # For tests: a folder that holds the archives and SHA256SUMS.txt.
     [string]$From
 )
 # In a block of its own: with "irm | iex" this text runs in the user's session, so it must not exit it or change its settings.
@@ -65,7 +66,27 @@ param(
         $options = @()
         if ($WhatIf) { $options += '-WhatIf' }
         if ($Yes) { $options += '-Yes' }
-        if ($NativeAot) { $options += '-NativeAot' }
+        if ($NoPath) { $options += '-NoPath' }
+        if ($NativeAot) {
+            $options += '-NativeAot'
+            $folder = Split-Path -Parent $installer
+            $part = (Get-Content -LiteralPath (Join-Path $folder 'distribution.json') -Raw | ConvertFrom-Json).windowsNative
+            if ($part -and -not $WhatIf) {
+                $moduleZip = Join-Path $folder $part.package
+                try {
+                    if ($From) { Copy-Item -LiteralPath (Join-Path $From $part.package) -Destination $moduleZip }
+                    else {
+                        $asset = @($release.assets | Where-Object { $_.name -ceq $part.package })[0]
+                        Write-Host ("Downloading {0} ({1:N1} MB)..." -f $part.package, ($part.packageBytes / 1000000))
+                        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $moduleZip -UseBasicParsing
+                    }
+                } catch { Stop-Get 'ENGINE_INSTALL_DOWNLOAD_FAILED' $_.Exception.Message "Get $($part.package) from the same release."; return }
+                if ((Get-FileHash -LiteralPath $moduleZip).Hash -ne $part.packageSha256) {
+                    Stop-Get 'ENGINE_INSTALL_DOWNLOAD_HASH' "$($part.package) differs from distribution.json." 'Download the matching version again.'
+                    return
+                }
+            }
+        }
         if ($InstallDir) { $options += '-InstallDir', $InstallDir }
         & $installer @options
         # "engine" in this window too, when the installer put it on the user's PATH.
