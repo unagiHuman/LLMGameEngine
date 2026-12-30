@@ -121,7 +121,7 @@ internal sealed partial class MeatScene
         int shade = (int)(heat * 10);
         if (shade <= 0 && Soft.Pole?.On(Soft.PieceOf(foot)) == null && !Heat.Roasted(foot)) return original;
         var k = kitchen!;
-        flesh = leg >= 2 && shade > 0 && k.Bared(leg);
+        flesh = shade > 0 && k.Bared(leg);
         int glaze = flesh ? (int)MathF.Round(Math.Min(4, brown) * 12) : -1;
         burntFeet ??= new (ForwardMesh?, ForwardMesh?, int, int)[4];
         ref var last = ref burntFeet[leg];
@@ -139,27 +139,38 @@ internal sealed partial class MeatScene
             ref var vertex = ref vertices[n];
             var delta = vertex.Position - root;
             float u = Math.Clamp(Vector3.Dot(delta, along) * scale, 0, 1);
-            // Sink the open ring inside the joint before swinging the shin.
-            float socket = Math.Clamp(1 - Vector3.Dot(delta, tangent) / .042f, 0, 1);
-            var radial = delta - tangent * Vector3.Dot(delta, tangent);
-            var pos = vertex.Position - (.017f * tangent + .26f * radial) * (socket * socket);
+            // Only the foreleg has an open ring. The hind loft already closes
+            // inside the thigh. Keep its full width and smooth normals on the spit.
+            float depth = leg < 2 ? delta.Y : Vector3.Dot(delta, tangent);
+            float socket = Math.Clamp(1 - depth / .042f, 0, 1);
+            var pos = vertex.Position;
+            if (leg >= 2 && !flesh)
+                pos -= (.017f * tangent + .26f * (delta - tangent * depth)) * (socket * socket);
             var c = tint[n];
             float grain = MeatJuice.Patch(vertex.Position, 110);
             float amount = Math.Min(1, shade * (.132f + .040f * u));
             if (flesh)
             {
-                // Overlap the shoulder with a gently uneven lip. Keep the
-                // texture in the same rest coordinates as the adjacent meat.
-                float depth = Vector3.Dot(delta, tangent);
                 float fade = Math.Clamp(1 - depth / .082f, 0, 1);
-                float lip = fade * Math.Clamp(depth / .019f, 0, 1);
-                pos = vertex.Position - tangent * (.011f * socket * socket + .009f * (grain - .5f) * fade)
-                    + radial * (.16f * lip - .24f * socket * socket);
+                if (leg >= 2)
+                {
+                    // Overlap the shoulder with a gently uneven lip.
+                    float lip = fade * Math.Clamp(depth / .019f, 0, 1);
+                    pos = vertex.Position - tangent * (.011f * socket * socket + .009f * (grain - .5f) * fade)
+                        + (delta - tangent * depth) * (.16f * lip - .24f * socket * socket);
+                }
+                // Continue the same grain as the thigh. Compress only the far
+                // shin to stay below the red channel's limit (rest X = 5/12).
                 var rest = Vector3.Transform(pos - hung.To, back) + hung.From;
+                if (leg < 2 && rest.X > .33f)
+                {
+                    float x = rest.X - .33f;
+                    rest.X = .33f + x / (1 + 12 * x);
+                }
                 float toe = Math.Clamp((u - .86f) / .07f, 0, 1);
                 float crust = float.Lerp(Math.Max(.70f * amount, glaze / 12f), 1.65f * amount, 1 - fade);
                 crust = float.Lerp(crust * (.82f + .36f * grain), 4, toe);
-                var packed = MeatFlank.Packed(rest) / volume.ColourScale + new Vector3(.5f);
+                var packed = MeatVenison.Colour(rest, volume.ColourScale);
                 tint[n] = new(Vector3.Clamp(packed, Vector3.Zero, Vector3.One), .49f * amount);
                 vertex = vertex with { Position = pos, Uv = new(8 + crust, -toe) };
                 continue;

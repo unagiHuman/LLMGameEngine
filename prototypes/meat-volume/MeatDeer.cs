@@ -15,6 +15,7 @@ internal sealed partial class MeatKitchen
     private const int BodyAround = 136, BodyRows = 192, CoatLot = 4000, HindTufts = 1100, FrontTufts = 800, TailTufts = 200;
     private const float BellyDepth = .101f, NeckEnd = .032f, RumpWhite = .74f, BellyLight = .26f, JointShade = .32f;
     private const float BodyHair = .017f, HairWidth = .00132f, HairRise = .245f, ShinLength = .41f;
+    private const float ShortHairWidth = .00052f, ShortHairRise = .14f;
     private const float BedHalf = .137f, BedEdge = .155f, BedDepth = .023f, RibPitch = .0335f, RibHeight = .007f, RibLight = .64f;
     private const float LipThickness = .0023f, ShoulderClearance = .759f, RibFilm = .18f;
     private const float BarX = -.046f, BarY = 1.448f;
@@ -96,13 +97,37 @@ internal sealed partial class MeatKitchen
         return c * (.50f + .62f * streak + .38f * noise) * (1 - JointShade * shade);
     }
 
+    // Around each leg, follow the hair towards the hoof. The same angular coordinate
+    // at successive cross sections keeps the streaks on the bent leg, without a seam.
+    private static Vector3 ShortCoat(Vector3 p, float u, bool tail)
+    {
+        var (sn, cs) = MathF.SinCos(u * MathF.Tau);
+        float streak = Spot(new(sn * 3.8f, p.Y * 16, cs * 3.8f));
+        if (tail)
+        {
+            float tucked = Ease((p.Y - 1.228f) / .024f), under = Ease((cs - .54f) / .44f);
+            return Mix(new(.56f, .49f, .38f), new(.070f, .039f, .023f), .50f * tucked + .32f * under)
+                * (.89f + .22f * streak);
+        }
+        bool fore = p.Y < .60f;
+        float down = fore ? ElbowDrawn - p.Y : p.Y - HindTop;
+        float inner = Ease(((p.Z < 0 ? sn : -sn) - .18f) / .76f);
+        float joint = Ease(1 - MathF.Abs(p.Y - (fore ? .285f : 1.408f)) / .052f);
+        float ankle = Ease((fore ? .164f - p.Y : p.Y - 1.631f) / .056f);
+        var coat = Mix(new(.265f, .082f, .032f), new(.12f, .080f, .055f), .56f + .44f * Ease(down / .105f));
+        coat = Mix(coat, new(.29f, .219f, .15f), .38f * inner);
+        return coat * (.88f + .24f * streak) * (1 - .18f * joint - .28f * ankle - .14f * Ease(cs));
+    }
+
     private static void DeerSkin(CampShape s, Func<float, float, Vector3> at, int across, int down, bool body)
     {
         int start = s.V.Count, first = s.I.Count;
+        bool shortCoat = !body && Hunt && Sleeved, tail = at == Brush;
         var depth = body && Deer >= 2 ? new float[(across + 1) * (down + 1)] : null;
         int sample = 0;
         Skin(s, across, down, (a, b) => at(a / (float)across, b / (float)down), Gloss(.72f), (a, b, p) =>
         {
+            if (shortCoat) return ShortCoat(p, a / (float)across, tail);
             if (depth is null) return DeerColour(p);
             float u = a / (float)across; var raw = Trunk1(u, b / (float)down);
             if (Hunt) { float sunk = depth[sample++] = Bedded(raw).Depth; if (sunk == 0) return DeerColour(raw); float grain = Spot(raw * 156), fog = Spot(raw * new Vector3(53, 200, 65)); return Mix(DeerColour(raw), Mix(Mix(new(.060f, .006f, .008f), new(.150f, .028f, .025f), .6f * fog + .4f * grain), new(.30f, .17f, .16f), .30f * Ease((fog - .45f) / .4f)), Ease(sunk / .004f)); }
@@ -120,7 +145,7 @@ internal sealed partial class MeatKitchen
         if (depth is not null) BedLip(s, start, first, depth);
         if (!body) for (int i = start; i < s.V.Count; i++)
         {
-            var vertex = s.V[i]; s.V[i] = vertex with { Uv = new(Gloss(.72f - .28f * Shin(vertex.Position)), 0) };
+            var vertex = s.V[i]; s.V[i] = vertex with { Uv = new(Gloss(shortCoat ? .65f - .05f * Shin(vertex.Position) : .72f - .28f * Shin(vertex.Position)), 0) };
         }
     }
 
@@ -200,24 +225,26 @@ internal sealed partial class MeatKitchen
     private static void Tuft(CampShape s, Random random, Vector3 p, Vector3 up, Vector3 way, float length, float shin, Vector3? tone = null)
     {
         float Next() => random.NextSingle();
+        bool fine = Hunt && Sleeved && tone.HasValue;
         var side = Vector3.Normalize(Vector3.Cross(up, way));
         float span = length * (.79f + .39f * Next()) * float.Lerp(1, ShinLength, shin);
         var root = p + up * .00019f;
-        var spread = (side + up * (.58f * (Next() - .5f))) * (HairWidth * (.80f + .32f * Next()));
-        var shine = Vector3.Normalize(up - way * .13f + side * (.38f * (Next() - .5f)));
-        var c = (tone ?? DeerColour(p)) * (.78f + .50f * Next());
-        float kind = Gloss(.69f - .23f * shin);
+        var spread = (side + up * (.58f * (Next() - .5f))) * ((fine ? ShortHairWidth : HairWidth) * (.80f + .32f * Next()));
+        var shine = Vector3.Normalize(up - way * .13f + side * ((fine ? .20f : .38f) * (Next() - .5f)));
+        var c = (tone ?? DeerColour(p)) * (fine ? .86f + .27f * Next() : .78f + .50f * Next());
+        float kind = Gloss(fine ? .61f - .06f * shin : .69f - .23f * shin);
         uint k = (uint)s.V.Count;
         for (int j = 0; j < 4; j++)
         {
             s.V.Add(new(root + spread * (j - 1.5f), shine, new(kind, 0)));
-            s.C.Add(new(c * (.52f + .38f * Next()), 1));
+            s.C.Add(new(c * (fine ? .68f + .18f * Next() : .52f + .38f * Next()), 1));
         }
         for (int j = 0; j < 3; j++)
         {
-            var tip = root + spread * (j - 1) + (way + side * (.11f * (Next() - .5f)) + up * (HairRise * (.7f + .6f * Next()))) * (span * (.84f + .26f * Next()));
+            var tip = root + spread * (j - 1) + (way + side * (.11f * (Next() - .5f)) + up * ((fine ? ShortHairRise : HairRise) * (.7f + .6f * Next()))) * (span * (.84f + .26f * Next()));
             s.V.Add(new(tip, shine, new(kind, 0)));
-            s.C.Add(new(Vector3.Min(c * (j == 1 ? .77f : 1.40f + .56f * Next()), new(.94f)), 1));
+            float light = fine ? (j == 1 ? 1.04f : 1.08f + .23f * Next()) : (j == 1 ? .77f : 1.40f + .56f * Next());
+            s.C.Add(new(Vector3.Min(c * light, new(.94f)), 1));
             uint a = k + (uint)j; s.I.AddRange([a, a + 4, a + 1]);
         }
     }
@@ -226,6 +253,7 @@ internal sealed partial class MeatKitchen
     {
         var random = new Random(seed);
         float Next() => random.NextSingle();
+        bool shortCoat = !body && Hunt && Sleeved, tail = at == Brush;
         float turn = at(.25f, .51f).Y < at(.25f, .50f).Y ? 1 : -1;
         for (int n = 0, tries = 0; n < many && tries < many * 8; tries++)
         {
@@ -233,6 +261,7 @@ internal sealed partial class MeatKitchen
             if (far ? facing >= -.10f : facing < -.20f) continue; // the side that one sees first, or the other one
             var (p, up, du, dv) = Sheet(at, turn, u, v);
             float sweep = .54f * (Spot(p * 27) - .5f) + .22f * (Next() - .5f);
+            if (shortCoat) sweep *= tail ? .65f : .38f;
             var way = Vector3.Normalize(Vector3.Normalize(dv) * direction + Vector3.Normalize(du) * sweep);
             float span = length;
             if (!body && Hunt && MeatFlank.On && MeatFlank.Hip && direction > 0 && (p.Z > 0 || MeatFlank.Both) && p.X > -.066f && p.Y < (FlankHigh + (float)MeatFlank.Long / 2 - .004f) / HuntSize) continue;
@@ -241,7 +270,8 @@ internal sealed partial class MeatKitchen
                 if (Bed(u, p).Depth > 0) continue;
                 if (Bed(u, p + way * length).Depth > 0) span *= .34f;
             }
-            Tuft(s, random, p, up, way, span, Shin(p));
+            if (shortCoat) Tuft(s, random, p, up, way, span * .72f, tail ? 0 : .78f + .22f * Shin(p), ShortCoat(p, u, tail));
+            else Tuft(s, random, p, up, way, span, Shin(p));
             n++;
         }
     }

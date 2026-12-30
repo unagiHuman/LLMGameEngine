@@ -148,7 +148,7 @@ public sealed class MeatFire
     public float? Seen { get; set; } internal Func<IEnumerable<RenderLight>>? Hunt { get; set; }
     public ForwardSceneLighting Lights()
     {
-        float f = Flicker * Strength, g = (2 - Flicker) * Strength, b = Math.Min(3, Blaze); var warm = new Vector3(1, .55f, .25f); var center = Vector3.Zero; float all = .001f; for (int n = 0; n < flareCount; n++) { center += flares[n].At * flares[n].Now; all += flares[n].Now; } center /= all;
+        float flicker = Flicker, f = flicker * Strength, g = (2 - flicker) * Strength, b = Math.Min(3, Blaze); var warm = new Vector3(1, .55f, .25f); var center = Vector3.Zero; float all = .001f; for (int n = 0; n < flareCount; n++) { center += flares[n].At * flares[n].Now; all += flares[n].Now; } center /= all;
         RenderLight P(string id, float x, float y, float z, Vector3 c, float power) => RenderLight.Point(id, new(Middle.X + x, y, Middle.Y + z), c, power, 3.5f);
         var lights = new List<RenderLight> { P("ember-a", -.055f, Ground + .070f, .07f, warm, (Spit ? .022f : .040f) * f), P("ember-b", .06f, Ground + .070f, -.05f, warm, (Spit ? .022f : .040f) * g), P("flame-back", .03f, Top + .055f, -.165f, new(1, .60f, .29f), .030f * f), P("flame-front", -.02f, Top - .005f, .175f, new(1, .58f, .27f), .020f * g), P("flame-side", .165f, Top + .045f, .03f, new(1, .58f, .27f), .024f * f),
             // The faces of those who sit around the fire throw a little of it back: food lit only from below looks dull.
@@ -161,11 +161,11 @@ public sealed class MeatFire
         }
         if (soft.Pole is { } pole)
             for (int i = -1; i <= 1; i += 2)
-                lights.Add(RenderLight.Point(i < 0 ? "pole-a" : "pole-b", pole.Coal + new Vector3(i * .28f, .067f, .03f), warm, .26f * (i < 0 ? f : g), 1.8f));
+                lights.Add(RenderLight.Point(i < 0 ? "pole-a" : "pole-b", pole.Coal + new Vector3(i * .28f, .105f, .03f), new(1, .46f, .16f), i < 0 ? .35f * f : .32f * g, 2.65f));
         if (AtBoard > .01f) lights.Add(P("board", -.34f, Top + .50f, .30f, new(1, .82f, .64f), .115f * AtBoard * (.92f + .08f * f) * Math.Max(.35f, Strength)));
         // A lantern hangs over the place where the cook works, whiter than the fire: under firelight alone green leaves are black and everything else is orange.
         if (AtBoard > 1.5f) lights.Add(RenderLight.Point("lantern", new(Middle.X - .625f, Top + .56f, Middle.Y + .46f), new(1, .93f, .80f), .38f, 4f));
-        if (Torch.Power > 1e-5f) lights.Add(RenderLight.Point("torch", Torch.At, new(1, .55f, .22f), Torch.Power * Flicker, 2.5f));
+        if (Torch.Power > 1e-5f) lights.Add(RenderLight.Point("torch", Torch.At, new(1, .55f, .22f), Torch.Power * flicker, 2.5f));
         if (b > .05f) lights.Add(RenderLight.Point("flare", center + new Vector3(0, .07f, 0), new(1, .52f, .18f), .045f * b, 1.6f)); return new(new RenderLighting(lights));
     }
 
@@ -205,7 +205,14 @@ public sealed class MeatFire
             foreach (var f in PoleFlames(pole))
             {
                 if (list.Count >= Tongues) break;
-                list.Add((Vector3.Distance(f.At, eye), f.At, f.Tall, f.Wide, f.Strong, f.Seed));
+                // Keep the reach used by MeatPole.Near. Only the drawing breaks up the six groups:
+                // low sheets between logs, narrow jets in the updraughts and a lull just right of centre.
+                float x = f.At.X - pole.Centre.X;
+                float draft = x < -.44f ? .74f : x < -.16f ? 1.14f : x < 0 ? .88f : x < .16f ? .58f : x < .43f ? 1f : .86f;
+                bool sheet = f.Wide > .08f;
+                float tall = sheet ? f.Tall * (1.30f - .26f * f.Seed) : Math.Min(.27f, f.Tall * draft * (.73f + .65f * f.Seed));
+                float wide = f.Wide * (sheet ? .90f + .12f * f.Seed : 1.34f - .68f * f.Seed);
+                list.Add((Vector3.Distance(f.At, eye), f.At, tall, wide, f.Strong, f.Seed));
             }
         }
         list.Sort((a, b) => b.Far.CompareTo(a.Far)); int count = 0; int clock = (int)(time * 60) & 2047;
@@ -213,21 +220,27 @@ public sealed class MeatFire
         {
             // The gas climbs until meat stops it, then runs along its underside and up beside it.
             var p = at; float free = Spit ? Covered(at.X, at.Z) - at.Y : 0, step = (Spit && free < 1 ? Math.Min(tall, Math.Max(.03f, free)) : tall) / (Rows - 1); var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, eye - at)); float spread = 1, cut = 1;
+            bool straight = Spit || (soft.Pole != null && at.Z < -1);
+            float phase = time * (7 + seed * 4) + seed * 40;
             for (int r = 0; r < Rows; r++)
             {
-                float t = r / (Rows - 1f); if (r > 0)
+                float t = r / (Rows - 1f);
+                if (r > 0 && straight) p.Y += step;
+                else if (r > 0)
                 {
-                    bool longFire = soft.Pole != null && at.Z < -1; var away = longFire ? default : Away(p.X, p.Z); float roof = longFire ? float.PositiveInfinity : Covered(p.X, p.Z); var way = Spit ? Vector3.UnitY : new Vector3(away.X * .9f, 1, away.Y * .9f); way = Vector3.Normalize(way); var to = p + way * step;
-                    if (!Spit && to.Y > roof - .002f && p.Y < roof + .03f) { var flat = away.LengthSquared() > 1e-4f ? Vector2.Normalize(away) : default; to = new(p.X + flat.X * step, Math.Min(p.Y, roof - .002f), p.Z + flat.Y * step); if (flat == default) cut *= .3f; spread = Math.Min(1.35f, spread + .1f); } p = to;
+                    var away = Away(p.X, p.Z); float roof = Covered(p.X, p.Z); var way = Vector3.Normalize(new Vector3(away.X * .9f, 1, away.Y * .9f)); var to = p + way * step;
+                    if (to.Y > roof - .002f && p.Y < roof + .03f) { var flat = away.LengthSquared() > 1e-4f ? Vector2.Normalize(away) : default; to = new(p.X + flat.X * step, Math.Min(p.Y, roof - .002f), p.Z + flat.Y * step); if (flat == default) cut *= .3f; spread = Math.Min(1.35f, spread + .1f); } p = to;
                 }
-                float sway = MathF.Sin(time * 9 + seed * 40 - t * 5) * .10f * t; var c = p + side * (sway * wide * 3); float q = Math.Clamp(strong * cut, 0, 1); var pack = new Vector3(1.2f * (q - .5f), 0, 0); pack.Z = MathF.Sqrt(1 - pack.X * pack.X);
+                float sway = MathF.Sin(phase - t * 5) * .13f * t; var c = p + side * (sway * wide * 3); float q = Math.Clamp(strong * cut, 0, 1); var pack = new Vector3(1.2f * (q - .5f), 0, 0); pack.Z = MathF.Sqrt(1 - pack.X * pack.X);
                 for (int k = 0; k < 2; k++) v[(count * Rows + r) * 2 + k] = new(c + side * ((k * 2 - 1) * wide * spread * 1.5f), pack, new(4 * (int)(seed * 63) + (k * 2 - 1), 4 * clock + t));
             }
             count++;
         }
         for (int n = 0; n < sparkCount; n++)
         {
-            ref readonly var s = ref sparks[n]; var face = Vector3.Normalize(eye - s.At); var run = s.Speed * .010f; run -= face * Vector3.Dot(run, face); var cross = run.LengthSquared() > 1e-9f ? Vector3.Normalize(Vector3.Cross(face, run)) * .0004f : Vector3.UnitX * .0004f; float fade = Math.Clamp((1 - s.Age / s.Life) * 2, 0, 1); int i = Tongues * Rows * 2 + n * 4; var pack = Vector3.Normalize(new Vector3(0, -.9f, .3f));
+            ref readonly var s = ref sparks[n]; var face = Vector3.Normalize(eye - s.At); var run = s.Speed * .0075f; run -= face * Vector3.Dot(run, face);
+            var cross = (run.LengthSquared() > 1e-9f ? Vector3.Normalize(Vector3.Cross(face, run)) : Vector3.UnitX) * (s.At.Z < -1 ? .00115f : .00056f);
+            float fade = 1 - s.Age / s.Life; int i = Tongues * Rows * 2 + n * 4; var pack = Vector3.Normalize(new Vector3(0, -.9f, .3f));
             v[i] = new(s.At - cross - run / 2, pack, new(-1, fade)); v[i + 1] = new(s.At + cross - run / 2, pack, new(1, fade)); v[i + 2] = new(s.At + cross + run / 2, pack, new(1, fade)); v[i + 3] = new(s.At - cross + run / 2, pack, new(-1, fade));
         }
         // Drops on their way down: the eye sees a short bright streak, as long as the drop falls in a sixtieth of a second.
@@ -308,19 +321,33 @@ public sealed class MeatFire
                     if (held) { cover *= smoothstep(-0.12, 0.30, y); } gl_FragColor = vec4(light, 0.95 * cover);
                 }
             }
-            else if (n.y < -0.5) { float x = clamp(1.0 - abs(vUv.x), 0.0, 1.0); float t = clamp(vUv.y, 0.0, 1.0); gl_FragColor = vec4(mix(vec3(1.6, 0.42, 0.05), vec3(5.0, 2.2, 0.55), x * x * t), pow(x, 3.0) * t * t * (1.0 - smoothstep(0.80, 1.0, t))); }
+            else if (n.y < -0.5) {
+                // The spark is hottest as it leaves the wood, then cools to a dull red.
+                float x = 1.0 - abs(vUv.x), t = clamp(vUv.y, 0.0, 1.0);
+                gl_FragColor = vec4(mix(vec3(1.3, 0.14, 0.008), vec3(4.6, 1.8, 0.34), x * t), smoothstep(0.0, 1.0, x) * t);
+            }
             else {
                 float whole = floor(vUv.x / 4.0 + 0.5), seed = whole / 64.0, x = vUv.x - 4.0 * whole, beat = floor(vUv.y / 4.0) / 2048.0, t = clamp(vUv.y - 4.0 * floor(vUv.y / 4.0), 0.0, 1.0), strong = clamp(n.x / 1.2 + 0.5, 0.0, 1.0);
-                // The pattern rises about a metre a second and stretches with the gas.
+                // The slow eddies bend the whole plume. All layers rise by whole noise periods per clock cycle.
                 vec3 at = vec3(vWorldPosition.x * 62.0 + seed * 9.0, vWorldPosition.y * 26.0 - 768.0 * beat, vWorldPosition.z * 62.0);
-                float slow = fast(at * vec3(0.5, 0.5, 0.5)), wave = fast(at), small = fast(at * vec3(2.2, 2.0, 2.2) + 7.0), thread = fast(at * vec3(4.5, 2.0, 4.5) + 3.0);
-                x = x * 1.5 + (slow - 0.5) * 1.9 * smoothstep(0.05, 0.8, t);
-                float width = 0.95 * pow(clamp(t * 5.0 + 0.12, 0.0, 1.0), 0.5) * pow(1.0 - t, 0.62), core = 1.0 - abs(x) / max(width, 0.02);
-                float body = core + 1.55 * (0.50 * wave + 0.32 * small + 0.18 * thread - 0.50) - 0.38 * t - 0.75 * (1.0 - strong), heat = smoothstep(0.02, 0.85, body);
+                float slow = fast(at * vec3(0.43, 0.3333333, 0.43)), wave = fast(at), small = fast(at * vec3(2.2, 2.0, 2.2) + 7.0), thread = 0.5;
+                if (vViewDepth < 2.4) thread += (fast(at * vec3(4.5, 2.0, 4.5) + 3.0) - 0.5) * (1.0 - smoothstep(1.3, 2.4, vViewDepth));
+                float bend = (slow - 0.5) * 1.85 + (seed - 0.5) * 0.58;
+                float across = x * 1.5 + bend * smoothstep(0.05, 0.90, t);
+                float width = (1.10 - 0.96 * t) * sqrt(min(1.0, 0.16 + 4.9 * t)), core = 1.0 - abs(across) / width;
+                // Thin the flame at the troughs in the rising wave so the bright tips can break free.
+                float gap = smoothstep(0.38, 0.91, t) * (1.26 - 1.14 * wave);
+                float body = core + 1.5 * (0.58 * wave + 0.28 * small + 0.14 * thread - 0.5) - 0.29 * t - 0.82 * (1.0 - strong) - gap;
+                float heat = smoothstep(0.02, 0.90, body);
                 float behind = textureLod(opaqueViewDepth, vScreenUv, 0.0).r - vViewDepth;
-                float alpha = smoothstep(0.0, 0.26, body) * clamp(behind / 0.010 + 0.15, 0.0, 1.0) * smoothstep(0.0, 0.32, t) * (1.0 - 0.35 * t) * step(abs(vUv.x - 4.0 * whole), 0.999);
-                vec3 color = mix(vec3(0.95, 0.085, 0.004), vec3(2.0, 0.42, 0.030), heat); color = mix(color, vec3(3.0, 1.05, 0.16), smoothstep(0.70, 1.0, heat) * (1.0 - 0.6 * t)) * (0.45 + 0.75 * thread + 0.25 * small);
-                if (alpha > 0.004) gl_FragColor = vec4(color, alpha * (0.14 + 0.44 * heat * (0.55 + 0.6 * thread)));
+                float alpha = smoothstep(0.0, 0.26, body) * clamp(behind / 0.010 + 0.15, 0.0, 1.0) * smoothstep(0.0, 0.21, t);
+                alpha *= (1.0 - smoothstep(0.87, 1.0, t)) * (1.0 - smoothstep(0.86, 1.0, abs(x)));
+                if (alpha > 0.004) {
+                    vec3 color = mix(vec3(0.98, 0.062, 0.004), vec3(2.1, 0.46, 0.028), heat);
+                    float gold = smoothstep(0.53, 0.98, heat) * (1.0 - 0.82 * t);
+                    color = mix(color, vec3(3.6, 1.50, 0.29), gold) * (0.55 + 0.66 * thread + 0.18 * small);
+                    gl_FragColor = vec4(color, alpha * (0.13 + 0.46 * heat) * (1.0 - 0.33 * t));
+                }
             }
         }
         """;

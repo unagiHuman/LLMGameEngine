@@ -2,6 +2,125 @@ using System.Numerics;
 
 namespace MeatVolumePrototype;
 
+internal sealed partial class MeatKitchen
+{
+    // Coordinates of Necked / Skull, in metres. Use the uncut body so that every marking
+    // stays with its piece of hide. These samples are made when the sheet is knitted.
+    internal static (float Tone, float Pale) SummerHide(Vector3 rest)
+    {
+        if (!MeatFlank.On)
+        {
+            float old = CoatAt(rest);
+            return (Math.Min(1, old), Math.Max(0, old - 1));
+        }
+        var p = Drawn(rest);
+        float along = p.Y, side = p.Z, chest = p.X, variation = Spot(p * 33) - .5f;
+        // Follow the changing centre of the thorax rather than projecting a grid onto the side.
+        float centre = (float)MeatFlank.Half(rest.X).Off;
+        float turn = MathF.Atan2(rest.Z - centre, Math.Max(.001f, side * HuntSize));
+        float arc = (turn + MathF.PI / 2) * .095f, skin = arc + .007f * variation;
+        // The brown mantle reaches farther down the nape than the throat.
+        float mantle = along - .43f * chest + .029f * variation;
+        float trunk = Ease((mantle - .30f) / .39f) * Ease((1.320f - along) / .120f);
+        float spine = 1 - Ease((skin - .018f) / .038f);
+        float tone = float.Lerp(.43f, .49f + .35f * Ease((skin - .030f) / .122f), trunk);
+        tone -= (.085f + .305f * trunk) * spine;
+        float pale = Ease((skin - .201f) / .084f) * trunk;
+
+        if (along < .56f)
+        {
+            float cheek = Ease((.355f - along) / .09f);
+            float brow = Ease((-.048f - chest) / .026f) * cheek;
+            float jaw = Ease((chest + .018f) / .025f) * Ease((.280f - along) / .12f);
+            float mouth = Ease((.112f - along) / .054f) * Ease((chest + .050f) / .022f);
+            float throat = Ease((skin - .170f) / .085f) * Ease((.56f - along) / .13f);
+            float eye = Oval((chest + .046f) / .042f, (along - .196f) / .031f) * Ease((side - .018f) / .017f);
+            tone += .053f * cheek - .21f * brow;
+            pale = Math.Max(pale, Math.Max(.42f * throat, Math.Max(.70f * eye, Math.Max(jaw, mouth))));
+            float nose = Ease((.074f - along) / .016f);
+            tone *= 1 - .93f * nose;
+            pale *= 1 - nose;
+        }
+
+        if (along > .44f)
+        {
+            // Long scapula, tucked flank, crest of the pelvis and the swell of the thigh.
+            // Tone also supplies the shallow change in normal under the guard hairs.
+            float blade = along - .623f + .54f * chest;
+            float shoulder = Oval(blade / .102f, (chest + .002f) / .136f);
+            float hollow = Oval((blade - .098f) / .062f, (chest - .006f) / .106f);
+            float waist = Oval((along - .971f - .36f * chest) / .112f, (chest - .032f) / .118f);
+            float thigh = Oval((along - 1.146f + .40f * chest) / .152f, (chest - .018f) / .102f);
+            float hip = Oval((along - 1.071f) / .075f, (chest + .071f) / .043f);
+            float ribs = Ease((along - .68f) / .085f) * Ease((.977f - along) / .098f) * Ease((1 - MathF.Abs(turn)) / .54f);
+            float rib = MathF.Cos((rest.X + .012f * turn) * (MathF.Tau / .024f));
+            tone += Ease(side / .053f) * (.142f * shoulder - .168f * hollow - .226f * waist
+                + .144f * thigh + .187f * hip + .037f * ribs * rib);
+            float foreleg = Ease((chest - .074f) / .066f) * Ease((.66f - along) / .11f);
+            tone = float.Lerp(tone, .423f, foreleg);
+            pale *= 1 - foreleg;
+            if (along > .53f && along < 1.21f)
+            {
+                float field = Ease((along - .53f) / .078f) * Ease((1.21f - along) / .088f);
+                float fleck = SummerRows(along, skin, rest.Y < (float)MeatFlank.Core);
+                pale = Math.Max(pale, fleck * field);
+            }
+            if (MeatFlank.Hip && along > 1.045f)
+            {
+                float d = (along - 1.238f) / .126f;
+                // Round the ends of the rump patch and break its dark rim into tufts.
+                float end = MathF.Abs(d) - 1, flank = (chest + .029f + .048f * d * d) / .080f;
+                float corner = Math.Max(0, .38f - MathF.Abs(end - flank));
+                float tips = Spot(p * 91) - .5f;
+                float margin = Math.Max(end, flank) + .66f * corner * corner + .21f * variation + .14f * tips;
+                float white = 1 - Ease((margin + .15f) / .30f);
+                float border = Ease((margin + .085f) / .12f) * (1 - Ease((margin - .062f) / .12f))
+                    * Ease((variation + .55f * tips + .12f) / .23f);
+                tone = float.Lerp(tone, .115f, border);
+                pale = float.Lerp(pale, .94f * white, Math.Max(white, border));
+                pale = Math.Max(pale, .52f * Ease((.082f - side) / .050f) * Ease((along - 1.12f) / .1f) * Ease((chest + .028f) / .05f));
+            }
+        }
+        return (Math.Clamp(tone + .078f * variation, 0, 1), pale);
+
+        static float Oval(float x, float y) { float f = Math.Max(0, 1 - x * x - y * y); return f * f; }
+    }
+
+    // Narrow paired dorsal rows open out over the ribs. Each has its own pitch,
+    // drift and gaps. The closer spots just above the belly touch in places.
+    private static float SummerRows(float along, float arc, bool far)
+    {
+        float best = 0;
+        for (int row = 0; row < 6; row++)
+        {
+            bool low = row == 5;
+            float centre = row switch { 0 => .026f, 1 => .054f, 2 => .087f, 3 => .119f, 4 => .158f, _ => .192f };
+            float across = arc - centre;
+            if (MathF.Abs(across) > .034f) continue;
+            float pitch = row switch { 0 => .035f, 1 => .046f, 2 => .039f, 3 => .051f, 4 => .043f, _ => .023f };
+            float wave = MathF.Sin(15 * along + row * 2.31f);
+            across += (low ? .006f : .009f) * wave;
+            float position = along / pitch + row * .37f + .31f * wave;
+            int cell = (int)MathF.Floor(position);
+            for (int j = cell - 1; j <= cell + 1; j++)
+            {
+                uint h = unchecked((uint)(j * 173 + row * 3517 + (far ? 9283 : 37)) * 2654435761u);
+                h = unchecked((h ^ (h >> 16)) * 2246822519u);
+                if ((h & 255) < (row == 0 ? 18 : low ? 43 : 51)) continue;
+                float a = ((h >> 8) & 255) / 255f, b = ((h >> 16) & 255) / 255f, c = (h >> 24) / 255f;
+                float width = low ? .0036f + .0044f * b : .0057f + .0035f * c;
+                float length = low ? .007f + .006f * c : width * (.95f + .46f * b);
+                float u = (position - j - .5f - .54f * (a - .5f)) * pitch / length;
+                float v = (across + (low ? .007f : .014f) * (b - .5f)) / width + .19f * (a - .5f) * u;
+                // Leave a soft distance ramp across neighbouring samples. The fragment
+                // shader brings the edge back between vertices, broken up by the nap.
+                best = Math.Max(best, Math.Clamp(1.20f - .57f * MathF.Sqrt(u * u + v * v), 0, 1) * (.78f + .22f * a));
+            }
+        }
+        return best;
+    }
+}
+
 // Hide that the bow saw went through together with the meat. The deer keeps its two halves, which are drawn off as before;
 // what came away with a piece belongs to one more sheet, which only follows the pieces.
 public sealed partial class MeatSkin

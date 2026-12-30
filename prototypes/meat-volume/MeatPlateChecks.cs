@@ -152,6 +152,8 @@ internal sealed class MeatPlateChecks(MeatScene scene, MeatVolume volume, Func<V
             if (!Slide(i, middle + places[i])) return false;
         }
         say("1 four separate slices", Soft.ServedCount == 4 && Enumerable.Range(0, 4).Select(Id).Distinct().Count() == 4);
+        say("four slices keep the small plate", !scene.Dish.LongPlate && scene.Dish.Middle == scene.Dish.Home &&
+            scene.Dish.Half == new Vector2(MeatDish.Edge));
         shot("plate-01-four");
         const int a = 3, b = 2;
         var first = Soft.At(cuts[a]);
@@ -212,6 +214,7 @@ internal sealed class MeatPlateChecks(MeatScene scene, MeatVolume volume, Func<V
         if (!button("くっつける")) return false;
         cuts[4] = serve(4);
         if (cuts[4] < 0 || !Soft.IsServed(Id(4))) return Miss("cannot plate the head");
+        say("the head expands the wood", scene.Dish.LongPlate);
         var skull = Soft.At(cuts[4]);
         if (!Slide(4, XZ(Centre(4)) + new Vector2(-.024f, 0))) return false;
         say("10 moved head, pair still together", XZ(Soft.At(cuts[4]) - skull).Length() > .015f &&

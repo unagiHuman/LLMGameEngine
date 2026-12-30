@@ -1248,14 +1248,14 @@ public sealed partial class MeatSoft
     private void FindContacts(bool all = false)
     {
         Place(); pairs.Clear(); onBoard.Clear(); onBlade.Clear(); if (partner.Length < sampleCount) { gridItem = new int[samples.Length]; partner = new int[samples.Length]; keys = new int[samples.Length]; marks = new byte[samples.Length]; spots = new Spot[samples.Length]; }
-        float high = Math.Max(BoardTop, Math.Max(TableTop, PlateTop)) + .05f; if (Dish is { Held: true } plate) high = Math.Max(high, plate.Base + MeatDish.Rim + .05f); /* carried high, the plate still holds what lies on it */ bool pulled = Holding; // a hand can speed meat up within the step
+        float high = Math.Max(BoardTop, Math.Max(TableTop, PlateTop)) + .05f; if (Dish is { Held: true } plate) high = Math.Max(high, plate.Base + plate.Lip + .05f); /* carried high, the plate still holds what lies on it */ bool pulled = Holding; // a hand can speed meat up within the step
         Team.Each((sampleCount + 1023) / 1024, part =>
         {
             for (int n = part * 1024; n < Math.Min(sampleCount, part * 1024 + 1024); n++)
             {
                 ref readonly var s = ref samples[n]; keys[n] = Key(s.At); if (cells[s.Cell].Asleep) { marks[n] = 0; continue; } byte mark = 1;
                 if (s.At.Y < (pulled ? high : high - .038f + Math.Min(.038f, 1.5f * StepTime * MathF.Abs(Blend(v, s.Cell, s.Lo, s.Hi).Y)))) mark |= 2; // nothing higher comes down this far in one step
-                else if (Dish is { } bowl && s.At.Y < bowl.Base + MeatDish.Rim + .012f + Math.Min(.038f, 1.5f * StepTime * MathF.Abs(Blend(v, s.Cell, s.Lo, s.Hi).Y)) && bowl.Over(s.At, .004f)) mark |= 2; // the rim of the plate stands higher than the board
+                else if (Dish is { } bowl && s.At.Y < bowl.Base + bowl.Lip + .012f + Math.Min(.038f, 1.5f * StepTime * MathF.Abs(Blend(v, s.Cell, s.Lo, s.Hi).Y)) && bowl.Over(s.At, .004f)) mark |= 2; // the rim of the plate stands higher than the board
                 else if (Larder is { } larder && s.At.Y < larder.Rim + .02f && MathF.Abs(s.At.X - larder.Pot.X) < .11f && MathF.Abs(s.At.Z - larder.Pot.Z) < .11f) mark |= 2;
                 if (Knife is { } k && s.Cut && Vector3.DistanceSquared(s.At, k.A) + Vector3.DistanceSquared(s.At, k.B) < 1.2f * Vector3.DistanceSquared(k.A, k.B) + .01f) mark |= 4; marks[n] = mark;
             }
@@ -1572,11 +1572,11 @@ public sealed partial class MeatSoft
         served.TryGetValue(piece, out var seat);
         if (seat != null)
         {
-            LiftServing(piece);
+            LiftServing(piece, !transport);
             if (transport)
             {
                 var low = BoundsOf(piece, seat.Unplate, mean).Low;
-                var lifted = mean with { Y = Math.Max(mean.Y, Dish!.Base + MeatDish.Rim - low.Y + .003f) };
+                var lifted = mean with { Y = Math.Max(mean.Y, Dish!.Base + Dish.Lip - low.Y + .003f) };
                 Move(Take(piece, mean), seat.Unplate, lifted);
                 mean = lifted;
                 // Grab will wake the cells and their contacts, even for a large leg.

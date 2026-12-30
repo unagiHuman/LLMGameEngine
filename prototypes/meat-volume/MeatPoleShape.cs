@@ -222,7 +222,16 @@ internal sealed partial class MeatPole
         s.Rod(-X * (End - .044f), End * X, Radius, 16, 8, .055f, 32, 10);
         s.Rod(-X * (End - .044f), -X * End, Radius, 16, 8, .02f, 2, 2, taper: .94f);
         var grip = X * .879f;
-        s.Rod(grip - Y * .097f, grip + Y * .097f, .011f, 13, 4, .11f, 8, 4, Z * .003f, .12f);
+        // The crosspiece rotates with the spit. Round both grips and let the worn wood catch the light.
+        MeatLarder.Turned(s, 13,
+            [(.0001f, -.097f), (.009f, -.095f), (.013f, -.089f), (.012f, -.061f), (.010f, -.017f),
+             (.010f, .017f), (.012f, .061f), (.013f, .089f), (.009f, .095f), (.0001f, .097f)],
+            18.32f, (t, around, _) =>
+            {
+                float grain = .91f + .09f * MathF.Cos(around * MathF.Tau * 5 + t * 2);
+                float wear = MathF.Abs(t - .5f) * 2;
+                return new(Vector3.Lerp(new(.38f, .17f, .06f), new(.69f, .40f, .18f), wear) * grain, 1);
+            }, at: grip);
         for (int j = -1; j <= 1; j += 2)
         {
             var c = grip + X * (.017f * j);

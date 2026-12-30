@@ -86,18 +86,20 @@ public sealed partial class MeatSoft
         return new(piece, centre, nodes);
     }
 
-    // Only sleeping cells use this path. Their shared nodes are visited once.
+    // A piece sleeps or wakes as a whole. Reverse its flag temporarily to visit
+    // shared nodes only once, including when a fresh cut is moved off the rim.
     private void Slide(int piece, Vector3 by)
     {
+        bool asleep = cells[piece].Asleep;
         for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece)
             for (int k = 0; k < 8; k++)
             {
                 int c = corners[n * 8 + k];
-                if (!still[c]) continue;
-                still[c] = false; x[c] += by;
+                if (still[c] != asleep) continue;
+                still[c] = !asleep; x[c] += by;
             }
         for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece)
-            for (int k = 0; k < 8; k++) still[corners[n * 8 + k]] = true;
+            for (int k = 0; k < 8; k++) still[corners[n * 8 + k]] = asleep;
         foreach (var bone in Bones) if (cells[bone.Cell].Piece == piece) bone.Carry(Quaternion.Identity, default, by);
         for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) samples[n].At += by;
         moved.Add(piece); metIn = -1;
@@ -203,6 +205,7 @@ public sealed partial class MeatSoft
             dz = Math.Clamp(dz, Math.Min(0, mid.Y - half.Y - lo.Z), Math.Max(0, mid.Y + half.Y - hi.Z));
             var by = new Vector3(dx, 0, dz);
             if (by.LengthSquared() < 1e-9f) continue;
+            if (Dish is { LongPlate: true } dish && AcrossRim(dish, lo + by, hi + by)) continue;
             Slide(id, by);
             block.Resting[i] = (id, lo + by, hi + by);
         }
@@ -211,6 +214,14 @@ public sealed partial class MeatSoft
     private Vector3 FreePlace(RigidLoad block, Vector3 lo, Vector3 hi)
     {
         var want = OnRock(lo, hi, block.At, BoardTop);
+        // A long plate frees the space formerly reserved for the small bowl.
+        if (Dish is { LongPlate: true })
+        {
+            var centre = block.At + (lo + hi) * .5f;
+            var edge = BoardHalf - new Vector2(.035f);
+            if (Math.Abs(centre.X) <= edge.X + .005f && Math.Abs(centre.Z) <= edge.Y + .005f)
+                want = block.At with { Y = BoardTop - lo.Y };
+        }
         var best = want;
         float least = Cost(want);
         if (least > 0)
@@ -246,6 +257,7 @@ public sealed partial class MeatSoft
     {
         var (low, high) = BoundsOf(block.Piece, Quaternion.Identity, block.At);
         Move(block, block.Turn, OnRock(low, high, block.At, BoardTop));
+        ClearRockByDish(block.Piece);
     }
 
     private void SetDown()
@@ -255,7 +267,9 @@ public sealed partial class MeatSoft
         {
             Move(block, block.Target, block.End);
             served[block.Piece] = serving;
+            PlateShadeDirty = true;
             carry = null;
+            if (spansRim) SpaceForDish(-1);
             return;
         }
         if (block.FromDish is { } old && Vector2.DistanceSquared(new(block.Start.X, block.Start.Z), new(block.At.X, block.At.Z)) < .00001f)
@@ -265,6 +279,7 @@ public sealed partial class MeatSoft
             served[block.Piece] = new Serving(++nextLayer, old.WasSolid, back);
             carry = null;
             Restack(nextLayer);
+            FitTurnedPlate(served[block.Piece]);
             return;
         }
         var (lo, hi) = BoundsOf(block.Piece, Quaternion.Identity, block.At);
@@ -285,10 +300,10 @@ public sealed partial class MeatSoft
         {
             WatchRock(block);
             var place = FreePlace(block, lo, hi);
-            if (block.FromDish != null && Dish is { } bowl && place.Z + hi.Z > bowl.Middle.Y - MeatDish.Edge &&
-                place.Z + lo.Z < bowl.Middle.Y + MeatDish.Edge)
-                place.X = Math.Min(place.X, bowl.Middle.X - MeatDish.Edge - .007f - hi.X);
+            if (block.FromDish != null && Dish is { LongPlate: false } bowl)
+                place = LeftOfBowl(bowl, place, lo, hi);
             Move(block, block.Turn, place);
+            ClearRockByDish(block.Piece);
         }
         carry = null;
         if (block.FromDish != null) FreeSmall(block.Piece);

@@ -3,6 +3,43 @@ using Engine.Rendering;
 
 namespace MeatVolumePrototype;
 
+public sealed partial class MeatHeat
+{
+    // On the shaft the temperature belongs to the coarse cell. A second sear
+    // takes over the same gradient on the grate (see Watch).
+    internal float ServingTemperature(int grain)
+    {
+        var r = Saved(grain);
+        return r.Peak > Peak[grain] ? r.T : Temperature[grain];
+    }
+}
+
+public sealed partial class MeatSoft
+{
+    // Once at the start of the portrait. Aim for the shoulder, loin and haunch
+    // in the uncut animal, then find the upper surface in the actual plate pose.
+    internal void SteamSources(MeatHeat heat, Span<Vector3> sources)
+    {
+        sources.Fill(new Vector3(0, float.NegativeInfinity, 0));
+        for (int n = 0; n < cellCount; n++)
+        {
+            ref readonly var cell = ref cells[n];
+            if (!cell.Alive || !served.TryGetValue(cell.Piece, out var seat)) continue;
+            int g = cell.First;
+            if (volume.IsBone(g) || volume.Kind?[g] == MeatFlank.Gap) continue;
+            double x = Uncut(g).X;
+            int slot = x switch { >= -.342 and <= -.268 => 0, >= -.119 and <= -.046 => 1, >= .091 and <= .168 => 2, _ => -1 };
+            if (slot < 0 || heat.ServingTemperature(g) < MeatGauge.Ready) continue;
+            var p = At(g);
+            float top = seat.Above(p);
+            // Ignore a buried piece, an empty column or an antler above the meat.
+            if (top <= sources[slot].Y || top < p.Y - .003f || top > p.Y + .024f ||
+                served.Count > 1 && SupportHeight(p, int.MaxValue) > top + .001f) continue;
+            sources[slot] = p with { Y = top };
+        }
+    }
+}
+
 /// <summary>
 /// Steam and smoke above frying meat. Small soft clouds leave the foot of a lump, rise, swirl, grow and thin out.
 /// How many and how dense follows what <see cref="MeatHeat"/> says leaves the meat. Nothing here feeds back into the meat.
@@ -14,6 +51,32 @@ public sealed class MeatSmoke(MeatHeat heat)
     private struct Puff { public Vector3 At, Speed; public float Age, Life, Size, Grow, Thick, Seed, Smoke; }
     private readonly Puff[] puffs = new Puff[Most]; private int count; private readonly Dictionary<(int Piece, bool AtPlate), float> owed = []; private readonly Random random = new(5); private float time;
     public int Count => count;
+    // Negative seeds distinguish the few stationary, rising ribbons in the same
+    // cloud budget. They need neither a second emitter nor their own mesh.
+    internal int PlateWisps
+    {
+        get { int k = 0; for (int n = 0; n < count; n++) if (puffs[n].Seed < 0) k++; return k; }
+    }
+    internal void ClearPlateSteam()
+    {
+        int left = 0;
+        for (int n = 0; n < count; n++) if (puffs[n].Seed >= 0) puffs[left++] = puffs[n];
+        count = left;
+    }
+    internal void PlateSteam(MeatSoft soft, float core)
+    {
+        ClearPlateSteam();
+        // Same coarse core sample and tolerance used for 食べごろ in MeatVerdict.
+        if (core < MeatGauge.Ready - 1 || core >= MeatGauge.Late + .5f) return;
+        Span<Vector3> sources = stackalloc Vector3[3];
+        soft.SteamSources(heat, sources);
+        for (int n = 0; n < sources.Length && count < Most; n++)
+        {
+            if (!float.IsFinite(sources[n].Y)) continue;
+            puffs[count++] = new() { At = sources[n], Size = n == 1 ? .029f : .034f,
+                Thick = n == 1 ? .105f : .125f, Seed = -.22f - n * .31f, Life = 30 };
+        }
+    }
     public float Highest { get { float y = float.NegativeInfinity; for (int n = 0; n < count; n++) y = Math.Max(y, puffs[n].At.Y); return y; } }
 
     public void Step(float dt, MeatJuice? juice = null)
@@ -22,6 +85,7 @@ public sealed class MeatSmoke(MeatHeat heat)
         for (int n = 0; n < count; n++)
         {
             ref var p = ref puffs[n]; p.Age += dt; if (p.Age >= p.Life) continue;
+            if (p.Seed < 0) { puffs[left++] = p; continue; }
             // Warm gas speeds up to walking pace; eddies push it aside more the higher it is.
             float t = p.Age / p.Life; p.Speed.Y += (.40f - .08f * p.Smoke - p.Speed.Y) * Math.Min(1, 3.2f * dt); p.Speed.X *= 1 - 1.6f * dt; p.Speed.Z *= 1 - 1.6f * dt;
             p.Speed += Eddy(p.At * 14 + new Vector3(0, -time * 2.2f, 0)) * (.30f + .75f * t) * dt + Eddy(p.At * 37 + new Vector3(p.Seed, -time * 5, 0)) * .5f * dt;
@@ -83,27 +147,32 @@ public sealed class MeatSmoke(MeatHeat heat)
     public float Painted(Vector3 eye, Vector3 target, float fov)
     {
         var ahead = Vector3.Normalize(target - eye); float sum = 0, half = MathF.Tan(fov / 2);
-        for (int n = 0; n < count; n++) { float far = Vector3.Dot(puffs[n].At - eye, ahead); if (far > .02f) sum += 3.314f * 1.7f * puffs[n].Size * puffs[n].Size / (4 * far * far * half * half * 16 / 9); }
+        for (int n = 0; n < count; n++) { float far = Vector3.Dot(puffs[n].At - eye, ahead); if (far > .02f) sum += 3.314f * Aspect(puffs[n]) * puffs[n].Size * puffs[n].Size / (4 * far * far * half * half * 16 / 9); }
         return sum;
     }
 
+    private static float Aspect(in Puff p) => p.Seed < 0 ? 2.6f : 1.7f;
     /// <summary>One mesh of eight-sided plates that face the camera, far ones first. Null when the air is clear.</summary>
     public ForwardMesh? Mesh(Vector3 eye, Vector3 target, string hash)
     {
         if (count == 0) return null; var ahead = Vector3.Normalize(target - eye); var right = Vector3.Normalize(Vector3.Cross(ahead, Vector3.UnitY)); var up = Vector3.Cross(right, ahead);
-        var order = new int[count]; var depth = new float[count]; for (int n = 0; n < count; n++) { order[n] = n; depth[n] = -Vector3.Dot(puffs[n].At - eye, ahead); } Array.Sort(depth, order);
+        Span<int> order = stackalloc int[count]; Span<float> depth = stackalloc float[count];
+        for (int n = 0; n < count; n++) { order[n] = n; depth[n] = -Vector3.Dot(puffs[n].At - eye, ahead); } depth.Sort(order);
         // Always the same number of points: the plates not in use are folded into one point of the first cloud.
         var v = new ForwardVertex[Most * 8];
-        for (int n = 0; n < Most; n++)
+        for (int n = 0; n < count; n++)
         {
-            bool used = n < count; ref readonly var p = ref puffs[order[used ? n : 0]]; float t = p.Age / p.Life, size = used ? p.Size : 0;
+            ref readonly var p = ref puffs[order[n]]; float t = p.Age / p.Life, height = p.Size * Aspect(p);
+            var centre = p.Seed < 0 ? p.At + Vector3.UnitY * height : p.At;
             // The same gas spread over a larger plate is thinner.
-            float thin = .0125f / p.Size, thick = used ? p.Thick * Math.Min(1, t * 9) * (1 - t) * Math.Min(1, MathF.Pow(thin, .8f)) : 0; 
+            float thick = p.Seed < 0 ? p.Thick * Math.Min(1, p.Age * 3) * Math.Min(1, (1 - t) * 2)
+                : p.Thick * Math.Min(1, t * 9) * (1 - t) * Math.Min(1, MathF.Pow(.0125f / p.Size, .8f));
             // Blended materials get no vertex colours. Age and density travel in the normal, seed and kind in whole steps of the picture coordinates.
             float x = .6f * (t * 2 - 1), y = .6f * (Math.Clamp(thick, 0, 1) * 2 - 1); var packed = new Vector3(x, y, MathF.Sqrt(1 - x * x - y * y)); float seed = 4 * (int)(p.Seed * 63.9f), kind = 4 * ((int)(p.Smoke * 3.99f) + 4 * ((int)(time * 60) & 2047));
             // Rising clouds are a little taller than wide.
-            for (int k = 0; k < 8; k++) { var (b, a) = MathF.SinCos((k + .5f) * MathF.PI / 4); a *= 1.0824f; b *= 1.0824f; v[n * 8 + k] = new(p.At + (right * a + up * (b * 1.7f)) * size, packed, new(seed + a, kind + b)); }
+            for (int k = 0; k < 8; k++) { var (b, a) = MathF.SinCos((k + .5f) * MathF.PI / 4); a *= 1.0824f; b *= 1.0824f; v[n * 8 + k] = new(centre + right * (a * p.Size) + up * (b * height), packed, new(seed + a, kind + b)); }
         }
+        v.AsSpan(count * 8).Fill(v[0]);
         return new ForwardMesh("smoke", v, Corners, hash, "MeatSmoke");
     }
     private static readonly uint[] Corners = [.. Enumerable.Range(0, Most).SelectMany(n => Enumerable.Range(1, 6).SelectMany(k => new[] { 0, k, k + 1 }).Select(k => (uint)(n * 8 + k)))];
@@ -123,6 +192,19 @@ public sealed class MeatSmoke(MeatHeat heat)
             vec2 whole = floor(vUv / 4.0 + 0.5), face = vUv - 4.0 * whole; vec3 n = normalize(vNormal);
             float seed = whole.x / 64.0, age = clamp(n.x / 1.2 + 0.5, 0.0, 1.0), thick = clamp(n.y / 1.2 + 0.5, 0.0, 1.0), smoke = mod(whole.y, 4.0) / 3.0, beat = floor(whole.y / 4.0) / 2048.0, round = dot(face, face);
             gl_FragColor = vec4(0.0); if (round < 0.98 && thick > 0.004) {
+            float behind = textureLod(opaqueViewDepth, vScreenUv, 0.0).r - vViewDepth;
+            float visible = clamp(behind / 0.018, 0.0, 1.0) * smoothstep(0.05, 0.16, vViewDepth);
+            if (seed < 0.0) {
+                // One slow curl per hot spot. Advect the noise up the ribbon
+                // at about 5 cm/s; keep the foot fixed and let the tip vanish.
+                float h = 0.5 + 0.5 * face.y;
+                vec3 air = vec3(37.0 * seed, 3.2 * h - 30.0 * age, 9.0 * age);
+                float axis = (fast(air) - 0.5) * (0.2 + 1.1 * h);
+                float veil = fast(air * 2.3 + vec3(face.x * 2.0, 0.0, 7.0));
+                float ribbon = 1.0 - smoothstep(0.03, 0.32 + 0.24 * h, abs(face.x - axis));
+                float fade = smoothstep(0.02, 0.16, h) * (1.0 - smoothstep(0.30, 0.93, h));
+                gl_FragColor = vec4(0.88, 0.72, 0.56, thick * visible * ribbon * fade * (0.25 + 0.75 * veil));
+            } else {
             // One pattern fills the whole space and rises with the gas, so neighbouring clouds join into streaks. It repeats after 256 steps, as the clock does.
             vec3 at = vec3(vWorldPosition.x * 34.0, vWorldPosition.y * 15.0 - 256.0 * beat, vWorldPosition.z * 34.0 + 0.35 * seed);
             float bend = fast(at + vec3(19.0, 0.0, 7.0)); at.x += 1.5 * bend; at.z += 1.1 * (1.0 - bend);
@@ -132,11 +214,10 @@ public sealed class MeatSmoke(MeatHeat heat)
             // The pattern also eats into the edge, so that no round outline shows from near.
             float body = (1.0 - round) * clamp(1.35 - 1.2 * sqrt(round) + 1.7 * (shape - 0.55), 0.0, 1.0);
             float wisp = smoothstep(0.32 + 0.16 * age, 0.86, shape);
-            float behind = textureLod(opaqueViewDepth, vScreenUv, 0.0).r - vViewDepth;
-            float alpha = thick * body * (0.03 + 0.97 * wisp) * clamp(behind / 0.018, 0.0, 1.0) * smoothstep(0.05, 0.16, vViewDepth);
+            float alpha = thick * body * (0.03 + 0.97 * wisp) * visible;
             float lit = 0.86 + 0.12 * face.y + 0.35 * (big - 0.5);
             vec3 color = mix(vec3(0.74, 0.53, 0.34), vec3(0.37, 0.34, 0.32), smoke) * lit;
-            gl_FragColor = vec4(color, clamp(alpha * 0.55, 0.0, 0.6)); }
+            gl_FragColor = vec4(color, clamp(alpha * 0.55, 0.0, 0.6)); } }
         }
         """;
 }

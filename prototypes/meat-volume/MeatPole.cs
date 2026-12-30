@@ -552,12 +552,13 @@ public sealed partial class MeatSoft
         }
         // The ends of a whole deer may overhang the stone. Protect the
         // entire bowl even when OnRock has no room left to slide the roast.
-        if (Dish is { } dish && want.Z + b.Z > dish.Middle.Y - MeatDish.Edge &&
+        if (Dish is { LongPlate: false } dish && want.Z + b.Z > dish.Middle.Y - MeatDish.Edge &&
             want.Z + a.Z < dish.Middle.Y + MeatDish.Edge)
             want.X = Math.Min(want.X, dish.Middle.X - MeatDish.Edge - (longBody ? .007f : .017f) - b.X);
         block.At = block.Start;
         Move(block, turn, want);
         FreeSmall(piece);
+        ClearRockByDish(piece);
     }
     private void FreeSmall(int piece)
     {

@@ -798,9 +798,10 @@ public sealed partial class MeatSkin
         {
             int k = ids[i] - 1; var n = normals[k].LengthSquared() > 1e-16f ? Vector3.Normalize(normals[k]) : up[i];
             var p = rest[i].Position; sum += x[i];
-            vertices[k] = new(x[i] + n * (Thin + Leather0 * .8f), n, new(MeatKitchen.CoatAt(p) + Deer, 2));
+            var shade = Pigment(p, Combed);
+            vertices[k] = new(x[i] + n * (Thin + Leather0 * .8f), n, new(shade.Tone + Deer, 2));
             vertices[k + count] = new(x[i] - n * (Thin + Fat * .8f), -n, new(1, 3));
-            tint[k] = tint[k + count] = new(MeatFlank.Packed(p) / tissue.Volume.ColourScale + new Vector3(.5f), 1);
+            tint[k] = tint[k + count] = FurPlace(p, tissue.Volume.ColourScale, shade.Pale);
         }
         centreOfFold = sum / count; droppedAt = tick;
         falling = new ForwardMesh(Named("falling-hide", "falling-far"), vertices, indices, MeatScene.Hash, "MeatSkin") { VertexColors = tint };
@@ -1157,23 +1158,43 @@ public sealed partial class MeatSkin
     /// <summary>What the last picture of the hide took, milliseconds.</summary>
     public double PeltTime { get; private set; }
     // Keep each vertex array below 85 kB. One group never spans two intact racks.
-    private const int RackGroup = 60; private static int RackHairs => MeatFlank.Head ? 5 : MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 9 : 14; private static int EdgeTips => MeatFlank.Head ? 5 : MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 8 : 11; // over the hip one looks from further away: fewer hairs, each a little wider
+    private const int RackGroup = 60; private static int RackHairs => MeatFlank.Head ? 5 : MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 9 : 14; private static int EdgeTips => MeatFlank.Head ? 5 : MeatFlank.Both ? 7 : MeatFlank.On && MeatFlank.Hip ? 8 : 11;
     private const float Thin = .00038f;
-    private const float GuardLength = .0098f, GuardRise = .274f, PeltHalf = .00088f;
-    private const float EdgeReach = .003f, TipClearance = .00115f;
+    private const float GuardLength = .0071f, GuardRise = .174f, PeltHalf = .00088f;
+    private const float EdgeReach = .00082f, TipClearance = .00115f;
     private const float CoatFrequency = 32f, LooseLength = .84f;
-    private float[] shades = [];
+    // Keep the same four bytes per sample as the old single colour ramp. Vertex
+    // alpha is free on this opaque material and carries the pale markings.
+    private readonly record struct CoatSample(ushort Base, ushort White)
+    {
+        public float Tone => Base * (1f / 65535);
+        public float Pale => White * (1f / 65535);
+    }
+    private CoatSample[] shades = [];
+    private static CoatSample Pigment(Vector3 p, bool rack)
+    {
+        var (tone, pale) = rack && MeatKitchen.Hunt ? MeatKitchen.SummerHide(p) : (CoatTone(p, rack), 0f);
+        return new((ushort)(Math.Clamp(tone, 0, 1) * 65535), (ushort)(Math.Clamp(pale, 0, 1) * 65535));
+    }
+    private static Vector4 FurPlace(Vector3 p, float scale, float pale)
+    {
+        // Keep the long axis continuous on the whole deer. No reflection of the
+        // nap as it crosses the shoulder or haunch. Other scenes use their own scale.
+        if (MeatKitchen.Hunt)
+            return new(.5f + (p.X + .25f) * .72f, .5f + p.Y * 2, .5f + p.Z * 2, pale);
+        return new(MeatFlank.Packed(p) / scale + new Vector3(.5f), pale);
+    }
 
     // Rest-space tufts. Only their frame, fold clearance and scorch change during a pull.
     private readonly record struct HairGuide(Vector2 Root, Vector3 Tip, Vector3 Spread, float Tone, float Tilt, bool Fringe);
-    private static float GuardHalfWidth => MeatFlank.Head ? .00068f : MeatFlank.Both ? .00052f : MeatFlank.On && MeatFlank.Hip ? .00041f : .000285f;
+    private static float GuardHalfWidth => MeatKitchen.Hunt ? .000158f : .000285f;
     private sealed record Comb(HairGuide[] Blades, Vector4[] Tint, uint[] Indices, int[] Stamp, List<Vector3> Nearby)
     {
         public readonly List<int> Above = [];
     }
     private Comb[] combs = []; private bool Combed => Ribs || MeatFlank.On;
 
-    private Comb CombRack(int first, int many, HashSet<(int, int)> hems, float[] lower, float scale)
+    private Comb CombRack(int first, int many, HashSet<(int, int)> hems, float[] end, float scale, float direction)
     {
         var blades = new HairGuide[many * RackHairs]; var tint = new Vector4[blades.Length * 3];
         var indices = new List<uint>(tint.Length + 384);
@@ -1185,10 +1206,24 @@ public sealed partial class MeatSkin
             var origin = rest[a].Position; var ab = rest[b].Position - origin; var ac = rest[c].Position - origin;
             var normal = Sure(Vector3.Cross(ab, ac)); var along = Sure(ab); var across = Vector3.Cross(normal, along);
             Vector3 Local(Vector3 v) => new(Vector3.Dot(v, along), Vector3.Dot(v, across), Vector3.Dot(v, normal));
-            Vector3 comb = Sure(normal * normal.X - Vector3.UnitX), cross = Vector3.Cross(normal, comb);
-            float sweep = .54f * (MeatJuice.Patch(origin, 81) - .5f);
+            Vector3 lie = -Vector3.UnitX;
+            float napLength = MeatKitchen.NapAt(origin);
+            if (direction > 0)
+            {
+                // From the withers back along the ribs, turning down on the flank.
+                // The cheek is brushed up from the muzzle, the throat hangs longer.
+                float neck = Math.Clamp((-origin.X - .32f) * 8, 0, 1);
+                float thigh = Math.Clamp((origin.X - .016f) * 8, 0, 1);
+                float flank = Math.Clamp((origin.Z + .085f) * 7, 0, 1);
+                lie = new(1 - .44f * thigh, 0, .10f + .38f * flank - .30f * neck + .51f * thigh);
+                napLength *= .77f + .19f * (1 - flank) + .08f * neck;
+            }
+            Vector3 comb = Sure(lie - normal * Vector3.Dot(lie, normal)), cross = Vector3.Cross(normal, comb);
+            float sweep = .30f * (MeatJuice.Patch(origin, 81) - .5f);
             bool abRim = hems.Contains((a, b)), bcRim = hems.Contains((b, c)), caRim = hems.Contains((c, a));
             int edges = (abRim ? 1 : 0) + (bcRim ? 1 : 0) + (caRim ? 1 : 0);
+            float ground = shades[a].Tone, toneB = shades[b].Tone - ground, toneC = shades[c].Tone - ground;
+            float white = shades[a].Pale, paleB = shades[b].Pale - white, paleC = shades[c].Pale - white;
             uint seed = (uint)f * 2654435761u + 77;
             float Next() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed & 0xffffff) / 16777216f; }
             float u = 0, v = 0, turn = 0, light = 0, length = 0, lift = 0;
@@ -1198,8 +1233,8 @@ public sealed partial class MeatSkin
                 if ((k & 1) == 0)
                 {
                     u = Next(); v = Next(); if (u + v > 1) (u, v) = (1 - u, 1 - v);
-                    turn = sweep + .39f * (Next() - .5f); light = .66f * (Next() - .5f);
-                    length = GuardLength * MeatKitchen.NapAt(origin) * (.86f + .28f * Next()); lift = GuardRise * (.79f + .42f * Next());
+                    turn = sweep + .24f * (Next() - .5f); light = .36f * (Next() - .5f);
+                    length = GuardLength * napLength * (.86f + .28f * Next()); lift = GuardRise * (.79f + .42f * Next());
                 }
                 float r = Math.Clamp(u + .12f * (Next() - .5f), 0, 1), s = Math.Clamp(v + .12f * (Next() - .5f), 0, 1 - r);
                 bool fringe = edges > 0 && k < EdgeTips;
@@ -1215,25 +1250,27 @@ public sealed partial class MeatSkin
                     var tangent = Sure(edge); var outward = Vector3.Cross(tangent, normal);
                     float depth = -Vector3.Dot(ab * r + ac * s - (two ? ab : default), outward);
                     var aim = outward * (depth + EdgeReach * (.67f + .66f * Next()))
-                        + tangent * (.0043f * Vector3.Dot(comb, tangent) + .0034f * (Next() - .5f));
-                    reach = aim.Length(); forward = Sure(aim); height = .00055f + .00155f * Next();
+                        + tangent * (.0020f * Vector3.Dot(comb, tangent) + .0011f * (Next() - .5f));
+                    reach = aim.Length(); forward = Sure(aim); height = .00019f + .00057f * Next();
                 }
                 else
                 {
                     forward = Sure(comb + cross * (turn + .13f * (Next() - .5f)));
                     reach = length * (.95f + .10f * Next());
-                    float room = origin.X + ab.X * r + ac.X * s - lower[sheet[a]];
-                    if (forward.X < -.1f) reach = Math.Min(reach, (room + EdgeReach * (.67f + .66f * Next())) / -forward.X);
+                    float room = end[sheet[a]] - direction * (origin.X + ab.X * r + ac.X * s);
+                    float toward = direction * forward.X;
+                    if (toward > .1f) reach = Math.Min(reach, (room + EdgeReach * (.67f + .66f * Next())) / toward);
                     height = lift * reach;
                 }
                 var root = origin + ab * r + ac * s;
-                float tone = shades[a] + (shades[b] - shades[a]) * r + (shades[c] - shades[a]) * s;
+                float tone = ground + toneB * r + toneC * s, pale = white + paleB * r + paleC * s;
                 float roll = Next() - .5f;
-                var spread = Sure(Vector3.Cross(normal, forward) + normal * roll) * (GuardHalfWidth * (.75f + .46f * Next()));
+                var spread = Sure(Vector3.Cross(normal, forward) + normal * roll) * (GuardHalfWidth * (fringe ? .55f : 1) * (.75f + .46f * Next()));
                 int j = (f - first) * RackHairs + k, o = j * 3;
                 blades[j] = new(new(r, s), Local(forward * reach + normal * height), Local(spread),
-                    MeatKitchen.Hunt ? tone > 1.25f ? Math.Min(2, tone) : Math.Clamp(tone + .5f * light + .2f * (Next() - .5f), 0, 1) : Math.Clamp(tone + light + .27f * (Next() - .5f), 0, 1), roll * .45f, fringe);
-                tint[o] = tint[o + 1] = tint[o + 2] = new(MeatFlank.Packed(root) / scale + new Vector3(.5f), 1);
+                    MeatKitchen.Hunt ? Math.Clamp(tone + .42f * light + .092f * (Next() - .5f), 0, 1) : Math.Clamp(tone + light + .27f * (Next() - .5f), 0, 1), roll * .26f, fringe);
+                float pigment = MeatKitchen.Hunt ? .21f * roll + .39f * light : .10f * roll;
+                tint[o] = tint[o + 1] = tint[o + 2] = FurPlace(root, scale, Math.Clamp(pale + pigment, 0, 1));
                 indices.Add((uint)o); indices.Add((uint)o + 1); indices.Add((uint)o + 2);
                 // Only the tips past the cut are visible from the flesh side.
                 if (fringe && k < backTips) { indices.Add((uint)o + 2); indices.Add((uint)o + 1); indices.Add((uint)o); }
@@ -1269,7 +1306,9 @@ public sealed partial class MeatSkin
                     float curl = blade.Tilt * 3.1f + blade.Root.Y - .5f;
                     length *= 1 - burnt * (.63f + .24f * blade.Root.X);
                     d.Y += d.X * curl * burnt; d.Z += .0024f * burnt * blade.Root.X;
-                    tone = -2 - Math.Min(1, (1.05f + .28f * blade.Root.Y) * burnt);
+                    float soot = Math.Min(1, (1.05f + .28f * blade.Root.Y) * burnt);
+                    // A singed lock keeps its own colour and darkens from it, sixteen steps on top of the tone.
+                    tone = Deer > 0 ? tone + 2 * MathF.Round(16 * soot) : -2 - soot;
                 }
                 else if (burnt > .02f) { length *= 1 - .78f * burnt * (.7f + .3f * tone); tone = -Math.Min(1, burnt * 1.3f); }
                 if (compressed.Length != 0) length *= 1 - .94f * Math.Max(compressed[a], Math.Max(compressed[b], compressed[c]));
@@ -1311,7 +1350,7 @@ public sealed partial class MeatSkin
     // Beyond this the shader takes the coat of the whole deer, spots and all.
     private static float Deer => MeatKitchen.Hunt ? 2.9f : 0;
     private const int MaxThreads = 16;
-    private const float ThreadReach = .017f, ThreadHalfWidth = .00085f;
+    private const float ThreadReach = .012f, ThreadHalfWidth = .00018f;
     private int PeelFront(Span<(int Free, int Fixed)> ends)
     {
         int many = 0, own = sheet[held[0].Point];
@@ -1330,13 +1369,13 @@ public sealed partial class MeatSkin
         return many;
     }
 
-    /// <summary>What the hide of a deer in autumn is made of: two millimetres of leather and below it a layer of fat, thicker over the rump and the back than at the belly. Metres above and below the sheet that is reckoned with.</summary>
-    private const float Leather0 = .0028f, Fat = .0058f; private float[] thickness = []; private int fatOf = -1;
+    /// <summary>Drawn offsets above and below the simulated sheet, in metres. Keep the lining deep enough to meet the meat across Gap.</summary>
+    private const float Leather0 = .00135f, Fat = .0029f; private float[] thickness = []; private int fatOf = -1;
     /// <summary>How thick it is at a place, 0 to 1.4: nothing at the border to the drawn deer, so that no step shows there.</summary>
     private void Fatten()
     {
         fatOf = knitted; int had = thickness.Length; if (had > x.Count) had = 0; Array.Resize(ref thickness, x.Count);
-        for (int n = had; n < x.Count; n++) { var p = rest[n].Position; float end = Math.Clamp((float)MeatFlank.Within(p.X) / .016f, 0, 1), side = MeatFlank.Both ? 1 : Math.Clamp((p.Y - (float)MeatFlank.Core - .017f) / .016f, 0, 1), low = end * side; thickness[n] = low * low * (3 - 2 * low) * (.72f + .55f * MeatJuice.Patch(p, 38) + .22f * Math.Clamp(p.X / .20f, 0, 1)); }
+        for (int n = had; n < x.Count; n++) { var p = rest[n].Position; float end = Math.Clamp((float)MeatFlank.Within(p.X) / .016f, 0, 1), side = MeatFlank.Both ? 1 : Math.Clamp((p.Y - (float)MeatFlank.Core - .017f) / .016f, 0, 1), low = end * side; thickness[n] = low * low * (3 - 2 * low) * (.85f + .23f * MeatJuice.Patch(p, 30) + .12f * Math.Clamp(p.X / .20f, 0, 1)); }
     }
     private ForwardMesh[]? lastPelt; private bool[] loosened = []; private float peltScale;
     private float[] seenSinge = []; private bool pulling;
@@ -1354,7 +1393,7 @@ public sealed partial class MeatSkin
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         bool rack = Combed, fat = SkinFirst && MeatFlank.On; float half = SkinFirst ? Thin : rack ? PeltHalf : .0011f; if (fat && fatOf != knitted) Fatten(); int count = x.Count, edge = count * 2, part = off ? RackGroup * 20 : rack ? RackGroup * (MeatFlank.On && MeatFlank.Long > .42 ? MeatFlank.Head ? 7 : MeatFlank.Both ? 4 : 2 : 1) : 320;
-        if (coatOf != knitted) { shades = new float[count]; for (int n = 0; n < count; n++) shades[n] = (rack || MeatFlank.On) && MeatKitchen.Hunt ? MeatKitchen.CoatAt(rest[n].Position) : CoatTone(rest[n].Position, rack); }
+        if (coatOf != knitted) { shades = new CoatSample[count]; for (int n = 0; n < count; n++) shades[n] = Pigment(rest[n].Position, rack); }
         Span<(int Free, int Fixed)> threads = stackalloc (int, int)[MaxThreads];
         int strands = rack && Holding ? PeelFront(threads) : 0;
         int web = edge + border.Count * 4, start = faces.Count * 6 + border.Count * 6;
@@ -1363,11 +1402,11 @@ public sealed partial class MeatSkin
         pressAt = soft.Pole?.BeltRevision ?? 0;
         if (off && soft.Pole?.Occupied == true) { if (compressed.Length != count) compressed = new float[count]; }
         else compressed = [];
-        bool shut = shutWas = Shut; var ups = new Vector3[count]; float scale = tissue.Volume.ColourScale; Vector4 Place(Vector3 p) => new(MeatFlank.Packed(p) / scale + new Vector3(.5f), 1);
+        bool shut = shutWas = Shut; var ups = normal; float scale = tissue.Volume.ColourScale; Vector4 Place(Vector3 p) => new(MeatFlank.Packed(p) / scale + new Vector3(.5f), 1);
         for (int n = 0; n < count; n++)
         {
             float l = normal[n].Length(); var up = ups[n] = l > 1e-12f ? normal[n] / l : Vector3.UnitY; float loose = stuck[n] ? 0 : 1; if (shut && stuck[n] && OnMiddle(n)) up = ups[n] = Sure(up - Across6 * Vector3.Dot(up, Across6));
-            float burnt = Singe(n), tone = shades[n] + Deer;
+            float burnt = Singe(n), tone = shades[n].Tone + Deer;
             if (!off || soft.PoleHeat == null)
             {
                 if (burnt > .02f) tone = -Math.Min(1, burnt * 1.3f);
@@ -1375,14 +1414,40 @@ public sealed partial class MeatSkin
             }
             float press = compressed.Length == 0 ? 0 : (compressed[n] = soft.Pole!.Press(x[n]));
             var lap = shut && stuck[n] && OnMiddle(n) ? Across6 * (-.0009f * this.half) : default; /* the halves lie over each other by a hair, or the seam is seen */
-            vertices[n] = new(x[n] + lap + up * float.Lerp(fat ? half + Leather0 * thickness[n] : half, -.001f, press), up, new(tone, 2 + .4f * burnt)); vertices[n + count] = new(x[n] - up * (fat ? seam7.Contains(n) ? Math.Min(half + Fat * thickness[n], Gap * .9f) /* at a sawn edge it lies on the meat and not in it */ : half + Fat * thickness[n] : half), -up, new(loose, 3)); tint[n] = tint[n + count] = Place(rest[n].Position);
+            vertices[n] = new(x[n] + lap + up * float.Lerp(fat ? half + Leather0 * thickness[n] : half, -.001f, press), up, new(tone, 2 + .4f * burnt));
+            vertices[n + count] = new(x[n] - up * (fat ? seam7.Contains(n) ? Math.Min(half + Fat * thickness[n], Gap * .9f) /* at a sawn edge it lies on the meat and not in it */ : half + Fat * thickness[n] : half), -up, new(loose, 3));
+            tint[n] = tint[n + count] = FurPlace(rest[n].Position, scale, shades[n].Pale);
         }
         for (int f = 0; f < faces.Count; f++) { var (a, b, c) = faces[f]; int i = f * 6; indices[i] = (uint)a; indices[i + 1] = (uint)b; indices[i + 2] = (uint)c; indices[i + 3] = (uint)(a + count); indices[i + 4] = (uint)(c + count); indices[i + 5] = (uint)(b + count); }
-        var sides = fat ? new Vector3[count] : []; if (fat) foreach (var (a, b) in border) { var s = Vector3.Cross(x[b] - x[a], ups[a]); sides[a] += s; sides[b] += s; }
+        var sides = fat ? new Vector3[count] : [];
+        if (fat) foreach (var (a, b) in border)
+        {
+            var step = x[b] - x[a];
+            var s = Vector3.Cross(step, ups[a] + ups[b]);
+            sides[a] += s; sides[b] += s;
+            // Average a lifted lip along its own bank, never across a cut.
+            // Only the render buffer moves. The solver and handles still use x.
+            if (!stuck[a]) RoundLip(a, step * .16f);
+            if (!stuck[b]) RoundLip(b, step * -.16f);
+        }
+        void RoundLip(int n, Vector3 move)
+        {
+            vertices[n] = vertices[n] with { Position = vertices[n].Position + move };
+            vertices[n + count] = vertices[n + count] with { Position = vertices[n + count].Position + move };
+        }
         for (int k = 0; k < border.Count; k++)
         {
-            var (a, b) = border[k]; int o = edge + k * 4, i = faces.Count * 6 + k * 6; var side = Vector3.Cross(x[b] - x[a], ups[a]); side = side.LengthSquared() > 1e-14f ? Vector3.Normalize(side) : Vector3.UnitY;
-            var (sideA, sideB) = fat ? (Sure(sides[a]), Sure(sides[b])) : (side, side); float skin = fat ? 4 : 3, fatty = fat ? 5 : 3; vertices[o] = new(vertices[a + count].Position, sideA, new(1, fatty)); vertices[o + 1] = new(vertices[b + count].Position, sideB, new(1, fatty)); vertices[o + 2] = new(vertices[b].Position, sideB, new(1, skin)); vertices[o + 3] = new(vertices[a].Position, sideA, new(1, skin)); tint[o] = tint[o + 3] = Place(rest[a].Position); tint[o + 1] = tint[o + 2] = Place(rest[b].Position);
+            var (a, b) = border[k]; int o = edge + k * 4, i = faces.Count * 6 + k * 6;
+            var sideA = fat ? Sure(sides[a]) : Sure(Vector3.Cross(x[b] - x[a], ups[a]));
+            var sideB = fat ? Sure(sides[b]) : sideA;
+            const float lipRoll = .78f;
+            Vector3 rollA = fat ? ups[a] * lipRoll : default, rollB = fat ? ups[b] * lipRoll : default;
+            float skin = fat ? 4 : 3, fatty = fat ? 5 : 3;
+            vertices[o] = new(vertices[a + count].Position, sideA - rollA, new(1, fatty));
+            vertices[o + 1] = new(vertices[b + count].Position, sideB - rollB, new(1, fatty));
+            vertices[o + 2] = new(vertices[b].Position, sideB + rollB, new(1, skin));
+            vertices[o + 3] = new(vertices[a].Position, sideA + rollA, new(1, skin));
+            tint[o] = tint[o + 3] = tint[a]; tint[o + 1] = tint[o + 2] = tint[b];
             if (shut && stuck[a] && stuck[b] && OnMiddle(a) && OnMiddle(b)) { indices.AsSpan(i, 6).Fill((uint)o); continue; }
             indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2; indices[i + 3] = (uint)o; indices[i + 4] = (uint)o + 2; indices[i + 5] = (uint)o + 3;
         }
@@ -1411,10 +1476,11 @@ public sealed partial class MeatSkin
         if (rack && reknit)
         {
             var hems = border.Where(e => !MeatFlank.Both || !OnMiddle(e.A) || !OnMiddle(e.B)).ToHashSet();
-            var lower = new float[count]; Array.Fill(lower, float.MaxValue);
-            for (int n = 0; n < count; n++) lower[sheet[n]] = Math.Min(lower[sheet[n]], rest[n].Position.X);
+            float direction = MeatKitchen.Hunt && MeatFlank.On ? 1 : -1;
+            var end = new float[count]; Array.Fill(end, float.MinValue);
+            for (int n = 0; n < count; n++) end[sheet[n]] = Math.Max(end[sheet[n]], direction * rest[n].Position.X);
             combs = new Comb[groups];
-            Parallel.For(0, groups, g => combs[g] = CombRack(g * part, Math.Min(part, faces.Count - g * part), hems, lower, scale));
+            Parallel.For(0, groups, g => combs[g] = CombRack(g * part, Math.Min(part, faces.Count - g * part), hems, end, scale, direction));
         }
         if (Lay) Leather(); pictured = [.. x];
         // Hair can only meet leather where some of the hide is off the meat: the places near such hide, in cubes of 2 cm.
@@ -1629,6 +1695,10 @@ public sealed partial class MeatSkin
         void main() {
             vec3 p = (vColor.rgb - 0.5) * 0.4;
             bool hair = vUv.x > 5.0, coat = hair || vUv.y > 1.5, down = !hair && vUv.y < 2.5;
+            float tone = hair ? vUv.y : vUv.x, singed = 0.0;
+            if (hair && tone > 4.4) { singed = floor((tone - 2.65) * 0.5); tone -= 2.0 * singed; singed /= 16.0; }
+            bool deer = (hair || down) && tone > 1.5;
+            if (deer) p = (vColor.rgb - 0.5) * vec3(1.388889, 0.5, 0.5) - vec3(0.25, 0.0, 0.0);
             vec3 n = normalize(vNormal), color = vec3(0.0);
             float pixel = max(length(dFdx(p)), length(dFdy(p)));
             // A short projected lock cannot resolve its light band.
@@ -1636,21 +1706,33 @@ public sealed partial class MeatSkin
             float strand = 0.5, line = 0.5, cloud = 0.5, web = 0.5;
             if (!hair) {
                 if (down) {
-                    // Short, broken waves in the shadow of the outer coat.
-                    vec3 grain = p * (coat ? vec3(120.0, 590.0, 590.0) : vec3(30.0, 700.0, 700.0));
-                    strand = fast(grain);
-                    line = fast(grain * 2.1 + (coat ? 7.0 + 2.0 * strand : 9.0));
+                    // Underfur bends from cheek to flank. The two resolutions
+                    // fade separately and neither needs a lookup at a distance.
+                    vec3 grain = p;
+                    if (deer) grain.z -= 0.18 * p.x + 0.44 * (p.x + 0.2) * (p.x + 0.2);
+                    grain *= deer ? vec3(114.0, 508.0, 508.0) : (coat ? vec3(155.0, 1070.0, 1070.0) : vec3(30.0, 700.0, 700.0));
+                    if (!coat || pixel < 0.00115) strand = fast(grain);
+                    if (!coat || pixel < 0.00049) line = fast(grain * (deer ? 3.7 : 2.1) + (coat ? 7.0 + 0.87 * strand : 9.0));
                 }
-                if (!coat || !down) {
+                if (!coat || (!down && vUv.y < 3.5)) {
                     cloud = fast(p * vec3(26.0, 42.0, 42.0) + 3.0);
                     web = fast(p * vec3(70.0, 180.0, 180.0) + 31.0);
                 }
             }
             float loose = clamp(vUv.x, 0.0, 1.0);
             float dome = coat ? 0.0 : (0.00022 * strand + 0.00012 * line) * mix(1.0, 0.45, loose);
+            // The broader locks also lift the normal, fading before they become subpixel.
+            float tuft = (strand - 0.5) * clamp(1.52 - pixel * 1340.0, 0.0, 1.0);
+            if (deer && down) dome = 0.011 * (tone - 2.9) + 0.00048 * tuft;
             vec3 wx = dFdx(vWorldPosition), wy = dFdy(vWorldPosition);
             float dx = dFdx(dome), dy = dFdy(dome);
             materialWorldNormal = n;
+            if (!coat || (deer && down)) {
+                vec3 r1 = cross(wy, n), r2 = cross(n, wx); float area = dot(wx, r1);
+                float strength = coat ? 1.0 : 1.0 - smoothstep(0.30, 0.85, pixel * 900.0);
+                vec3 lean = (dx * r1 + dy * r2) * strength * sign(area) / max(abs(area), 1e-14);
+                materialWorldNormal = normalize(n - lean * min(1.0, (coat ? 0.18 : 0.60) / max(length(lean), 1e-5)));
+            }
             if (!coat) {
                 float thick = smoothstep(0.15, 0.75, 0.50 * cloud + 0.30 * web + 0.20 * strand);
                 vec3 tight = mix(vec3(0.190, 0.050, 0.050), vec3(0.340, 0.285, 0.330), thick);
@@ -1660,45 +1742,52 @@ public sealed partial class MeatSkin
                 float left = clamp(vUv.y, 0.0, 1.0) * smoothstep(0.45, 0.75, 0.6 * cloud + 0.4 * strand);
                 color = mix(color, vec3(0.230, 0.050, 0.035), 0.65 * left);
                 color *= mix(0.86 + 0.28 * line, 0.95 + 0.10 * line, loose);
-                vec3 r1 = cross(wy, n), r2 = cross(n, wx); float area = dot(wx, r1);
-                vec3 lean = (dx * r1 + dy * r2) * (1.0 - smoothstep(0.30, 0.85, pixel * 900.0)) * sign(area) / max(abs(area), 1e-14);
-                materialWorldNormal = normalize(n - lean * min(1.0, 0.6 / max(length(lean), 1e-5)));
                 materialRoughness = mix(0.27, 0.17, loose) + 0.10 * (cloud - 0.5);
             } else if (hair || down) {
-                // The short nap reaches the hem. Subpixel fibres fade into the same brown.
-                float tone = hair ? vUv.y : vUv.x;
-                float napContrast = 0.33, bandLight = 1.08;
-                color = mix(vec3(0.078, 0.051, 0.035), vec3(0.306, 0.235, 0.181), max(0.0, tone));
-                if (tone > 1.5) {
-                    float deer = tone - 2.9;
-                    color = mix(vec3(0.052, 0.034, 0.022), vec3(0.158, 0.078, 0.021), clamp(deer, 0.0, 1.0));
-                    color = mix(color, vec3(0.500, 0.400, 0.290), 0.80 * clamp(deer - 1.0, 0.0, 1.0));
+                float nap = tuft + (line - 0.5) * clamp(1.84 - pixel * 3800.0, 0.0, 1.0);
+                if (deer) {
+                    // Pale markings change pigment, never the shape of the coat.
+                    float base = clamp(tone - 2.9, 0.0, 1.0);
+                    vec3 chestnut = vec3(0.169, 0.057, 0.024);
+                    vec3 neck = vec3(0.125, 0.083, 0.058);
+                    color = mix(vec3(0.014, 0.010, 0.009), neck, clamp(base * 2.32, 0.0, 1.0));
+                    color = mix(color, chestnut, smoothstep(0.42, 0.76, base));
+                    color *= 0.77 + 0.39 * base;
+                    float pale = smoothstep(0.24, 0.82, vColor.a + 0.36 * nap);
+                    color = mix(color, vec3(0.472, 0.391, 0.282) * (0.84 + 0.26 * base), pale);
+                } else {
+                    color = mix(vec3(0.078, 0.051, 0.035), vec3(0.306, 0.235, 0.181), max(0.0, tone));
                 }
                 if (hair) {
                     float t = vUv.x - 10.0;
-                    float band = 0.63 + bandLight * max(0.0, 1.0 - abs(t - 0.59) * 2.4) - 0.23 * t;
-                    color *= mix(band, 0.88, clamp(tipPixel * 10.0 - 0.30, 0.0, 0.60));
+                    float crest = max(0.0, 1.0 - abs(t - 0.63) * 3.1);
+                    if (deer) color *= mix(0.53 + 0.94 * t + 0.22 * crest, 0.91, smoothstep(0.032, 0.101, tipPixel));
+                    else color *= mix(0.77 + 0.56 * t + 0.13 * crest, 0.94, smoothstep(0.016, 0.090, tipPixel));
                 } else {
-                    color *= 0.69 + napContrast * (0.65 * strand + 0.35 * line - 0.5) * clamp(1.4 - pixel * 2000.0, 0.0, 1.0);
+                    color *= deer ? 0.90 + 0.53 * tuft + 0.24 * nap : 0.69 + 0.39 * nap;
                 }
                 if (tone < 0.0 && tone >= -1.0) color = mix(color, vec3(0.015, 0.009, 0.005), -tone);
-                float soot = hair ? clamp(-tone - 2.0, 0.0, 1.0) : clamp((vUv.y - 2.0) * 2.5, 0.0, 1.0);
+                float soot = hair ? max(singed, clamp(-tone - 2.0, 0.0, 1.0)) : clamp((vUv.y - 2.0) * 2.5, 0.0, 1.0);
                 if (soot > 0.0) {
                     float flecks = fast(p * vec3(86.0, 140.0, 96.0) + 6.0);
                     float ash = smoothstep(0.54, 0.81, 0.59 * flecks + 0.25 * line + 0.16 * strand);
                     vec3 burntNap = mix(vec3(0.014, 0.009, 0.006), vec3(0.105, 0.093, 0.077), ash);
                     color = mix(color, burntNap * (hair ? 1.28 : 0.72 + 0.53 * strand), smoothstep(0.0, 0.85, soot));
                 }
-                materialRoughness = 0.66 + 0.21 * soot;
+                materialRoughness = (hair ? (deer ? 0.57 : 0.48) : 0.59) + 0.21 * soot;
             } else if (vUv.y > 3.5) {
-                // The cut edge: a dark line of leather, and under it the fat in small lobes.
-                float down1 = vUv.y - 4.0, lobe = fast(p * vec3(420.0, 420.0, 420.0) + 5.0), soft1 = fast(p * vec3(150.0, 150.0, 150.0) + 17.0);
-                vec3 fat = mix(vec3(0.430, 0.300, 0.190), vec3(0.700, 0.570, 0.390), smoothstep(0.25, 0.70, lobe)) * (0.90 + 0.16 * soft1);
-                vec3 leather = vec3(0.560, 0.430, 0.360);
-                color = mix(vec3(0.150, 0.090, 0.055), leather, smoothstep(0.03, 0.10, down1));
-                color = mix(color, fat, smoothstep(0.24, 0.34, down1 + 0.08 * (soft1 - 0.5)));
-                color = mix(color, vec3(0.700, 0.400, 0.340), 0.45 * smoothstep(0.86, 1.0, down1));
-                materialRoughness = 0.34 + 0.10 * lobe;
+                // Sample through the thickness as well as along the lip. Both
+                // sides of the strip share rest coordinates but not this depth.
+                float depth = vUv.y - 4.0;
+                float lobe = fast(p * vec3(880.0, 295.0, 295.0) + vec3(5.0, 5.0 + 1.7 * depth, 5.0));
+                float soft1 = fast(p * vec3(308.0, 112.0, 112.0) + 17.0);
+                vec3 fat = mix(vec3(0.51, 0.39, 0.30), vec3(0.76, 0.69, 0.58), smoothstep(0.19, 0.82, lobe));
+                vec3 leather = vec3(0.46, 0.317, 0.214) * (0.85 + 0.26 * soft1);
+                float layer = smoothstep(0.24, 0.45, depth + 0.11 * (soft1 - 0.5));
+                color = mix(leather, fat, layer);
+                color *= 0.64 + 0.36 * smoothstep(0.0, 0.22, depth);
+                color = mix(color, vec3(0.324, 0.146, 0.108), 0.54 * smoothstep(0.71, 1.0, depth));
+                materialRoughness = 0.235 + 0.078 * lobe;
             } else {
                 // Milk, cool film and a few faint vessels.
                 float veinTint = 0.20, liningContrast = 2.8;

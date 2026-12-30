@@ -61,6 +61,13 @@ public sealed partial class MeatSoft
             {
                 drag = new() { Seat = seat, Pivot = pivot, Turning = true, Last = at,
                     Angle = Polar(pivot, at), Heading = seat.Heading };
+                if (Dish!.LongPlate)
+                {
+                    // During a turn the starting rectangle stays in pickup space.
+                    var (lo, hi) = Footprint(seat);
+                    drag.Start = (lo + hi) * .5f - seat.Middle;
+                    drag.Origin = (hi - lo) * .5f;
+                }
                 return selected;
             }
         }
@@ -182,7 +189,8 @@ public sealed partial class MeatSoft
             (goal, from, to, guide, closest, rank) = (point, a, b, label, distance, distance * weight);
         }
         var dish = Dish!.Middle;
-        Offer(dish, dish - new Vector2(.028f, 0), dish + new Vector2(.028f, 0), "皿の中心");
+        var centred = Dish.LongPlate ? dish + seat.Middle - Plan((seat.Low + seat.High) * .5f) : dish;
+        Offer(centred, dish - new Vector2(.028f, 0), dish + new Vector2(.028f, 0), "皿の中心");
         foreach (var other in served.Values)
         {
             if (seat.With(other)) continue;
@@ -252,9 +260,11 @@ public sealed partial class MeatSoft
         if (drag.Seat is not { } seat) return;
         if (!done) { drag.Pending = at; return; }
         if (!cancelled) UpdatePlate(scene, at);
+        bool turned = drag.Moved && drag.Turning;
         if (drag.Moved) FinishArrangement(seat);
-        FindNeighbour(seat);
         drag = default;
+        if (turned) FitTurnedPlate(seat);
+        FindNeighbour(seat);
         plateOutline = null;
     }
     internal void PlateStep(MeatScene scene)
@@ -264,6 +274,82 @@ public sealed partial class MeatSoft
         long from = System.Diagnostics.Stopwatch.GetTimestamp();
         UpdatePlate(scene, at);
         PlateTime = System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+    }
+    private (Vector2 Low, Vector2 High) Footprint(Serving seat)
+    {
+        var lo = Plan(seat.Low); var hi = Plan(seat.High);
+        if (seat.Group != 0)
+            foreach (var other in served.Values)
+                if (seat.With(other))
+                {
+                    lo = Vector2.Min(lo, Plan(other.Low));
+                    hi = Vector2.Max(hi, Plan(other.High));
+                }
+        return (lo, hi);
+    }
+
+    // A roast turned across the stone must not reach into the fire.
+    // Bound the sweep using the pickup rectangle, without rescanning the shell.
+    private float LimitTurn(Serving seat, float angle)
+    {
+        if (!Dish!.LongPlate) return angle;
+        var half = drag.Origin;
+        var offset = drag.Start;
+        float pivot = seat.Middle.Y;
+        float depth = Math.Max(BoardHalf.Y, Math.Abs(pivot + offset.Y) + half.Y);
+        bool Fits(float a)
+        {
+            var (sin, cos) = MathF.SinCos(a);
+            return Math.Abs(pivot + sin * offset.X + cos * offset.Y) +
+                Math.Abs(sin) * half.X + Math.Abs(cos) * half.Y <= depth;
+        }
+        if (Fits(drag.Applied + angle)) return angle;
+        float lo = 0, hi = angle;
+        for (int n = 0; n < 8; n++)
+        {
+            float mid = (lo + hi) * .5f;
+            if (Fits(drag.Applied + mid)) lo = mid; else hi = mid;
+        }
+        drag.Guide = null;
+        return lo;
+    }
+
+    private Vector2 LimitDrag(Serving seat, Vector2 goal)
+    {
+        var d = Dish!;
+        if (!d.LongPlate)
+        {
+            var offset = goal - d.Middle;
+            float radius = Math.Max(MeatDish.Edge - .002f, Vector2.Distance(drag.Origin, d.Middle));
+            return offset.Length() > radius ? d.Middle + Vector2.Normalize(offset) * radius : goal;
+        }
+
+        // Respect the entire footprint and the rounded corners. If a manual
+        // turn already left one end outside, let it slide back without snapping.
+        var (lo, hi) = Footprint(seat);
+        var room = d.Half - new Vector2(.029f);
+        var a = d.Middle - room + (seat.Middle - lo);
+        var b = d.Middle + room + (seat.Middle - hi);
+        var low = Vector2.Max(d.Middle - room, Vector2.Min(a, b));
+        var high = Vector2.Min(d.Middle + room, Vector2.Max(a, b));
+        var bounded = Vector2.Clamp(goal, Vector2.Min(low, drag.Origin), Vector2.Max(high, drag.Origin));
+        // The sides now taper. Only constrain the last part of a drag into
+        // a curved corner, using the furthest X and Z of the entire pile.
+        float Margin(Vector2 at)
+        {
+            var by = at - seat.Middle - d.Middle;
+            return d.WoodInset(d.Middle + Vector2.Max(Vector2.Abs(lo + by), Vector2.Abs(hi + by)));
+        }
+        const float reserve = .007f;
+        if (Margin(bounded) >= reserve) return bounded;
+        float keep = Math.Min(reserve, Margin(drag.Origin));
+        var inside = drag.Origin;
+        for (int i = 0; i < 8; i++)
+        {
+            var mid = (inside + bounded) * .5f;
+            if (Margin(mid) >= keep) inside = mid; else bounded = mid;
+        }
+        return inside;
     }
     private void UpdatePlate(MeatScene scene, Vector2 at)
     {
@@ -277,22 +363,21 @@ public sealed partial class MeatSoft
                 {
                     float raw = MathF.IEEERemainder(Polar(drag.Pivot, at) - drag.Angle, MathF.Tau);
                     float goal = AttractAngle(seat, raw);
-                    float angle = MathF.IEEERemainder(goal - drag.Applied, MathF.Tau);
+                    float angle = LimitTurn(seat, MathF.IEEERemainder(goal - drag.Applied, MathF.Tau));
                     if (Math.Abs(angle) > .0001f)
                     {
                         if (!drag.Moved) LiftArrangement(seat);
                         PlaceArrangement(seat, default, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -angle), angle, false);
-                        drag.Moved = true; drag.Applied = goal;
+                        drag.Moved = true; drag.Applied = MathF.IEEERemainder(drag.Applied + angle, MathF.Tau);
                     }
                 }
             }
             else
             {
                 var raw = drag.Origin + (Plane(scene, at, drag.Height) - drag.Start);
-                var goal = Attract(seat, raw);
-                var d = goal - Dish!.Middle;
-                float limit = Math.Max(MeatDish.Edge - .002f, Vector2.Distance(drag.Origin, Dish.Middle));
-                if (d.Length() > limit) { goal = Dish.Middle + Vector2.Normalize(d) * limit; drag.Guide = null; }
+                var snap = Attract(seat, raw);
+                var goal = LimitDrag(seat, snap);
+                if (goal != snap) drag.Guide = null;
                 var delta = goal - seat.Middle;
                 if (delta.LengthSquared() > (drag.Moved ? 1e-12f : 1.6e-7f))
                 {

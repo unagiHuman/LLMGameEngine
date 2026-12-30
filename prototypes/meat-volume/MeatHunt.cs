@@ -172,12 +172,15 @@ internal sealed partial class MeatKitchen
     {
         float noise = Spot(p * 40), streak = Spot(p * new Vector3(210, 60, 210)); var c = Mix(new(.105f, .064f, .037f), new(.160f, .102f, .060f), noise); c = Vector3.Lerp(c, DeerColour(p) * 1.15f, Ease((p.Y - .13f) / .15f)); /* no border where the neck begins */
         c = Mix(c, new(.052f, .036f, .026f), .55f * Ease((-.052f - p.X) / .022f) * Ease((p.Y - .09f) / .05f)); // a darker brow
-        c = Mix(c, new(.42f, .35f, .27f), .75f * Ease((p.X + .012f) / .020f) * Ease((.215f - p.Y) / .05f)); // the throat and the chin
-        c = Mix(c, new(.40f, .33f, .26f), .7f * Ease((.074f - p.Y) / .012f) * Ease((p.Y - .044f) / .010f)); // a light band behind the nose
-        c = Mix(c, new(.010f, .009f, .009f), Ease((.050f - p.Y) / .010f) * Ease((.002f - p.X) / .012f));
-        // The eye is shut: a dark curved line in a paler ring.
+        c = Mix(c, new(.58f, .50f, .39f), Ease((p.X + .014f) / .021f) * Ease((.215f - p.Y) / .05f)); // the throat and the chin
+        c = Mix(c, new(.56f, .49f, .38f), Ease((.092f - p.Y) / .023f) * Ease((p.Y - .038f) / .024f));
+        float pad = Ease((.064f - p.Y + .003f * (streak - .5f)) / .014f) * Ease((.006f - p.X) / .013f);
+        float nostril = Ease(1 - new Vector2((p.X + .035f) / .009f, (p.Y - .042f - .4f * (p.X + .035f)) / .004f).Length());
+        c = Mix(c, new Vector3(.016f, .012f, .012f) * (1 - .76f * nostril), pad);
+        // Shadow under the lash line, blending into the cheek.
         float ex = (p.X + .046f) / .025f, ey = (p.Y - .196f - .0035f * ex * ex) / .019f, side = Ease((MathF.Abs(p.Z) - .020f) / .010f), ring = 1 - MathF.Sqrt(ex * ex + ey * ey);
-        c = Mix(c, new(.30f, .235f, .165f), .6f * side * Ease(ring / .5f)); c = Mix(c, new(.008f, .007f, .006f), side * Ease((.20f - MathF.Abs(ey)) / .10f) * Ease((.80f - MathF.Abs(ex)) / .25f));
+        c = Mix(c, new(.043f, .023f, .012f), .83f * side * Ease((ring + .24f) / .5f));
+        c = Mix(c, new(.008f, .006f, .005f), side * Ease((ring - .38f - .38f * MathF.Abs(ey)) / .18f));
         return c * (.62f + .50f * streak + .25f * noise);
     }
     /// <summary>Light spots in loose rows along the back and the flanks, as sika deer carry them in summer.</summary>
@@ -193,7 +196,7 @@ internal sealed partial class MeatKitchen
     {
         const int around = 12; int steps = (way.Length - 1) * 7; Vector3 At(float t) { t = Math.Clamp(t, 0, way.Length - 1 - 1e-4f); int i = (int)t; t -= i; Vector3 f = way[Math.Max(0, i - 1)], g = way[i], h = way[i + 1], j = way[Math.Min(way.Length - 1, i + 2)]; return g + .5f * t * (h - f + t * (2 * f - 5 * g + 4 * h - j + t * (3 * (g - h) + j - f))); }
         Skin(s, around, steps, (a, b) => { float t = b / 7f; var m = At(t); var along = Vector3.Normalize(At(t + .05f) - At(t - .05f)); var u = Vector3.Normalize(Vector3.Cross(along, new(.2f, .3f, 1))); var w = Vector3.Cross(along, u); var (sn, cs) = MathF.SinCos(a * MathF.Tau / around); float q = b / (float)steps, wide = float.Lerp(thick, thin, q) * (b == steps ? .1f : 1) * (1 + .22f * (Spot(new Vector3(cs * 2, sn * 2, t * 1.5f) + m * 30) - .5f)); return m + (u * cs + w * sn) * wide; }, Gloss(.62f),
-            (a, b, p) => Mix(new Vector3(.115f, .072f, .042f) * (.55f + .8f * Spot(p * 260)), new(.52f, .44f, .33f), Ease((b / (float)steps - .72f) / .25f)), true, p => p - At(way.Length / 2f - .5f));
+            (a, b, p) => Mix(new Vector3(.108f, .055f, .027f) * (.59f + .76f * Spot(p * 260)), new(.62f, .54f, .414f), Ease((b / (float)steps - .66f) / .29f)), true, p => p - At(way.Length / 2f - .5f));
     }
 
     /// <summary>With real meat up to the muzzle only the inside of the chest is left of the drawn trunk.</summary>
@@ -218,41 +221,89 @@ internal sealed partial class MeatKitchen
         "hunt-deer-head" => 0, "hunt-deer-horn" => 1, "hunt-deer-horn-far" => 2,
         "hunt-deer-ear" => 3, "hunt-deer-ear-far" => 4, "hunt-deer-eye" => 5, "hunt-deer-eye-far" => 6, _ => -1
     };
-    /// <summary>The shut eye follows the cheek.</summary>
+    /// <summary>The eye follows the cheek. The cornea reflects the lamps, while the lids remain matte.</summary>
     private static void Eye(CampShape s, int side)
     {
         Vector3 At(float q, float t)
         {
             float ex = q * 1.08f, x = -.046f + ex * .025f, y = .196f + .0035f * ex * ex + t * .0205f, v = Down(Skull, y); Vector3 a = Skull(0, v), b = Skull(.5f, v); float u = MathF.Acos(Math.Clamp((x - (a.X + b.X) / 2) / ((a.X - b.X) / 2), -1, 1)) / MathF.Tau;
-            var p = Skull(u, v); var du = Skull(u + .004f, v) - Skull(u - .004f, v); var dv = Skull(u, v + .004f) - Skull(u, v - .004f); var out1 = Vector3.Normalize(Vector3.Cross(du, dv)); if (out1.Z < 0) out1 = -out1; float r = MathF.Sqrt(q * q + t * t); p += out1 * (.0030f + .0068f * Ease((1.05f - r) / .8f)); p.Z *= side; return p;
+            var p = Skull(u, v); var du = Skull(u + .004f, v) - Skull(u - .004f, v); var dv = Skull(u, v + .004f) - Skull(u, v - .004f); var out1 = Vector3.Normalize(Vector3.Cross(du, dv)); if (out1.Z < 0) out1 = -out1;
+            // A continuous dome across the pupil for a small, moving highlight.
+            float dome = Math.Max(0, 1 - q * q - t * t);
+            p += out1 * (.0030f + .0068f * dome * dome); p.Z *= side; return p;
         }
-        Skin(s, 22, 16, (a, b) => { float t = b / 16f, w = a * MathF.Tau / 22; return At(MathF.Cos(w) * t, MathF.Sin(w) * t); }, Gloss(.62f), (_, b, p) =>
+        static float Opening(float t, float sn) => t * (1 + .31f * MathF.Abs(sn));
+        int start = s.V.Count;
+        Skin(s, 22, 16, (a, b) => { float t = b / 16f, w = a * MathF.Tau / 22; return At(MathF.Cos(w) * t, MathF.Sin(w) * t); }, Gloss(.62f), (a, b, p) =>
         {
-            // The lids are as brown as the face, a little darker towards the lashes, with a narrow paler rim.
-            var own = HeadColour(p with { Z = MathF.Abs(p.Z) }); if (own.X < .10f) return own; float t = b / 16f; var brown = HeadColour(new(-.03f, .27f, 0)) * (.75f + .35f * Spot(p * 190));
-            return Mix(brown * (.55f + .45f * Ease((t - .25f) / .4f)), own, .38f * Ease((t - .45f) / .2f) * Ease((1 - t) / .25f));
+            var (sn, cs) = MathF.SinCos(a * MathF.Tau / 22);
+            float t = b / 16f, d = Opening(t, sn);
+            float pupil = Ease((.40f - t * (1 + 1.5f * MathF.Abs(cs))) / .10f);
+            var iris = Mix(new(.022f, .010f, .005f), new(.005f, .004f, .004f), Math.Max(pupil, Ease((d - .49f) / .14f)));
+            var lid = Mix(new(.009f, .006f, .004f), new(.041f, .019f, .009f), Ease((d - .75f) / .26f));
+            return Mix(iris, lid * (.81f + .41f * Spot(p * 180)), Ease((d - .62f) / .08f));
         }, true, _ => new Vector3(-.3f, 0, side));
+        for (int i = start; i < s.V.Count; i++)
+        {
+            var v = s.V[i];
+            // Wet up to the lid, independently of pigment. Reversing either eye preserves |sin|.
+            int k = i - start;
+            float d = Opening((k / 23) / 16f, MathF.Sin((k % 23) * MathF.Tau / 22));
+            s.V[i] = v with { Uv = new(Gloss(.24f + .43f * Ease((d - .61f) / .13f)), 0) };
+        }
     }
     private static void Head(CampShape s) => Head(s, 0);
     /// <param name="only">0 whole; 2 muzzle; signed 1 ear, 3 antler, 4 eyelid.</param>
     private static void Head(CampShape s, int only)
     {
-        if (only == 2) { float from = Down(Skull, MuzzleEnd + .008f); Skin(s, 40, 26, (a, b) => { float v = from + (1 - from) * b / 26f; var p = Skull(a / 40f, v); var m = (Skull(0, v) + Skull(.5f, v)) / 2; float wide = b == 0 ? .5f : 1 + .13f * Ease((p.Y - .040f) / .020f); return m + (p - m) * wide; }, Gloss(.58f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX); }
-        if (only == 2) return;
+        if (only == 2)
+        {
+            int first = s.V.Count; float from = Down(Skull, MuzzleEnd + .008f);
+            Skin(s, 40, 26, (a, b) => { float v = from + (1 - from) * b / 26f; var p = Skull(a / 40f, v); var m = (Skull(0, v) + Skull(.5f, v)) / 2; float wide = b == 0 ? .5f : 1 + .13f * Ease((p.Y - .040f) / .020f); return m + (p - m) * wide; }, Gloss(.58f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX);
+            for (int i = first; i < s.V.Count; i++)
+            {
+                var v = s.V[i];
+                s.V[i] = v with { Uv = new(Gloss(.25f + .38f * Ease((s.C[i].X - .026f) / .17f)), 0) };
+            }
+            return;
+        }
         if (Math.Abs(only) == 4) { Eye(s, Math.Sign(only)); return; }
         if (only == 0) Skin(s, 52, 64, (a, b) => Skull(a / 52f, b / 64f), Gloss(.66f), (_, _, p) => HeadColour(p), true, _ => -Vector3.UnitX);
         foreach (int side in new[] { 1, -1 })
         {
             if (only != 0 && side != Math.Sign(only)) continue; bool ears = Math.Abs(only) <= 1, horns = only == 0 || Math.Abs(only) == 3;
+            int startEar = s.V.Count;
             // The ears stand out behind the antlers, their open side to the front.
             Vector3 root = only == 0 ? new(-.060f, .284f, side * .034f) : new(-.062f, .288f, side * .044f) /* out on the hide, which is thicker than the drawn skull */, way = Vector3.Normalize(new(-.74f, .20f, side * (only == 0 ? .58f : .36f))), open = Vector3.Normalize(new(-.40f, -.42f, side * .80f)); open = Vector3.Normalize(open - way * Vector3.Dot(open, way)); var over = Vector3.Cross(way, open); const float length = .118f;
             Vector3 Ear(float q, float t, float back) { float wide = .029f * MathF.Pow(Math.Max(0, MathF.Sin(MathF.PI * MathF.Pow(.10f + .90f * t, .72f))), .62f); if (only != 0) wide *= .34f + .66f * Ease(t / .34f); /* a narrow stalk */ return root + way * (length * t) + over * (q * wide) + open * (.55f * wide * q * q - back - .010f * t * t) - Vector3.UnitY * (.016f * t * t); }
-            if (ears) Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, 0), Gloss(.72f), (a, b, p) => Mix(new Vector3(.44f, .36f, .29f) * (.55f + .7f * Spot(p * 230)), new(.075f, .050f, .034f), Math.Max(Ease((MathF.Abs(a / 7f - 1) - .72f) / .22f) * (only == 0 ? 1 : Ease((b / 20f - .30f) / .2f)), Ease((b / 20f - .88f) / .1f))), false, _ => open);
+            if (ears) Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, 0), Gloss(.64f), (a, b, p) =>
+            {
+                float u = a / 7f - 1, v = b / 20f;
+                float tuft = Spot(new Vector3(7 * u + 1.7f * u * v, 3 * v, 2));
+                float trim = Math.Max(Ease((MathF.Abs(u) - .68f) / .23f), Ease((v - .81f) / .14f));
+                var lining = Mix(new(.265f, .137f, .078f), new(.735f, .658f, .544f), .31f + .75f * tuft);
+                return Mix(lining, new(.034f, .019f, .011f), trim);
+            }, false, _ => open);
             if (ears) Skin(s, 14, 20, (a, b) => Ear(a / 7f - 1, b / 20f, .0007f), Gloss(.72f), (a, b, p) => HeadColour(new(-.03f, .27f, 0)) * (.55f + .8f * Spot(p * 190)), false, _ => -open);
+            // A paper-thin ear can face the camera even at the very edge.
+            // Mark its actual border in the unused second coordinate of Gloss.
+            for (int i = startEar; i < s.V.Count; i++)
+            {
+                int local = (i - startEar) % (15 * 21);
+                float trim = Math.Max(Math.Abs(local % 15 - 7) / 7f, local / 15 / 20f);
+                var v = s.V[i];
+                s.V[i] = v with { Uv = new(v.Uv.X, -3 - trim) };
+            }
             if (!horns) continue; Vector3 P(float x, float y, float z) => new(x, y, side * z);
+            int startHorn = s.V.Count;
             Sweep(s, [P(-.066f, .238f, .022f), P(-.108f, .262f, .040f), P(-.165f, .270f, .072f), P(-.222f, .246f, .096f), P(-.268f, .196f, .102f)], .0092f, .0028f);
             Sweep(s, [P(-.100f, .258f, .037f), P(-.122f, .222f, .042f), P(-.152f, .184f, .043f)], .0062f, .0022f);
             Sweep(s, [P(-.196f, .262f, .086f), P(-.226f, .286f, .104f), P(-.264f, .292f, .116f)], .0056f, .0020f);
+            for (int i = startHorn; i < s.V.Count; i++)
+            {
+                var v = s.V[i];
+                s.V[i] = v with { Uv = new(v.Uv.X, -2) };
+            }
         }
     }
 
@@ -354,18 +405,41 @@ internal sealed partial class MeatKitchen
         yield return ("grip", s => { var (tip0, tip1, back) = HuntKnife; var way = Vector3.Normalize(tip1 - tip0); var c = tip0 + way * .034f - back * .0175f + new Vector3(0, .0014f, 0); Skin(s, 20, 24, (a, b) => { var (sn, cs) = MathF.SinCos(a * MathF.Tau / 20); float t = b / 12f - 1, wide = MathF.Pow(Math.Max(0, 1 - MathF.Pow(MathF.Abs(t), 7)), .5f) * (1 - .10f * MathF.Sin((t + 1) * 2.6f)); return c + way * (t * .0365f) + back * (cs * .0172f * wide) + Vector3.UnitY * (sn * .0088f * wide); }, Gloss(.48f), (_, _, p) => Mix(new(.060f, .028f, .013f), new(.170f, .088f, .042f), Spot(new Vector3(Vector3.Dot(p, way) * 24, Vector3.Dot(p, back) * 330, p.Y * 200))), true, p => p - c); });
         yield return ("ground", Floor); for (int part = 0; part < 3; part++) { int own = part; yield return ($"wood-{part}", s => Wood(s, own)); }
     }
+    private const int FloorSteps = 12;
+    private static float FloorStrip(int n) => float.Lerp(MeatPole.FarEdge, MeatPole.NearEdge, n / (float)FloorSteps);
+    // Match the actual triangles of the hollow. The smooth curve alone can miss by millimetres.
+    private float FloorY(float z)
+    {
+        if (!fire.HasPole) return ground;
+        if (z <= MeatPole.FarEdge || z >= MeatPole.NearEdge) return ground - MeatPole.Lower(z);
+        float t = (z - MeatPole.FarEdge) / (MeatPole.NearEdge - MeatPole.FarEdge) * FloorSteps;
+        int i = Math.Min((int)t, FloorSteps - 1);
+        return ground - float.Lerp(MeatPole.Lower(FloorStrip(i)), MeatPole.Lower(FloorStrip(i + 1)), t - i);
+    }
+    private void FallenLeaf(CampShape s, Vector3 at, Vector3 u, Vector3 w, float curl, float skew, Vector3 tone, int steps)
+    {
+        float clearance = .25f * (at.Y - FloorY(at.Z));
+        s.Smooth(2, steps, (a, b) =>
+        {
+            float t = b / (float)steps, along = 2 * t - 1;
+            float across = b == 0 || b == steps ? 0 : (a - 1) * MathF.Sin(MathF.PI * MathF.Pow(t, skew));
+            var p = at + u * along + w * across;
+            float fold = .10f * curl * (along * along + MathF.Abs(across));
+            p.Y = FloorY(p.Z) + clearance + fold + .035f * (p.Y - at.Y);
+            return p;
+        }, 5.25f, new(tone, 1), false);
+    }
     private void Floor(CampShape s)
     {
         var m = HuntAt; var burns = new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1);
-        float FloorY(float z) => fire.HasPole ? ground - MeatPole.Lower(z) : ground;
         void Strip(float a, float b) => s.Face(3, burns, new(m.X - 5, FloorY(a), a), new(m.X - 5, FloorY(b), b),
             new(m.X + 5, FloorY(b), b), new(m.X + 5, FloorY(a), a));
         if (fire.HasPole)
         {
             // A soft hollow: lit like level ground, or the slope would show as a dark band.
-            const int steps = 12; int first = s.V.Count;
+            int first = s.V.Count;
             Strip(m.Z - 5, MeatPole.FarEdge);
-            for (int n = 0; n < steps; n++) Strip(float.Lerp(MeatPole.FarEdge, MeatPole.NearEdge, n / (float)steps), float.Lerp(MeatPole.FarEdge, MeatPole.NearEdge, (n + 1) / (float)steps));
+            for (int n = 0; n < FloorSteps; n++) Strip(FloorStrip(n), FloorStrip(n + 1));
             Strip(MeatPole.NearEdge, m.Z + 5);
             for (int n = first; n < s.V.Count; n++) s.V[n] = s.V[n] with { Normal = Vector3.UnitY };
         }
@@ -373,12 +447,45 @@ internal sealed partial class MeatKitchen
         bool Clear(float x, float z) => MathF.Abs(x - RockAt.X) < RockWide * 1.03f && MathF.Abs(z - RockAt.Z) < RockDeep * 1.05f || Vector2.Distance(new(x, z), fire.Middle) < .19f || Vector2.Distance(new(x, z), TreeAt) < .13f;
         for (int n = 0; n < 270; n++)
         {
-            float x = m.X + R(-1.9f, 1.9f), z = m.Z + .75f - 3.1f * MathF.Pow(r.NextSingle(), 1.3f); if (Clear(x, z)) continue; float size = R(.012f, .030f), turn = R(0, 6.28f), curl = R(.1f, .55f), skew = R(.75f, 1.3f), dry = r.NextSingle(); var at = new Vector3(x, FloorY(z) + R(.001f, .010f), z);
-            var u = new Vector3(MathF.Cos(turn), R(-.25f, .25f), MathF.Sin(turn)) * size; var w = new Vector3(-MathF.Sin(turn), R(-.3f, .3f), MathF.Cos(turn)) * size * R(.35f, .6f); var tone = Vector3.Lerp(new(.105f, .050f, .024f), new(.25f, .165f, .085f), dry * dry) * R(.6f, 1.1f);
-            s.Smooth(2, 5, (a, b) => { float t = b / 5f, wide = b is 0 or 5 ? 0 : MathF.Sin(MathF.PI * MathF.Pow(t, skew)); return at + u * (2 * t - 1) + w * (wide * (a - 1)) + new Vector3(0, size * curl * ((2 * t - 1) * (2 * t - 1) * .7f + wide * .8f * MathF.Abs(a - 1)), 0); }, 5, new(tone, 1), false);
+            float x = m.X + R(-1.9f, 1.9f), z = m.Z + .75f - 3.1f * MathF.Pow(r.NextSingle(), 1.3f); if (Clear(x, z)) continue;
+            float size = R(.009f, .033f), turn = R(0, 6.28f), curl = R(.08f, .45f), skew = R(.65f, 1.4f), dry = r.NextSingle();
+            var at = new Vector3(x, FloorY(z) + R(.0005f, .002f), z);
+            var u = new Vector3(MathF.Cos(turn), R(-.12f, .12f), MathF.Sin(turn)) * size;
+            var w = new Vector3(-MathF.Sin(turn), R(-.22f, .22f), MathF.Cos(turn)) * size * R(.30f, .61f);
+            var tone = Vector3.Lerp(new(.058f, .026f, .012f), new(.265f, .141f, .052f), dry * dry) * R(.65f, 1.10f);
+            if (fire.HasPole && MathF.Abs(x - .29f) < .77f && MathF.Abs(z + 2.115f) < .17f) continue;
+            // Trade some of the leaves for low, weathered pebbles. Both fit in the old 18 vertices.
+            if (n % 4 == 1)
+            {
+                s.Smooth(5, 2, (a, b) => {
+                    var (sn, cs) = MathF.SinCos(a * MathF.Tau / 5);
+                    return at + (u * cs + w * (sn * 1.35f)) * (b == 0 ? 0 : b == 1 ? .52f : .62f)
+                        + Vector3.UnitY * (size * (b == 0 ? .27f : b == 1 ? .13f : -.32f));
+                }, 2, burns, true);
+                continue;
+            }
+            FallenLeaf(s, at, u, w, size * curl, skew, tone, 4);
         }
         for (int n = 0; n < 11; n++) { float a = .3f + n * MathF.Tau / 11; s.Stone(new(fire.Middle.X + MathF.Cos(a) * .185f, ground + .010f, fire.Middle.Y + MathF.Sin(a) * .195f), new Vector3(.040f, .028f, .034f) * R(.8f, 1.2f), n, 3.2f); }
-        for (int n = 0; n < 22; n++) { float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle(), w = R(.035f, .090f); s.Rod(new(x, FloorY(z) - .02f, z), new(x + R(-.12f, .12f), ground + 2.4f, z), w, 12, 1, .25f, 5, n + 20); }
+        for (int n = 0; n < 22; n++)
+        {
+            float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle();
+            float w = R(.026f, .102f), lean = R(-.17f, .17f);
+            ForestTree(s, new(x, FloorY(z) - .02f, z), lean, w, n + 20);
+        }
+    }
+    // Fewer sides leave room for a fork without increasing the vertex or triangle count.
+    private static void ForestTree(CampShape s, Vector3 root, float lean, float girth, int seed)
+    {
+        var bend = new Vector3(lean * -.33f, 0, .05f * MathF.Sin(seed));
+        var tip = root + new Vector3(lean, 3.40f + 1.2f * girth, -.08f);
+        var tint = new Vector4(1, 1, .70f, 1);
+        s.Rod(root, tip, girth, 9, 1, .38f, 4, seed, bend, .40f, tint);
+        float t = .25f + .30f * (seed * 31 % 17) / 16f;
+        var joint = Vector3.Lerp(root, tip, t) + bend * (4 * t * (1 - t));
+        float angle = seed * 2.40f;
+        var end = joint + new Vector3(.62f * MathF.Cos(angle), .48f + .24f * MathF.Cos(seed), .43f * MathF.Sin(angle));
+        s.Rod(joint, end, girth * .42f, 5, 1, .38f, 1, seed, taper: .90f, colour: tint);
     }
     /// <summary>The wood behind whoever stands before the deer: one sees it when one walks round.</summary>
     private void Wood(CampShape s, int part)
@@ -388,24 +495,46 @@ internal sealed partial class MeatKitchen
         {
             // Three parts of a ring: right, before the deer, left.
             float a = (-.62f + part * 1.45f + n * 1.45f / 13 + Any(0, .08f)), far = Any(2.7f, 4.4f); var at = new Vector2(m.X + MathF.Cos(a) * far, m.Z + MathF.Sin(a) * far);
-            s.Rod(new(at.X, ground - .02f - (fire.HasPole ? MeatPole.Lower(at.Y) : 0), at.Y), new(at.X + Any(-.12f, .12f), ground + 2.6f, at.Y), Any(.040f, .100f), 12, 1, .25f, 5, n + 60 + part * 20);
+            ForestTree(s, new(at.X, ground - .02f - (fire.HasPole ? MeatPole.Lower(at.Y) : 0), at.Y), Any(-.18f, .18f), Any(.030f, .107f), n + 60 + part * 20);
         }
         // The last light between the trees, all the way round.
-        for (int n = 0; n < 6; n++) { Vector3 On(int k, float up) { float a = (part * 6 + k) * MathF.Tau / 18; return new(m.X + MathF.Cos(a) * 4.7f, ground - .1f + up, m.Z + MathF.Sin(a) * 4.7f); } int first = s.V.Count; float foot = fire.HasPole ? -MeatPole.Drop : 0; s.Face(6, Vector4.One, On(n + 1, foot), On(n + 1, 4.5f), On(n, 4.5f), On(n, foot)); for (int k = 0; k < 4; k++) s.V[first + k] = s.V[first + k] with { Uv = new(6, 9 + (part * 6 + (k < 2 ? n + 1 : n)) * 1.21f) }; }
+        for (int n = 0; n < 6; n++)
+        {
+            Vector3 On(int k, float up) { float a = ((part * 6 + k) % 18) * MathF.Tau / 18; return new(m.X + MathF.Cos(a) * 4.7f, ground - .1f + up, m.Z + MathF.Sin(a) * 4.7f); }
+            int first = s.V.Count; float foot = fire.HasPole ? -MeatPole.Drop : 0;
+            s.Face(6, Vector4.One, On(n + 1, foot), On(n + 1, 4.5f), On(n, 4.5f), On(n, foot));
+            // Exactly one repeat of the existing 256-wide noise texture around the ring.
+            for (int k = 0; k < 4; k++) s.V[first + k] = s.V[first + k] with { Uv = new(6, (part * 6 + (k < 2 ? n + 1 : n)) * (256f / 18)) };
+        }
         for (int n = 0; n < 60; n++)
         {
-            float a = -.62f + part * 1.45f + Any(0, 1.45f), far = Any(.9f, 2.6f); var at = new Vector3(m.X + MathF.Cos(a) * far, ground + Any(.001f, .008f), m.Z + MathF.Sin(a) * far); if (MathF.Abs(at.X - RockAt.X) < RockWide * 1.03f && MathF.Abs(at.Z - RockAt.Z) < RockDeep * 1.05f) continue;
+            float a = -.62f + part * 1.45f + Any(0, 1.45f), far = Any(.9f, 2.6f), z = m.Z + MathF.Sin(a) * far;
+            var at = new Vector3(m.X + MathF.Cos(a) * far, FloorY(z) + Any(.0005f, .002f), z); if (MathF.Abs(at.X - RockAt.X) < RockWide * 1.03f && MathF.Abs(at.Z - RockAt.Z) < RockDeep * 1.05f) continue;
             float size = Any(.012f, .030f), turn = Any(0, 6.28f), curl = Any(.1f, .55f), dry = dice.NextSingle(); var u = new Vector3(MathF.Cos(turn), Any(-.25f, .25f), MathF.Sin(turn)) * size; var w = new Vector3(-MathF.Sin(turn), Any(-.3f, .3f), MathF.Cos(turn)) * size * Any(.35f, .6f); var tone = Vector3.Lerp(new(.105f, .050f, .024f), new(.25f, .165f, .085f), dry * dry) * Any(.6f, 1.1f);
-            s.Smooth(2, 5, (i, b) => { float t = b / 5f, wide = b is 0 or 5 ? 0 : MathF.Sin(MathF.PI * t); return at + u * (2 * t - 1) + w * (wide * (i - 1)) + new Vector3(0, size * curl * ((2 * t - 1) * (2 * t - 1) * .7f + wide * .8f * MathF.Abs(i - 1)), 0); }, 5, new(tone, 1), false);
+            FallenLeaf(s, at, u, w, size * curl, 1, tone, 5);
         }
     }
     /// <summary>The trunk the deer hangs from, for the eye that walks round: where it stands and how thick it is.</summary>
     internal (Vector2 At, float Wide) Stem => (TreeAt + new Vector2(-.02f, -.10f), .10f);
+    internal Vector3? Portrait;
     /// <summary>Lamps for the camera: a warm white one from the upper left, a weaker one from the right, so that the shape of the deer and its hair can be read.</summary>
     internal IEnumerable<RenderLight> HuntLights()
     {
-        var m = HuntAt; yield return RenderLight.Point("hunt-key", m + new Vector3(-.62f, 1.10f, .95f), new(1, .95f, .87f), 3.5f, 5); yield return RenderLight.Point("hunt-fill", m + new Vector3(.95f, .75f, 1.05f), new(1, .88f, .74f), .85f, 4);
-        yield return RenderLight.Point("hunt-rim", m + new Vector3(.45f, 1.05f, -.80f), new(1, .66f, .36f), 1.1f, 3); yield return RenderLight.Point("hunt-wood", m + new Vector3(-.2f, 1.2f, -1.2f), new(.55f, .70f, 1), .9f, 4);
+        var m = HuntAt;
+        if (Portrait is { } dish)
+        {
+            // Rake the fat from behind the shoulder. Keep the foreground warm and the forest unlit.
+            yield return RenderLight.Point("hunt-key", dish + new Vector3(-.27f, .81f, -.55f), new(1, .70f, .38f), 1.48f, 2);
+            yield return RenderLight.Point("hunt-fill", dish + new Vector3(.16f, .62f, .88f), new(1, .85f, .67f), 1.22f, 2);
+            yield return RenderLight.Point("hunt-rim", dish + new Vector3(-.18f, .25f, -.69f), new(1, .36f, .070f), 1.03f, 1.55f);
+        }
+        else
+        {
+            yield return RenderLight.Point("hunt-key", m + new Vector3(-.62f, 1.10f, .95f), new(1, .95f, .87f), 3.5f, 5);
+            yield return RenderLight.Point("hunt-fill", m + new Vector3(.95f, .75f, 1.05f), new(1, .88f, .74f), .85f, 4);
+            yield return RenderLight.Point("hunt-rim", m + new Vector3(.69f, .68f, -.61f), new(1, .445f, .155f), 1.52f, 3);
+        }
+        yield return RenderLight.Point("hunt-wood", m + new Vector3(-.66f, 1.18f, -.84f), new(.36f, .57f, 1), 1.24f, 4);
         yield return RenderLight.Point("hunt-behind", m + new Vector3(.25f, 1.15f, -1.35f), new(1, .93f, .84f), 2.2f, 4);
     }
 }

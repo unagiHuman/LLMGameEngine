@@ -31,8 +31,8 @@ public sealed partial class MeatSoft
     internal (Vector3 Low, Vector3 High) DishBounds()
     {
         var d = Dish!;
-        Vector3 lo = new(d.Middle.X - MeatDish.Edge, d.Base, d.Middle.Y - MeatDish.Edge);
-        Vector3 hi = new(d.Middle.X + MeatDish.Edge, d.Base + MeatDish.Rim, d.Middle.Y + MeatDish.Edge);
+        Vector3 lo = new(d.Middle.X - d.Half.X, d.Base, d.Middle.Y - d.Half.Y);
+        Vector3 hi = new(d.Middle.X + d.Half.X, d.Base + d.Lip, d.Middle.Y + d.Half.Y);
         foreach (var s in served.Values) { lo = Vector3.Min(lo, s.Low); hi = Vector3.Max(hi, s.High); }
         if (carry?.Plate is { } pending) { lo = Vector3.Min(lo, pending.Low); hi = Vector3.Max(hi, pending.High); }
         return (lo, hi);
@@ -75,7 +75,7 @@ public sealed partial class MeatSoft
         float y = Math.Abs(p.X) <= BoardHalf.X && Math.Abs(p.Z) <= BoardHalf.Y ? BoardTop : TableTop;
         var d = Dish!;
         if (d.Over(p) && d.Top(p) is { } wood) y = Math.Max(y, wood.High);
-        else if (d.Over(p, .002f)) y = Math.Max(y, d.Base + MeatDish.Rim);
+        else if (d.Over(p, .002f)) y = Math.Max(y, d.Base + d.Lip);
         else if (d.OnStump(p)) y = Math.Max(y, d.Top0);
         if (Net is { } net && Math.Abs(p.X - net.Middle.X) < net.Half.X && Math.Abs(p.Z - net.Middle.Y) < net.Half.Y)
             y = Math.Max(y, PlateTop);
@@ -113,6 +113,11 @@ public sealed partial class MeatSoft
     private Quaternion FlatServing(int piece, List<Vector3> points, int flesh, Vector3 centre)
     {
         if (points.Count == flesh && (flesh < 1000 || !HasBone(piece))) return BroadSideDown(piece);
+        // The skull's local +X runs from the muzzle towards the neck.
+        // Roll its -Z (the crown) up and away, leaving both antlers visible.
+        if (HasFace(piece) && PieceOf(SkullGrain) == piece && BoneOf(SkullGrain) is { } skull)
+            return Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 6) *
+                Quaternion.Conjugate(skull.Pose.Turn));
         var level = LevelTurn(piece);
         float least = float.MaxValue;
         var best = level;
@@ -132,9 +137,9 @@ public sealed partial class MeatSoft
         return Quaternion.Normalize(best);
     }
 
-    // Use an actual meat grain near the middle of the cut. On a carcass
-    // choose the chest, regardless of how far the antlers or hooves project.
-    private Vector3 PlateAnchor(int piece, Vector3 centre, Matrix4x4 pose, out bool headOnly)
+    // Keep the usual landing point for slices. When adding a long shank,
+    // aim the meaty end at the pile so the bare hoof does not take its place.
+    private Vector3 PlateAnchor(int piece, Vector3 centre, Matrix4x4 pose)
     {
         Vector3 sum = default, chest = default;
         int count = 0, shoulders = 0;
@@ -148,7 +153,6 @@ public sealed partial class MeatSoft
             sum += p; count++;
             if (InChest(cell.First)) { chest += p; shoulders++; }
         }
-        headOnly = shoulders == 0 && HasFace(piece) && served.Count == 0;
         if (count == 0) return default; // Bone alone can still be served.
         var middle = shoulders > 0 ? chest / shoulders : sum / count;
         var anchor = middle;
@@ -165,6 +169,71 @@ public sealed partial class MeatSoft
         return Vector3.TransformNormal(anchor - centre, pose);
     }
 
+    private static Vector2 Plan(Vector3 p) => new(p.X, p.Z);
+    private static Vector2 ReachFrom(Serving s, Vector2 at) =>
+        Vector2.Max(Vector2.Abs(Plan(s.Low) - at), Vector2.Abs(Plan(s.High) - at));
+
+    private static bool FitsBowl(List<Vector3> points, Vector2 middle)
+    {
+        const float radius = MeatDish.Edge - .002f;
+        foreach (var p in points)
+            if (Vector2.DistanceSquared(Plan(p), middle) > radius * radius) return false;
+        return true;
+    }
+
+    // Keep occupied wood in place. A platter replacing a small plate grows
+    // towards the free side of the stone, then expands about its new centre.
+    private void FitWood(int piece, Vector2 lo, Vector2 hi)
+    {
+        var d = Dish!;
+        var border = new Vector2(.070f);
+        lo -= border; hi += border;
+        bool onRim = false;
+        if (served.Count > 0)
+        {
+            lo = Vector2.Min(lo, d.Middle - d.Half);
+            hi = Vector2.Max(hi, d.Middle + d.Half);
+            foreach (var s in served.Values)
+            {
+                lo = Vector2.Min(lo, Plan(s.Low) - border);
+                hi = Vector2.Max(hi, Plan(s.High) + border);
+                var far = d.Middle + ReachFrom(s, d.Middle);
+                onRim |= !d.OnFlat(far);
+            }
+        }
+        // It grows only towards the new piece. What lies on it stays where it is.
+        var middle = (lo + hi) * .5f;
+        var half = Vector2.Max(Vector2.Max(middle - lo, hi - middle), new Vector2(MeatDish.Edge));
+        if (d.LongPlate && half.X <= d.Half.X + .00001f && half.Y <= d.Half.Y + .00001f) return;
+        d.SetPlatter(middle, half);
+        // The former rim may have supported an edge. Re-seat only in Y.
+        if (onRim) Restack(0, resized: true);
+        SpaceForDish(piece);
+    }
+
+    // Bare wood next to what is already served, where a platter as small as possible still holds
+    // everything. Nothing when the stone has no room for that: then it goes on top, as on the bowl.
+    private Vector2? Beside(Vector2 lo, Vector2 hi, bool large)
+    {
+        const float gap = .012f, border = .070f;
+        var d = Dish!; var size = hi - lo; Vector2? best = null; float least = float.MaxValue;
+        foreach (var s in served.Values)
+        {
+            Vector2 a = Plan(s.Low), b = Plan(s.High), middle = (a + b - size) * .5f;
+            foreach (var at in new Vector2[] { new(middle.X, a.Y - gap - size.Y), new(middle.X, b.Y + gap), new(a.X - gap - size.X, middle.Y), new(b.X + gap, middle.Y) })
+            {
+                var end = at + size;
+                if (served.Values.Any(o => Plan(o.Low).X < end.X && Plan(o.High).X > at.X && Plan(o.Low).Y < end.Y && Plan(o.High).Y > at.Y)) continue;
+                var room = new Vector2(large ? border : .058f); Vector2 from = Vector2.Min(d.Middle - d.Half, at - room), to = Vector2.Max(d.Middle + d.Half, end + room), half = (to - from) * .5f;
+                // The slab is 1.51 by .72 m. The wood may stand out over its edges a little.
+                if (!large && (half - d.Half).LengthSquared() > 1e-8f || from.X < -.91f || to.X > .91f || from.Y < -.41f || to.Y > .41f) continue;
+                float cost = half.X * half.Y + .02f * Vector2.Distance((at + end) * .5f, d.Middle);
+                if (cost < least) (least, best) = (cost, at - lo);
+            }
+        }
+        return best;
+    }
+
     internal (Quaternion Turn, Vector3 At) Serve(int grain)
     {
         int piece = PieceOf(grain);
@@ -175,82 +244,79 @@ public sealed partial class MeatSoft
         centre /= flesh;
         var turn = FlatServing(piece, points, flesh, centre);
         var matrix = Matrix4x4.CreateFromQuaternion(turn);
-        var lo = new Vector3(9); var hi = new Vector3(-9);
-        // The support search owns this list. Rotate it in place rather than
-        // allocating a second copy of the entire animal.
+        var lo = new Vector2(9); var hi = new Vector2(-9);
+        // Rotate the contact list in place, including the posed feet and face.
         for (int n = 0; n < points.Count; n++)
         {
             var p = points[n] = Vector3.TransformNormal(points[n] - centre, matrix);
-            lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p);
+            lo = Vector2.Min(lo, Plan(p)); hi = Vector2.Max(hi, Plan(p));
         }
-        var focus = PlateAnchor(piece, centre, matrix, out bool headOnly);
-        // The longer end points towards the free side of the board.
-        float pivot = headOnly ? 0 : focus.X;
-        if (hi.X - pivot > pivot - lo.X && hi.X - pivot > .18f)
+        bool large = !FitsBowl(points, (lo + hi) * .5f);
+        if (large && !HasFace(piece))
         {
-            turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) * turn;
-            for (int n = 0; n < points.Count; n++) points[n] *= new Vector3(-1, 1, -1);
-            focus *= new Vector3(-1, 1, -1);
-            (lo.X, hi.X, lo.Z, hi.Z) = (-hi.X, -lo.X, -hi.Z, -lo.Z);
+            // A loose leg or a long boneless cut may arrive at any heading.
+            // Fit its horizontal principal axis to the grain of the platter.
+            Vector2 mean = default;
+            float xx = 0, zz = 0, xz = 0;
+            for (int n = 0; n < points.Count; n++)
+            {
+                var p = Plan(points[n]);
+                var d0 = p - mean;
+                mean += d0 / (n + 1);
+                var d1 = p - mean;
+                xx += d0.X * d1.X; zz += d0.Y * d1.Y; xz += d0.X * d1.Y;
+            }
+            var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .5f * MathF.Atan2(2 * xz, xx - zz));
+            turn = Quaternion.Normalize(yaw * turn);
+            matrix = Matrix4x4.CreateFromQuaternion(turn);
+            var align = Matrix4x4.CreateFromQuaternion(yaw);
+            lo = new(9); hi = new(-9);
+            for (int n = 0; n < points.Count; n++)
+            {
+                var p = points[n] = Vector3.TransformNormal(points[n], align);
+                lo = Vector2.Min(lo, Plan(p)); hi = Vector2.Max(hi, Plan(p));
+            }
         }
         var d = Dish!;
         int layer = ++nextLayer;
-        // A head on its own keeps its original framing, including the antlers.
-        float cx = headOnly ? Math.Min(d.Middle.X, BoardHalf.X - .006f - hi.X) : d.Middle.X - focus.X;
-        float cz = d.Middle.Y - (headOnly ? (lo.Z + hi.Z) * .5f : focus.Z);
-        Vector3 target = default;
-        float tilt = 0, height = float.MaxValue;
-        // Balance the overhang against the plate. Prefer a lower seat beside
-        // a horn or a ridge of the preceding layer, keeping meat over the bowl.
-        int tries = served.Count > 0 ? 9 : 1;
-        int stride = Math.Max(1, flesh / (tries > 1 ? 900 : 2000));
-        for (int i = 0; i < tries; i++)
+        bool first = served.Count == 0;
+        var middle = (lo + hi) * .5f;
+        Vector2 aim;
+        if (large && first) aim = -middle;
+        else if (large && !d.LongPlate)
+            aim = new(Math.Max(-middle.X, d.Middle.X - d.Half.X - .018f - hi.X), -middle.Y);
+        else
         {
-            var origin = new Vector3(cx, 0, cz);
-            float left = -.34f, right = .34f;
-            if (i > 0)
+            aim = d.Middle - Plan(PlateAnchor(piece, centre, matrix));
+            if (!large && !FitsBowl(points, d.Middle - aim)) aim = d.Middle - middle;
+        }
+
+        // Try a few seats to either side of a ridge of the preceding layer.
+        Vector3 target = new(aim.X, 0, aim.Y);
+        if (!first && d.LongPlate && Beside(lo, hi, large) is { } free) target = new(free.X, 0, free.Y);
+        else if (!first)
+        {
+            float height = float.MaxValue;
+            int stride = Math.Max(1, flesh / 900);
+            for (int i = 0; i < 9; i++)
             {
                 var (sin, cos) = MathF.SinCos(i * MathF.PI / 4);
-                origin += new Vector3(.046f * cos, 0, .046f * sin);
-            }
-            int steps = origin.X + lo.X < d.Middle.X - MeatDish.Edge && origin.X + hi.X > d.Middle.X - MeatDish.Edge ? 8 : 1;
-            for (int j = 0; j < steps; j++)
-            {
-                float a = (left + right) * .5f;
-                var (s, c) = MathF.SinCos(a);
-                var offset = origin;
-                if (!headOnly) offset.X += focus.X * (1 - c) + focus.Y * s;
-                float rock = -9, plate = -9, highest = -9, edge = -9;
+                var offset = aim + new Vector2(cos, sin) * (i == 0 ? 0 : .046f);
+                if (!large && i > 0 && !FitsBowl(points, d.Middle - offset)) continue;
+                var origin = new Vector3(offset.X, 0, offset.Y);
+                float highest = -9;
                 for (int n = 0; n < points.Count; n += n < flesh ? stride : 3)
                 {
-                    var v = points[n];
-                    var p = offset + new Vector3(v.X * c - v.Y * s, v.X * s + v.Y * c, v.Z);
-                    float lift = SupportHeight(p, layer) - p.Y;
-                    highest = Math.Max(highest, lift);
-                    // Tilt an overhanging muzzle or hoof clear of the stone's
-                    // edge. Only real surfaces below the load can support it.
-                    if (!headOnly && (Math.Abs(p.X) > BoardHalf.X || Math.Abs(p.Z) > BoardHalf.Y))
-                    {
-                        edge = Math.Max(edge, BoardTop - p.Y);
-                        if (p.X > d.Middle.X) plate = Math.Max(plate, BoardTop - p.Y);
-                        else rock = Math.Max(rock, BoardTop - p.Y);
-                    }
-                    if (d.Over(p, .002f)) plate = Math.Max(plate, lift);
-                    else if (steps == 1 || p.X < d.Middle.X - MeatDish.Edge) rock = Math.Max(rock, lift);
+                    var p = origin + points[n];
+                    highest = Math.Max(highest, SupportHeight(p, layer) - p.Y);
                 }
-                float cost = headOnly ? Math.Max(rock, plate) : highest;
-                if (edge > highest) cost += 4 * (edge - highest);
-                if (steps > 1 && rock > -9 && plate > -9) cost += Math.Abs(rock - plate);
-                if (i > 0) cost += .002f;
-                if (cost < height) (height, tilt, target) = (cost, a, offset);
-                if (rock > plate) right = a; else left = a;
+                if (i > 0) highest += .002f;
+                if (highest < height) (height, target) = (highest, origin);
             }
         }
-        var incline = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, tilt);
-        turn = Quaternion.Normalize(incline * turn);
+        if (large) FitWood(piece, lo + Plan(target), hi + Plan(target));
         var seat = new Serving(layer, Solid(piece), Quaternion.Conjugate(turn));
-        matrix = Matrix4x4.CreateFromQuaternion(incline);
-        matrix.Translation = target;
+        matrix = Matrix4x4.CreateTranslation(target);
         float rise = -9;
         foreach (var p in points)
         {
@@ -278,23 +344,39 @@ public sealed partial class MeatSoft
         if (!plateCut) return;
         plateCut = false;
         Restack(0);
+        if (served.Count == 0) RestoreBowl(-1);
     }
-    internal void LiftServing(int piece)
+    private void RestoreBowl(int except)
+    {
+        if (Dish is not { LongPlate: true } d) return;
+        // A pre-existing arrangement can return to the bowl only if every
+        // remaining piece still fits at its original world position.
+        foreach (var s in served.Values)
+            if (ReachFrom(s, d.Home).LengthSquared() > MeatDish.Edge * MeatDish.Edge) return;
+        d.SmallPlate();
+        if (served.Count > 0) Restack(0, resized: true);
+        SpaceForDish(except);
+    }
+    internal void LiftServing(int piece, bool turning = false)
     {
         if (!served.TryGetValue(piece, out var old)) return;
         Separate(old);
         served.Remove(piece);
+        PlateShadeDirty = true;
         if (served.Count > 0) Restack(old.Layer + 1, old);
+        if (turning) return;
+        RestoreBowl(piece);
+        if (spansRim && Dish is { LongPlate: true }) SpaceForDish(piece);
     }
-    private void Restack(int from, Serving? removed = null)
+    private void Restack(int from, Serving? removed = null, bool resized = false)
     {
+        PlateShadeDirty = true;
         foreach (var (piece, seat) in served.OrderBy(q => q.Value.Layer))
         {
             if (seat.Layer < from) continue;
             if (seat.Manual)
             {
-                // A missing support is the only reason to lower an arrangement.
-                if (seat.Below is { } baseSeat && (baseSeat == removed || baseSeat.Changed))
+                if (resized && !seat.Changed || seat.Below is { } baseSeat && (baseSeat == removed || baseSeat.Changed))
                     LowerArrangement(seat);
                 continue;
             }
@@ -339,7 +421,12 @@ public sealed partial class MeatSoft
     // the leg is let go, the small one slides out to the nearest free place.
     private (int Grain, int Tick)? beside;
     private readonly List<(int Grain, Vector3 By, int Left)> slipping = [];
-    internal void ClearUnder(int grain) => beside = (grain, 0);
+    internal void ClearUnder(int grain)
+    {
+        int piece = PieceOf(grain);
+        if (piece >= 0 && !Solid(piece)) ClearRockByDish(piece);
+        beside = (grain, 0);
+    }
     internal void SlipOut()
     {
         for (int i = slipping.Count - 1; i >= 0; i--)

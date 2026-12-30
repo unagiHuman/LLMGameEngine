@@ -52,13 +52,49 @@ internal sealed partial class MeatKitchen
     private ForwardMesh BareOf(LegHide l, int n, string hash)
     {
         if (l.Bare is not null) return l.Bare; var s = new CampShape(); float ends = l.Fore ? .40f : .24f, joint = l.Fore ? .50f : .36f;
-        Vector3 On(int a, int b) { float v = b / (float)(LegRows + 16); var p = l.At(a / (float)LegAround, v); var m = (l.At(0, v) + l.At(.5f, v)) / 2; float q = PlaceOn(l, p.Y), thin = float.Lerp(.95f, .70f, Ease((q - ends + .20f) / .36f)) + .12f * Ease(1 - MathF.Abs(q - joint) / .10f) + .20f * Ease((q - .84f) / .14f); return m + (p - m) * Math.Min(.95f, thin); }
-        Skin(s, LegAround, LegRows + 16, On, Gloss(.36f), (a, _, p) =>
+        Vector3 On(int a, int b)
         {
-            float q = PlaceOn(l, p.Y), fibre = Spot(p * new Vector3(190, 26, 190)), cloud = Spot(p * new Vector3(64, 20, 64)), back = .5f - .5f * MathF.Cos(a * MathF.Tau / LegAround);
-            var red = Mix(new(.150f, .020f, .020f), new(.315f, .052f, .044f), .75f * fibre + .25f * cloud); red = Mix(red, new(.56f, .43f, .39f), .60f * Ease((cloud - .56f) / .22f));
-            var pale = Mix(new(.56f, .40f, .34f), new(.70f, .59f, .50f), .55f * cloud + .45f * fibre); pale = Mix(pale, new(.76f, .70f, .63f), .75f * Ease((back - .72f) / .16f)); /* the sinew behind the bone */ pale = Mix(pale, new(.42f, .13f, .11f), .55f * Ease((Spot(p * 74 + new Vector3(5, 1, 3)) - .66f) / .16f));
-            return Mix(red, pale, Ease((q - ends + .14f + .16f * (fibre - .5f) + .10f * back) / .15f)) * (.78f + .22f * fibre);
+            const int rows = LegRows + 16, knee = 32;
+            float v = b / (float)rows;
+            // HindDrawn collapses the hidden thigh to a point. Reuse those rows
+            // on the bend so its closing fan doesn't tilt the first visible normals.
+            if (!l.Fore && b < knee)
+                v = float.Lerp(Math.Max(0, l.Rows[0] - .030f), knee / (float)rows, b / (float)knee);
+            var p = l.At(a / (float)LegAround, v);
+            var m = (l.At(0, v) + l.At(.5f, v)) / 2;
+            float q = PlaceOn(l, p.Y), thin = float.Lerp(.95f, .70f, Ease((q - ends + .20f) / .36f))
+                + .12f * Ease(1 - MathF.Abs(q - joint) / .10f) + .20f * Ease((q - .84f) / .14f);
+            thin = Math.Min(.95f, thin);
+            // Follow the thigh loft almost to the hide, then taper into the shin.
+            if (!l.Fore) thin = float.Lerp(.986f, thin, Ease(q / .24f));
+            return m + (p - m) * thin;
+        }
+        Skin(s, LegAround, LegRows + 16, On, Gloss(.32f), (a, _, p) =>
+        {
+            // The tendon behind the joint reaches up into the muscle. The finer cords
+            // to either side turn with the leg and broaden again towards the ankle.
+            var (sn, cs) = MathF.SinCos(a * MathF.Tau / LegAround);
+            float q = PlaceOn(l, p.Y), fibre = Spot(new(sn * 4, q * 6, cs * 4)), veil = Spot(new(sn * 1.6f, q * 3, cs * 1.6f));
+            float back = .5f - .5f * cs, ankle = Ease((q - .78f) / .17f);
+            float tendon = Ease((back - .69f + .06f * (veil - .5f)) / .24f);
+            float cord = Ease(1 - MathF.Abs(back - (.33f + .08f * q + .04f * (veil - .5f))) / (.16f + .06f * ankle));
+            float along = q - ends + .055f * (veil - .5f);
+            var muscle = new Vector3(.13f, .018f, .024f) * (.76f + .48f * fibre);
+            muscle = Mix(muscle, new(.32f, .225f, .26f), .04f + .10f * veil);
+            var shaft = Mix(new(.245f, .157f, .153f), new(.505f, .420f, .375f), .30f + .62f * fibre);
+            var sinew = Mix(new(.52f, .478f, .465f), new(.70f, .65f, .59f), .48f * veil + .52f * fibre);
+            float white = Math.Max(tendon, .88f * cord) * Ease((along + .17f + .035f * tendon) / .19f);
+            var flesh = Mix(muscle, shaft, Ease((along + .085f) / .22f));
+            if (!l.Fore && q < .24f)
+            {
+                // Carry the wine colour and the pale tendon from MeatVenison.Flesh
+                // across the junction in the same uncut coordinates.
+                var rest = Rest(p);
+                float band = Ease((rest.X + .014f * (fibre - .5f) - .217f) / .067f) * Ease((.011f - rest.Z) / .033f);
+                var thigh = Mix(new(.055f, .009f, .010f), new(.127f, .020f, .014f), .64f * veil + .36f * fibre);
+                flesh = Mix(Mix(thigh, new(.53f, .45f, .39f), .84f * band), flesh, Ease(q / .24f));
+            }
+            return Mix(flesh, sinew, Math.Max(white, .65f * ankle)) * (.90f + .16f * fibre - .12f * Ease(1 - MathF.Abs(q - joint) / .075f));
         }, true, _ => -Vector3.UnitX);
         Toes(s, l); Place(s, 0, DeerWorld); return l.Bare = s.Mesh($"hunt-leg-{n}", hash);
     }

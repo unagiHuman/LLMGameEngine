@@ -185,38 +185,61 @@ internal sealed class MeatWords
     }
     /// <summary>After the broadcast: that it is over, and the way to a new deer.</summary>
     public static readonly UiBounds AgainAt = new(740, 560, 440, 100);
-    public static readonly UiBounds OnwardAt = new(500, 900, 440, 100), AnewAt = new(980, 900, 440, 100), ShootAt = new(1480, 900, 380, 100), AlbumAt = new(1480, 780, 380, 100);
-    /// <summary>What is printed on a photograph: the name of the game, and of a finished dish its stars.</summary>
-    internal UiLayer Printed(MeatVerdict? verdict)
+    public static readonly UiBounds OnwardAt = new(200, 902, 480, 128), ReviewAt = new(710, 902, 470, 128),
+        ShootAt = new(1210, 902, 510, 128), AlbumAt = new(525, 50, 390, 128), AnewAt = new(945, 50, 450, 128);
+    internal enum FinishKey { Continue, Review, Photo, Album, Restart }
+    internal readonly record struct FinishButton(FinishKey Key, string Text, UiBounds Box);
+    private static FinishButton[] FinishRow(bool review)
     {
-        var canvas = new UiCanvas(Width, Height);
-        canvas.AddPanel(new(0, 976, Width, 104), new(.008f, .006f, .005f, .62f)); canvas.AddPanel(new(0, 976, Width, 4), new(Gold, 1));
-        Put(canvas, Side("ワイルドクッキング", 40), 56, 1000, Pale, 1);
-        if (verdict is { } v)
+        List<FinishButton> row = [new(FinishKey.Continue, "この鹿を続ける", OnwardAt),
+            new(FinishKey.Review, review ? "評価を閉じる" : "評価を見る", ReviewAt)];
+        if (MeatAlbum.Here) row.Add(new(FinishKey.Photo, "写真を撮る", ShootAt));
+        if (review)
         {
-            for (int n = 0; n < 5; n++) Put(canvas, Side(n < v.Stars ? "★" : "☆", 46), 620 + n * 54, 995, n < v.Stars ? Gold : Dim * 1.6f, 1);
-            Put(canvas, Side($"{v.Dish}　{v.Inside}", 32), 920, 1005, Pale, 1);
+            if (MeatAlbum.Here) row.Add(new(FinishKey.Album, "アルバム", AlbumAt));
+            row.Add(new(FinishKey.Restart, "もう一度さばく", AnewAt));
         }
+        return [.. row];
+    }
+    private static readonly FinishButton[] closedRow = FinishRow(false), openRow = FinishRow(true);
+    internal static FinishButton[] FinishKeys(bool review) => review ? openRow : closedRow;
+
+    internal UiLayer? Printed(MeatVerdict? verdict)
+    {
+        if (verdict is not { } v) return null;
+        var canvas = new UiCanvas(Width, Height);
+        for (int n = 0; n < 5; n++) Put(canvas, Side(n < v.Stars ? "★" : "☆", 46), 60 + n * 54, 962, n < v.Stars ? Gold : Pale, 1);
         return canvas.Build();
     }
     internal UiLayer Over(Vector2 pointer, bool dished = false, MeatVerdict? verdict = null, int age = 999)
     {
         if (dished)
         {
-            // The plate stays in sight: the words stand above it, what to do next below.
-            var page = new UiCanvas(Width, Height); page.AddPanel(new(0, 70, Width, 150), new(.008f, .006f, .005f, .55f)); Middle(page, "完成", 76, 78, Pale, 1);
-            if (verdict is { } v)
+            var page = new UiCanvas(Width, Height);
+            if (age >= 0 && verdict is { } v)
             {
+                const float left = 1220; // Leave the antlers and face in view.
                 // How it turned out, beside the plate. The stars light up one after the other.
-                page.AddPanel(new(60, 262, 640, 520), new(.012f, .009f, .007f, .74f)); page.AddPanel(new(60, 262, 8, 520), new(Gold, 1));
-                Put(page, Side(v.Dish, 32), 100, 282, Pale, 1);
+                page.AddPanel(new(left, 262, 640, 520), new(.012f, .009f, .007f, .74f)); page.AddPanel(new(left, 262, 8, 520), new(Gold, 1));
+                Put(page, Side(v.Dish, 32), left + 40, 282, Pale, 1);
                 int lit = Math.Min(v.Stars, Math.Max(0, age / 11));
-                for (int n = 0; n < 5; n++) Put(page, Side(n < lit ? "★" : "☆", 76), 96 + n * 92, 336, n < lit ? Gold : Dim * 1.6f, 1);
-                Put(page, Side("火の通り", 26), 100, 470, Dim * 1.6f, 1); Put(page, Side(v.Inside, 34), 100, 504, Pale, 1);
-                if (v.Outside.Length > 0) { Put(page, Side("焼き目", 26), 100, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, 34), 100, 608, Pale, 1); }
-                Put(page, Side(v.Words, 28), 100, 700, Gold, 1);
+                for (int n = 0; n < 5; n++) Put(page, Side(n < lit ? "★" : "☆", 76), left + 36 + n * 92, 336, n < lit ? Gold : Dim * 1.6f, 1);
+                Put(page, Side("火の通り", 26), left + 40, 470, Dim * 1.6f, 1); Put(page, Side(v.Inside, 34), left + 40, 504, Pale, 1);
+                if (v.Outside.Length > 0) { Put(page, Side("焼き目", 26), left + 40, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, 34), left + 40, 608, Pale, 1); }
+                Put(page, Side(v.Words, 28), left + 40, 700, Gold, 1);
             }
-            foreach (var (text, r) in new[] { ("この鹿を続ける", OnwardAt), ("もう一度さばく", AnewAt), ("写真を撮る", ShootAt), ("アルバム", AlbumAt) }.Take(MeatAlbum.Here ? 4 : 2)) { bool here = Inside(r, pointer); page.AddPanel(r, new(here ? new Vector3(.30f, .16f, .03f) : new(.13f, .070f, .022f), .92f)); page.AddPanel(new(r.X, r.Y, 8, r.Height), new(Gold, 1)); var t = Side(text, 40); Put(page, t, r.X + (r.Width - text.Length * 40) / 2, r.Y + (r.Height - t.Height) / 2f, Pale, 1); }
+            foreach (var (key, text, r) in FinishKeys(age >= 0))
+            {
+                bool here = Inside(r, pointer), photo = key == FinishKey.Photo;
+                Vector3 background = photo ? here ? new(1, .74f, .32f) : Gold :
+                    here ? new(.24f, .12f, .034f) : new(.026f, .016f, .010f);
+                page.AddPanel(r, new(background, photo ? 1 : .90f));
+                if (!photo) page.AddPanel(new(r.X, r.Y + r.Height - 4, r.Width, 4), new(Gold, .88f));
+                var t = Text(text, photo ? 48 : 42);
+                float x = r.X + (r.Width - t.Width) / 2, y = r.Y + (r.Height - t.Height) / 2;
+                if (photo) page.AddImage(t, new(x, y, t.Width, t.Height), new(.034f, .014f, .004f, 1));
+                else Put(page, t, x, y, Pale, 1);
+            }
             return page.Build();
         }
         var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(.008f, .006f, .005f, .45f)); Middle(canvas, "配信を終了しました", 52, 420, Pale, 1); bool on = Inside(AgainAt, pointer);

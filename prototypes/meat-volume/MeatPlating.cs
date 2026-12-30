@@ -285,6 +285,7 @@ public sealed partial class MeatSoft
 
     private void FinishArrangement(Serving seat)
     {
+        PlateShadeDirty = true;
         // The load is above every stationary piece. None of its own columns
         // is queried for support until release, even during a long rotation.
         foreach (var s in served.Values) if (seat.With(s)) s.ResetMap();
@@ -300,6 +301,7 @@ public sealed partial class MeatSoft
 
     private void LiftArrangement(Serving seat)
     {
+        PlateShadeDirty = true;
         // Only when the player actually moves. Preserve the order within a pile.
         int previous = nextLayer;
         while (true)
@@ -329,6 +331,17 @@ public sealed partial class MeatSoft
         return true;
     }
 
+    // Do this once after a turn. Keep the player's yaw and the location
+    // of every piece, even when an antler now needs a wider rim.
+    private void FitTurnedPlate(Serving seat)
+    {
+        if (Dish is not { LongPlate: true } d) return;
+        var (lo, hi) = Footprint(seat);
+        var far = d.Middle + Vector2.Max(Vector2.Abs(lo - d.Middle), Vector2.Abs(hi - d.Middle));
+        if (!d.Over(new(far.X, 0, far.Y), -.004f))
+            FitWood(-1, lo, hi);
+    }
+
     private void TipPlate(Serving seat, bool flip = false)
     {
         plateOutline = null;
@@ -348,6 +361,7 @@ public sealed partial class MeatSoft
                 if (flip) s.Heading = MathF.IEEERemainder(2 * heading - s.Heading, MathF.Tau);
             }
         }
+        FitTurnedPlate(seat);
         FindNeighbour(seat);
     }
 }

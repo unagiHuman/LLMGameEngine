@@ -31,17 +31,109 @@ public sealed partial class MeatDish
     public MeatDish(float board, float ground) { Trunk = new(.015f, .480f); Home = Middle = Trunk + new Vector2(-.040f, 0); Top0 = Base = board - .050f; Ground = ground; if (MeatKitchen.Hunt) { Trunk = new(0, 60); Home = Middle = MeatKitchen.HuntDish; Top0 = Base = board; } /* no stump there: the plate stands on the rock */ }
 
     public float Floor => Base + Thick;
-    public bool Over(Vector3 p, float more = 0) => Vector2.DistanceSquared(new(p.X, p.Z), Middle) < (Edge + more) * (Edge + more);
+    public Vector2 Half { get; private set; } = new(Edge);
+    public bool LongPlate { get; private set; }
+    public float Lip => LongPlate ? .056f : Rim;
+    private const float Roll = .007f, Band = .016f, HollowRadius = .032f;
+    private float corner, bend;
+    private Vector2 core => Half - new Vector2(corner);
+    private Vector2 well => Half - new Vector2(.090f);
+    internal MeatJuice.Pool? Basin;
+    public void SetPlatter(Vector2 middle, Vector2 half) => Resize(middle, Vector2.Max(half, new(Edge)), true);
+    public void SmallPlate() => Resize(Home, new(Edge), false);
+    private void Resize(Vector2 middle, Vector2 half, bool platter)
+    {
+        bool changed = Half != half || LongPlate != platter;
+        if (!changed && Middle == middle) return;
+        Vector2 shift = Middle - middle;
+        Middle = middle; Half = half; LongPlate = platter;
+        // Bow the sides in towards the handles. Keep the whole 70 mm
+        // placement margin available, even at a corner of the flat bed.
+        corner = Math.Min(.115f, .90f * Math.Min(half.X, half.Y));
+        float taper = Math.Min(.030f, half.Y * .16f);
+        bend = taper / ((half.Y - taper) * half.X * half.X);
+        reshape |= changed;
+        Basin?.Fit(this, shift);
+    }
+    private float Warp(float x) => 1 + bend * x * x;
+    private Vector2 Bend(Vector2 d) => new(d.X, d.Y / Warp(d.X));
+    private Vector2 Unbend(Vector2 d) => new(d.X, d.Y * Warp(d.X));
+    private static float Inset(Vector2 d, Vector2 box, float radius) =>
+        radius - Vector2.Max(Vector2.Abs(d) - box, default).Length();
+    internal bool OnFlat(Vector2 at) => LongPlate
+        ? Inset(at - Middle, well, HollowRadius) >= 0
+        : Vector2.DistanceSquared(at, Middle) <= Level * Level;
+    internal float WoodInset(Vector2 at)
+    {
+        var d = at - Middle;
+        return LongPlate ? Inset(Unbend(d), core, corner) : Edge - d.Length();
+    }
+    public bool Over(Vector3 p, float more = 0)
+    {
+        var d = new Vector2(p.X, p.Z) - Middle;
+        if (!LongPlate) return more > -Edge && d.LengthSquared() < (Edge + more) * (Edge + more);
+        var q = Vector2.Abs(Unbend(d)) - core;
+        float r = corner + more;
+        return r > 0 ? Vector2.Max(q, default).LengthSquared() < r * r : Math.Max(q.X, q.Y) < r;
+    }
+    // Project an outside touch in the same coordinates as the bowed outline.
+    internal Vector3 NearestRim(Vector3 outside)
+    {
+        var v = new Vector2(outside.X, outside.Z) - Middle;
+        if (LongPlate) v = Unbend(v);
+        var q = LongPlate ? Vector2.Clamp(v, -core, core) : default;
+        var edge = q + Vector2.Normalize(v - q) * (LongPlate ? corner : Edge);
+        edge = Middle + (LongPlate ? Bend(edge) : edge);
+        return new(edge.X, Base + Lip, edge.Y);
+    }
+    internal Vector3 RimPoint(float turn)
+    {
+        Vector2 q;
+        if (!LongPlate) q = new Vector2(MathF.Cos(MathF.Tau * turn), MathF.Sin(MathF.Tau * turn)) * Edge;
+        else
+        {
+            // Space the samples evenly before bowing the sides.
+            float t = 4 * (turn - MathF.Floor(turn)), arc = corner * MathF.PI * .5f;
+            float s = (1 - MathF.Abs(1 - t % 2)) * (core.X + core.Y + arc);
+            if (s <= core.Y) q = new(Half.X, s);
+            else if (s < core.Y + arc)
+            {
+                float angle = (s - core.Y) / corner;
+                q = core + corner * new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            }
+            else q = new(Math.Max(0, core.X - (s - core.Y - arc)), Half.Y);
+            if (t > 1 && t < 3) q.X = -q.X;
+            if (t > 2) q.Y = -q.Y;
+            q = Bend(q);
+        }
+        return new(Middle.X + q.X, Base + Lip, Middle.Y + q.Y);
+    }
     public bool OnStump(Vector3 p) => Vector2.DistanceSquared(new(p.X, p.Z), Trunk) < Stump * Stump;
     /// <summary>Height of the wood over the stump at a distance from the middle of the plate, and its slope outward.</summary>
-    private static (float High, float Slope) Bowl(float r)
+    private static (float High, float Slope) Bowl(float r, float lip = Rim)
     {
-        if (r < Level) return (Thick, 0); float wide = Edge - .008f - Level, t = (r - Level) / wide; if (t < 1) return (Thick + (Rim - Thick) * t * t * (3 - 2 * t), (Rim - Thick) * 6 * t * (1 - t) / wide); return r < Edge ? (Rim, 0) : (0, 0);
+        if (r < Level) return (Thick, 0); float wide = Edge - .008f - Level, t = (r - Level) / wide; if (t < 1) return (Thick + (lip - Thick) * t * t * (3 - 2 * t), (lip - Thick) * 6 * t * (1 - t) / wide); return r < Edge ? (lip, 0) : (0, 0);
     }
     /// <summary>The level of the wood below a point: plate or stump; and the way out of it. Null beside the stump.</summary>
     public (float High, Vector3 Way)? Top(Vector3 p)
     {
-        var d = new Vector2(p.X, p.Z) - Middle; float r = d.Length(); if (r < Edge) { var (high, slope) = Bowl(r); return (Base + high, r > 1e-5f ? Vector3.Normalize(new(-slope * d.X / r, 1, -slope * d.Y / r)) : Vector3.UnitY); }
+        var d = new Vector2(p.X, p.Z) - Middle;
+        if (LongPlate)
+        {
+            float inner = Inset(d, well, HollowRadius);
+            if (inner >= 0) return (Floor, Vector3.UnitY);
+            float outer = Inset(Unbend(d), core, corner);
+            if (outer <= 0) return Stands(p);
+            var wood = Profile(d, outer, inner);
+            return (Base + wood.High, wood.Way);
+        }
+        float r = d.Length();
+        if (r < Edge)
+        {
+            if (r <= Level) return (Floor, Vector3.UnitY);
+            var (high, slope) = Bowl(r);
+            return (Base + high, Vector3.Normalize(new(-slope * d.X / r, 1, -slope * d.Y / r)));
+        }
         return Stands(p);
     }
     private (float High, Vector3 Way)? Stands(Vector3 p) => OnStump(p) ? (Top0, Vector3.UnitY) : AtSeat(p) ? (SeatTop, Vector3.UnitY) : Seat is not null && AtStool(p) ? (StoolTop, Vector3.UnitY) : MeatKitchen.OnSide(new(p.X, p.Z)) ? (Ground + MeatKitchen.SideHigh, Vector3.UnitY) : MeatKitchen.OnSlab(new(p.X, p.Z), .014f) ? (Ground + MeatKitchen.SlabHigh, Vector3.UnitY) : MeatKitchen.InBox(new(p.X, p.Z), .01f) && MeatKitchen.Opened | p.Y < Ground + MeatKitchen.High ? (Ground + .006f + MeatKitchen.StrawHigh, Vector3.UnitY) : null;
@@ -67,10 +159,136 @@ public sealed partial class MeatDish
         from = s.V.Count; s.Smooth(Around, 6, (a, b) => { float turn = -a * MathF.Tau / Around, r = wide - .004f + .012f * Wave(turn, 2.2f, 3) + .003f * Wave(turn, 9, 7.6f); r *= 1 - b / 6f * .999f; return new(at.X + MathF.Cos(turn) * r, top, at.Y + MathF.Sin(turn) * r); }, 1, Vector4.One, true);
         for (int n = from; n < s.V.Count; n++) s.V[n] = s.V[n] with { Normal = Vector3.UnitY, Uv = new(1, 3) };
     }
-    private ForwardMesh? wood; internal ForwardMesh Wood(string hash) { if (wood is null) { var s = new CampShape(); Plate(s); wood = s.Mesh("plate-wood", hash); } return wood; }
+    private const int Around = 144, Down = 44;
+    private ForwardMesh? wood;
+    private bool reshape;
+    internal ForwardMesh Wood(string hash)
+    {
+        if (wood is not null && !reshape) return wood;
+        // The renderer detects replacement arrays. Keep the same mesh slot and triangles.
+        if (wood is null || !LongPlate)
+        {
+            var s = new CampShape(); Plate(s);
+            wood = wood is null ? s.Mesh("plate-wood", hash) : wood with { Vertices = [.. s.V], VertexColors = [.. s.C] };
+        }
+        if (LongPlate) wood = Platter(wood);
+        reshape = false;
+        return wood;
+    }
+
+    // The bed stays level; only the walls narrow at the ends. Interpolate
+    // between the two contours, including the derivative of the bow.
+    private Vector2 Outward(Vector2 d)
+    {
+        var q = Unbend(d);
+        var axis = Vector2.Normalize(q - Vector2.Clamp(q, -core, core));
+        return new(axis.X + 2 * bend * d.X * d.Y * axis.Y, axis.Y * Warp(d.X));
+    }
+    private float Crown(Vector2 d)
+    {
+        float u = d.X / Half.X;
+        return Lip - .004f * (1 - u * u * u * u);
+    }
+    private (float High, Vector3 Way) Profile(Vector2 d, float outer, float inner)
+    {
+        float high = Crown(d);
+        var axis = Outward(d);
+        if (outer < Roll)
+        {
+            float x = Roll - outer, h = MathF.Sqrt(Math.Max(0, Roll * Roll - x * x));
+            return (high - Roll + h, Vector3.Normalize(new(axis.X * x, h, axis.Y * x)));
+        }
+        if (outer <= Band) return (high, Vector3.UnitY);
+        if (inner >= 0) return (Thick, Vector3.UnitY);
+        float width = outer - Band - inner, t = (outer - Band) / width;
+        var inside = Vector2.Normalize(d - Vector2.Clamp(d, -well, well));
+        var slope = Vector2.Lerp(axis, inside, t) * ((high - Thick) * 6 * t * (1 - t) / width);
+        return (float.Lerp(high, Thick, t * t * (3 - 2 * t)), Vector3.Normalize(new(-slope.X, 1, -slope.Y)));
+    }
+    private ForwardMesh Platter(ForwardMesh plate)
+    {
+        var vertices = new ForwardVertex[plate.Vertices.Length];
+        var colors = new Vector4[vertices.Length];
+        const int quarter = Around / 4, bed = 19;
+        float arc = corner * MathF.PI * .5f, count = quarter / (core.X + core.Y + arc);
+        int end = Math.Clamp((int)MathF.Round(core.Y * count), 2, 13);
+        int side = quarter - end - Math.Clamp((int)MathF.Round(arc * count), 6, 16);
+        for (int a = 0; a <= Around; a++)
+        {
+            int k = a % (quarter * 2); if (k > quarter) k = quarter * 2 - k;
+            Vector2 flip = new(a > quarter && a < 3 * quarter ? -1 : 1, a > 2 * quarter ? 1 : -1);
+            Vector2 along, axis;
+            if (k <= end) { along = new(1, k / (float)end); axis = Vector2.UnitX; }
+            else if (k >= quarter - side) { along = new((quarter - k) / (float)side, 1); axis = Vector2.UnitY; }
+            else
+            {
+                float angle = (k - end) * MathF.PI / (2 * (quarter - end - side));
+                along = Vector2.One; axis = new(MathF.Cos(angle), MathF.Sin(angle));
+            }
+            along *= flip; axis *= flip;
+            Vector2 edge = core * along + axis * corner, inside = well * along + axis * HollowRadius;
+            // Close the surface along a spine, not at a point. The contact
+            // shadow needs vertices along the full length of the animal.
+            float span = Math.Max(0, well.X - .6f * well.Y);
+            Vector2 spine = new(flip.X * span * Math.Min(1, (quarter - k) * 2f / (quarter - end + side)), 0);
+            Vector2 shoulder = Bend(edge - Band * axis), outward = Vector2.Normalize(Outward(Bend(edge)));
+            float turn = a % Around * MathF.Tau / Around;
+            float wave = .0035f * MathF.Sin(5 * turn + 1) + .0022f * MathF.Sin(9 * turn) + .0013f * MathF.Sin(23 * turn + 2);
+            float nick = MathF.Sin(37 * turn + 2 * MathF.Sin(9 * turn));
+            float high = Crown(shoulder) - .001f * (1 + nick);
+            for (int b = 0; b <= Down; b++)
+            {
+                Vector2 q;
+                float y;
+                Vector3 normal;
+                if (b <= 1)
+                {
+                    q = Bend(edge - .017f * axis) * b;
+                    y = 0; normal = -Vector3.UnitY;
+                }
+                else if (b <= 10)
+                {
+                    // Keep the broad lip, rounding only the outer edge.
+                    float inset, wall, up;
+                    if (b < 8)
+                    {
+                        float t = (b - 1) * MathF.PI / 8;
+                        wall = MathF.Sin(t); up = -MathF.Cos(t);
+                        inset = (b <= 5 ? .017f : Roll) * (1 - wall) - wave * wall;
+                        y = b <= 5 ? (high - Roll) * (1 + up) : high - Roll + Roll * up;
+                    }
+                    else
+                    {
+                        float t = (b - 8) * .5f;
+                        inset = float.Lerp(Roll, Band, t);
+                        wall = .08f * nick * (1 - t); up = 1;
+                        y = float.Lerp(high, Crown(shoulder), t);
+                    }
+                    q = Bend(edge - inset * axis);
+                    normal = Vector3.Normalize(new(outward.X * wall, up, outward.Y * wall));
+                }
+                else if (b < bed)
+                {
+                    q = Vector2.Lerp(shoulder, inside, (b - 10f) / (bed - 10));
+                    (y, normal) = Profile(q, Inset(Unbend(q), core, corner), Inset(q, well, HollowRadius));
+                }
+                else
+                {
+                    q = Vector2.Lerp(inside, spine, (b - bed) / (float)(Down - bed));
+                    y = Thick; normal = Vector3.UnitY;
+                }
+                int i = b * (Around + 1) + a;
+                vertices[i] = new(new(Home.X + q.X, Top0 + y, Home.Y + q.Y), normal, new(8.2f + .2f * q.Y, 3 * q.X));
+                // R receives contact shade, GB locate the knots on any size of platter.
+                colors[i] = new(1, .5f + .42f * q.Y / Half.Y, .4f + .30f * q.X / Half.X, 1);
+            }
+        }
+        return plate with { Vertices = vertices, VertexColors = colors };
+    }
+
     private void Plate(CampShape s)
     {
-        const int Around = 144, Down = 44; int from = s.V.Count;
+        int from = s.V.Count;
         // From under the rim outward, over it, and down into the hollow. Every stroke of the gouge left a shallow scoop; the outline is not quite round.
         Vector3 At(int a, int b)
         {
@@ -78,12 +296,12 @@ public sealed partial class MeatDish
             if (b < 5) { float t = b / 4f; r = float.Lerp(Edge - .022f, Edge, MathF.Sin(t * MathF.PI / 2)); y = float.Lerp(.0004f, Rim - .0025f, t * t); }
             else if (b < 9) { float t = (b - 5) / 3f * MathF.PI; r = Edge - .004f + .004f * MathF.Cos(t * .9f); y = Rim - .0025f + .0025f * MathF.Sin(t); }
             else { r = (Edge - .008f) * (1 - (b - 9f) / (Down - 9)); y = Bowl(r).High; float ring = r / .0135f, row = MathF.Floor(ring), many = MathF.Max(5, MathF.Round(row * 4.6f)), across = ring - row - .5f, along = turn / MathF.Tau * many + row * .37f; along -= MathF.Floor(along) + .5f; y += .0011f * (across * across + along * along) * Math.Clamp(r / .012f, 0, 1) - .0003f; }
-            return new(Middle.X + MathF.Cos(turn) * r * oval, Base + y, Middle.Y + MathF.Sin(turn) * r * oval);
+            return new(Home.X + MathF.Cos(turn) * r * oval, Top0 + y, Home.Y + MathF.Sin(turn) * r * oval);
         }
         s.Smooth(Around, Down, At, 8, Vector4.One, true);
         for (int n = from; n < s.V.Count; n++)
         {
-            var p = s.V[n].Position; float turn = MathF.Atan2(p.Z - Middle.Y, p.X - Middle.X), r = Vector2.Distance(new(p.X, p.Z), Middle); s.V[n] = s.V[n] with { Uv = new(8.2f + p.Z - Home.Y, (p.X - Home.X - .025f) * 3) }; if (r < Edge - .006f) { var way = s.V[n].Normal; var smooth = Top(p)!.Value.Way; s.V[n] = s.V[n] with { Normal = Vector3.Normalize(smooth + 2.6f * (way - smooth)) }; } // low light, so that every scoop is seen
+            var p = s.V[n].Position; float turn = MathF.Atan2(p.Z - Home.Y, p.X - Home.X), r = Vector2.Distance(new(p.X, p.Z), Home); s.V[n] = s.V[n] with { Uv = new(8.2f + p.Z - Home.Y, (p.X - Home.X - .025f) * 3) }; if (r < Edge - .006f) { var way = s.V[n].Normal; float k = r > 1e-5f ? -Bowl(r).Slope / r : 0; var smooth = Vector3.Normalize(new(k * (p.X - Home.X), 1, k * (p.Z - Home.Y))); s.V[n] = s.V[n] with { Normal = Vector3.Normalize(smooth + 2.6f * (way - smooth)) }; } // low light, so that every scoop is seen
             // The edge was held in the fire to harden it.
             float scorch = Math.Clamp((r - Edge + .010f) / .008f, 0, 1) * Math.Clamp(.25f + 1.5f * (MeatJuice.Patch(new Vector3(MathF.Cos(turn) * 3, MathF.Sin(turn) * 3, 9), 1) - .35f), 0, .8f); float foot = .30f * Math.Clamp(1 - MathF.Abs(r - Level - .012f) / .016f, 0, 1); s.C[n] = new(1, 1 - .62f * scorch - foot, .9f, 1);
         }
