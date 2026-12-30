@@ -3,6 +3,7 @@ import {displayUrl} from './network.js';
 // C# hands each frame's part to the engine render thread, which records it with Vulkan while JS writes the next part.
 import GL from './glconst.json' with {type: 'json'};
 import {OP} from './ops.js';
+import {ImageData} from './canvas2d.js';
 import {ImageBitmap} from './resources.js';
 
 export function environment({host, ring, partWords, info, width, height, canvas}) {
@@ -245,7 +246,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
         const src = imageSource(border), f = w, ty = h;
         return upload(OP.TEX_IMAGE, [t, level, ifmt, wide(src), high(src), 1, f, ty], src, f, ty);
       }
-      if (pixels instanceof ImageBitmap) return upload(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], pixels, format, type);
+      if (pixels !== null && !ArrayBuffer.isView(pixels) && !(pixels instanceof ArrayBuffer))
+        return upload(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], imageSource(pixels), format, type);
       const b = pixels ? u8of(pixels, srcOffset) : null;
       withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], b);
     },
@@ -258,7 +260,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
         const src = imageSource(format), f = w, ty = h;
         return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, wide(src), high(src), 1, f, ty], src, f, ty);
       }
-      if (pixels instanceof ImageBitmap) return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], pixels, format, type);
+      if (!ArrayBuffer.isView(pixels) && !(pixels instanceof ArrayBuffer))
+        return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], imageSource(pixels), format, type);
       withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], u8of(pixels, srcOffset));
     },
     texSubImage3D(t, level, x, y, z, w, h, d, format, type, pixels, srcOffset = 0) {
@@ -513,9 +516,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   // DOM image sources: a <video> (its picture now), a canvas with a 2D context or a loaded <img> (their pixels, top row first, not premultiplied, as a
   // browser hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
   function imageSource(src) {
+    if (src instanceof ImageData) return src;
     if (src && typeof src.__pixels === 'function') return src;
     const name = src && src.constructor ? src.constructor.name : typeof src;
-    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context, an <img> or a <video>)');
+    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context, an <img>, a <video>, ImageBitmap or ImageData)');
   }
   const sizeless = new WeakSet(); // SVG files that were named
   function upload(op, header, src, format, type) {
@@ -526,12 +530,23 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (kind === 'video' && !(src._shown >= 0)) { stats['image:video before its first picture'] = (stats['image:video before its first picture'] || 0) + 1; return; } // as in a browser: nothing is uploaded
     if (kind === 'img' && src._vector && (src._vector.n.w == null || src._vector.n.h == null) && !sizeless.has(src)) { sizeless.add(src); console.warn('JS_SVG_TEXTURE_SIZE: ' + displayUrl(src.src) + ' has no width and height of its own: drawn here at ' + src.naturalWidth + ' x ' + src.naturalHeight + ', but a browser uploads nothing for it (give the <svg> both)'); }
     stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
-    let data = src.__pixels();
+    const w = header.at(-5), h = header.at(-4), stride = wide(src), rows = high(src);
+    const x = store.get(GL.UNPACK_SKIP_PIXELS), y = store.get(GL.UNPACK_SKIP_ROWS);
+    if (![w, h, x, y].every(n => Number.isInteger(n) && n >= 0) || x + w > stride || y + h > rows)
+      throw Error('tex(Sub)Image2D: unpack rectangle exceeds the picture');
+    let data = src instanceof ImageData ? src.data : src.__pixels();
+    if (!ArrayBuffer.isView(data) || data.byteLength < stride * rows * 4)
+      throw Error('tex(Sub)Image2D: missing RGBA pixels');
     if (few) {
       if (unpackPremultiply && !bitmap) throw Error('tex(Sub)Image2D: RED and RG from a picture with UNPACK_PREMULTIPLY_ALPHA are not in the Engine.Js browser surface');
       const from = data, n = from.length / 4; data = new Uint8Array(n * few); for (let i = 0; i < n; i++) for (let c = 0; c < few; c++) data[i * few + c] = from[i * 4 + c];
-      w2(OP.PIXEL_STORE, GL.UNPACK_ALIGNMENT, 1);
+
     }
+    // TexImageSource supplies the row stride. SKIP_PIXELS and SKIP_ROWS remain
+    // active, while the 3D slice skip has no effect on this 2D upload.
+    const overrides = [[GL.UNPACK_ALIGNMENT, 1], [GL.UNPACK_ROW_LENGTH, stride], [GL.UNPACK_SKIP_IMAGES, 0]];
+    if (unpackFlipY && !bitmap) overrides.push([GL.UNPACK_SKIP_ROWS, rows - h - y]);
+    for (const [key, value] of overrides) if (value !== store.get(key)) w2(OP.PIXEL_STORE, key, value);
     // ImageBitmap already has its final orientation and alpha. Scope the overrides to
     // this command, leaving unpack state intact for the following array or DOM image.
     if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 0);
@@ -539,7 +554,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     try { withData(op, header, data); }
     finally {
       if (kind === 'img') src.__uploaded();
-      if (few) w2(OP.PIXEL_STORE, GL.UNPACK_ALIGNMENT, store.get(GL.UNPACK_ALIGNMENT));
+      for (const [key, value] of overrides) if (value !== store.get(key)) w2(OP.PIXEL_STORE, key, store.get(key));
       if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 1);
       if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     }

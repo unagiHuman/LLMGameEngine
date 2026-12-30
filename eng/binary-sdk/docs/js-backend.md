@@ -1571,3 +1571,4 @@ Web resolves both `engine/fir` and `engine/fir.js` from the module catalog. A se
 After `removeBody`, the removed side of `endContact` is `undefined` on the next step. Check it before using it.
 `engine release` replaces a JS delivery only after staging the product, statistics and summary. Keep delivery.json and product/game-product.json together. Choose a fresh destination if the receipts are missing or belong to a different game.
 Resource diagnostics omit URL credentials, queries and fragments. The game still receives the original URL. Avoid logging secrets from your own code.
+`texImage2D` and `texSubImage2D` accept a 2D canvas, image, video, ImageBitmap or ImageData with explicit width and height. Use UNPACK_SKIP_PIXELS and UNPACK_SKIP_ROWS for a source rectangle. Unsupported sources throw. The context reports a warning for depth:false or premultipliedAlpha:false.

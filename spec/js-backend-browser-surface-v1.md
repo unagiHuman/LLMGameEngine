@@ -180,3 +180,4 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 34. 部品の細部：`select` の印は「▾」の文字、textarea の大きさを変えるつまみは無い。UI の font に無い記号（⚙ 等）は Chrome と別の font で描き、幅が違うことがある。`<rt>` の文字は中央に寄せる（Chrome は字の間を広げる）。
 35. `await` を module の一番外で待つページ：待つ間に `requestAnimationFrame` が呼ばれていれば、file の読み込みが残っていない時に frame を始める（目安 0.5 秒。呼ばれていなければ 3 秒）。
 WebGL2 の depth と premultipliedAlpha は true 固定。false を指定した初回の getContext で対象名を警告する。
+[WebGL2 の画像転送](https://registry.khronos.org/webgl/specs/latest/2.0/)に従い、texImage2D と texSubImage2D は幅・高さを指定しても canvas、画像、動画、ImageBitmap、ImageData を画像として扱う。行幅は画像から取り、SKIP_PIXELS と SKIP_ROWS で矩形を選べる。
