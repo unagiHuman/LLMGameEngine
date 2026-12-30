@@ -29,7 +29,7 @@ iPhone 16 Pro Max（A18 Pro）
 
 - `engine release -Target ios-arm64 -Run` と同じ処理で、検査・署名・導入・起動・応答の確認まで 67 秒。`PLAYER_OK frames=120 draws=266 errors=0 size=1912x880 aot=True`。確認の後、ゲームは開いたまま残る。
 - 最初の 1 回は、アプリは動いたのに `IOS_NO_ANSWER` になった。アプリの文字は `devicectl` の標準エラーに出るのに、標準出力だけを読んでいたため。両方を読むように直した。失敗した回も、Mac で合格した製品は残り、`device` は `not checked` のままだった。
-- 直した後の `ios.ps1` は、部品の置き場から直接動かして確かめた。ZIP からの導入では、`engine` の新しい変更を取り込んだ後に試験し直す。
+- `engine`（`1082e562`、Android 対応を含む）を取り込んだ SDK `20261230-234407-b73a1ea` で、一連の試験の 71 段階が合格。その ZIP を別の場所に導入し、`engine new` → `engine add ios-arm64` → `engine release -Target ios-arm64 -Run` で iPhone に入れて同じ応答を得た（76 秒）。
 
 まだ確かめていないこと
 
