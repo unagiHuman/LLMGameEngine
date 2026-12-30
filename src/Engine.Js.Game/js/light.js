@@ -10,6 +10,7 @@
 import {REVISION, ShaderChunk, UniformsLib, UniformsUtils} from 'three';
 
 const NAME = 'engine_light', LINE = /^[ \t]*#include[ \t]+<engine_light>/m, OTHERS = /^[ \t]*#include[ \t]+<(lights_pars_begin|shadowmap_pars_fragment|lights_\w+_pars_fragment)>/m;
+const OWN = 'engineLit_', OURS = /^(lamp|bounce|cloud)[A-Z]/; // uniforms that are not three.js's: they too get names of their own
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
 
 // What three.js hands over from the corners of a mesh is worked out here from the place, so the page's vertex shader need not know of it.
@@ -43,10 +44,10 @@ function apart(text) {
   for (const line of text.split('\n')) {
     const bare = line.replace(/\/\/.*/, ''); let m;
     if ((m = /^\s*#define\s+(\w+)/.exec(bare)) || (m = /^\s*struct\s+(\w+)/.exec(bare))) names.add(m[1]);
-    else if (deep === 0) { if ((m = /^\s*(?:highp\s+|mediump\s+|lowp\s+)?\w+\s+(\w+)\s*\(/.exec(bare)) && !/^\s*(#|uniform|varying|layout|return)/.test(bare)) names.add(m[1]); for (const c of bare.matchAll(/\bconst\s+(?:highp\s+)?\w+\s+(\w+)\s*=/g)) names.add(c[1]); }
+    else if (deep === 0) { for (const c of bare.matchAll(/\buniform\s+[^;]*?(\w+)\s*(?:\[[^\]]*\])?\s*;/g)) if (OURS.test(c[1])) names.add(c[1]); for (const c of bare.matchAll(/(?:^|;)\s*(?:float|bool|uint|uvec\d|vec\d)\s+(\w+)\s*(?=;)/g)) names.add(c[1]); if ((m = /^\s*(?:highp\s+|mediump\s+|lowp\s+)?\w+\s+(\w+)\s*\(/.exec(bare)) && !/^\s*(#|uniform|varying|layout|return)/.test(bare)) names.add(m[1]); for (const c of bare.matchAll(/\bconst\s+(?:highp\s+)?\w+\s+(\w+)\s*=/g)) names.add(c[1]); }
     for (const c of bare) if (c === '{') deep++; else if (c === '}') deep--;
   }
-  names.delete('engineLight'); return text.replace(/\b[A-Za-z_]\w*\b/g, (n, at) => names.has(n) && text[at - 1] !== '.' ? 'engineLit_' + n : n);
+  names.delete('engineLight'); return text.replace(/\b[A-Za-z_]\w*\b/g, (n, at) => names.has(n) && text[at - 1] !== '.' ? OWN + n : n);
 }
 let last = '', made = '';
 function build() {
@@ -78,5 +79,5 @@ export function prepare(m) {
   if (!takesLight(m)) return;
   if (m.isRawShaderMaterial) fail('LIGHT_RAW_SHADER', `#include <${NAME}> needs a ShaderMaterial, not a RawShaderMaterial${name}`);
   const other = OTHERS.exec(m.fragmentShader); if (other) fail('LIGHT_TWICE', `the material${name} has #include <${other[1]}> besides #include <${NAME}>, which has all of it already; take it out`);
-  m.lights = true; const missing = Object.keys(UniformsLib.lights).filter(k => !(k in m.uniforms)); if (missing.length) Object.assign(m.uniforms, UniformsUtils.clone(Object.fromEntries(missing.map(k => [k, UniformsLib.lights[k]]))));
+  m.lights = true; const all = Object.entries(UniformsLib.lights).map(([k, u]) => [OURS.test(k) ? OWN + k : k, u]).filter(([k]) => !(k in m.uniforms)); if (all.length) Object.assign(m.uniforms, UniformsUtils.clone(Object.fromEntries(all)));
 }
