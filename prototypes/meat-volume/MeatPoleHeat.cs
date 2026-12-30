@@ -310,23 +310,30 @@ public sealed partial class MeatHeat
         }
 
         // One explicit conduction step. No heat crosses an open link.
-        private void HeatStep(RoastCell[] state, float[] flow, float dt, float angle, bool actual, int slice, int count)
+        private void HeatStep(RoastCell[] state, float[] flow, float dt, float angle, bool actual, int slice, int count, int batch = 1)
         {
             // Read every link before changing temperatures. Surface work runs on later frames.
             if (slice == 0) Array.Clear(flow);
             int linkSlices = Math.Max(1, count / 4);
-            int endLink = joins.Length * Math.Min(linkSlices, slice + 1) / linkSlices;
+            int through = slice + batch;
+            int endLink = joins.Length * Math.Min(linkSlices, through) / linkSlices;
             for (int j = joins.Length * slice / linkSlices; j < endLink; j++)
             {
                 var (a, b, k) = joins[j];
                 float diff = (state[b].T - state[a].T) * k * dt;
                 flow[a] += diff; flow[b] -= diff;
             }
-            if (count > 1) { slice -= linkSlices; count -= linkSlices; if (slice < 0) return; }
+            if (count > 1)
+            {
+                through -= linkSlices;
+                if (through <= 0) return;
+                slice = Math.Max(0, slice - linkSlices);
+                count -= linkSlices;
+            }
             var (sin, cos) = MathF.SinCos(angle);
             float room = .5f * Vapour(heat.Room);
             const float inner = Conductivity / .003f;
-            int endNode = nodes.Length * (slice + 1) / count;
+            int endNode = nodes.Length * through / count;
             for (int n = nodes.Length * slice / count; n < endNode; n++)
             {
                 ref readonly var q = ref nodes[n]; ref var r = ref state[n];
@@ -392,6 +399,11 @@ public sealed partial class MeatHeat
             bool small = !meat.Body && meat.Ankles.Count == 0 && meat.Mass < 180;
             Vector2 faces = default, toasted = default;
             float area = 0, crust = 0;
+            // Judge turning against the coals, even when the handle was
+            // parked sideways. Keep the two original sides for comparison.
+            var (sin, cos) = MathF.SinCos(sampleAngle);
+            int away = 0, toward = 0;
+            card.Up = card.Down = 0;
             up = down = 0;
             for (int n = 0; n < nodes.Length; n++)
             {
@@ -399,6 +411,9 @@ public sealed partial class MeatHeat
                 if (q.Area <= 0) continue;
                 if (q.Way.Y > .4f) { up += live[n].Brown; high++; }
                 if (q.Way.Y < -.4f) { down += live[n].Brown; low++; }
+                float face = q.Way.Y * cos - q.Way.Z * sin;
+                if (face > .4f) { card.Up += live[n].Brown; away++; }
+                if (face < -.4f) { card.Down += live[n].Brown; toward++; }
                 if (small)
                 {
                     var dir = new Vector2(q.Way.Y, q.Way.Z);
@@ -406,6 +421,7 @@ public sealed partial class MeatHeat
                     faces += dir * q.Area; area += q.Area;
                     toasted += dir * weight; crust += weight;
                 }
+                card.Darkest = Math.Max(card.Darkest, live[n].Brown);
                 outside++; if (live[n].Brown > 2.6f) black++;
             }
             // Subtract the shape's own bias, including any oblique cut ends.
@@ -417,7 +433,8 @@ public sealed partial class MeatHeat
                 TurnWeight = 1 / (1 + 16 * mean * mean);
             }
             up /= Math.Max(1, high); down /= Math.Max(1, low);
-            card.Up = up; card.Down = down; card.Black = black / (float)Math.Max(1, outside);
+            card.Up /= Math.Max(1, away); card.Down /= Math.Max(1, toward);
+            card.Black = black / (float)Math.Max(1, outside);
             card.Core = Core(live); card.Seconds = elapsed;
             float rate = (card.Core - lastCore) / dt;
             coreRate += (rate - coreRate) * Math.Min(1, dt / 8);
@@ -428,7 +445,20 @@ public sealed partial class MeatHeat
             if (card.Core > 43 || left < 1) left = float.Lerp(Math.Max(0, left), measured, Ease(43, 51, card.Core));
             card.Left = card.Core >= MeatGauge.Ready ? -1 : Math.Max(1, left);
         }
-        internal void Step(float speed, float angle)
+        const int Frames = 20;
+        private int Parts(float speed) => Math.Max(1, (int)MathF.Ceiling(Frames / 60f * speed * Tempo / 3));
+
+        // Never cross a change of angle or a card update. Consecutive slices
+        // are contiguous runs of the same arrays, so they can be done together.
+        internal int Batch(float speed)
+        {
+            if (trial != null && tick == 0) return 1;
+            int count = tick == 0 ? Parts(speed) : steps;
+            int per = Math.Max(1, Frames / count);
+            int left = Math.Min(Frames - tick, per - tick % per);
+            return trial == null ? left : Math.Min(2, left);
+        }
+        internal void Step(float speed, float angle, int ticks)
         {
             Forecast();
             if (lastVersion != heat.soft.Version)
@@ -439,31 +469,35 @@ public sealed partial class MeatHeat
                 for (int n = 0; n < nodes.Length; n++) nodes[n].Cell = heat.soft.CellOf(nodes[n].Grain);
             }
             if (meat.Ticks < MeatPole.FixFrames || speed <= 0) return;
-            const int frames = 20;
+
             if (tick == 0)
             {
-                realSeconds = frames / 60f;
+                realSeconds = Frames / 60f;
                 heatSeconds = realSeconds * speed * Tempo;
-                steps = Math.Max(1, (int)MathF.Ceiling(heatSeconds / 3));
-                interval = heatSeconds / steps; slices = Math.Max(1, frames / steps);
+                steps = Parts(speed);
+                interval = heatSeconds / steps; slices = Math.Max(1, Frames / steps);
                 sampleAngle = angle; vapor = 0;
             }
-            if (steps > frames)
+            // Forecasting is already sliced. Its second slice follows the
+            // choice of this interval's tempo, exactly as at normal speed.
+            if (ticks > 1 && trial != null) Forecast();
+            if (steps > Frames)
             {
-                for (int k = tick; k < steps; k += frames) HeatStep(live, flux, interval, angle, true, 0, 1);
+                for (int k = tick; k < steps; k += Frames) HeatStep(live, flux, interval, angle, true, 0, 1);
             }
             else if (tick < steps * slices)
             {
                 if (tick % slices == 0) sampleAngle = angle;
-                HeatStep(live, flux, interval, sampleAngle, true, tick % slices, slices);
+                HeatStep(live, flux, interval, sampleAngle, true, tick % slices, slices, ticks);
             }
-            if (++tick < frames) return;
+            tick += ticks;
+            if (tick < Frames) return;
             tick = 0; physical += heatSeconds; elapsed += realSeconds;
             Read(realSeconds); heat.Version++;
         }
         // A pendant stays on its own surface point as the load rolls.
         // Count it only when it separates, then let gravity carry it to the coals.
-        internal void Drip(MeatScene scene, float angle, bool show)
+        internal void Drip(MeatScene scene, float angle, bool show, int ticks)
         {
             if (meat.Ticks < MeatPole.FixFrames || elapsed < 2) return;
             float size = Math.Clamp(MathF.Sqrt(meat.Mass / 900), .18f, 1.6f);
@@ -489,7 +523,7 @@ public sealed partial class MeatHeat
                 portion = Math.Min(.006f + .035f * size, Liquid);
                 age = 0;
             }
-            age += MeatSoft.StepTime;
+            age += MeatSoft.StepTime * ticks;
             float t = Math.Min(1, age / (.36f + .089f * size));
             float pull = Ease(.52f, 1, t);
             Bulb = MeatJuice.PoleRadius(portion) * (.24f + .76f * Ease(0, .72f, t));

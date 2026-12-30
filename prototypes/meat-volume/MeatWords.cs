@@ -5,8 +5,11 @@ using Engine.Rendering;
 namespace MeatVolumePrototype;
 
 /// <summary>What the eater says, low in the picture. Each text is drawn once and kept.</summary>
-internal sealed class MeatWords
+internal sealed partial class MeatWords
 {
+    internal bool Thumb { get; init; }
+    // Larger letters on a small screen, but only reserve the width the line uses.
+    private int TextWidth(string text, int size) => Thumb ? Math.Min(1024, (text.Length + 1) * size + 16) : 1024;
     private const int Width = 1920, Height = 1080; private readonly Dictionary<(string, int), Texture2DAsset> made = [];
     /// <summary>There is nothing to click on a phone.</summary>
     private static string Finger(string text) =>
@@ -18,7 +21,7 @@ internal sealed class MeatWords
     private Texture2DAsset Text(string text, int size)
     { text = Finger(text);
         if (made.TryGetValue((text, size), out var found)) return found; if (made.Count > 60) made.Clear();
-        return made[(text, size)] = WindowsTextRasterizer.Cook(text, new(FontSize: size, Width: 1024, Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Center, Weight: size > 50 ? 800 : 600)).Texture;
+        return made[(text, size)] = WindowsTextRasterizer.Cook(text, new(FontSize: size, Width: TextWidth(text, size), Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Center, Weight: size > 50 ? 800 : 600)).Texture;
     }
 
     /// <param name="age">Seconds since the words began.</param>
@@ -36,7 +39,7 @@ internal sealed class MeatWords
     private Texture2DAsset Side(string text, int size)
     { text = Finger(text);
         if (made.TryGetValue((text, -size), out var found)) return found; if (made.Count > 60) made.Clear();
-        return made[(text, -size)] = WindowsTextRasterizer.Cook(text, new(FontSize: size, Width: 1024, Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Leading, Weight: 600)).Texture;
+        return made[(text, -size)] = WindowsTextRasterizer.Cook(text, new(FontSize: size, Width: TextWidth(text, size), Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Leading, Weight: 600)).Texture;
     }
     private static void Put(UiCanvas canvas, Texture2DAsset t, float x, float y, Vector3 colour, float show, int soft = 1)
     {
@@ -61,21 +64,48 @@ internal sealed class MeatWords
     /// <summary>Words to click. The rectangles are in the picture's 1920 by 1080.</summary>
     public UiLayer? Buttons(IReadOnlyList<(string Text, UiBounds At)> list, Vector2 pointer)
     {
-        if (list.Count == 0) return null; var canvas = new UiCanvas(Width, Height); foreach (var (text, r) in list) { bool on = Inside(r, pointer); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f)); Put(canvas, Side(text, 28), r.X + 24, r.Y + (r.Height - 52) / 2, on ? Pale : Gold, 1); } return canvas.Build();
+        if (list.Count == 0) return null;
+        var canvas = new UiCanvas(Width, Height);
+        foreach (var (text, r) in list)
+        {
+            bool on = Inside(r, pointer);
+            canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f));
+            canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f));
+            if (Thumb)
+            {
+                var label = Text(text, MeatThumb.Main);
+                Put(canvas, label, r.X + (r.Width - label.Width) / 2, r.Y + (r.Height - label.Height) / 2, on ? Pale : Gold, 1);
+            }
+            else Put(canvas, Side(text, 28), r.X + 24, r.Y + (r.Height - 52) / 2, on ? Pale : Gold, 1);
+        }
+        return canvas.Build();
     }
     public static bool Inside(UiBounds r, Vector2 at) => at.X * Width >= r.X && at.X * Width < r.X + r.Width && at.Y * Height >= r.Y && at.Y * Height < r.Y + r.Height;
-    private readonly UiLayer?[] toolMarks = new UiLayer?[6];
-    internal UiLayer Tool(UiBounds r, bool saw)
+    private readonly UiLayer?[] toolMarks = new UiLayer?[12];
+    internal UiLayer Tool(UiBounds r, bool saw, bool selected = true)
     {
         int dock = r.X < 400 ? 0 : r.X > 1550 ? 2 : 1;
-        ref var mark = ref toolMarks[dock * 2 + (saw ? 1 : 0)];
+        ref var mark = ref toolMarks[dock * 4 + (saw ? 1 : 0) + (selected ? 0 : 2)];
         if (mark is not null) return mark;
         var canvas = new UiCanvas(Width, Height);
         float x = r.X + r.Width * .5f;
-        canvas.AddPanel(new(x - 55, 714, 110, 40), new(.026f, .018f, .01f, .83f));
-        canvas.AddPanel(new(x - 55, 753, 110, 4), new(Gold, 1));
-        string name = saw ? "のこぎり" : "包丁";
-        Put(canvas, Side(name, 24), x - name.Length * 12, 714, Pale, 1);
+        if (Thumb)
+        {
+            // The illuminated rail is exactly the tappable tool area.
+            canvas.AddPanel(r, new(.026f, .018f, .01f, .15f));
+            float bottom = r.Y + r.Height;
+            canvas.AddPanel(new(r.X, bottom - 68, r.Width, 68), new(.026f, .018f, .01f, .83f));
+            if (selected) canvas.AddPanel(new(r.X, bottom - 4, r.Width, 4), new(Gold, 1));
+            var label = Text(saw ? "のこぎり" : "包丁", saw ? 32 : MeatThumb.Main);
+            Put(canvas, label, x - label.Width / 2f, bottom - 66, selected ? Gold : Pale, 1);
+        }
+        else
+        {
+            canvas.AddPanel(new(x - 55, 714, 110, 40), new(.026f, .018f, .01f, .83f));
+            canvas.AddPanel(new(x - 55, 753, 110, 4), new(Gold, 1));
+            string name = saw ? "のこぎり" : "包丁";
+            Put(canvas, Side(name, 24), x - name.Length * 12, 714, Pale, 1);
+        }
         return mark = canvas.Build();
     }
     /// <summary>Actions for the line just drawn.</summary>
@@ -83,13 +113,30 @@ internal sealed class MeatWords
     {
         var canvas = new UiCanvas(Width, Height); for (int n = 0; n < list.Count; n++)
         {
-            var (text, r) = list[n]; bool on = Inside(r, pointer); canvas.AddPanel(new(r.X - 3, r.Y - 3, r.Width + 6, r.Height + 6), new(0, 0, 0, .5f)); canvas.AddPanel(r, new(n == 0 ? on ? new Vector3(1, .62f, .16f) : new(.72f, .36f, .05f) : on ? new Vector3(.30f, .16f, .03f) : new(.06f, .045f, .035f), .95f));
-            int size = text == "のこぎりで切る" ? 36 : 42; var t = Side(text, size); Put(canvas, t, r.X + (r.Width - text.Length * size) / 2, r.Y + (r.Height - t.Height) / 2f, Pale, 1);
+            var (text, r) = list[n]; bool on = Inside(r, pointer); if (!Thumb) canvas.AddPanel(new(r.X - 3, r.Y - 3, r.Width + 6, r.Height + 6), new(0, 0, 0, .5f)); canvas.AddPanel(r, new(n == 0 ? on ? new Vector3(1, .62f, .16f) : new(.72f, .36f, .05f) : on ? new Vector3(.30f, .16f, .03f) : new(.06f, .045f, .035f), .95f));
+            string label = text == "線のとおり" ? "描いた線のまま" : text;
+            int size = Thumb ? MeatThumb.Main : label.Length >= 7 ? 36 : 42;
+            var t = Side(label, size);
+            Put(canvas, t, r.X + (r.Width - label.Length * size) / 2, r.Y + (r.Height - t.Height) / 2f, Pale, 1);
         }
         return canvas.Build();
     }
     /// <summary>One short line below, on what the finger can do.</summary>
-    public UiLayer Hint(string text) { var canvas = new UiCanvas(Width, Height); float wide = text.Length * 32 + 56; canvas.AddPanel(new((Width - wide) / 2, 964, wide, 66), new(.012f, .008f, .006f, .72f)); Middle(canvas, text, 32, 972, Pale, 1); return canvas.Build(); }
+    public UiLayer Hint(string text)
+    {
+        var canvas = new UiCanvas(Width, Height);
+        int size = Thumb ? MeatThumb.Detail : 32;
+        float wide = text.Length * size + 56, y = Thumb ? 986 : 964;
+        canvas.AddPanel(new((Width - wide) / 2, y, wide, 66), new(.012f, .008f, .006f, .72f));
+        if (Thumb && text.Length * size > 1000)
+        {
+            // The rasterizer accepts at most 1024 pixels per texture.
+            float left = (Width - Row(null, text, size, 0, 0, Pale)) * .5f;
+            Row(canvas, text, size, left, y, Pale);
+        }
+        else Middle(canvas, text, size, y + 8, Pale, 1);
+        return canvas.Build();
+    }
     // Keep just the current weight label. A gram value may never be shown again.
     private string? huntText;
     private UiLayer? huntHint;
@@ -98,7 +145,7 @@ internal sealed class MeatWords
         if (text == huntText && huntHint is { } same) return same;
         huntText = text;
         var layer = Hint(text);
-        if (text.EndsWith('g')) made.Remove((text, 32));
+        if (text.EndsWith('g')) made.Remove((text, Thumb ? MeatThumb.Detail : 32));
         huntHint = layer;
         return layer;
     }
@@ -125,7 +172,7 @@ internal sealed class MeatWords
         }
         return canvas.Build();
     }
-    private static readonly Texture2DAsset White = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false);
+    internal static readonly Texture2DAsset White = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false);
     /// <summary>Shown only when asked for: what the finger can do.</summary>
     /// <summary>How much salt lies on what is under the finger, and where enough begins and ends.</summary>
     public UiLayer Salt(float now, Season of = Season.Salt)
@@ -135,7 +182,7 @@ internal sealed class MeatWords
         canvas.AddPanel(new(x, y, wide, 16), new(.16f, .14f, .12f, 1)); canvas.AddPanel(new(At(low), y, At(high) - At(low), 16), new(.50f, .33f, .10f, 1)); canvas.AddPanel(new(x, y + 4, Math.Max(1, At(now) - x), 8), new(.96f, .94f, .90f, 1)); canvas.AddPanel(new(At(now) - 3, y - 6, 6, 28), new(1, 1, 1, 1)); return canvas.Build();
     }
     /// <summary>One thing over the fire. At and the ends of the stretches run from 0 to 1. Mood: 0 not yet, 1 good now, 2 too much. Without a bar it is one short line.</summary>
-    public readonly record struct Card(string Name, string State, int Mood, float At, float[] Ends, string Line, bool Call, Vector2 Where, bool Bar, bool OnPole = false);
+    public readonly record struct Card(string Name, string State, int Mood, float At, float[] Ends, string Line, bool Call, Vector2 Where, bool Bar, bool OnPole = false, int Anchor = -1);
     private static readonly Vector3[] Stretch = [new(.40f, .050f, .055f), new(.62f, .17f, .09f), new(1, .62f, .16f), new(.46f, .24f, .12f), new(.17f, .11f, .08f)];
     private readonly Dictionary<(char, int), Texture2DAsset> glyphs = [];
     /// <summary>Text whose numbers change all the time: letter by letter, each drawn once.</summary>
@@ -180,8 +227,19 @@ internal sealed class MeatWords
     /// <summary>While the cook is on the air: a small mark, and at most two lines of what those who watch say.</summary>
     public UiLayer Air(params ReadOnlySpan<string> said)
     {
-        var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(48, 44, 196, 60), new(.03f, .025f, .02f, .72f)); canvas.AddPanel(new(68, 66, 16, 16), new(.90f, .10f, .07f, 1)); Put(canvas, Side("配信中", 30), 100, 44, Pale, 1);
-        for (int n = 0; n < said.Length; n++) { float y = 1000 - (said.Length - n) * 74; canvas.AddPanel(new(48, y, 40 + said[n].Length * 34, 62), new(.02f, .016f, .013f, .58f)); Put(canvas, Side(said[n], 34), 66, y - 2, Pale, 1); } return canvas.Build();
+        var canvas = new UiCanvas(Width, Height);
+        float x = Thumb ? 24 : 48, y = Thumb ? 24 : 44;
+        int size = Thumb ? MeatThumb.Main : 34;
+        canvas.AddPanel(new(x, y, Thumb ? 200 : 196, Thumb ? 80 : 60), new(.03f, .025f, .02f, .72f));
+        canvas.AddPanel(new(x + 20, y + (Thumb ? 32 : 22), 16, 16), new(.90f, .10f, .07f, 1));
+        Put(canvas, Side("配信中", Thumb ? size : 30), x + 52, y + (Thumb ? 6 : 0), Pale, 1);
+        for (int n = 0; n < said.Length; n++)
+        {
+            float top = (Thumb ? 984 : 1000) - (said.Length - n) * (Thumb ? 66 : 74);
+            canvas.AddPanel(new(x, top, 40 + said[n].Length * size, 62), new(.02f, .016f, .013f, .58f));
+            Put(canvas, Side(said[n], size), x + 18, top - 2, Pale, 1);
+        }
+        return canvas.Build();
     }
     /// <summary>After the broadcast: that it is over, and the way to a new deer.</summary>
     public static readonly UiBounds AgainAt = new(740, 560, 440, 100);
@@ -218,15 +276,25 @@ internal sealed class MeatWords
             var page = new UiCanvas(Width, Height);
             if (age >= 0 && verdict is { } v)
             {
-                const float left = 1220; // Leave the antlers and face in view.
+                // Leave the antlers and face in view, with space for two lines of comment.
+                float left = Thumb ? 1160 : 1220;
                 // How it turned out, beside the plate. The stars light up one after the other.
-                page.AddPanel(new(left, 262, 640, 520), new(.012f, .009f, .007f, .74f)); page.AddPanel(new(left, 262, 8, 520), new(Gold, 1));
-                Put(page, Side(v.Dish, 32), left + 40, 282, Pale, 1);
+                page.AddPanel(new(left, 262, Thumb ? 740 : 640, Thumb ? 570 : 520), new(.012f, .009f, .007f, .74f)); page.AddPanel(new(left, 262, 8, Thumb ? 570 : 520), new(Gold, 1));
+                Put(page, Side(v.Dish, Thumb ? MeatThumb.Main : 32), left + 40, 282, Pale, 1);
                 int lit = Math.Min(v.Stars, Math.Max(0, age / 11));
                 for (int n = 0; n < 5; n++) Put(page, Side(n < lit ? "★" : "☆", 76), left + 36 + n * 92, 336, n < lit ? Gold : Dim * 1.6f, 1);
-                Put(page, Side("火の通り", 26), left + 40, 470, Dim * 1.6f, 1); Put(page, Side(v.Inside, 34), left + 40, 504, Pale, 1);
-                if (v.Outside.Length > 0) { Put(page, Side("焼き目", 26), left + 40, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, 34), left + 40, 608, Pale, 1); }
-                Put(page, Side(v.Words, 28), left + 40, 700, Gold, 1);
+                Put(page, Side("火の通り", Thumb ? MeatThumb.Detail : 26), left + 40, 470, Dim * 1.6f, 1); Put(page, Side(v.Inside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 516 : 504, Pale, 1);
+                if (v.Outside.Length > 0) { Put(page, Side("焼き目", Thumb ? MeatThumb.Detail : 26), left + 40, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 620 : 608, Pale, 1); }
+                if (Thumb)
+                {
+                    float y = 696;
+                    foreach (var line in Wrap(v.Words, 19))
+                    {
+                        Put(page, Side(line, MeatThumb.Detail), left + 40, y, Gold, 1);
+                        y += 48;
+                    }
+                }
+                else Put(page, Side(v.Words, 28), left + 40, 700, Gold, 1);
             }
             foreach (var (key, text, r) in FinishKeys(age >= 0))
             {
@@ -310,6 +378,22 @@ internal sealed class MeatWords
         var size = new Vector2(Width, Height);
         var canvas = new UiCanvas(Width, Height);
         var centre = at * size;
+        if (Thumb)
+        {
+            // A fine outline leaves the cut and the direction mark visible inside the touch area.
+            Vector2 Edge(int n)
+            {
+                var (s, c) = MathF.SinCos(n * MathF.Tau / 32);
+                return new(c, s);
+            }
+            for (int n = 0; n < 32; n++)
+            {
+                Vector2 a = Edge(n), b = Edge(n + 1);
+                const float r = MeatThumb.Grip;
+                canvas.AddImageQuad(White, new(centre + a * (r - 3), centre + a * r,
+                    centre + b * r, centre + b * (r - 3)), new(1, .87f, .54f, .66f));
+            }
+        }
         var direction = pull * size;
         bool arrow = direction.LengthSquared() > 1;
         float angle = arrow ? MathF.Atan2(direction.Y, direction.X) : 0;

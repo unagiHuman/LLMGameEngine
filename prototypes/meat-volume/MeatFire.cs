@@ -116,7 +116,9 @@ public sealed class MeatFire
             if (s.At.Y > Top - .004f && Covered(s.At.X, s.At.Z) < s.At.Y) continue; sparks[left++] = s;
         }
         sparkCount = left;
-        if (soft.Pole is { } pole && beat % 19 == 0)
+        int previous = sparkClock;
+        sparkClock += Math.Max(1, (int)MathF.Round(dt / MeatSoft.StepTime));
+        if (soft.Pole is { } pole && previous / 19 != sparkClock / 19)
         {
             var point = pole.Coal + new Vector3(MathF.Sin(beat * .233f) * .59f, .022f, .031f * MathF.Sin(beat));
             // Leave the original fire's random stream alone.
@@ -125,14 +127,14 @@ public sealed class MeatFire
                 At = point, Speed = new(.12f * MathF.Sin(beat), .70f + .24f * MathF.Cos(beat), .09f * MathF.Cos(beat * 1.67f)),
                 Life = .74f + .3f * MathF.Sin(beat * .74f)
             };
-            if (beat % 38 == 0 && Fumes.Count < 40) Fumes.Add((point, .12f));
+            if (previous / 38 != sparkClock / 38 && Fumes.Count < 40) Fumes.Add((point, .12f));
         }
         sparkDue -= dt; if (sparkDue < 0 && Strength > .5f) { sparkDue = R(.10f, .7f); float a = R(0, MathF.Tau), far = R(0, .1f); Throw(new(Middle.X + MathF.Cos(a) * far, Ground + .035f, Middle.Y + MathF.Sin(a) * far)); }
         for (int n = 0; n < flames.Length; n++) { ref var f = ref flames[n]; f.Age += dt; if (f.Age < f.Life) continue; float a = R(0, MathF.Tau), far = MathF.Sqrt(R(.05f, 1)); f = new() { At = Spot(a, far), Life = R(.7f, 2.2f), Tall = R(.05f, .125f), Wide = R(.011f, .023f), Seed = random.NextSingle() }; }
     }
 
     // ---- where the meat is in the way ----------------------------------------------------------------------------------
-    private const int Nx = 32, Nz = 36; private const float Cell = .01f; private readonly float[] cover = new float[Nx * Nz], thin = new float[Nx * Nz]; private int beat;
+    private const int Nx = 32, Nz = 36; private const float Cell = .01f; private readonly float[] cover = new float[Nx * Nz], thin = new float[Nx * Nz]; private int beat, sparkClock;
     private void Look()
     {
         Array.Fill(cover, float.PositiveInfinity); soft.Below(Top - .01f, Top + .22f, p => { int x = (int)MathF.Floor((p.X - Middle.X) / Cell + Nx / 2f), z = (int)MathF.Floor((p.Z - Middle.Y) / Cell + Nz / 2f); if (x < 0 || z < 0 || x >= Nx || z >= Nz) return; ref float c = ref cover[z * Nx + x]; c = Math.Min(c, p.Y); });
@@ -251,7 +253,7 @@ public sealed class MeatFire
             float half = held ? 1.75f : 1.1f; var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * half); along *= radius; int i = Tongues * Rows * 2 + (Sparks + fall++) * 4; float top = held ? .15f : length + tail + .1f, end = held ? tail + .1f : length + .1f, side = held ? 4 : 0; var pack = Vector3.Normalize(new Vector3(1, -1 - (length - .7f) * .25f, tail * .075f));
             v[i] = new(at - cross - along * top, pack, new(side - half, -top)); v[i + 1] = new(at + cross - along * top, pack, new(side + half, -top)); v[i + 2] = new(at + cross + along * end, pack, new(side + half, end)); v[i + 3] = new(at - cross + along * end, pack, new(side - half, end));
         }
-        static float Read(float r) => 1.2f * (r + Math.Max(0, .0026f - r) * .40f); // a little larger than life, small ones more so
+        static float Read(float r) => Math.Min(.0050f, 1.2f * (r + Math.Max(0, .0026f - r) * .40f)); // a little larger than life, small ones more so; under a whole leg much juice meets in one place, but no drop hangs together beyond a centimetre
         if (soft.Pole is { } shaft)
             foreach (var l in shaft.Loads)
                 if (l.Prepared && l.Heat.Bulb > 0)

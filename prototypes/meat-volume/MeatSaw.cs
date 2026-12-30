@@ -8,7 +8,7 @@ public sealed partial class MeatSoft
     private sealed class SawOutline
     {
         private readonly Matrix4x4 clip;
-        private readonly record struct Edge(Vector2 A, Vector2 B, Vector3 Normal);
+        private readonly record struct Edge(Vector2 A, Vector2 B, Vector3 Normal, int Extension);
         private readonly List<Edge>?[] rows = new List<Edge>?[256];
         private readonly Vector2 min, max;
         private static int Row(float y) => Math.Clamp((int)(y * 256), 0, 255);
@@ -43,7 +43,10 @@ public sealed partial class MeatSoft
                 var d = b - a;
                 if (d.LengthSquared() < 1e-14f) continue;
                 var n = d.X * (y + (1 - 2 * a.Y) * w) - d.Y * (x + (1 - 2 * a.X) * w);
-                var edge = new Edge(a, b, Vector3.Normalize(n));
+                // The two rays continuing the stroke are part of the cut too.
+                int extension = closed ? 0 : a == path[^1] && b == path[0] ? -1 :
+                    a == path[^5] && b == path[^4] ? 1 : 0;
+                var edge = new Edge(a, b, Vector3.Normalize(n), extension);
                 for (int r = Row(Math.Min(a.Y, b.Y)); r <= Row(Math.Max(a.Y, b.Y)); r++) (rows[r] ??= []).Add(edge);
                 a = b;
             }
@@ -58,24 +61,24 @@ public sealed partial class MeatSoft
         {
             if (q.X < min.X || q.X > max.X || q.Y < min.Y || q.Y > max.Y || rows[Row(q.Y)] is not { } list) return false;
             bool inside = false;
-            foreach (var (a, b, _) in list)
+            foreach (var (a, b, _, _) in list)
                 if ((a.Y > q.Y) != (b.Y > q.Y) && q.X < a.X + (q.Y - a.Y) * (b.X - a.X) / (b.Y - a.Y)) inside = !inside;
             return inside;
         }
-        internal (float T, Vector3 Normal)? Cross(Vector3 p, Vector3 q)
+        internal (float T, Vector3 Normal, int Extension)? Cross(Vector3 p, Vector3 q)
         {
             var a = Project(p, out float wa); var b = Project(q, out float wb);
             static float Area(Vector2 u, Vector2 v) => u.X * v.Y - u.Y * v.X;
             for (int r = Row(Math.Min(a.Y, b.Y)); r <= Row(Math.Max(a.Y, b.Y)); r++)
             {
                 if (rows[r] is not { } list) continue;
-                foreach (var (c, d, n) in list)
+                foreach (var (c, d, n, extension) in list)
                 {
                     float det = Area(b - a, d - c);
                     if (Math.Abs(det) < 1e-13f) continue;
                     float t = Area(c - a, d - c) / det, u = Area(c - a, b - a) / det;
                     if (t is < -.0001f or > 1.0001f || u is < -.0001f or > 1.0001f) continue;
-                    return (Math.Clamp(t * wa / ((1 - t) * wb + t * wa), .002f, .998f), n);
+                    return (Math.Clamp(t * wa / ((1 - t) * wb + t * wa), .002f, .998f), n, extension);
                 }
             }
             return null;
@@ -233,10 +236,19 @@ public sealed partial class MeatSoft
         return tips = ends;
     }
 
-    /// <summary>Which hide is in the way: the one before the eye, or the one behind the deer that one does not see.</summary>
+    // The outermost links actually crossed by the two end rays (in rest space).
+    internal sealed class SawEnds
+    {
+        internal (Vector2 Screen, Vector3 At)? Left, Right;
+        internal void Include(int end, Vector2 p, Vector3 at)
+        {
+            if (end < 0 && (Left is null || p.X < Left.Value.Screen.X)) Left = (p, at);
+            if (end > 0 && (Right is null || p.X > Right.Value.Screen.X)) Right = (p, at);
+        }
+    }
 
     internal IEnumerable<int> SawPlan(Forecast plan, Vector2[] line, bool closed, int side,
-        Matrix4x4 clip, Vector2 aim, float level, int seed, bool spans)
+        Matrix4x4 clip, Vector2 aim, float level, int seed, bool spans, SawEnds extensions)
     {
         plan.Bow = true;
         bool across = plan.Across = !closed && MeatFlank.Head && (level < -.413f || level is > -.216f and < .070f ||
@@ -381,7 +393,12 @@ public sealed partial class MeatSoft
                 Vector3 n = Vector3.UnitY;
                 if (cut is { } face)
                 {
-                    (t, n) = face; crossings++;
+                    (t, n) = (face.T, face.Normal); crossings++;
+                    if (face.Extension != 0)
+                    {
+                        var at = Vector3.Lerp(a, b, t);
+                        extensions.Include(face.Extension, shape.Project(at, out _), at);
+                    }
                     if (volume.IsBone(low) && volume.IsBone(high) &&
                         (!across || shape.Project(Vector3.Lerp(a, b, t), out _).X is var px && px >= left && px <= right)) boneCuts++;
                 }

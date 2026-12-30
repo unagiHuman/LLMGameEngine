@@ -613,6 +613,18 @@ internal sealed partial class MeatScene
     /// <summary>The same, spread over the calls of <see cref="CookOn"/> that follow.</summary>
     public void CookSlowly(float seconds) { CookOn(true); Heat.Begin(cooks = seconds); }
     public void CookOn(bool all = false) { if (!Heat.Busy) return; do Heat.Go(); while (all && Heat.Busy); if (!Heat.Busy) Juice.Take(cooks); }
+    // At most two of the six slices per picture. The stability limit and
+    // simulated time per heat pass remain identical at either speed.
+    internal void GrateTime(ref float clock, int ticks, float speed)
+    {
+        for (int i = 0; i < ticks; i++)
+        {
+            clock += MeatSoft.StepTime;
+            if (clock > .0999f) { CookSlowly(clock * speed); clock = 0; }
+            CookOn();
+        }
+    }
+
     /// <summary>Moves what floats and flows. Call after the meat moved, in real time.</summary>
     public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt, Heat, Larder); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); Larder?.Step(Fire, Soft, Smoke, dt); } Smoke.Step(dt, Juice); }
 

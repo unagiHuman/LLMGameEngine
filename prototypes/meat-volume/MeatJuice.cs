@@ -119,7 +119,7 @@ internal void Hanging(Action<Vector3, float, float> see)
     }
 
     /// <summary>Base radius of a bead, metres. Heavy beads spread instead of growing taller.</summary>
-    private static float Radius(float grams) { float a = .01084f * MathF.Cbrt(grams); return a < .0026f ? a : .0026f * MathF.Pow(a / .0026f, 1.4f); }
+    private static float Radius(float grams) { float a = .01084f * MathF.Cbrt(grams); return a < .0026f ? a : Math.Min(.0068f, .0026f * MathF.Pow(a / .0026f, 1.4f)); } // Where much juice of a whole leg meets, a drop on the skin stays a drop.
     /// <summary>Radius of a free ball of juice. On the meat a bead is flat and wide, so <see cref="Radius"/> is larger.</summary>
     private static float Ball(float grams) => .0062f * MathF.Cbrt(grams);
     private const float Heavy = .0045f;

@@ -16,6 +16,7 @@ public sealed partial class MeatSoft
         internal string? Guide;
         internal Vector2 A, B;
     }
+    internal bool ThumbPlate { get; set; }
     private PlateDrag drag;
     /// <summary>For the checks: what the last move of a piece on the plate cost, in milliseconds.</summary>
     internal double PlateTime { get; private set; }
@@ -46,7 +47,9 @@ public sealed partial class MeatSoft
         var edge = screen(s.Centre with { Z = s.Low.Z, Y = s.High.Y }) * Pixels;
         float reach = Math.Clamp(p.Y - edge.Y + 66, 130, 320);
         var ring = p + new Vector2(0, p.Y - reach > 185 ? -reach : reach);
-        ring = Vector2.Clamp(ring, new(420, 190), new(1500, 880));
+        // Include the full radius and gap to the menu and status area.
+        ring = ThumbPlate ? Vector2.Clamp(ring, new(468, 248), new(1452, 880)) :
+            Vector2.Clamp(ring, new(420, 190), new(1500, 880));
         if (Vector2.Distance(p, ring) < 110) ring.X += p.X > 960 ? -140 : 140;
         return (pivot, ring / Pixels);
     }
@@ -57,7 +60,7 @@ public sealed partial class MeatSoft
         if (served.TryGetValue(id, out var seat))
         {
             var (pivot, ring) = PlateHandle(id, screen);
-            if (((ring - at) * Pixels).Length() <= (finger ? 64 : 47))
+            if (((ring - at) * Pixels).Length() <= (ThumbPlate || finger ? MeatThumb.Grip : 47))
             {
                 drag = new() { Seat = seat, Pivot = pivot, Turning = true, Last = at,
                     Angle = Polar(pivot, at), Heading = seat.Heading };
@@ -173,10 +176,8 @@ public sealed partial class MeatSoft
         return sign * (tight - .0008f);
     }
 
-    private Vector2 Attract(Serving seat, Vector2 raw)
+    private Vector2 Attract(Serving seat, Vector2 raw, float travel)
     {
-        float travel = Vector2.Distance(raw, drag.Origin);
-        if (travel <= .006f) return raw; // a fresh, short stroke is always fine adjustment
         Vector2 goal = raw, from = default, to = default;
         string? guide = null;
         float closest = Catch;
@@ -324,6 +325,11 @@ public sealed partial class MeatSoft
             return offset.Length() > radius ? d.Middle + Vector2.Normalize(offset) * radius : goal;
         }
 
+        return LimitTrayDrag(d, seat, goal);
+    }
+
+    private Vector2 LimitTrayDrag(MeatDish d, Serving seat, Vector2 goal)
+    {
         // Respect the entire footprint and the rounded corners. If a manual
         // turn already left one end outside, let it slide back without snapping.
         var (lo, hi) = Footprint(seat);
@@ -375,7 +381,10 @@ public sealed partial class MeatSoft
             else
             {
                 var raw = drag.Origin + (Plane(scene, at, drag.Height) - drag.Start);
-                var snap = Attract(seat, raw);
+                // Keep the first few millimetres free. Don't pay for compiling
+                // the alignment and tray routines on the first small-plate move.
+                float travel = Vector2.Distance(raw, drag.Origin);
+                var snap = travel <= .006f ? raw : Attract(seat, raw, travel);
                 var goal = LimitDrag(seat, snap);
                 if (goal != snap) drag.Guide = null;
                 var delta = goal - seat.Middle;
@@ -438,7 +447,7 @@ public sealed partial class MeatSoft
         for (int i = 0; i <= 26; i++)
         {
             float angle = .68f + i * (MathF.Tau - .68f) / 26;
-            arc[i] = ring + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * 34 / Pixels;
+            arc[i] = ring + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * (words.Thumb ? MeatThumb.Grip - 3 : 34) / Pixels;
         }
         arc[27] = arc[26] + new Vector2(-14, -13) / Pixels;
         arc[28] = arc[26] + new Vector2(13, -15) / Pixels;

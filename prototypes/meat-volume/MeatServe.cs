@@ -9,6 +9,9 @@ public sealed partial class MeatSoft
     private sealed partial class Serving(int layer, bool wasSolid, Quaternion unplate)
     {
         internal int Layer = layer;
+        // A serving is never heated in place. Lifting it, or cutting it into
+        // new servings, discards this result along with the old seat.
+        internal (int Grain, bool Pole)? Uncooked;
         internal readonly bool WasSolid = wasSolid;
         internal Quaternion Unplate = unplate;
         internal Vector3 Low = new(9), High = new(-9);
@@ -22,6 +25,42 @@ public sealed partial class MeatSoft
     internal (bool Rigid, Quaternion Turn) TravelPose(int piece) =>
         served.TryGetValue(piece, out var seat) ? (seat.WasSolid, seat.Unplate) : (Solid(piece), Quaternion.Identity);
     internal int ServedCount => served.Count;
+
+    // Use the same coldest quarter as the grate, including heat retained
+    // from the shaft. Keep a grain rather than a renumberable piece id.
+    internal (int Grain, bool Pole) UncookedOnPlate(MeatHeat heat, int prefer = -1)
+    {
+        (int Grain, bool Pole) first = (-1, false);
+        foreach (var (piece, seat) in served)
+        {
+            seat.Uncooked ??= NeedsHeat(piece, seat, heat);
+            var choice = seat.Uncooked.Value;
+            if (choice.Grain < 0) continue;
+            if (piece == prefer) return choice;
+            if (first.Grain < 0) first = choice;
+            if (prefer < 0) break;
+        }
+        return first;
+    }
+
+    private (int Grain, bool Pole) NeedsHeat(int piece, Serving seat, MeatHeat heat)
+    {
+        var peaks = new List<float>();
+        int anchor = -1;
+        void Sample(int i)
+        {
+            if (PieceOf(i) != piece || volume.IsBone(i) || volume.Kind?[i] == MeatFlank.Gap) return;
+            anchor = i;
+            peaks.Add(heat.PeakAt(i));
+        }
+        foreach (int i in volume.Some(5)) if (volume.Inside[i]) Sample(i);
+        if (anchor < 0) foreach (var (id, i) in LiveCells()) if (id == piece) Sample(i);
+        if (anchor < 0) return (-1, false); // bone only
+        peaks.Sort();
+        if (peaks.Take(Math.Max(1, peaks.Count / 4)).Average() >= MeatGauge.Ready) return (-1, false);
+        var (lo, hi) = BoundsOf(piece, seat.Unplate, At(anchor));
+        return (anchor, hi.X - lo.X > 2 * MeatFire.NetHalf.X || hi.Z - lo.Z > 2 * MeatFire.NetHalf.Y);
+    }
     internal IEnumerable<(int Piece, int Grain)> LiveCells()
     {
         for (int n = 0; n < cellCount; n++)
@@ -234,7 +273,7 @@ public sealed partial class MeatSoft
         return best;
     }
 
-    internal (Quaternion Turn, Vector3 At) Serve(int grain)
+    internal (Quaternion Turn, Vector3 At) Serve(int grain, bool ready = false)
     {
         int piece = PieceOf(grain);
         LiftServing(piece);
@@ -316,6 +355,9 @@ public sealed partial class MeatSoft
         }
         if (large) FitWood(piece, lo + Plan(target), hi + Plan(target));
         var seat = new Serving(layer, Solid(piece), Quaternion.Conjugate(turn));
+        // The spit uses mass-weighted cells. Retain the actual reading when
+        // unloading a ready roast, even if a coarser grain sample differs.
+        if (ready) seat.Uncooked = (-1, false);
         matrix = Matrix4x4.CreateTranslation(target);
         float rise = -9;
         foreach (var p in points)

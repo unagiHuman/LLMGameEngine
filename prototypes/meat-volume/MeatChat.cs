@@ -4,7 +4,7 @@ namespace MeatVolumePrototype;
 internal sealed class MeatChat(Random random)
 {
     /// <summary>What can have happened. The later ones matter more: when several wait, the last of them speaks.</summary>
-    public enum About { Begin, Idle, Look, Knife, Peeling, Slice, Fire, Bone, Nearer, Browned, Turned, Bare, Loose, Dished, Burnt, Close, Whole, Roll, RoastReady, End }
+    public enum About { Begin, Idle, Look, Knife, Peeling, Slice, Fire, Bone, Nearer, Browned, Turned, Bare, Loose, Dished, RawPlate, Burnt, Close, Whole, Roll, RoastReady, End }
     /// <summary>What can be said of it: where one cuts anywhere, nobody names the cut.</summary>
     private static string[] Of(About what) => MeatFlank.On ? [.. words[what].Where(w => !w.Contains("リブロース") && !w.Contains("骨付き"))] : words[what];
     private static readonly Dictionary<About, string[]> words = new()
@@ -19,21 +19,30 @@ internal sealed class MeatChat(Random random)
         [About.Nearer] = ["もっと近くで見たい！", "焼けるところ、近くで見せて"],
         [About.Bone] = ["今の、骨の音だ", "骨のところは固いんだね", "骨と骨の間なら入りそう"],
         [About.Browned] = ["焼き色ついてきた", "おなか空いてきた", "いい感じに焼けてる"],
-        [About.Turned] = ["裏返した", "裏もいい色", "お、返した"],
+        [About.Turned] = ["裏返した", "反対側も見えた", "お、返した"],
         [About.Bare] = ["中はこんな色なんだ", "毛皮が取れた", "赤身がきれい"],
         [About.Loose] = ["外れた！", "おお、リブロースだ", "大きい塊が取れた"],
+        [About.RawPlate] = ["まだ中が赤いね", "ここから焼くのかな", "火の通りが気になる"],
         [About.Dished] = ["盛り付けだ", "お皿にのると急にごちそう", "おいしそう……", "最高の一皿"],
         [About.Burnt] = ["焦げもまた香ばしい", "ちょっと黒くなってきたかも", "煙がすごい"],
-        [About.Close] = ["うわ、近くで見るとすごい", "この照り、たまらない", "ずっと見ていられる"],
+        [About.Close] = ["うわ、近くで見るとすごい", "厚みまで分かるね", "ずっと見ていられる"],
         [About.Whole] = ["一頭まるごと焼くんだ！", "足までしっかり縛ったね", "この竿、鹿より長い！"],
         [About.Roll] = ["ゆっくり回ってる", "向こう側も見えた！", "回すたびに肉汁が落ちるね"],
         [About.RoastReady] = ["芯まで焼けた！", "切り口が見たいな", "そろそろ食べごろだね"],
-        [About.End] = ["おつかれさま！", "いいもの見た", "次も楽しみ", "ごちそうさまでした"],
+        [About.End] = ["おつかれさま！", "いいもの見た", "次も楽しみ", "また見に来るね"],
     };
     private const int Pause = 60 * 4, Shown = 60 * 8, Again = 60 * 25;
-    private readonly Dictionary<About, int> told = []; private readonly Dictionary<About, List<string>> left = []; private readonly List<(string Text, int At)> lines = []; private readonly List<(About What, int At)> waiting = []; private int last = -10000, happened;
+    private readonly Dictionary<About, int> told = []; private readonly Dictionary<About, List<string>> left = []; private readonly List<(string Text, int At, About What)> lines = []; private readonly List<(About What, int At)> waiting = []; private int last = -10000, happened;
     /// <summary>For checks: everything that was written, with what it answered to.</summary>
     public readonly List<(int At, About What, string Text)> Log = [];
+    // A second serving can change the answer before a queued remark is shown.
+    public void Plate(bool raw, int tick)
+    {
+        var stale = raw ? About.Dished : About.RawPlate;
+        waiting.RemoveAll(q => q.What == stale || raw && q.What == About.RoastReady);
+        lines.RemoveAll(q => q.What == stale || raw && q.What == About.RoastReady);
+        Tell(raw ? About.RawPlate : About.Dished, tick);
+    }
     public void Tell(About what, int tick)
     {
         happened = tick; if (waiting.Any(w => w.What == what)) return; if (what != About.End && told.TryGetValue(what, out int was) && tick - was < Again) return; waiting.Add((what, tick));
@@ -48,7 +57,7 @@ internal sealed class MeatChat(Random random)
     /// <summary>Several at once, for the beginning and the end.</summary>
     public void Write(About what, int tick)
     {
-        if (!left.TryGetValue(what, out var own) || own.Count == 0) left[what] = own = [.. Of(what)]; int n = random.Next(own.Count); string text = own[n]; own.RemoveAt(n); lines.Add((text, tick)); if (lines.Count > 2) lines.RemoveAt(0); told[what] = last = tick; Log.Add((tick, what, text));
+        if (!left.TryGetValue(what, out var own) || own.Count == 0) left[what] = own = [.. Of(what)]; int n = random.Next(own.Count); string text = own[n]; own.RemoveAt(n); lines.Add((text, tick, what)); if (lines.Count > 2) lines.RemoveAt(0); told[what] = last = tick; Log.Add((tick, what, text));
     }
     public string[] Lines => [.. lines.Select(l => l.Text)];
 }

@@ -73,7 +73,13 @@ internal static unsafe class WebMain
             ); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear); return 0;
     }
     private static IEnumerator<string>? sounds = MeatVolumePrototype.MeatSound.Prepare().GetEnumerator();
-    private static void Start(string[] args) { Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null; MeatProgram.Run(args); }
+    [DllImport("__Internal", EntryPoint = "web_thumb")] private static extern int Thumb();
+    private static void Start(string[] args)
+    {
+        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null;
+        // Reapply the page's pointer mode when another deer is started.
+        MeatProgram.Run(Thumb() != 0 ? [.. args, "--thumb"] : args);
+    }
     /// <summary>The graphics were lost and are new: every mesh has to be sent again.</summary>
     [UnmanagedCallersOnly] private static short* Hear(int frames) => Engine.Platform.Windows.WindowsAudioOutput.Hear(frames);
     [UnmanagedCallersOnly] private static void Renew() => ForwardWindowPresenter.Forget();

@@ -12,7 +12,7 @@ public sealed partial class MeatHeat
 /// </summary>
 internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string Outside, string Words, float Core, float Browned, float Black)
 {
-    internal static MeatVerdict Of(MeatVolume volume, MeatSoft soft, MeatHeat heat)
+    internal static MeatVerdict Of(MeatVolume volume, MeatSoft soft, MeatHeat heat, int? checkPiece = null)
     {
         // The card says "ready" at 54; a degree is left for the coarser sample taken here.
         const float Ready = MeatGauge.Ready - 1;
@@ -23,7 +23,7 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
         foreach (int i in volume.Some(Every))
         {
             int piece = soft.PieceOf(i);
-            if (piece < 0 || !soft.IsServed(piece) || volume.IsBone(i) || volume.Kind is { } kind && kind[i] == MeatFlank.Gap) continue;
+            if (piece < 0 || (checkPiece.HasValue ? checkPiece.Value != piece : !soft.IsServed(piece)) || volume.IsBone(i) || volume.Kind is { } kind && kind[i] == MeatFlank.Gap) continue;
             var (peak, crust) = heat.Lived(i);
             if (!pieces.TryGetValue(piece, out var all)) pieces[piece] = all = [];
             all.Add(peak);

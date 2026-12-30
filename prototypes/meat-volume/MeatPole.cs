@@ -173,6 +173,9 @@ internal sealed partial class MeatPole(MeatScene scene)
         var item = new Load(grain)
         {
             From = p, Turn = turn, To = Centre + new Vector3(at, 0, 0) - mid,
+            // Initial framing uses the measured bounds until Prepare scans the shell.
+            Reach = new Vector2(Math.Max(mid.Y - outerLo.Y, outerHi.Y - mid.Y),
+                Math.Max(mid.Z - outerLo.Z, outerHi.Z - mid.Z)).Length(),
             Low = at + lo.X - mid.X, High = at + hi.X - mid.X,
             Left = at - width / 2, Right = at + width / 2, Body = body, Whole = fromTree, Tied = tie,
             Hair = scene.Hidden7(piece) || fromTree && scene.Hides.Any(h => !h.Stripped)
@@ -220,8 +223,9 @@ internal sealed partial class MeatPole(MeatScene scene)
         if (!plate) soft.DownFromPole(soft.PieceOf(item.Grain), item.Body);
         if (!Occupied) { Auto = false; Roll(-Angle); }
     }
-    internal bool Step()
+    internal bool Step(int ticks, out float heatAngle)
     {
+        heatAngle = Angle;
         SpinRate = 0;
         if (Fitting is { } item)
         {
@@ -236,7 +240,9 @@ internal sealed partial class MeatPole(MeatScene scene)
             Fitting = null; ropes = null; Revision++;
             return true;
         }
-        if (Auto)
+        // Heat samples the orientation at the start of each slice. Only
+        // advance this inexpensive crank, not the load meshes or physics.
+        for (int i = 0; Auto && i < ticks; i++)
         {
             float pull = 0, weight = 0;
             Vector2 bias = default;
@@ -256,6 +262,7 @@ internal sealed partial class MeatPole(MeatScene scene)
             float step = MathF.Tau / 480 * (1 + .075f * Math.Clamp(pull, -1, 1) - dwell);
             SpinRate = step / MeatSoft.StepTime;
             Roll(step);
+            if (i == 0) heatAngle = Angle;
         }
         return false;
     }

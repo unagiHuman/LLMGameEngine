@@ -50,13 +50,14 @@ public sealed partial class MeatHeat
         foreach (int i in active) eased[i] = by[soft.PieceOf(i)];
     }
     public int ActiveGrains => active.Length;
+    internal ReadOnlySpan<int> Active => active;
     public bool IsHot(int piece) => hot.Contains(piece);
     private readonly Dictionary<(int, int), float> dryness = [];
 
     /// <summary>What leaves one warm lump, per second of cooking: grams of water boiling at the plate, grams rising from its other faces, and smoke (square metres of dry meat browning as fast as at 160 degrees).</summary>
     public sealed class Vent { public int Piece; public float Contact, Boiling, Steaming, Smoke; internal readonly List<int> Rim = [], Open = [];
         /// <summary>Grams of juice pressed out since the last call that did not boil below the lump: through the warm skin, and from faces just cut.</summary>
-        public float Juice, Bleeding; internal readonly List<Site> Wounds = []; }
+        public float Juice, Bleeding; internal float Darkest; internal readonly List<Site> Wounds = []; }
     /// <summary>A place on an open face, in the uncut shape.</summary>
     internal readonly record struct Site(int Grain, int Axis, int Way, float Depth);
     public IReadOnlyList<Vent> Vents { get; private set; } = [];
@@ -116,7 +117,7 @@ public sealed partial class MeatHeat
         var vents = new Dictionary<int, Vent>(); float side = (float)(volume.H * volume.H); Vent? last = null; Vent Of(int grain) { int piece = soft.PieceOf(grain); if (last?.Piece == piece) return last; if (!vents.TryGetValue(piece, out last)) vents[piece] = last = new() { Piece = piece }; return last; }
         for (int n = 0; n < faces.Length; n++)
         {
-            ref var f = ref faces[n]; var v = Of(f.Grain); float past = seconds * Slow(f.Grain), grams = f.Steam * f.Share * side * 1000 / past; v.Contact += f.Press * f.Share * side; v.Smoke += f.Smoke * f.Share * side / past;
+            ref var f = ref faces[n]; var v = Of(f.Grain); float past = seconds * Slow(f.Grain), grams = f.Steam * f.Share * side * 1000 / past; v.Darkest = Math.Max(v.Darkest, Brown[f.Grain]); v.Contact += f.Press * f.Share * side; v.Smoke += f.Smoke * f.Share * side / past;
             if (f.Press > .1f) v.Boiling += grams; else { v.Steaming += grams; if (f.Skin > Room + 25) v.Open.Add(n); }
             f.Steam = f.Smoke = 0;
         }
