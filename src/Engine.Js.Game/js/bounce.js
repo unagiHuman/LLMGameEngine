@@ -348,17 +348,17 @@ export class Bounce {
     const t = directions(); s.D.set(t.D); s.W.set(t.weight); s.K.set(t.K); s.G.set(t.G); this._known = new Map(); this._shapes = new Map(); this._grounds = new WeakMap(); this._pictures = new Map(); this._sent = 0; this._cursor = 0; this._rounds = 0; this._young = false; this._lights = []; this._lit = []; this._blend = 1; this._first = true; this._full = true; this._dress();
   }
   /** Whether light is still being worked out. */
-  get busy() { return this._first || this._opening >= 0 || this._rounds > 0 || this._young || !!this._sent || !!this._crew?.list || this._blend < 1; }
+  get busy() { return this._first || this._opening >= 0 || this._rounds > 0 || this._young || !!this._sent || !!this._crew?.list || !!this._evening || this._blend < 1; }
   /** await bounce.prepare(camera): everything worked out before the first picture. The page goes on meanwhile; without it the flat light is seen until they have done. */
-  async prepare(camera) { this.update(camera); while (active === this && this._opening >= 0) { await new Promise(go => setTimeout(go, 3)); if (active === this) this.update(camera); } this._blend = this._shown = 1; if (active === this) this._tell(); return this; }
+  async prepare(camera) { this.update(camera); while (active === this && this._opening >= 0) { await new Promise(go => setTimeout(go, 3)); if (active === this) this.update(camera); } this._even(true); this._blend = this._shown = 1; if (active === this) this._tell(); return this; }
   /** Something has changed that cannot be seen from outside: a texture painted anew, a shape bent by the game. */
   changed() { this._full = true; this._shapes.clear(); this._pictures.clear(); this._env = null; return this; }
   update(camera) {
     if (active !== this) fail('BOUNCE_DISPOSED', 'update() after dispose(), or after another Bounce has been made: there is one at a time'); if (!camera?.isCamera) fail('BOUNCE_CAMERA', 'update(camera): the camera of the picture');
-    if (this._crew?.dead) { this._crew.dispose(); this._crew = null; this._preview = null; this._budget = this.settings.budget ?? 24; this._O?.fill(0); this._first = true; this._opening = -1; }
+    if (this._crew?.dead) { this._crew.dispose(); this._crew = null; this._preview = null; this._evening = null; this._budget = this.settings.budget ?? 24; this._O?.fill(0); this._first = true; this._opening = -1; }
     if (this._preview && !this._advancePreview()) { this._dress(); this._tell(); return this; }
     if (this._behind && this._opening >= 0 && this._sent && !this._solve.ready()) { this._dress(); this._fade(); return this; } // C# is at the first light: nothing of the solver may be touched
-    this._take(this._hide); this._hide = false; this._dress();
+    this._take(this._hide); this._hide = false; this._even(); this._dress();
     if (this._full || this.updates % LOOK === 0) this._scan();
     this._lamps(); this.updates++; this._window(camera);
     if (this._layout) this._layoutFaces();
@@ -384,7 +384,7 @@ export class Bounce {
   }
   /** Works everything out now: for a picture right after a change. */
   settle() {
-    this._preview = null; this._crew?.drop(); this._take(); this._opening = -1; this._shown = 1;
+    this._preview = null; this._crew?.drop(); this._take(); this._evening = null; this._opening = -1; this._shown = 1;
     if (!this.points) return this;
     if (this._crew) { this._O.fill(0); this._R.fill(0); this._V.fill(0); this._F.fill(0); }
     for (let r = 0; r < OPENING.length; r++) {
@@ -393,7 +393,7 @@ export class Bounce {
         this._solve.run(n);
         if (r === 3) { this._down(n, this._list); this._resolve(); }
       } else { this._sent = n; this._batch(n); this._take(r < 3); }
-      if (r === 1) this._resolve(); // also fill the previous layer as in the asynchronous path
+      if (r === 1) this._resolve(); this._even(true); // also fill the previous layer as in the asynchronous path
     }
     if (this._crew) this._crew.old.all = true;
     this._blend = 1; this._young = false; this._begin(); return this;
@@ -447,7 +447,7 @@ export class Bounce {
     if (this._crew) { this._crew.old.scene = true; this._crew.old.places = true; } const {P} = s.pictures(this._wanted.length); this._wanted.forEach((p, i) => P.set(p.data, i * SIDEP * SIDEP * 4)); s.over_(); this.things = n; if (!n) box.fill(0); if (this._O) for (let i = 0; i < this.points; i++) if (this._O[i * POINT + STATE] < 0) { this._O.fill(0, i * POINT, i * POINT + POINT); this._young = true; } this._begin();
   }
   _layoutFaces() {
-    this._preview = null;
+    this._preview = null; this._evening = null;
     const s = this._solve, list = this._layout; this._layout = null;
     const limit = this.points * SLOTS;
     if (list.length > limit) list.length = limit;
@@ -515,13 +515,30 @@ export class Bounce {
       this._finishFace = false; return;
     }
     if (this._finishFace && this._charts.length) {
+      const noise = Math.min(1, Math.max(0, (this._rounds - 6) / 10));
       if (this._visible) {
-        this._previous.set(this._atlas); map.addLayerUpdate(this._layer + 1); this._blend = 0;
-      } else this._blend = 1;
-      resolve(this._charts, this._F, this._atlas, this._scratch, Math.min(1, Math.max(0, (this._rounds - 6) / 10)));
-      this._visible = true; map.addLayerUpdate(this._layer); map.needsUpdate = true;
+        this._even(true); // a sweep in one or two updates: the last one is still being evened out
+        const n = this._solve.S[PATCHES] * 4, parts = Math.max(1, Math.min(6, Math.ceil(this.points / this._budget) - 1));
+        if (!(this._kept?.length >= n)) this._kept = new Float64Array(n);
+        this._kept.set(this._F.subarray(0, n)); this._after ??= new Uint16Array(W * H * 4); this._after.set(this._atlas);
+        this._evening = {next: 0, noise, each: Math.ceil(n / 4 / parts)};
+      } else {
+        resolve(this._charts, this._F, this._atlas, this._scratch, noise);
+        this._blend = 1; this._visible = true; map.addLayerUpdate(this._layer); map.needsUpdate = true;
+      }
     }
     this._finishFace = false;
+  }
+  // A lamp that flickers finishes a sweep several times a second. Even it out over a few updates,
+  // from a copy (the solver goes on with its own), and show it when all of it is there.
+  _even(all = false) {
+    const e = this._evening; if (!e) return;
+    const start = e.next;
+    for (let samples = 0; e.next < this._charts.length && (all || samples < e.each);) { const face = this._charts[e.next++]; samples += face.w * face.h; }
+    resolve(this._charts.slice(start, e.next), this._kept, this._after, this._scratch, e.noise);
+    if (e.next < this._charts.length) return;
+    this._evening = null; this._previous.set(this._atlas); this._atlas.set(this._after); this._blend = 0;
+    map.addLayerUpdate(this._layer); map.addLayerUpdate(this._layer + 1); map.needsUpdate = true;
   }
   _begin() { this._sweep ??= 0; this._rounds = MIXES.length; this._cursor = 0; }
   /** Lamps, sun and sky, every time: they may flicker. */
@@ -549,6 +566,7 @@ export class Bounce {
     const crew = this._crew;
     if (crew) { crew.drop(); crew.old.places = true; }
     if (!same) {
+      this._evening = null;
       if (this._visible && this._charts.length) this._saved = {samples: this._F, atlas: this._atlas, previous: this._previous}; // a changed grid need not black out the walls
       if (crew) { crew.old.points = true; this._opening = 0; if (!this._saved) this._shown = 0; }
       this.points = many(n); const g = this._solve.grid(this.points); this._O = g.O; this._R = g.R; this._V = g.V; this._F = g.F; this._visible = false; this._layout ??= this._charts?.map(a => ({...a})) ?? []; this._list = g.batch;
