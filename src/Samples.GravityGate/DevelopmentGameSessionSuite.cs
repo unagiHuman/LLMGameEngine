@@ -37,6 +37,18 @@ public static class DevelopmentGameSessionSuite
             Frames = value.Frames.Select(frame => frame with { Events = [..frame.Events] }).ToArray()
         };
         var supplied = InputRouter.Read(input); var recorded = GravityGateModule.Tape("open");
+        foreach (bool reset in new[] { true, false })
+        {
+            var restart = new GameSession(module, recorded with { RawPackets = [], Frames = [] }, true);
+            var one = recorded with { Frames = [recorded.Frames[0]], RawPackets = [recorded.RawPackets[0]] };
+            restart.Handle(new(restart.NextUiSequence, "start"));
+            Check("restart-setup-" + reset, restart.StepLive(one).Applied && restart.StepLive(one with { Frames = recorded.Frames[..2] }).Applied);
+            var result = reset ? restart.Handle(new(restart.NextUiSequence, "reset")) : restart.Transition(restart.Scene);
+            var restored = restart.Restore(restart.Snapshot());
+            Check("restart-live-" + reset + restored.Code, result.Applied && restored.Applied);
+            if (reset) restart.Handle(new(restart.NextUiSequence, "start"));
+            Check("restart-input-" + reset, restart.StepLive(one).Applied && restart.Restore(restart.Snapshot()).Applied);
+        }
         var sourceTape = Clone(recorded); var originalScene = module.CreateScene(); var originalBox = originalScene.Boxes[0];
         var game = new GameSession(module, originalScene, sourceTape); string originalHash = InputRouter.TapeHash(recorded);
         Check("constructor-owned-hash", game.State.InputTapeSha256 == originalHash);
