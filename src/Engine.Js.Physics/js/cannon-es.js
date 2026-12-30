@@ -2078,9 +2078,10 @@ export class World extends EventTarget {
       if (sleep && b.allowSleep === false && st[o + 13] !== 0) this._command(5, b._slot);
     }
   }
-  _read(b, st, o) {
+  _read(b, st, o, poseOnly = false) {
     b.position.x = st[o]; b.position.y = st[o + 1]; b.position.z = st[o + 2];
     b.quaternion.x = st[o + 3]; b.quaternion.y = st[o + 4]; b.quaternion.z = st[o + 5]; b.quaternion.w = st[o + 6];
+    if (poseOnly) return;
     b.velocity.x = st[o + 7]; b.velocity.y = st[o + 8]; b.velocity.z = st[o + 9];
     b.angularVelocity.x = st[o + 10]; b.angularVelocity.y = st[o + 11]; b.angularVelocity.z = st[o + 12];
   }
@@ -2225,7 +2226,7 @@ export class World extends EventTarget {
         this._command(b.type === Body.STATIC ? 7 : 1, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
         this._n.apply(1);
         this._commands = 0;
-        this._read(b, this._buffers().state, o);
+        this._read(b, this._buffers().state, o, true);
       }
     }
   }
