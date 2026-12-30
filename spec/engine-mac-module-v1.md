@@ -1,10 +1,10 @@
 # Mac で three.js のゲームを作り、配るためのモジュール v1
 
-2026-12-30 ｜ 段1の実機報告あり・段2の Mac 実行待ち ｜ Apple Silicon、まず macOS 15 の実機を基準にする。Intel、Mac App Store、iPhone 製品は別工程。
+2026-12-30 ｜ 段2の実機報告あり・段3の Mac 実行待ち ｜ Apple Silicon、まず macOS 15 の実機を基準にする。Intel、Mac App Store、iPhone 製品は別工程。
 
-**段2の現在地。** [進捗](../plans/engine-mac-module-stage2-progress.md)。段1は M3 で41段成功との報告。段2は Mac 用 addons と導入・復元を実装し、Windows で模擬導入まで確認。以下の容量は設計時の見積もり。
+**段3の現在地。** [進捗](../plans/engine-mac-module-stage3-progress.md)。段2は M3 で53段成功との報告。段3は手元用の `engine release` まで実装し、Windows で模擬導入と固定復元を確認。一般配布は段4の案。以下の容量は明記した実測以外は設計時の見積もり。
 
-**コア。** [実行手順](../eng/mac/CORE.md)と[進捗](../plans/engine-mac-module-stage1-progress.md)。段0は Mac 担当から M3 で成功の報告あり。段1の実装は開発用 js-three のみ。製品は引き続き計画。開発は UseAppHost=false の CoreCLR で、.NET runtime pack は作成機の復元だけに使う。コアにはゲームの lock が参照する9件のうち8件を入れ、shaderc Native は導入時に別途照合する。生成・照合は既存の部品解決を使う Mac 専用 PowerShell から行う。Mac 用の固定素材は作成時に渡す。
+**コア。** [実行手順](../eng/mac/CORE.md)と[進捗](../plans/engine-mac-module-stage1-progress.md)。段0は Mac 担当から M3 で成功の報告あり。段1のコアは開発用 js-three のみ。製品の作成には段3の部品を追加する。開発は UseAppHost=false の CoreCLR で、.NET runtime pack は作成機の復元だけに使う。コアにはゲームの lock が参照する9件のうち8件を入れ、shaderc Native は導入時に別途照合する。生成・照合は既存の部品解決を使う Mac 専用 PowerShell から行う。Mac 用の固定素材は作成時に渡す。
 
 **最初に取るエンジンの ZIP は一つ。** 約 **103 MB** の Mac 用コアで、回転する箱を開き、色を変えて保存すると、同じ窓に新しい絵が出る。エンジンのソース、Homebrew、別の Node.js は標準ゲームには不要とする。開発用の .NET と PowerShell、初回の shaderc は別途必要。何もない Mac ならここまでの通信は **約426 MB** を見込む。
 
@@ -13,7 +13,7 @@
 | 始める | ZIP を展開し、ターミナルで `/bin/sh ./install.sh` → `engine doctor` | 足りない道具と取得量を表示。導入後は Windows と同じ `engine` |
 | 作って遊ぶ | `engine new js-three Lake` → `cd Lake` → `engine dev` | three.js r174、CoreCLR、libnode の窓。JS・HTML の保存で更新。構文エラーの間は前の画面で遊べる |
 | 海を加える | `engine modules add ocean --source ~/Downloads` → `engine dev update` | 追加一式約 **2.6 MB** を取得済みのフォルダーから導入。作品には海とその依存だけを選ぶ。海の配置は作者が書く |
-| 製品を作る | `engine modules add macos-arm64 --source ~/Downloads` → `engine release` | 約 **38 MB** の部品と Apple の開発ツールで NativeAOT の `Lake.app` を作り、起動確認。まず手元用 |
+| 製品を作る | `engine modules add macos-arm64 --source ~/Downloads` → `engine release` | 約 **94 MB** の部品と Apple の開発ツールで NativeAOT の `Lake.app` を作り、起動確認。まず手元用 |
 | 人に渡す | `engine release -Sign … -NotaryProfile …` | 配布者の Developer ID で署名し、Apple の公証後に ZIP 化。受け手は展開して初回の確認で「開く」。開発道具は不要 |
 | 外す | `engine modules remove ocean` ／ `engine uninstall` | 作品からの選択解除と SDK の削除を分ける。作品、製品、セーブは残す |
 
@@ -52,7 +52,7 @@
 
 [Apple の初回警告](https://support.apple.com/ja-jp/102445)と[Developer ID の発行条件](https://developer.apple.com/help/glossary/developer-id-certificate/)に従う。厳密な文言は OS による。証明書は配布者が Apple Developer Program 等で取得。開発者向け SDK 自身の配布者とは別に扱う。隔離属性の一括削除や Gatekeeper の無効化を導入・配布手順に入れない。
 
-1. `Contents/Info.plist` に固定の bundle ID、実行名、版、検証した最低 OS を記録。`MacOS/Lake` に実行ファイル、`Frameworks/` に3 dylib、`Resources/` に src、js、node_modules、シェーダー、アイコンと第三者表示を置く。開発用ログ、鍵、キャッシュは除外。作業ディレクトリに依存させない。
+1. `Contents/Info.plist` に固定の bundle ID、実行名、版、検証した最低 OS を記録。`MacOS/Player` に実行ファイル、`Frameworks/` に3 dylib、`Resources/` に src、js、node_modules、シェーダー、アイコンと第三者表示を置く。開発用ログ、鍵、キャッシュは除外。作業ディレクトリに依存させない。
 2. `file`、`otool -L` と rpath を再帰確認。Homebrew、作者のホーム、ビルド先への依存は拒否。必要な install name の変更は署名前に済ませる。[内側から署名](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)し、外部配布では非システム dylib と本体の Team ID をそろえる。[ライブラリ検証](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)を既定で解除しない。主実行ファイルの [allow-jit](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.allow-jit) は V8 用の候補。実機で必要性と十分性を測る。
 3. `codesign --verify --deep --strict` と署名後の起動検査を行う。配布指定時だけ、外部送信の対象を示し、`ditto -c -k --keepParent` で固めて `xcrun notarytool submit … --keychain-profile … --wait`。Accepted のときだけ **.app に** `xcrun stapler staple` と `validate` を実施し、再 ZIP 化。別の場所に展開し署名と `spctl --assess --type execute` を再確認。拒否・通信失敗は記録し、手元用へ自動降格しない。秘密は Keychain に置き、目録・ログに入れない。[Apple の公証要件](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)・[ZIP の扱い](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)。
 4. 開発中の `.cache/js-dev-storage` と製品の `JsStorage.DefaultFolder`（LocalApplicationData 以下の `LLMGameEngine/Games/<StorageId>`）を分ける。公開後の StorageId を維持し、更新・再起動で読み戻す。署名済みアプリ内には書かない。
@@ -66,10 +66,12 @@
 |---|---|---:|
 | `engine-sdk-<id>-macos-arm64.zip` | `install.sh`、`bin/engine`、共通 ps1、案内、`distribution.json`、内側 ZIP（EngineSdk と links.json）。r174 一式、標準ページ、共有 IL、生成器、固定シェーダー、Mac 用 feed と MoltenVK | 103.14 MB |
 | `addons-<id>-macos-arm64.zip` | 機能 JS、物理の DLL・XML 3組、module.json。最初の機能追加時に一式を入れる。許諾文はコアに同梱 | Windows 模擬約0.70 MB、Mac 未測定 |
-| `macos-arm64-<id>.zip` | `components/macos-arm64-<sha16>/` 内の NativeAOT 3パッケージ、.app 組立・署名の道具、ひな形、許諾文。コアの IL と dylib は再送しない | 38.17 MB ＋道具分 |
+| `macos-arm64-<id>.zip` | `components/macos-arm64-<本体目録sha16>/` 内の NativeAOT 3件、追加の復元入力4件、.app 組立・署名の道具、ひな形、許諾文。コアの IL と dylib は再送しない | Windows 模擬約93.91 MB |
 | 後続 | `ios-arm64` は別。Windows の `csharp`、`windows-native`、`csharp-web` は Mac の依存にしない | 未算定 |
 
 共通に保つのは `eng/modules/js.json` の論理 ID と `check.cjs` が生成する依存、r174、JS ソース、HTML、共通の生成・照合処理、適合する NuGet と素材。固定シェーダーは契約と内容を比較し、同じものだけ共有。DLL は Mac 用で出力し、CoreCLR と NativeAOT で同じ SHA-256 の IL だけを `links.json` で再利用する。Mac 専用は起動・導入、RID 別の設定、libnode、ランタイム、MoltenVK、製品ツール。Windows の MSVC、Windows SDK CPP、独自 libnode、C# 用 Slang 一式は入れない。
+
+**段3の製品用。** `engine release [-Project folder] [-Deliver deliverables] [-Include src/path] [--source folder-or-zip]`。版ごとの EngineSdk と同じ階層に部品を置く。初回は addons と同じ場所から取得する。ゲームの [macos.json](../eng/mac/core/README.md) は省略可。bundle ID を StorageId として固定し、通常の起動時に保存する。既定は macOS 15.0、手元用 ad hoc。出力先で候補を署名し、自己検査と10秒の統計、署名と内容の再照合後に product、delivery.json、stats.json、summary.txt を交換する。
 
 **段2の開発用。** `engine modules list|add|remove|restore` と短縮形 `engine list|add|remove|restore`。復元は常に宣言・lock を照合する。初回は導入元と親を順に探すか、`--source` で ZIP／フォルダーを指定する。取得の自動通信はない。ZIP の版・対象・本体・内容を確認して版内の `EngineSdk/addons` に一括設置。33件からゲームに選んだ JS と依存だけをコピーする。既存の Physics と Session は本体に残し、`physics` 選択時だけ Js.Physics、SoftStep、Numerics.Deterministic を参照して登録する。compute、offload、ecs、ecs-fast、変換器、製品用の部品は対象外。
 
@@ -91,7 +93,7 @@
 
 **前提ありで124.39 MB、両方なしで425.76 MB**。初回の shaderc 取得を含む。Apple の開発道具、作品の npm 依存は別。Mac の空環境で SDK 付属の apphost が使えず `Microsoft.NETCore.App.Host.osx-arm64 10.0.14` が必要ならさらに 4.98 MB。addons の比較元は 2,562,790 B、内側のファイル長の和 11,626,280 B。Mac 用の再生成、削る補助ツール、署名、ZIP ヘッダーの差を含まない。展開試算の基準は Windows 内側 ZIP の非圧縮長合計 125,777,529 B、全パス復元時は目録自身を含め 163,262,085 B。MoltenVK は展開 10,925,552 B ＋ LICENSE 11,358 B。
 
-製品用は NuGet 同方式で [Microsoft.DotNet.ILCompiler](https://www.nuget.org/packages/Microsoft.DotNet.ILCompiler/10.0.14) 94,986 ＋ [runtime.osx-arm64.Microsoft.DotNet.ILCompiler](https://www.nuget.org/packages/runtime.osx-arm64.Microsoft.DotNet.ILCompiler/10.0.14) 12,376,851 ＋ [Microsoft.NETCore.App.Runtime.NativeAOT.osx-arm64](https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.NativeAOT.osx-arm64/10.0.14) 25,696,135 ＝ **38,167,972 B**（10.0.14）。Windows 版の約255 MB 中、Windows SDK CPP 2個だけで約214 MB を占める。Mac のリンカーと SDK は Apple 側の前提に移る。配布準備では [NativeAOT の前提](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/)に合わせて Xcode Command Line Tools を確認する。
+製品用は NuGet 同方式で [Microsoft.DotNet.ILCompiler](https://www.nuget.org/packages/Microsoft.DotNet.ILCompiler/10.0.14) 94,986 ＋ [runtime.osx-arm64.Microsoft.DotNet.ILCompiler](https://www.nuget.org/packages/runtime.osx-arm64.Microsoft.DotNet.ILCompiler/10.0.14) 12,376,851 ＋ [Microsoft.NETCore.App.Runtime.NativeAOT.osx-arm64](https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.NativeAOT.osx-arm64/10.0.14) 25,696,135 ＝ **38,167,972 B**（10.0.14）。段3では空のローカル feed から復元するため、ILLink.Tasks、NETCore.App.Host、NETCore.App.Runtime、AspNetCore.App.Runtime の計55,622,738 B も製品部品に含める。Windows 版の約255 MB 中、Windows SDK CPP 2個だけで約214 MB を占める。Mac のリンカーと SDK は Apple 側の前提に移る。配布準備では [NativeAOT の前提](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/)に合わせて Xcode Command Line Tools を確認する。
 
 **遊ぶ人の ZIP は別勘定。** 未加工の libnode、shaderc、MoltenVK の3本だけで展開 134,849,984 ＋ 9,467,000 ＋ 10,925,552 ＝ 155.24 MB、各圧縮長の合計 48.41 MB。実行ファイル、JS、素材、署名等を加えた製品量は未測定。配布前に、各第三者の再配布条件、LICENSE・NOTICE（Mac libnode に両方あり）を現物に合わせて点検する。サイズ照会は lock の成立や配布可否の確認を兼ねない。
 

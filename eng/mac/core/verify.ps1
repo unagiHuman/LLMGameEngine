@@ -204,6 +204,10 @@ function Remove-CoreVersion($Store,$Current,$Id,$D) {
             $owned += @{path='EngineSdk/addons/'+$f.path;bytes=$f.bytes;sha256=$f.sha256}
         }
     }
+    if ($D.packs.'macos-arm64' -and [IO.Directory]::Exists("$dir/components")) {
+        Assert-ProductFiles $dir $D $D.packs.'macos-arm64'
+        $owned += $D.packs.'macos-arm64'.entries
+    }
     Assert-Inventory $owned @(Get-Payload $dir)
     Assert-ActiveLauncher $store $current
     $current.versions.Remove($id)
@@ -224,4 +228,64 @@ function Remove-CoreVersion($Store,$Current,$Id,$D) {
         [IO.File]::Delete("$store/bin/engine")
     }
     [IO.Directory]::Delete($dir,$true)
+}
+# Product files are a sibling of EngineSdk. The version guard covers both.
+function Get-ProductRoot($Version,$D) {
+    "$Version/components/macos-arm64-"+$D.binarySdkJsonSha256.Substring(0,16)
+}
+function Assert-ProductFiles($Version,$D,$Pack) {
+    $root = Get-ProductRoot $Version $D
+    $prefix = [IO.Path]::GetFileName($root)
+    if ($Pack.package -cne "macos-arm64-$($D.id).zip" -or $Pack.packageBytes -le 0 -or
+        $Pack.packageBytes -gt 120MB -or $Pack.packageSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        @($Pack.entries | Where-Object path -CNotLike "components/$prefix/*").Count) { throw 'SDK_PRODUCT_ARCHIVE' }
+    Assert-Inventory $Pack.entries @(Get-Payload "$Version/components" 'components/')
+    $binding = Read-Record "$root/module.json"
+    if ($binding.pack -cne 'macos-arm64' -or $binding.id -cne $D.id -or $binding.host -cne 'osx-arm64' -or
+        $binding.target -cne 'macos-arm64' -or $binding.binarySdkJsonSha256 -cne $D.binarySdkJsonSha256) {
+        throw 'SDK_PRODUCT_VERSION: expected matching macos-arm64 component'
+    }
+}
+function Get-ProductStatus($Version,$D) {
+    $pack = $D.packs.'macos-arm64'
+    if (!$pack) { return 'macos-arm64: unavailable in this SDK' }
+    $state = 'missing'
+    if ([IO.Directory]::Exists("$Version/components")) {
+        try { Assert-ProductFiles $Version $D $pack; $state = 'installed, verified' }
+        catch { $state = "damaged ($($_.Exception.Message))" }
+    }
+    "macos-arm64 (local ad hoc .app): $state. $($pack.package) ($($pack.packageBytes) B). engine add macos-arm64 --source <folder-or-zip>"
+}
+function Install-ProductPack($Version,$D,$Folder,$Source) {
+    $pack = $D.packs.'macos-arm64'
+    if (!$pack) { throw 'SDK_PRODUCT_UNAVAILABLE: this SDK has no macos-arm64 product pack.' }
+    $installed = [IO.Directory]::Exists("$Version/components")
+    if ($installed) {
+        Assert-Plain "$Version/components"
+        try { Assert-ProductFiles $Version $D $pack; if (!$Source) { return } }
+        catch { if (!$Source) { Write-Host 'Damaged macos-arm64 component. Rechecking original ZIP.' } }
+    }
+    $path = $Source
+    if ($Source) {
+        if ([IO.Directory]::Exists($Source)) { $path = Join-Path $Source $pack.package }
+    } elseif ($Folder) {
+        foreach ($dir in $Folder,(Split-Path $Folder)) {
+            if ($dir -and [IO.File]::Exists("$dir/$($pack.package)")) { $path = "$dir/$($pack.package)"; break }
+        }
+    }
+    if (!$path -or ![IO.File]::Exists($path)) { throw "SDK_PRODUCT_SOURCE: $(Get-ProductStatus $Version $D)" }
+    if ([IO.FileInfo]::new($path).Length -ne $pack.packageBytes -or (Get-Sha $path) -cne $pack.packageSha256) {
+        throw "SDK_PRODUCT_ARCHIVE_HASH: expected $($pack.package) for this SDK."
+    }
+    $pending = "$Version/.product-$([guid]::NewGuid().ToString('N'))"
+    $old = "$pending.previous"
+    try {
+        Expand-Verified $path $pack.entries $pending
+        Assert-ProductFiles $pending $D $pack
+        if ($installed) { [IO.Directory]::Move("$Version/components",$old) }
+        try { [IO.Directory]::Move("$pending/components","$Version/components") }
+        catch { if ($installed) { [IO.Directory]::Move($old,"$Version/components") }; throw }
+        if ($installed) { [IO.Directory]::Delete($old,$true) }
+        Write-Host 'macos-arm64 installed and verified.'
+    } finally { if ([IO.Directory]::Exists($pending)) { [IO.Directory]::Delete($pending,$true) } }
 }

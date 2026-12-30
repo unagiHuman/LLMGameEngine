@@ -1,6 +1,6 @@
 2026-12-30：[レビュー修正](plans/engine-review-fixes-progress.md)。優先10件と追加12件を修正し Windows で主要確認。GravityGate の既存のゴール時刻差は継続。
 
-2026-12-30：[Mac 用 js-three 段 2](plans/engine-mac-module-stage2-progress.md)。追加 ZIP、海・物理の選択、復元・旧版共存を Windows で模擬確認。段 1 は M3 成功の報告、段 2 は実機待ち。
+2026-12-30：[Mac 用 js-three 段 3](plans/engine-mac-module-stage3-progress.md)。段 2 は M3 合格の報告。手元用の .app と検査を実装し、Windows で模擬導入と固定復元を確認。段 3 は実機待ち。
 
 2026-12-30：[Windows 配布 ZIP の点検](plans/engine-package-hosted-progress.md)。GPU なしの見本 Cook と分割導入を手元で確認。修正版の GitHub 実行と公開は依頼側。
 

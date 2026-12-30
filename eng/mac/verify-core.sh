@@ -34,7 +34,7 @@ case "$out" in
     *[\;\,\:\%\*\?\[\]]*|*'
 '*) echo 'Choose a simple path (spaces and Japanese are OK).' >&2; exit 2 ;;
 esac
-echo 'Mac SDK core candidate: allow 8 GB free and 5-10 minutes. Up to 489 MB downloaded without --downloads.'
+echo 'Mac SDK and local .app: allow 12 GB free and about 10 minutes. Up to 527 MB without --downloads, plus 323 MB for --fresh-install.'
 df -k "$parent"
 repo=$(cd -P "$here/../../.." && pwd)
 checkout() { git -c 'safe.directory=*' -C "$repo" "$@"; }
