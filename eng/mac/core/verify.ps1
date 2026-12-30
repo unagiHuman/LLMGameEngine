@@ -165,13 +165,18 @@ function Write-Launcher($Path,$Bytes,$Digest) {
 }
 function Set-CoreCurrent($Store,$Current) {
     $path = "$Store/bin/engine"
-    $previous = if ([IO.File]::Exists($path)) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) }
+    Assert-Plain "$Store/bin"
+    $previous = if ([IO.File]::Exists($path)) {
+        Assert-Plain $path
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $digest = Get-Sha $path
+    }
     $next = $Current.launchers[$Current.id]
     Write-Launcher $path ([Convert]::FromBase64String($next)) (Get-LauncherHash $Store $Current)
     try { Save-Json "$Store/current.json" $Current }
     catch {
         if ($previous) {
-            Write-Launcher $path ([Convert]::FromBase64String($previous)) (Get-LauncherHash $Store (Read-Record "$Store/current.json"))
+            Write-Launcher $path ([Convert]::FromBase64String($previous)) $digest
         } else { [IO.File]::Delete($path) }
         throw
     }

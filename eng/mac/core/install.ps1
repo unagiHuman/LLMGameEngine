@@ -32,16 +32,14 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
             $versions = $old.versions
             $sources = $old.sources ?? $sources
             $launchers = $old.launchers ?? $launchers
-            if ([IO.File]::Exists($launcher)) {
-                Assert-ActiveLauncher $Store $old
-                # Stage 1 used one launcher for all installed versions.
-                foreach ($key in $versions.Keys) {
-                    if (!$launchers.Contains($key)) {
-                        $launchers[$key] = [Convert]::ToBase64String([IO.File]::ReadAllBytes($launcher))
-                    }
-                }
-            } elseif (!$launchers.Count -and ($versions.Count -gt 1 -or $old.id -cne $id)) {
-                throw "SDK_LAUNCHER_CONFLICT: reinstall $($old.id) first"
+            # Stage 1 used one launcher for all installed versions. Keep it for
+            # each of them if it is intact. The version installed now brings its
+            # own, so installing it again repairs a damaged launcher or record.
+            foreach ($key in @($versions.Keys)) {
+                if ($key -ceq $id -or $launchers.Contains($key)) { continue }
+                $intact = try { Assert-ActiveLauncher $Store @{id=$key;versions=$versions}; $true } catch { $false }
+                if (!$intact) { throw "SDK_LAUNCHER_CONFLICT: reinstall $key first" }
+                $launchers[$key] = [Convert]::ToBase64String([IO.File]::ReadAllBytes($launcher))
             }
             if ($versions.Contains($id) -and $versions[$id] -cne $hash) { throw "SDK_VERSION_CONFLICT: $id" }
         }
