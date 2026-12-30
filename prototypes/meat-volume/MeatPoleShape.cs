@@ -208,7 +208,7 @@ internal sealed partial class MeatPole
         {
             for (int n = 0; n < l.Ties.Count; n++)
             {
-                float t = Fitting == l ? Math.Clamp((l.Ticks - 54 - 12f * n / l.Ties.Count) / 40, 0, 1) : 1;
+                float t = Fitting == l ? Math.Clamp((l.Progress - 54 - 12f * n / l.Ties.Count) / 40, 0, 1) : 1;
                 var path = l.Ties[n].Path;
                 Cord(s, path, .0024f, Math.Min(1, t * 1.23f), .006f * (1 - Ease(t)));
                 if (t >= .95f) Knot(s, path[^1]);
@@ -271,7 +271,7 @@ internal sealed partial class MeatPole
     internal IEnumerable<(ForwardMesh Mesh, Matrix4x4 World)> Draw()
     {
         yield return (frame ??= Frame(), Matrix4x4.CreateTranslation(Centre));
-        float slide = Loads.Count == 1 && Fitting is { Tied: false } on ? (End + on.High + .015f) * Ease(on.Ticks / 37f) * (1 - Ease((on.Ticks - 48) / 55f)) : 0;
+        float slide = Loads.Count == 1 && Fitting is { Tied: false } on ? (End + on.High + .015f) * Ease(on.Progress / 37f) * (1 - Ease((on.Progress - 48) / 55f)) : 0;
         var world = Matrix4x4.CreateRotationX(Angle) * Matrix4x4.CreateTranslation(Centre);
         yield return (shaft ??= Shaft(), Matrix4x4.CreateTranslation(slide, 0, 0) * world);
         if (Loads.Any(l => l.Tied) && Lash() is { } cord) yield return (cord, world);

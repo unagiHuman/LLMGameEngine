@@ -6,6 +6,7 @@ namespace MeatVolumePrototype;
 // Cells rest at angle zero. Meat, hide, feet, rope and the fire all use the same rotation.
 internal sealed partial class MeatPole(MeatScene scene)
 {
+    internal const int FixFrames = 64;
     internal const float Post = .805f, End = .91f, Radius = .0105f, Height = .385f;
     private const float Limit = Post - .044f, Gap = .022f;
     // The fire sits on the lower terrace behind the grate.
@@ -14,6 +15,7 @@ internal sealed partial class MeatPole(MeatScene scene)
     internal Vector3 Centre { get; } = new(.29f, scene.Fire!.Ground + Height - Drop, -2.115f);
     internal Vector3 Handle => Centre + Vector3.UnitX * .879f;
     internal Vector3 Coal => Centre - Vector3.UnitY * (Height - .042f);
+    internal MeatScene Scene => scene;
     private readonly MeatSoft soft = scene.Soft;
     internal sealed class Load(int grain)
     {
@@ -23,7 +25,7 @@ internal sealed partial class MeatPole(MeatScene scene)
         internal int Ticks;
         internal Vector3 From, To;
         internal Quaternion Turn;
-        internal Quaternion? PlateTurn;
+        internal float Progress => Ticks * (108f / FixFrames);
         internal readonly List<Binding> Ties = [];
         internal readonly Dictionary<int, Matrix4x4> Ankles = [];
         internal readonly MeatGauge.Lump Card = new() { Anchor = grain };
@@ -70,12 +72,12 @@ internal sealed partial class MeatPole(MeatScene scene)
     internal Matrix4x4 Pose(Load item)
     {
         if (Fitting != item) return Rotation;
-        if (item.Ticks >= 54)
+        if (item.Progress >= 54)
         {
             if (item.Tied || Loads.Count == 1) return Rotation;
-            return Matrix4x4.CreateTranslation(Vector3.UnitX * ((item.High - item.Low + .014f) * (1 - Ease((item.Ticks - 54) / 48f)))) * Rotation;
+            return Matrix4x4.CreateTranslation(Vector3.UnitX * ((item.High - item.Low + .014f) * (1 - Ease((item.Progress - 54) / 48f)))) * Rotation;
         }
-        float t = Ease(item.Ticks / 54f);
+        float t = Ease(item.Progress / 54f);
         var spin = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Angle);
         var to = Centre + Vector3.Transform(item.To - Centre, spin);
         if (!item.Tied && Loads.Count > 1) to.X += item.High - item.Low + .014f;
@@ -90,13 +92,13 @@ internal sealed partial class MeatPole(MeatScene scene)
     {
         if (On(soft.PieceOf(soft.FootGrain(leg))) is not { } item) return foot;
         if (!item.Ankles.TryGetValue(leg, out var folded)) return foot * Pose(item);
-        if (item.Ticks < 54)
+        if (item.Progress < 54)
         {
             var root = scene.Kitchen!.LegAt(leg, 0).At;
             var a = Quaternion.CreateFromRotationMatrix(foot);
             var b = Quaternion.CreateFromRotationMatrix(folded);
             folded = Matrix4x4.CreateTranslation(-root) *
-                Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(a, b, Ease((item.Ticks - 7) / 47f))) *
+                Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(a, b, Ease((item.Progress - 7) / 47f))) *
                 Matrix4x4.CreateTranslation(Vector3.Transform(root, foot));
         }
         return folded * Pose(item);
@@ -176,6 +178,7 @@ internal sealed partial class MeatPole(MeatScene scene)
             Hair = scene.Hidden7(piece) || fromTree && scene.Hides.Any(h => !h.Stripped)
         };
         scene.CookOn(true);
+        soft.LiftServing(piece);
         soft.PinAt(piece, turn, p, item.To, fromTree);
         if (fromTree) scene.TransferCoat(piece);
         Loads.Add(item); Revision++;
@@ -214,16 +217,8 @@ internal sealed partial class MeatPole(MeatScene scene)
         if (item.Hair && item.Tied) BeltRevision++;
         Revision++; ropes = null;
         scene.CookOn(true);
-        soft.DownFromPole(soft.PieceOf(item.Grain), plate ? item.PlateTurn : null, item.Body);
+        if (!plate) soft.DownFromPole(soft.PieceOf(item.Grain), item.Body);
         if (!Occupied) { Auto = false; Roll(-Angle); }
-    }
-    internal bool FitsPlate(Load item)
-    {
-        if (item.Body || item.High - item.Low > MeatDish.Edge * 2) return false;
-        int piece = soft.PieceOf(item.Grain);
-        item.PlateTurn ??= soft.BroadSideDown(piece);
-        var (lo, hi) = soft.BoundsOf(piece, item.PlateTurn.Value, Centre);
-        return new Vector2(hi.X - lo.X, hi.Z - lo.Z).Length() <= 2 * MeatDish.Edge;
     }
     internal bool Step()
     {
@@ -235,9 +230,9 @@ internal sealed partial class MeatPole(MeatScene scene)
                 preparation.Dispose();
                 preparation = null;
             }
-            if (item.Ticks == 53 && !item.Prepared) return false;
-            item.Ticks++;
-            if (item.Ticks < 108) return false;
+            // Binding precedes heat preparation. The latter may continue while the rope winds.
+            if (item.Ticks == FixFrames - 1 && !item.Prepared) return false;
+            if (++item.Ticks < FixFrames) return false;
             Fitting = null; ropes = null; Revision++;
             return true;
         }
@@ -531,12 +526,12 @@ public sealed partial class MeatSoft
         if (normal.Y < -.99999f) return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
         return Quaternion.Normalize(new(Vector3.Cross(normal, Vector3.UnitY), 1 + normal.Y));
     }
-    internal void DownFromPole(int piece, Quaternion? plateTurn, bool body)
+    internal void DownFromPole(int piece, bool body)
     {
         // Unfold the legs and put the muzzle towards the far edge.
-        var turn = plateTurn ?? (!body && HasBone(piece) ? LevelTurn(piece) : Quaternion.Identity);
+        var turn = !body && HasBone(piece) ? LevelTurn(piece) : Quaternion.Identity;
         var (lo, hi) = BoundsOf(piece, turn, default);
-        bool longBody = body && !plateTurn.HasValue && hi.X - lo.X > 1.22f;
+        bool longBody = body && hi.X - lo.X > 1.22f;
         if (longBody)
         {
             turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -.46f);
@@ -547,25 +542,25 @@ public sealed partial class MeatSoft
         WatchRock(block);
         var a = lo - centre; var b = hi - centre;
         var want = new Vector3(-.135f, 0, 0);
-        if (plateTurn.HasValue && Dish is { } d) want = new(d.Middle.X, d.Floor - a.Y, d.Middle.Y);
-        else
+        // Search around the middle of the usable stone, not around the distant fire.
+        block.At = want;
+        want = FreePlace(block, a, b);
+        if (longBody)
         {
-            // Search around the middle of the usable stone, not around the distant fire.
-            block.At = want;
-            want = FreePlace(block, a, b);
-            if (longBody)
-            {
-                want.Z = Math.Min(-.042f, BoardHalf.Y - .033f - b.Z);
-                want.X = -.135f;
-            }
-            // The ends of a whole deer may overhang the stone. Protect the
-            // entire bowl even when OnRock has no room left to slide the roast.
-            if (Dish is { } dish && want.Z + b.Z > dish.Middle.Y - MeatDish.Edge &&
-                want.Z + a.Z < dish.Middle.Y + MeatDish.Edge)
-                want.X = Math.Min(want.X, dish.Middle.X - MeatDish.Edge - (longBody ? .007f : .017f) - b.X);
-            block.At = block.Start;
+            want.Z = Math.Min(-.042f, BoardHalf.Y - .033f - b.Z);
+            want.X = -.135f;
         }
+        // The ends of a whole deer may overhang the stone. Protect the
+        // entire bowl even when OnRock has no room left to slide the roast.
+        if (Dish is { } dish && want.Z + b.Z > dish.Middle.Y - MeatDish.Edge &&
+            want.Z + a.Z < dish.Middle.Y + MeatDish.Edge)
+            want.X = Math.Min(want.X, dish.Middle.X - MeatDish.Edge - (longBody ? .007f : .017f) - b.X);
+        block.At = block.Start;
         Move(block, turn, want);
+        FreeSmall(piece);
+    }
+    private void FreeSmall(int piece)
+    {
         int grains = 0;
         for (int i = 0; i < cellCount; i++) if (cells[i].Alive && cells[i].Piece == piece) grains += cells[i].Grains;
         if (grains >= 120000 || HasFace(piece)) wholeCuts = true;

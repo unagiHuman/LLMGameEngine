@@ -65,7 +65,7 @@ public sealed partial class MeatSoft
     /// <summary>Moves a whole lump a little aside.</summary>
     public void Shift(int piece, Vector3 by)
     {
-        if (Solid(piece)) { Slide(piece, by); return; }
+        if (Solid(piece)) { Slide(piece, by); plateCut |= IsServed(piece); return; }
         if (piece < 0) return; if (Wake(piece)) Schedule(); var done = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) for (int k = 0; k < 8; k++) if (done.Add(corners[n * 8 + k])) x[corners[n * 8 + k]] += by;
     }
     /// <summary>When set, the blade cuts only these grains.</summary>
@@ -225,7 +225,7 @@ public sealed partial class MeatSoft
             { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); Swept++; grainCell[i] = -1; } }
             cells[n].Alive = false; copies[l].Remove(n); free.Push(n); for (int axis = 0; axis < 3; axis++) { joins[l * 3 + axis]?.RemoveAll(j => j.Low == n); if (Along(l, axis) > 0) joins[(l - step[axis]) * 3 + axis]?.RemoveAll(j => j.High == n); }
         }
-        if (wholeCuts || Pole?.Occupied == true) Refit(weight, previous, board);
+        if (wholeCuts || Pole?.Occupied == true || served.Count > 0) Refit(weight, previous, board);
         // A lump sleeps or wakes as a whole. Its number may have changed; what it rests on has not.
         var awake = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) awake.Add(cells[n].Piece); for (int n = 0; n < cellCount; n++) if (awake.Contains(cells[n].Piece)) cells[n].Asleep = false;
         var kept = props.ToArray(); props.Clear(); foreach (var (now, was) in cameFrom) if (!awake.Contains(now)) foreach (var (piece, list) in kept) if (piece == was) props[now] = list; calm.Clear(); tired.Clear(); sinceLook = 0;
@@ -613,7 +613,7 @@ public sealed partial class MeatSoft
                 {
                     cut.Add(PieceOf(low)); cut.Add(PieceOf(low + volume.Step(axis)));
                 }
-                foreach (int piece in cut) if (Solid(piece)) Land(Take(piece, default));
+                foreach (int piece in cut) if (Solid(piece) && !IsServed(piece)) Land(Take(piece, default));
             }
         });
         return count;
@@ -1170,6 +1170,7 @@ public sealed partial class MeatSoft
         var dirty = new List<int>(); for (int n = 0; n < volume.DirtyBlocks.Length; n++) if (volume.DirtyBlocks[n]) dirty.Add(n);
         if (dirty.Count == 0) { surface.Changed.Clear(); return; }
         Lap(-1); surface.Update(); Lap(6); Resample(dirty); Lap(7);
+        SettleCuts();
     }
 
     private Vector3 GrainAt(int cell, int gx, int gy, int gz) { var (lo, hi) = Weights(new Vector3(gx + .5f, gy + .5f, gz + .5f) / Side); return Blend(x, cell, lo, hi); }
@@ -1539,6 +1540,10 @@ public sealed partial class MeatSoft
     {
         if (carry is { } block)
         {
+            if (block.Plate != null)
+            {
+                Move(block, handTurn, to); hand = to; return;
+            }
             if (!block.Measured || block.Turn != handTurn)
             {
                 (block.Low, block.High) = BoundsOf(block.Piece, handTurn * Quaternion.Conjugate(block.Turn), block.At);
@@ -1559,19 +1564,35 @@ public sealed partial class MeatSoft
     /// <summary>Turns the pinch itself, measured from when it took hold.</summary>
     public void TurnHand(Quaternion turn) => handTurn = turn; public Quaternion HandTurn => handTurn;
     /// <summary>Takes a lump by a wide grip around its middle, as tongs or a spatula would.</summary>
-    public bool GrabMiddle(int anchor)
+    public bool GrabMiddle(int anchor) => GrabMiddle(anchor, transport: false);
+    internal bool GrabMiddle(int anchor, bool transport)
     {
-        int piece = PieceOf(anchor); if (piece < 0) return false; Place(); Vector3 mean = default; int count = 0; for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) { mean += samples[n].At; count++; }
+        int piece = PieceOf(anchor); if (piece < 0 || Pole != null && piece == NailedPiece) return false; Place(); Vector3 mean = default; int count = 0; for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) { mean += samples[n].At; count++; }
         if (count == 0) return false; mean /= count;
+        served.TryGetValue(piece, out var seat);
+        if (seat != null)
+        {
+            LiftServing(piece);
+            if (transport)
+            {
+                var low = BoundsOf(piece, seat.Unplate, mean).Low;
+                var lifted = mean with { Y = Math.Max(mean.Y, Dish!.Base + MeatDish.Rim - low.Y + .003f) };
+                Move(Take(piece, mean), seat.Unplate, lifted);
+                mean = lifted;
+                // Grab will wake the cells and their contacts, even for a large leg.
+                if (!seat.WasSolid) solid.Remove(piece);
+            }
+        }
         if (Solid(piece))
         {
             Release(); hand = mean; handTurn = Quaternion.Identity;
             carry = Take(piece, mean);
+            carry.FromDish = seat;
             WatchRock(carry);
             return true;
         }
         bool got = Grab(mean, anchor, .05f);
-        if (!got && UsedSaw) got = Grab(At(anchor), anchor, .05f);
+        if (!got && (UsedSaw || seat != null)) got = Grab(At(anchor), anchor, .05f);
         if (!Several && (got && Bone.Held is not null || got && HasBone(piece))) { led = true; ledFrom = Bone.Pose; ledHand = hand; } return got;
     }
     public Vector3 Hand => hand;

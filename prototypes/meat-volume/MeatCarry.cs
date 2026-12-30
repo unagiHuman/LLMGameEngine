@@ -33,13 +33,14 @@ public sealed partial class MeatSoft
     // Piece numbers change on every cut. Follow the children of a sleeping block.
     private void Refit(int[] weights, int previous, bool board)
     {
-        if (!wholeCuts && Pole?.Occupied != true) return;
+        if (!wholeCuts && Pole?.Occupied != true && served.Count == 0) return;
+        RefitServings(weights);
         var old = solid.ToArray();
         solid.Clear();
         int hanging = NailedPiece;
         foreach (var (piece, was) in cameFrom)
         {
-            if (Pole?.On(piece) != null) { solid.Add(piece); continue; }
+            if (IsServed(piece) || Pole?.On(piece) != null) { solid.Add(piece); continue; }
             if (!wholeCuts || piece == hanging || weights[piece] < Crumb) continue;
             if (was != previous && Array.IndexOf(old, was) < 0) continue;
             if (weights[piece] >= 120000 || HasFace(piece)) solid.Add(piece);
@@ -62,6 +63,8 @@ public sealed partial class MeatSoft
         internal Quaternion Turn = Quaternion.Identity, Target = Quaternion.Identity;
         internal Vector3 Low, High;
         internal bool Measured;
+        internal Serving? Plate;
+        internal Serving? FromDish;
         internal readonly List<(int Id, Vector3 Low, Vector3 High)> Resting = [];
     }
 
@@ -170,7 +173,7 @@ public sealed partial class MeatSoft
         {
             ref readonly var s = ref samples[i];
             ref readonly var cell = ref cells[s.Cell];
-            if (cell.Piece == hung || cell.Piece == block.Piece || !cell.Asleep) continue;
+            if (cell.Piece == hung || cell.Piece == block.Piece || !cell.Asleep || IsServed(cell.Piece)) continue;
             var p = Blend(x, s.Cell, s.Lo, s.Hi);
             if (p.Y < BoardTop - .006f || p.Y > BoardTop + .16f) continue;
             var (lo, hi) = boxes.GetValueOrDefault(cell.Piece, (new(9), new(-9)));
@@ -248,6 +251,22 @@ public sealed partial class MeatSoft
     private void SetDown()
     {
         if (carry is not { } block) return;
+        if (block.Plate is { } serving)
+        {
+            Move(block, block.Target, block.End);
+            served[block.Piece] = serving;
+            carry = null;
+            return;
+        }
+        if (block.FromDish is { } old && Vector2.DistanceSquared(new(block.Start.X, block.Start.Z), new(block.At.X, block.At.Z)) < .00001f)
+        {
+            // Turning a plated cut keeps it on the plate, even on its overhanging side.
+            var back = Quaternion.Normalize(block.Turn * old.Unplate * Quaternion.Conjugate(block.Turn));
+            served[block.Piece] = new Serving(++nextLayer, old.WasSolid, back);
+            carry = null;
+            Restack(nextLayer);
+            return;
+        }
         var (lo, hi) = BoundsOf(block.Piece, Quaternion.Identity, block.At);
         var size = new Vector2(hi.X - lo.X, hi.Z - lo.Z);
         var at = new Vector2(block.At.X, block.At.Z);
@@ -257,7 +276,7 @@ public sealed partial class MeatSoft
             var centre = net.Middle - new Vector2(lo.X + hi.X, lo.Z + hi.Z) * .5f;
             Move(block, block.Turn, new(centre.X, PlateTop - lo.Y, centre.Y));
         }
-        else if (Dish is { } dish && dish.Over(block.At) && size.Length() <= 2 * MeatDish.Edge)
+        else if (Dish is { } dish && Pole == null && dish.Over(block.At) && size.Length() <= 2 * MeatDish.Edge)
         {
             var centre = dish.Middle - new Vector2(lo.X + hi.X, lo.Z + hi.Z) * .5f;
             Move(block, block.Turn, new(centre.X, dish.Floor - lo.Y, centre.Y));
@@ -265,9 +284,14 @@ public sealed partial class MeatSoft
         else
         {
             WatchRock(block);
-            Move(block, block.Turn, FreePlace(block, lo, hi));
+            var place = FreePlace(block, lo, hi);
+            if (block.FromDish != null && Dish is { } bowl && place.Z + hi.Z > bowl.Middle.Y - MeatDish.Edge &&
+                place.Z + lo.Z < bowl.Middle.Y + MeatDish.Edge)
+                place.X = Math.Min(place.X, bowl.Middle.X - MeatDish.Edge - .007f - hi.X);
+            Move(block, block.Turn, place);
         }
         carry = null;
+        if (block.FromDish != null) FreeSmall(block.Piece);
     }
 
     // At the final stroke the two banks fall separately. Neither waits for a pull.
@@ -295,7 +319,7 @@ public sealed partial class MeatSoft
     internal bool DropStep()
     {
         if (!Dropping) return false;
-        float t = Math.Min(1, ++FallTick / 40f);
+        float t = Math.Min(1, ++FallTick / (Pole == null ? 40f : 32f));
         foreach (var block in falling)
         {
             float u = t * t * (3 - 2 * t);

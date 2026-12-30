@@ -438,7 +438,7 @@ public sealed partial class MeatHeat
                 // Rebuilding a cut lattice can renumber cells even on the other bank.
                 for (int n = 0; n < nodes.Length; n++) nodes[n].Cell = heat.soft.CellOf(nodes[n].Grain);
             }
-            if (meat.Ticks < 108 || speed <= 0) return;
+            if (meat.Ticks < MeatPole.FixFrames || speed <= 0) return;
             const int frames = 20;
             if (tick == 0)
             {
@@ -465,7 +465,7 @@ public sealed partial class MeatHeat
         // Count it only when it separates, then let gravity carry it to the coals.
         internal void Drip(MeatScene scene, float angle, bool show)
         {
-            if (meat.Ticks < 108 || elapsed < 2) return;
+            if (meat.Ticks < MeatPole.FixFrames || elapsed < 2) return;
             float size = Math.Clamp(MathF.Sqrt(meat.Mass / 900), .18f, 1.6f);
             if (spout < 0)
             {
