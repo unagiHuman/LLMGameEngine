@@ -20,6 +20,21 @@ function Invoke-CoreExercise {
         $stage.current = Read-Record "$store/current.json"
         if ($stage.current.id -cne $id) { throw 'Unexpected current version' }
     }
+    if ($env:ENGINE_TEST_FRESH -eq '1') {
+        Invoke-Stage freshInstall @('extract') {
+            $fresh = "$out/fresh"
+            New-Folder $fresh
+            $vars = @('-i','PATH=/usr/bin:/bin:/usr/sbin:/sbin',"HOME=$fresh","CFFIXED_USER_HOME=$fresh",
+                "DOTNET_CLI_HOME=$fresh","TMPDIR=$env:TMPDIR",'LANG=en_US.UTF-8','DOTNET_GENERATE_ASPNET_CERTIFICATE=false')
+            Invoke-Logged /usr/bin/env ($vars + @('/bin/sh','./install.sh','--root',"$fresh/SDK")) freshInstall 1050 "$out/unpacked"
+            $stage.tools = Read-Record "$fresh/SDK/current.json"
+            foreach ($tool in 'pwsh','dotnet') {
+                if (!$stage.tools[$tool].StartsWith("$fresh/SDK/tools/")) { throw "Unexpected existing $tool" }
+            }
+            Invoke-Logged /usr/bin/env ($vars + @("$fresh/SDK/bin/engine",'new','js-three','Cold')) freshNew 60 $fresh
+            Invoke-Logged /usr/bin/env ($vars + @("$fresh/SDK/bin/engine",'build')) freshBuild 180 "$fresh/Cold"
+        }
+    }
     Invoke-Stage doctor @('install') { Invoke-Logged $engine @('doctor') doctor 60 $homeDir }
     Invoke-Stage explain @('install') { Invoke-Logged $engine @('explain','JS_FORM_INVALID') explain 30 $homeDir }
     Invoke-Stage new @('install') {
@@ -111,6 +126,7 @@ function Invoke-CoreExercise {
             })
         }
     }
+    Invoke-AddonExercise
     Invoke-Stage reinstall @('install') {
         # A damaged file is repaired. What Finder leaves behind is not damage.
         [IO.File]::AppendAllText("$store/versions/$id/EngineSdk/LICENSE",'damaged')
@@ -121,6 +137,7 @@ function Invoke-CoreExercise {
         if ((Read-Record "$store/current.json").id -cne $id) { throw 'Unexpected reinstallation' }
     }
     Invoke-Stage pinned @('new','reinstall') { Invoke-Logged $engine @('check') pinned 30 $test }
+    Invoke-Stage upgrade @('extract','previousBox') { Test-Upgrade }
     Invoke-Stage uninstall @('install') {
         Invoke-Logged $engine @('uninstall','--yes') uninstall 60 $homeDir
         if ([IO.Directory]::Exists("$store/versions/$id") -or [IO.File]::Exists($engine) -or [IO.File]::Exists("$store/current.json")) { throw 'SDK retained' }
