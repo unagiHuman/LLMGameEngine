@@ -3,6 +3,8 @@
 # get their final names. A missing SDK must not suppress the native probes.
 set -eu
 here=$1
+material=$2
+reuse=$3
 exec 2>>logs/bootstrap.log
 date +%s > started
 df -k . > logs/disk-before.log
@@ -15,11 +17,19 @@ while read -r bits hash bytes url; do
     name=${url##*/}
     echo "Checking $name"
     echo "$name" >&2
-    if curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 1 --connect-timeout 15 --max-time 420 -o downloads/partial "$url" &&
+    # A reused file passes the same size and digest check as a fresh one.
+    if [ -n "$reuse" ] && [ -f "$reuse/$name" ]; then
+        cp "$reuse/$name" downloads/partial
+        fetched=reused
+    else
+        fetched=downloaded
+        rm -f downloads/partial
+    fi
+    if { [ "$fetched" = reused ] || curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 1 --connect-timeout 15 --max-time 420 -o downloads/partial "$url"; } &&
         [ "$(wc -c < downloads/partial)" -eq "$bytes" ] &&
         [ "$(shasum -a "$bits" downloads/partial | cut -d ' ' -f1)" = "$hash" ]; then
         mv downloads/partial "downloads/$name"
-        echo "$name verified" >> logs/downloads.log
+        echo "$name verified ($fetched)" >> logs/downloads.log
     else
         echo "$name failed" >> logs/downloads.log
     fi
@@ -27,7 +37,7 @@ done < "$here/downloads.txt"
 
 if tar -xzf downloads/powershell-7.6.6-osx-arm64.tar.gz -C powershell &&
     chmod u+x powershell/pwsh && powershell/pwsh -NoProfile -NonInteractive -Command 'exit [int]($PSVersionTable.PSVersion.ToString() -ne "7.6.6")'; then
-    exec powershell/pwsh -NoProfile -NonInteractive -File "$here/run.ps1"
+    exec powershell/pwsh -NoProfile -NonInteractive -File "$here/run.ps1" -Material "$material"
 fi
 
 # Even without the driver, preserve checks that only require Apple tools.

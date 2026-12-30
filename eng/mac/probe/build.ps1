@@ -111,6 +111,14 @@ function New-Candidate {
     }
     if ((Get-Digest "$PSScriptRoot/shaders.zip") -ne 'b741ff7e2574d2b42e363859924412fb46319e2652705d6365606c16ec6207ea') { throw 'Shader fixture mismatch' }
     [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot/shaders.zip","$candidate/shaders")
+    if ($Material) {
+        # The engine accepts only a package made by this host's own pinned Slang.
+        # shaders.zip was cooked on Windows, so its material cannot load on a Mac.
+        Remove-Item -LiteralPath "$candidate/shaders/material-default" -Recurse
+        Copy-Inputs $Material "$candidate/shaders/material-default"
+        $stage.materialCompiler = (Get-Content -Raw -LiteralPath "$Material/package.json" | ConvertFrom-Json).compilerSha256
+        if ($stage.materialCompiler -ne 'd1d7dd986a765023b269efae76442107e521f2497f5145245dd87cd6e25e22cc') { throw 'Material was not cooked by the Mac Slang' }
+    }
     foreach ($item in 'js/engine/import.cjs','js/engine/prepare.js','src/index.html','src/index.js',
         'shaders/forward.vert.spv','shaders/material-default/package.json','node_modules/three/package.json') {
         if (![IO.File]::Exists("$candidate/$item")) { throw "Missing $item" }
