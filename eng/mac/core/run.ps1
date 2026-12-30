@@ -9,11 +9,11 @@ if (!$IsMacOS -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitect
 $id = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+$Revision.Substring(0,7)
 $dotnet = "$out/dotnet/dotnet"
 $result = [ordered]@{schema=1;start=[long](Get-Content "$out/started");id=$id;revision=$Revision
-    scope='local macos-arm64 development';pwsh=$PSVersionTable.PSVersion.ToString();stages=[ordered]@{}}
+    scope='local macos-arm64 development and ad hoc product';pwsh=$PSVersionTable.PSVersion.ToString();stages=[ordered]@{}}
 $libraries = @('molten','node','shaderc')
 $files = @('libMoltenVK.dylib','libnode.dylib','libshaderc_shared.dylib')
 foreach ($part in 'common','build','app','dev') { . "$PSScriptRoot/../probe/$part.ps1" }
-foreach ($part in 'factory','verify','package','exercise','test-modules') { . "$PSScriptRoot/$part.ps1" }
+foreach ($part in 'factory','verify','package','exercise','test-modules','product-pack','test-product') { . "$PSScriptRoot/$part.ps1" }
 foreach ($d in 'logs','feed','native','locks') { New-Folder "$out/$d" }
 Invoke-CoreFactory
 $inner = "$out/payload"
@@ -38,9 +38,11 @@ Invoke-Stage validation @('payload') {
     Build-CoreGame "$out/Verify" $sdk (Read-Record "$out/Verify/game-sdk-manifest.json") $dotnet "$out/validation" *> "$out/logs/validation.log"
     $stage.lockSha256 = Get-Sha "$out/Verify/packages.binary-coreclr.osx-arm64.lock.json"
 }
+Invoke-Stage productInputs @() { New-ProductInputs }
 Invoke-Stage package @('validation') {
     New-CoreArchive $inner $outer $id $zipPath
     $stage.addons = (Read-Record "$outer/distribution.json").packs.addons | Select-Object package,packageBytes,packageSha256,unpackedBytes
+    $stage.product = (Read-Record "$outer/distribution.json").packs['macos-arm64'] | Select-Object package,packageBytes,packageSha256,unpackedBytes
     $stage.archive = [IO.Path]::GetFileName($zipPath)
     $stage.bytes = [IO.FileInfo]::new($zipPath).Length
     $stage.expandedBytes = Get-Bytes $inner

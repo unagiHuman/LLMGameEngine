@@ -1,0 +1,13 @@
+The engine license is in LICENSE. This application includes the following software.
+See the accompanying licenses and notices under notices/ and node_modules/three/.
+
+.NET 10 NativeAOT and libraries — Microsoft and contributors (MIT and third-party notices)
+Node.js and V8 — Microsoft.JavaScript.LibNode.osx-arm64/LICENSE and NOTICE.txt
+Microsoft.JavaScript.NodeApi — NodeApi-LICENSE.txt
+Silk.NET — silk.net-2.23.0/LICENSE.md
+shaderc — shaderc/Apache-2.0.txt
+MoltenVK — MoltenVK/LICENSE
+three.js r174 and its addons — node_modules/three/LICENSE and accompanying files
+three.js LTC data — three-r187/LICENSE.txt
+Lato — lato/OFL.txt
+AMD FidelityFX — amd-fidelityfx-fsr2-2.2.1/LICENSE.md
