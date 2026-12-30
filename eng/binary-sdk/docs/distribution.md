@@ -32,7 +32,7 @@ for this build. After the one-line installer use an explicit path.
 | csharp-web-<id>.zip | `engine modules add csharp-web` | Browser profiles and Wasm, after csharp, in releases built with browser support |
 
 Keep both `engine.modules.json` and `engine.modules.lock.json` with the game.
-Use `modules add` to update them together. To restore a checkout, install the
+Use `modules add` or `modules remove <id>` to update them together. Removal changes only this game and keeps installed files. To restore a checkout, install the
 same core at the pinned location, then run `engine modules restore --locked --source D:\Downloads`
 to verify the lock and install its JS pack if needed. A hash failure requires the original files from that release.
 No pack is downloaded on save or build. The first restore still needs shaderc

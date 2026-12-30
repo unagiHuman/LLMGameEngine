@@ -207,6 +207,162 @@ A path is not on a disk (for example a registry path).
 
 **Fix:** Pass a file system path.
 
+### ENGINE_SDK_BINDING
+
+The game manifest, project references and pinned SDK disagree.
+
+**Fix:** Restore the original project, sdk-path.txt and matching SDK together.
+
+### ENGINE_SDK_UNTRUSTED
+
+The game points outside this installation's build folders or through a link.
+
+**Fix:** Use the launcher that installed the game's SDK and restore the original relative path.
+
+### ENGINE_SDK_HASH
+
+The SDK manifest differs from its installation record.
+
+**Fix:** Reinstall the matching release in a separate directory and restore the game's binding.
+
+### ENGINE_INSTALL_SDK_CONFLICT
+
+This build folder already contains a different or damaged SDK.
+
+**Fix:** Keep that folder for inspection and install to a separate -InstallDir.
+
+### ENGINE_INSTALL_COMPONENT_FAILED
+
+An optional component could not be installed.
+
+**Fix:** Check the preceding error and use the matching release ZIP.
+
+### SDK_MODULE_MISSING
+
+A game needs an unselected or missing helper.
+
+**Fix:** Run `engine modules add <id>` in the game and restart the session with `engine dev update`.
+
+### SDK_MODULE_LOCK
+
+The declaration or lock is missing, changed or for another SDK.
+
+**Fix:** Restore both engine.modules files from the same revision and use their pinned SDK.
+
+### SDK_MODULE_GAME
+
+This command requires a game with an add-on declaration and lock.
+
+**Fix:** Run it in a modular js-three game. Legacy games use the whole addons pack.
+
+### SDK_MODULE_UNAVAILABLE
+
+This release does not provide the requested pack or catalog.
+
+**Fix:** Check the pinned release with `engine modules list`.
+
+### SDK_MODULE_HASH
+
+An installed, extracted or copied helper differs from the manifest.
+
+**Fix:** Restore the matching SDK and pack from the original release, then rebuild the game.
+
+### SDK_MODULE_INCOMPLETE
+
+Only some files of a pack are installed.
+
+**Fix:** Resume with `engine modules add <pack> --source <folder-or-zip>` from the same release.
+
+### SDK_MODULE_SOURCE
+
+The optional archive could not be found.
+
+**Fix:** Supply the matching ZIP or its folder with --source.
+
+### SDK_MODULE_ARCHIVE_HASH
+
+The ZIP size or digest differs from the release record.
+
+**Fix:** Get an intact copy of the exact archive named in the error.
+
+### SDK_MODULE_ENTRY
+
+An archive entry has an invalid name, duplicates another entry or exceeds the declared size.
+
+**Fix:** Use the original verified ZIP.
+
+### SDK_MODULE_VERSION
+
+The archive belongs to a different release, pack or manifest.
+
+**Fix:** Use the archive distributed with this core.
+
+### SDK_MODULE_EXTRA
+
+The archive contains files outside its declared inventory.
+
+**Fix:** Restore the original archive from the release.
+
+### SDK_MODULE_LINK
+
+The component store or installation path contains a link.
+
+**Fix:** Install into a real folder without junctions or symbolic links.
+
+### SDK_MODULE_DEPENDENCY
+
+Another add-on needs this one, or an installation prerequisite is missing.
+
+**Fix:** Remove the named dependents first. For csharp-web install csharp first.
+
+### SDK_MODULE_UNKNOWN
+
+The name is absent from the add-on catalog or is a pack name used for removal.
+
+**Fix:** Check spelling and case with `engine modules list`. Only game add-ons can be removed.
+
+### SDK_MODULE_BUNDLED
+
+This SDK bundles its components without separate archives.
+
+**Fix:** Reinstall from the original all-in-one distribution.
+
+### SDK_MODULE_TARGET
+
+The requested target is unknown or absent from the lock.
+
+**Fix:** Use a declared target and restore the matching declaration and lock.
+
+### SDK_MODULE_CATALOG_HASH
+
+The add-on catalog differs from the SDK manifest.
+
+**Fix:** Reinstall the matching core and its original modules.json.
+
+### SDK_MODULE_REQUEST
+
+The game declaration has an invalid schema, field or list.
+
+**Fix:** Restore engine.modules.json and its lock from the same revision.
+
+### SDK_MODULE_INCLUDE
+
+A declared extra source path is invalid.
+
+**Fix:** Restore the locked declaration with relative paths under src/ and no parent segments.
+
+### SDK_MODULE_NOT_SELECTED
+
+The game does not directly select the requested add-on.
+
+**Fix:** Check the direct selections with `engine modules list`.
+
+### SDK_MODULE_IN_USE
+
+A source file or game feature still uses an add-on that removal would drop.
+
+**Fix:** Remove the use at the reported file and line, or explicitly add a dependency you want to keep. Then retry removal.
+
 ### SDK_COMPONENT_MISSING
 
 A shared part of the SDK (native build libraries) is not in `components`.

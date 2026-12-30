@@ -113,6 +113,9 @@
     "outdoor.js",
     "lying.js"
   ],
+  "addons/fir": [
+    "fir.js"
+  ],
   "addons/terrain": [
     "terrain.js",
     "plants.js"
