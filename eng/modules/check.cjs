@@ -1,0 +1,117 @@
+// Source preflight and final inventory. Parse the JS without executing any of it.
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('../../third_party/typescript-5.7.3/typescript.js');
+const root = path.resolve(__dirname, '../..');
+const js = require('./js.json');
+const owners = require('./owners.json');
+const rules = [];
+for (const [catalog, prefix] of [[js, 'js/engine/'], [owners, '']]) {
+    for (const [owner, entries] of Object.entries(catalog)) {
+        if (!/^(core|(addons|platforms|authoring)\/[a-z0-9-]+)$/.test(owner)) throw Error('Invalid owner: ' + owner);
+        for (const entry of entries) {
+            if (prefix && entry.includes('*')) throw Error('List each js/engine file explicitly: ' + entry);
+            const pattern = (prefix + entry).split('/').map(part => part === '**' ? '.+' :
+                part.replace(/[.+?^$(){}|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*')).join('/');
+            rules.push({owner, pattern: new RegExp('^' + pattern + '$')});
+        }
+    }
+}
+
+function ownerOf(file) {
+    const hits = rules.filter(rule => rule.pattern.test(file));
+    if (hits.length !== 1) {
+        const why = hits.length ? 'SDK_MODULE_OVERLAP ' + hits.map(r => r.owner).join(', ') : 'SDK_MODULE_UNOWNED';
+        throw Error(why + ': ' + file + ' — assign exactly one owner in eng/modules/' +
+            (file.startsWith('js/engine/') ? 'js.json' : 'owners.json'));
+    }
+    return hits[0].owner;
+}
+
+function* files(dir, prefix = '') {
+    for (const item of fs.readdirSync(dir, {withFileTypes:true})) {
+        if (item.isSymbolicLink()) throw Error('SDK_MODULE_LINK: ' + path.join(dir, item.name));
+        if (item.isDirectory()) yield* files(path.join(dir, item.name), prefix + item.name + '/');
+        else yield prefix + item.name;
+    }
+}
+
+function checkImports(file, text, modules) {
+    const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+    function visit(node) {
+        let spec;
+        if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) spec = node.moduleSpecifier;
+        if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) spec = node.arguments[0];
+        if (spec && ts.isStringLiteralLike(spec)) {
+            const name = spec.text;
+            let target;
+            if (name.startsWith('.') || name.startsWith('/')) {
+                target = decodeURIComponent(new URL(name, 'file:///' + file).pathname.slice(1));
+            } else if (name.startsWith('engine/') || name === 'cannon-es') {
+                const id = name === 'cannon-es' ? 'physics' : name.slice(7);
+                target = 'js/engine/' + id.replace(/\.js$/, '') + '.js';
+            }
+            if (target && target.startsWith('js/engine/') && modules.get(target) !== 'core') {
+                const line = tree.getLineAndCharacterOfPosition(spec.getStart(tree)).line + 1;
+                throw Error('SDK_MODULE_CORE_DEPENDENCY: ' + file + ':' + line + ' -> ' + name +
+                    ' (' + (modules.get(target) || 'outside core') + '). Move the import to an addon or extract a shared core API.');
+            }
+        }
+        ts.forEachChild(node, visit);
+    }
+    visit(tree);
+}
+
+function checkJs(inputs) {
+    const modules = new Map();
+    for (const [file, source] of inputs) {
+        if (modules.has(file)) throw Error('SDK_MODULE_COLLISION: ' + file + ' from ' + source);
+        modules.set(file, ownerOf(file));
+    }
+    for (const [file, source] of inputs) {
+        if (modules.get(file) === 'core' && /\.[cm]?js$/.test(file)) checkImports(file, fs.readFileSync(source, 'utf8'), modules);
+    }
+    return modules.size;
+}
+
+function checkSources() {
+    const inputs = [];
+    for (const project of ['Engine.Js', 'Engine.Js.Game', 'Engine.Js.Ecs']) {
+        const dir = path.join(root, 'src', project, 'js');
+        for (const name of files(dir)) inputs.push(['js/engine/' + name, path.join(dir, name)]);
+    }
+    // Check the wrapper inputs before the expensive compiler and cache lookup.
+    for (const name of files(path.join(root, 'eng/binary-sdk'))) {
+        if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
+        else if (name.startsWith('dev-skeleton-')) ownerOf('tools/skeleton-development/' + name);
+        else if (/^verify-browser-(game|scene|surface)\.cjs$/.test(name)) ownerOf('tools/browser-host/' + name);
+        else ownerOf(name);
+    }
+    console.log('SDK modules: ' + checkJs(inputs) + ' js/engine sources, wrappers and core imports checked.');
+}
+
+function checkSdk(sdk) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(sdk, 'binary-sdk.json'), 'utf8'));
+    const store = path.join(path.dirname(sdk), path.basename(path.dirname(path.dirname(sdk))) === 'builds' ? '../..' : '.', 'components');
+    const paths = [...files(sdk)];
+    const inputs = paths.filter(p => p.startsWith('js/engine/')).map(p => [p, path.join(sdk, p)]);
+    for (const pin of manifest.components) {
+        const dir = path.join(store, pin.name + '-' + pin.sha256.slice(0, 16));
+        for (const name of files(dir)) paths.push('components/' + pin.name + '/' + name);
+    }
+    const counts = {};
+    for (const file of paths) {
+        const category = ownerOf(file).split('/')[0];
+        counts[category] = (counts[category] || 0) + 1;
+    }
+    console.log('SDK modules: ' + paths.length + ' paths including ' + checkJs(inputs) + ' js/engine files.', counts);
+}
+
+try {
+    if (process.argv[2]) checkSdk(path.resolve(process.argv[2]));
+    else checkSources();
+} catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+}
