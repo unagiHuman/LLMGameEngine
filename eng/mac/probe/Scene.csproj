@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Gameplay.Scene/Engine.Gameplay.Scene.csproj" />
+    <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+  </ItemGroup>
+</Project>
