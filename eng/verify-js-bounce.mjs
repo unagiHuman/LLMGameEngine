@@ -90,8 +90,128 @@ const tests = {
     pos.y -= .2;
     assert.ok(!b._solve.reflected(i * STRIDE, ...pos));
   },
+  'the pose of this very frame, even when several materials share the bones'() {
+    const scene = new T.Scene(), root = new T.Group();
+    scene.add(root);
+    // Two disjoint patches, no dependence on joint names or an engine character.
+    const g = box(.12, .38, .12).toNonIndexed(), p = g.attributes.position;
+    const index = [], weight = [];
+    for (let i = 0; i < p.count; i++) {
+      index.push(0, +(p.getX(i) > 0), 0, 0); weight.push(0, 1, 0, 0);
+      p.setX(i, p.getX(i) * 4 + (i % 3) * .01);
+    }
+    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(index, 4));
+    g.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4));
+    const bones = [new T.Bone(), new T.Bone()]; root.add(...bones);
+    for (let i = 0; i < 2; i++) {
+      const mesh = new T.SkinnedMesh(g, grey(.5)); root.add(mesh);
+      mesh.bind(new T.Skeleton(bones));
+    }
+    bones[1].name = 'joint';
+    const mixer = new T.AnimationMixer(root);
+    mixer.clipAction(new T.AnimationClip('step', 1, [new T.NumberKeyframeTrack('joint.position[y]', [0,1], [0,1])])).play();
+    const b = new Bounce(fake(), scene, {workers: 0}).update(camera);
+    const data = T.ShaderLib.standard.uniforms.bounceMotion.value;
+    assert.equal(b.things, 0);
+    assert.equal(data[7], 8, 'one group, two capsules');
+    const before = data.slice();
+    mixer.update(.25); root.position.x = 2; b.update(camera);
+    const dy = [];
+    for (const i of [16, 24]) {
+      near(data[i] - before[i], 2, 1e-5);
+      dy.push(data[i+1] - before[i+1]);
+    }
+    dy.sort((a,b) => a-b); assert.equal(dy[0], 0); near(dy[1], .25, 1e-5);
+    root.userData.bounce = false; b.update(camera); assert.equal(data[7], 0);
+    delete root.userData.bounce; b.update(camera); assert.equal(data[7], 8);
+    const held = put(bones[1], box(.1,.1,.1), grey(.2));
+    b.update(camera);
+    assert.equal(held.material.defines.ENGINE_BOUNCE, '');
+    mixer.update(.125); b.update(camera); assert.equal(data[7], 12);
+    bones[1].remove(held); b.update(camera); assert.equal(data[7], 8);
+    root.visible = false; b.update(camera); assert.equal(data[7], 0);
+    root.visible = true; b.update(camera); b.dispose(); assert.equal(data[7], 0);
+    assert.ok(!('ENGINE_BOUNCE' in root.children.find(o => o.isMesh).material.defines));
+  },
+  'a moving group immediately uncovers the floor, then yields to the next displayed sweep'() {
+    const s = new T.Scene(), group = new T.Group();
+    s.add(group, new T.AmbientLight(0xffffff, 1));
+    put(s, box(6,.2,4), grey(.6), 0,-.1,0);
+    const crate = put(group, box(1,.8,1), grey(.3), -1,.4,0);
+    const b = rest(new Bounce(fake(), s, {workers: 0, budget: 48}).update(camera));
+    const data = T.ShaderLib.standard.uniforms.bounceMotion.value;
+    const under = () => {
+      const face = b._charts.find(a => a.facing.y === 1 && a.height === 6);
+      const i = face.x + Math.floor(face.w / 2), j = face.y + Math.floor(face.h / 3);
+      return T.DataUtils.fromHalfFloat(b._atlas[(j*192+i)*4]);
+    };
+    assert.equal(data[7], 0); assert.equal(under(), 0);
+    group.position.x = 2; b.update(camera);
+    assert.equal(b.things, 1); assert.ok(under() > .7);
+    assert.equal(data[7], 6); assert.equal(data[8], 1);
+    for (let i = 0; i < 29; i++) { b.update(camera); assert.equal(data[11], 1); }
+    const weights = [];
+    // A change of height also replaces the volume. It needs five passes
+    // on its new points before the first complete surface sweep.
+    for (let i = 0; i < 160; i++) { b.update(camera); weights.push(data[7] ? data[11] : 0); }
+    assert.equal(b.things, 2); assert.equal(weights.at(-1), 0);
+    assert.ok(weights.some(w => w > 0 && w < 1));
+    assert.deepEqual(weights, weights.slice().sort((a,b) => b-a));
+    crate.position.x += .02; b.update(camera); assert.equal(data[7], 6);
+    group.remove(crate); b.update(camera); assert.equal(data[7], 0);
+  },
+  'many moving copies have a bound, prefer near ones and fade on a change of camera'() {
+    const s = new T.Scene(), eye = new T.PerspectiveCamera();
+    const many = new T.InstancedMesh(box(.3,.3,.3), grey(.4), 80);
+    put(s, box(8,.2,4), grey(.6), 0,-.1,0);
+    for (let i = 0; i < 80; i++) many.setMatrixAt(i, new T.Matrix4().makeTranslation(i,.15,0));
+    s.add(many);
+    const b = new Bounce(fake(), s, {points: 64, workers: 0}).update(eye);
+    const data = T.ShaderLib.standard.uniforms.bounceMotion.value;
+    function step() {
+      many.instanceMatrix.needsUpdate = true; b.update(eye);
+      assert.ok(data[7] > 2 && data[7]*4 <= data.length);
+      const result = new Map();
+      for (let i = 8; i < data[7]*4; i += 16) result.set(data[i], data[i+3]);
+      return result;
+    }
+    let a; for (let i = 0; i < 10; i++) a = step();
+    assert.equal(a.get(0), 1); assert.ok(!a.has(79));
+    const cells = T.ShaderLib.standard.uniforms.bounceCrowd.value;
+    assert.ok(cells.w > 0);
+    const lists = b._previous.slice(0, 2048);
+    b.settle();
+    assert.deepEqual(b._previous.subarray(0, 2048), lists);
+    const ids = Array.from(b._previous.subarray(0,2048), T.DataUtils.fromHalfFloat).filter(Boolean);
+    assert.ok(ids.length && ids.every(i => i > 14 && i <= 80));
+    for (const i of ids) {
+      const p = 2048 + 4*(i-1);
+      near(T.DataUtils.fromHalfFloat(b._previous[p]) + cells.x, i-1, .001);
+      const radius = T.DataUtils.fromHalfFloat(b._previous[p+3]);
+      near(Math.abs(radius), .15, .001);
+      const fade = T.DataUtils.fromHalfFloat(b._previous[4096+i-1]);
+      assert.ok(radius < 0 ? fade > 0 && fade < 1 : fade === 1);
+    }
+    eye.position.x = 79; a = step();
+    assert.ok(a.get(0) > 0 && a.get(0) < 1 && a.get(79) > 0 && a.get(79) < 1);
+    for (let i = 0; i < 18; i++) a = step();
+    assert.equal(a.get(79), 1); assert.ok(!a.has(0));
+    many.count = 0; b.update(eye); assert.equal(data[7], 0); assert.equal(cells.w, 0);
+  },
   'an empty scene is no mistake'() { on(new Bounce(fake(), new T.Scene()), 3); },
   'mistakes are named'() { const s = new T.Scene(); code('BOUNCE_RENDERER', () => new Bounce({}, s)); code('BOUNCE_SCENE', () => new Bounce(fake(), camera)); code('BOUNCE_SETTING', () => new Bounce(fake(), s, {rays: 3})); code('BOUNCE_SETTING', () => new Bounce(fake(), s, {spacing: 0})); const a = new Bounce(fake(), s); code('BOUNCE_CAMERA', () => a.update()); new Bounce(fake(), s); code('BOUNCE_DISPOSED', () => a.update(camera)); },
+  // Last: a second copy of the module, for a device that promises no more than WebGL2 does.
+  async 'a small device follows fewer things, but the nearest person whole'() {
+    const {Bounce: Small} = await import('../src/Engine.Js.Game/js/bounce.js?small'), s = new T.Scene(), eye = new T.PerspectiveCamera(), root = new T.Group(); s.add(root);
+    const g = box(.12, .38, .12).toNonIndexed(), p = g.attributes.position, many = 12, index = [], weight = [];
+    for (let i = 0; i < p.count; i++) { index.push(i % many, 0, 0, 0); weight.push(1, 0, 0, 0); const j = Math.floor(i / many); p.setXYZ(i, i % many * .1 + j * .01, j * j * .02, j % 2 * .03); }
+    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(index, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4));
+    const bones = Array.from({length: many}, () => new T.Bone()); root.add(...bones); const mesh = new T.SkinnedMesh(g, grey(.5)); root.add(mesh); mesh.bind(new T.Skeleton(bones));
+    const boxes = new T.InstancedMesh(box(.3, .3, .3), grey(.4), 9); for (let i = 0; i < 9; i++) boxes.setMatrixAt(i, new T.Matrix4().makeTranslation(3 + i, .15, 0)); s.add(boxes); put(s, box(8, .2, 4), grey(.6), 0, -.1, 0);
+    const b = new Small({...fake(), capabilities: {maxFragmentUniforms: 224}}, s, {points: 64, workers: 0}), data = T.ShaderLib.standard.uniforms.bounceMotion.value; assert.equal(data.length, 62 * 4); assert.ok(T.ShaderChunk.lights_physical_pars_fragment.includes('bounceMotion[62]'));
+    for (let i = 0; i < 30; i++) { boxes.instanceMatrix.needsUpdate = true; b.update(eye); assert.ok(data[7] * 4 <= data.length); } assert.ok(T.ShaderLib.standard.uniforms.bounceCrowd.value.w > 0);
+    assert.equal(data[3] - 4, 2 * many, 'every bone of the person'); b.dispose();
+  },
 };
 let bad = 0; const begin = Date.now(); for (const [name, f] of Object.entries(tests)) { const t = Date.now(); try { await f(); console.log('ok  ', name, Date.now() - t, 'ms'); } catch (e) { bad++; console.log('FAIL', name, '\n', (e.code?.startsWith?.('BOUNCE') || e.name === 'AssertionError' ? e.message : e.stack).slice(0, 600)); } }
 console.log(bad ? `${bad} FAILED` : 'ALL OK', Date.now() - begin, 'ms'); process.exit(bad ? 1 : 0);

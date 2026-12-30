@@ -6,8 +6,39 @@ const Q = new URLSearchParams(location.search), view = Q.get('view') ?? 'room', 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .05, 400), M = (color, more) => new THREE.MeshStandardMaterial({color, roughness: .9, ...more}), white = M(0xe8e4dc), red = M(0xc0281e), green = M(0x2c8a34), wood = M(0x8a5a34);
 const box = (w, h, d, m, x, y, z, at = scene) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; at.add(o); return o; };
 const sun = new THREE.DirectionalLight(0xfff0d8, 4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .03; Object.assign(sun.shadow.camera, {left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 80});
-let door = null, ball = null;
-if (view === 'room' || view === 'lamp') { // a closed box with a lamp under the ceiling
+let door = null, ball = null, walk = null;
+if (view === 'walk') { // Put eng/binary-sdk/examples/js-character/src/hero.glb beside this file. Try &live=1 or &at=480&shot=feet|far, &sun=1.
+  const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
+  const {scene: person, animations} = await new GLTFLoader().loadAsync('hero.glb');
+  const mixer = new THREE.AnimationMixer(person);
+  mixer.clipAction(animations.find(a => a.name === 'walk')).play();
+  person.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  scene.add(person, new THREE.AmbientLight(0xfff6eb, 2.6));
+  scene.background = new THREE.Color(0xc7d9e4);
+  if (Q.has('sun')) { sun.position.set(-5, 9, 4); scene.add(sun); }
+  box(9, .2, 6, M(0xc2b9ac), 0, -.1, 0);
+  box(9, 3.4, .2, M(0xe9e0ce), 0, 1.7, -2.9);
+  box(.2, 3.4, 5.8, M(0x437684), -4.4, 1.7, 0);
+  box(.2, 3.4, 5.8, white, 4.4, 1.7, 0);
+  box(8.6, .14, .06, wood, 0, .07, -2.77);
+  const cart = new THREE.Group(); scene.add(cart);
+  box(.94, .68, .78, M(0x37646b), 0, .34, 0, cart);
+  box(.58, .42, .6, M(0xc98442), .09, .89, -.03, cart).rotation.y = .14;
+  const crate = box(.82, .82, .82, M(0xa05433), 0, .41, -2.25);
+  const toy = new THREE.Mesh(new THREE.SphereGeometry(.29, 32, 20), M(0x296589));
+  toy.castShadow = toy.receiveShadow = true; scene.add(toy);
+  walk = frame => {
+    const t = (frame - 480) / 60, phase = Math.sin(t * .55);
+    mixer.setTime((t + 8) * .5 + .075);
+    person.position.set(2.8 * phase, 0, .5);
+    person.rotation.y = Math.PI / 2 * Math.cos(t * .55);
+    cart.position.set(1.72 + phase, 0, -.36);
+    crate.position.x = -1.95 - phase; crate.rotation.y = .22 + phase;
+    toy.position.set(-1.6 + .7 * phase, .29 + .62 * Math.abs(Math.sin(t * 3)), .45);
+  };
+  if (Q.get('shot') === 'feet') { camera.position.set(.45, .44, 1.69); camera.lookAt(0, .22, .5); }
+  else { camera.position.set(1.15, 1.95, Q.get('shot') === 'far' ? 12 : 5); camera.lookAt(0, .8, 0); }
+} else if (view === 'room' || view === 'lamp') { // a closed box with a lamp under the ceiling
   box(4.4, .2, 4.4, white, 0, -.1, 0); box(4.4, .2, 4.4, white, 0, 4.1, 0); box(4.4, 4, .2, white, 0, 2, -2.1); box(.2, 4, 4.2, red, -2.1, 2, 0); box(.2, 4, 4.2, green, 2.1, 2, 0); box(4.4, 4, .2, white, 0, 2, 7.1); box(4.4, .2, 5, white, 0, -.1, 4.7); box(4.4, .2, 5, white, 0, 4.1, 4.7); box(.2, 4, 5, white, -2.1, 2, 4.6); box(.2, 4, 5, white, 2.1, 2, 4.6);
   const block = M(0xe8e4dc, {shadowSide: THREE.DoubleSide});
   box(1.2, 2.4, 1.2, block, -.7, 1.2, -.7).rotation.y = .3; box(1.2, 1.2, 1.2, block, .75, .6, .5).rotation.y = -.3; scene.add(new THREE.AmbientLight(0xffffff, .6));
@@ -26,7 +57,7 @@ if (view === 'room' || view === 'lamp') { // a closed box with a lamp under the 
   if (view === 'in') { camera.position.set(3.4, 1.7, 2.4); camera.lookAt(-.6, 1.2, -1.6); } else { camera.position.set(9, 3.2, 10); camera.lookAt(0, 1.4, 0); }
 }
 const start = performance.now(), own = {}; for (const k of ['spacing', 'keep', 'strength', 'budget', 'points', 'workers']) if (Q.has(k)) own[k] = +Q.get(k); if (!Q.has('live')) own.workers ??= 0; /* pictures made without a pause between them: workers would have no time */ const bounce = Q.has('off') ? null : new Bounce(renderer, scene, own); let n = 0, first = 0, slow = 0; const spent = {busy: [0, 0], calm: [0, 0]};
-function step() { n++; if (ball) ball.position.set(Math.sin(n / 60) * 1.4, 1.9, 1.5); if (door && n === +Q.get('door')) door.position.z = 3.05; const t = performance.now(); bounce?.update(camera); const ms = performance.now() - t; if (n === 1) first = ms; else { slow = Math.max(slow, ms); const s = spent[bounce?.busy ? 'busy' : 'calm']; s[0] += ms; s[1]++; } }
+function step() { n++; walk?.(n); if (ball) ball.position.set(Math.sin(n / 60) * 1.4, 1.9, 1.5); if (door && n === +Q.get('door')) door.position.z = 3.05; const t = performance.now(); bounce?.update(camera); const ms = performance.now() - t; if (n === 1) first = ms; else { slow = Math.max(slow, ms); const s = spent[bounce?.busy ? 'busy' : 'calm']; s[0] += ms; s[1]++; } }
 const until = +(Q.get('at') ?? (Q.has('live') ? 1 : 4)); for (let i = 0; i < until; i++) step(); renderer.render(scene, camera);
 const gl = renderer.getContext(), size = renderer.getDrawingBufferSize(new THREE.Vector2()), pixels = new Uint8Array(size.x * size.y * 4); gl.readPixels(0, 0, size.x, size.y, gl.RGBA, gl.UNSIGNED_BYTE, pixels); let sum = 0, light = 0; for (let i = 0; i < pixels.length; i++) { sum = Math.imul(sum, 31) + pixels[i] | 0; light += pixels[i]; }
 let made = 0, good = 0; if (bounce) { for (const v of bounce._R) made = Math.imul(made, 31) + Math.round(v * 1e6) | 0; for (let i = 0; i < bounce.points; i++) good += bounce._O[i * 5 + 3] > 0; }
