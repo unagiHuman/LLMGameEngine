@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "target": "android-arm64",
+  "host": "fca502ede6db099d27126caaac9daac0370edbb1",
+  "source": "https://github.com/unagiHuman/LLMGameEngine",
+  "nodeArchive": "https://codeload.github.com/microsoft/v8-jsi/tar.gz/18d5241173e8111c0aeba6d3415cac010a816a7f",
+  "nodeSourceSha256": "19f035360123308b470a1f635390531b1147ada646bc5eb7e2652971b4cde071",
+  "nodePatches": "https://github.com/unagiHuman/LLMGameEngine/blob/4a77fbcc35416eb18353b7aa7c9d14d30d790f99/eng/libnode/android/build.sh",
+  "ndk": "30.0.16248370",
+  "api": 33,
+  "nodeApi": 10,
+  "three": "0.174.0",
+  "registration": "Engine.Js.Game.JsScreenGame",
+  "hostRun": "52765226704",
+  "libnodeRun": "52743001607",
+  "node": "26.15.0",
+  "icu": "78.3",
+  "nativeAot": "10.0.14",
+  "shaderPackage": "WGL2PKG2",
+  "unfusedArithmetic": true,
+  "template": "js-three-v1",
+  "files": [
+    {
+      "path": "notices/amd-fidelityfx-fsr1-1.0.2.txt",
+      "bytes": 2325,
+      "sha256": "e1341509ed73de78db2e9ed846680d82009944eaa8a2d497a66aa3f2231ca073"
+    },
+    {
+      "path": "notices/amd-fidelityfx-fsr2-2.2.1.txt",
+      "bytes": 1186,
+      "sha256": "1c255ca4b9d6e7440efdc5229e5d83ec68f7f1e7b296b2b4cc09a74b37728692"
+    },
+    {
+      "path": "AndroidManifest.xml",
+      "bytes": 1163,
+      "sha256": "3c24868f9b89518401968be33aec2184e7123c1531c0b48d241f60dbd997568a"
+    },
+    {
+      "path": "classes.dex",
+      "bytes": 33792,
+      "sha256": "767ffb92672d3304688881865959e7ed512c5252696ce75f9e830cee4e45ef0a"
+    },
+    {
+      "path": "notices/dotnet-third-party.txt",
+      "bytes": 76623,
+      "sha256": "66f1d4e44973185519bb4aa8a9718eb22fc7af2cc532e3ae9cfc4c127ee7fc54"
+    },
+    {
+      "path": "notices/dotnet.txt",
+      "bytes": 1116,
+      "sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "path": "notices/engine.txt",
+      "bytes": 1067,
+      "sha256": "21f288b496d7fcadd0c4d58a9d4d13d49e594d0880021c1ac88f8f0b16f1cf9e"
+    },
+    {
+      "path": "notices/lato.txt",
+      "bytes": 4407,
+      "sha256": "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e"
+    },
+    {
+      "path": "libengine.so",
+      "bytes": 22522176,
+      "sha256": "bb03564ee7acd3c266254426ae24c0078eb5fc9532f1b823b4cdb5cd1f00ed67"
+    },
+    {
+      "path": "libnode.so",
+      "bytes": 108696408,
+      "sha256": "7d8ba5f942f9e5ca2c2fca57599cfa911eaa67210e4edf2d4f7ad043fab38041"
+    },
+    {
+      "path": "notices/LICENSE.node.txt",
+      "bytes": 156386,
+      "sha256": "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c"
+    },
+    {
+      "path": "notices/LICENSE.v8-jsi.txt",
+      "bytes": 1102,
+      "sha256": "6e10de57aa03488f091dad91652839b4df07b20fa5a0e2c68f7f4377c3ab12ba"
+    },
+    {
+      "path": "notices/microsoft.dotnet.platformabstractions-3.1.6.txt",
+      "bytes": 33100,
+      "sha256": "aee29d1cec0994718699f8d7f592602d87313966ed9a3adaa41b07095cf43fa4"
+    },
+    {
+      "path": "notices/microsoft.extensions.dependencymodel-9.0.9.txt",
+      "bytes": 76779,
+      "sha256": "547565b0439b97822608697d6321b2d2385d2886d0817a32f0757d38515b5bb2"
+    },
+    {
+      "path": "notices/node-api-net.txt",
+      "bytes": 1074,
+      "sha256": "7df20dcdf9197e9945c14858d41c60f11b52b93e5b69e2b63416b874d598d322"
+    },
+    {
+      "path": "notices/NOTICE.ndk.txt",
+      "bytes": 1401473,
+      "sha256": "94a5c048c021a547887df3e7cd71ebd473afe3ea62b6c3090afcbc93d3cc53e7"
+    },
+    {
+      "path": "notices/nvidia-image-scaling-1.0.3.txt",
+      "bytes": 1139,
+      "sha256": "a741b5ed666447d5526f4fe4fe025946a75dde978d76127c6d24c3788c14d297"
+    },
+    {
+      "path": "notices/silk.net-2.23.0.txt",
+      "bytes": 1131,
+      "sha256": "725919ae6dd430f6302bd4e84958ae5b99f4f231b164382f6197df1413d4a9c1"
+    },
+    {
+      "path": "notices/three-ltc.txt",
+      "bytes": 1081,
+      "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
+    },
+    {
+      "path": "notices/three-r174.txt",
+      "bytes": 1081,
+      "sha256": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601"
+    }
+  ]
+}
