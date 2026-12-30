@@ -170,7 +170,7 @@ export function mediaElements(Element) {
         __media.tick(this._id, now, o);
         if (this._opened && o[E.stage]) {
           const [ok, no] = this._opened; this._opened = null; const m = __media.message(this._id);
-          if (o[E.stage] === 2) no(Error(m)); else { if (m) say('JS_MEDIA_PARTLY', this._src + ': ' + m); ok(); this._loaded(); }
+          if (o[E.stage] === 2) no(Error(m)); else { if (m) say('JS_MEDIA_PARTLY', displayUrl(this._src) + ': ' + displayError(m)); ok(); this._loaded(); }
         } else if (o[E.stage] === 2 && !this._error) {
           this._error = new MediaError(3, __media.message(this._id)); this._network = 1; this._ready = 0; console.error('JS_MEDIA_DECODE_FAILED: ' + displayUrl(this._src) + ': ' + displayError(this._error.message)); this._say('error'); this._fail('AbortError', 'The media could not be decoded.');
         }

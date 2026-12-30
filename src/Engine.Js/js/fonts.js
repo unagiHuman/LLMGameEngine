@@ -86,7 +86,7 @@ export class FontFace {
         if (/^(blob|https?):$/.test(s.url.protocol)) { resource(s.url).then(r => { if (!this._take(r.bytes, name)) next(k + 1); }, () => next(k + 1)); return; }
         const bytes = read(s.url); if (bytes && this._take(bytes, name)) return;
       }
-      const passed = this._sources.filter(s => !s.usable).map(s => s.text.slice(0, 80));
+      const passed = this._sources.filter(s => !s.usable).map(s => displayUrl(s.url?.href ?? s.text).slice(0, 80));
       if (passed.length) say('JS_FONT_SOURCE_UNSUPPORTED', passed.join(', ') + ' for the font "' + this._family + '" (url() of a TTF, OTF, WOFF or WOFF2 file is read)');
       error();
     };
