@@ -731,6 +731,10 @@ unsafe sealed partial class Executor : IDisposable {
 
     void UploadBuffer(GlBuffer b, ulong dst, ReadOnlySpan<byte> data) {
         if (data.Length == 0) return;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Uploads < 12)
+            Console.WriteLine($"ANDROID_UPLOAD buffer={b.Buf.Handle} at={dst} size={data.Length} start={Convert.ToHexString(data[..Math.Min(data.Length, 24)])}");
+#endif
         if (dst + (ulong)data.Length > b.Size) throw new Exception("bufferSubData out of range");
         KeepForMotion(b);
         // Another part of a buffer copied since the last barrier: no barrier either.

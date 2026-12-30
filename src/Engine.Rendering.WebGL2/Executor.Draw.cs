@@ -1025,6 +1025,14 @@ unsafe sealed partial class Executor {
         }
         if (Breakdown != null) Lap(4);
         if (!BindResources(p, PipelineBindPoint.Graphics)) return;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (Draws is 0 or 1 or 60 or 61)
+        {
+            string block = p.VsData == null ? "none" : string.Join(",",
+                System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(p.VsData.AsSpan(0, Math.Min(192, p.VsData.Length))).ToArray());
+            Console.WriteLine($"ANDROID_DRAW {Draws} n={count}x{instances} mask={colorMask} viewport={viewport.X},{viewport.Y},{viewport.Width},{viewport.Height} scissor={sc.Offset.X},{sc.Offset.Y},{sc.Extent.Width},{sc.Extent.Height} depth={renderDepthFmt} test={depthTest} samples={renderSamples} slot={g.Slot} layout={layoutNames[layout]} vs={p.VsOff} fs={p.FsOff} uniforms={block}");
+        }
+#endif
         if (Breakdown != null) Lap(5);
         if (indexed) {
             VkBuffer from = loop; ulong at = 0;

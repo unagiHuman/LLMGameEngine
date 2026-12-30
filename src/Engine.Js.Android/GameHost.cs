@@ -12,6 +12,7 @@ namespace Engine.Js.Android;
 internal static unsafe partial class GameHost
 {
     private enum Event { Start = 1, Resize, Touch, Frame, Suspend, Resume, Sound, Stop, Check }
+    private static bool logging;
     private static JsScreenGame? page;
     private static nint window;
     private static long sequence, lastFrame;
@@ -34,8 +35,16 @@ internal static unsafe partial class GameHost
             if (op is Event.Start or Event.Check)
             {
                 if (android_init(env, clazz) != 0) throw new InvalidOperationException("ANDROID_JNI_INIT");
-                Console.SetOut(new LogWriter());
-                Console.SetError(Console.Out);
+                if (!logging)
+                {
+                    Console.SetOut(new LogWriter());
+                    Console.SetError(Console.Out);
+                    AppDomain.CurrentDomain.UnhandledException += (_, failure) =>
+                    {
+                        try { Log("ANDROID_UNHANDLED " + failure.ExceptionObject); } catch { }
+                    };
+                    logging = true;
+                }
                 if (page != null || window != 0) throw new InvalidOperationException("ANDROID_ALREADY_STARTED");
                 string folder = ReadPath(env, root), storage = ReadPath(env, save);
                 AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", folder + Path.DirectorySeparatorChar);
