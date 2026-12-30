@@ -174,7 +174,7 @@ $free = (New-Object IO.DriveInfo $drive).AvailableFreeSpace
 if (Test-Simulated 'low-disk') { $free = 1GB }
 $needGb = 4
 if ($free -lt $needGb * 1GB) {
-    Stop-Install 'ENGINE_INSTALL_DISK_SPACE' ("{0:N1} GB free on {1}; about {2} GB is needed (SDK 1.3 GB, .NET SDK 0.8 GB, packages and builds)." -f ($free / 1GB), $drive, $needGb) 'Free disk space, or pass -InstallDir on another drive.'
+    Stop-Install 'ENGINE_INSTALL_DISK_SPACE' ("{0:N1} GB free on {1}; about {2} GB is needed for the SDK, tools, packages and builds." -f ($free / 1GB), $drive, $needGb) 'Free disk space, or pass -InstallDir on another drive.'
 }
 Write-Ok ("{0:N0} GB free on {1}" -f ($free / 1GB), $drive)
 
@@ -276,7 +276,7 @@ if ($dotnet) {
     Write-Ok ".NET SDK $($script:DotnetVersion) ($dotnet)"
 } else {
     $target = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
-    $what = ".NET SDK $($script:DotnetVersion) from Microsoft (https://dot.net/v1/dotnet-install.ps1) into $target; about 230 MB to download, 800 MB on disk; no administrator rights."
+    $what = ".NET SDK $($script:DotnetVersion) from Microsoft (https://dot.net/v1/dotnet-install.ps1) into $target; about 301 MB to download, 800 MB on disk; no administrator rights."
     Write-Warn 'ENGINE_INSTALL_DOTNET_MISSING' ".NET SDK $($script:DotnetVersion) is not found (DOTNET_ROOT, PATH, Program Files, $target)." ''
     $planned += ".NET SDK: $what"
     $script:Problems.Add('dotnet')
@@ -303,7 +303,7 @@ if ($dotnet) {
 # Visual Studio C++ tools: only for NativeAOT products (engine release). Development and CoreCLR builds work without them.
 $msvc = Find-Msvc
 if ($msvc) {
-    Write-Ok "Visual Studio C++ tools ($msvc): native products (engine release) can be built"
+    Write-Ok "Visual Studio C++ tools ($msvc). Native builds also need the windows-native component."
 } else {
     $what = 'Visual Studio 2022 Build Tools with the C++ workload, from winget (Microsoft); about 3 to 6 GB; Windows asks for administrator approval.'
     $command = 'winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
@@ -424,7 +424,7 @@ if ($distribution) {
     }
     $extractBundle = $false
     if ($distribution.windowsNative) {
-        Write-Info ("Optional windows-native: {0:N1} MB. To add: engine modules add windows-native --source <folder-or-zip>" -f ($distribution.windowsNative.packageBytes / 1000000))
+        Write-Info ("Only needed for native builds: {0} ({1:N1} MB). Check with engine modules list." -f $distribution.windowsNative.package, ($distribution.windowsNative.packageBytes / 1000000))
     } elseif ($alreadyInstalled) {
         $pin = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).components[0]
         $extractBundle = -not (Test-Path -LiteralPath (Join-Path $InstallDir ('components\windows-native-' + $pin.sha256.Substring(0,16))))
@@ -437,7 +437,7 @@ if ($distribution) {
         }
     } else {
         Write-Info "Package $packagePath"
-        Write-Info ("SDK $($distribution.id): {0:N0} MB to unpack into $sdkDir" -f ($distribution.unpackedBytes / 1MB))
+        Write-Info ("SDK $($distribution.id): {0:N0} MB to unpack into $sdkDir" -f ($distribution.unpackedBytes / 1000000))
         if ($WhatIf) { Write-Info '(-WhatIf: not unpacked)' }
         else {
             Write-Info 'Checking the package (SHA-256)...'
@@ -532,12 +532,13 @@ if ($WhatIf) {
 } elseif ($script:Problems.Contains('vulkan')) {
     Write-Warn 'ENGINE_INSTALL_SELFTEST_SKIPPED' 'Vulkan is not ready: the game could not draw.' 'Fix the driver, then run install.bat -SelfTest.'
 } else {
-    $online = $true
-    if (Test-Simulated 'offline') { $online = $false }
-    else {
-        try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $null = Invoke-WebRequest -Uri 'https://api.nuget.org/v3/index.json' -Method Head -UseBasicParsing -TimeoutSec 15 } catch { $online = $false }
+    $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+    $shadercCached = Test-Path -LiteralPath (Join-Path $cache 'silk.net.shaderc.native\2.23.0\.nupkg.metadata') -PathType Leaf
+    $online = $false
+    if (-not $shadercCached -and -not (Test-Simulated 'offline')) {
+        Write-Info 'Checking nuget.org for the first JS build (native shaderc, about 21 MB)...'
+        try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $null = Invoke-WebRequest -Uri 'https://api.nuget.org/v3/index.json' -Method Head -UseBasicParsing -TimeoutSec 15; $online = $true } catch { $online = $false }
     }
-    $shadercCached = Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.nuget\packages\silk.net.shaderc.native\2.23.0')
     if (-not $online -and -not $shadercCached) {
         Write-Warn 'ENGINE_INSTALL_NUGET_OFFLINE' 'nuget.org cannot be reached: JS games get the native shaderc (Silk.NET.Shaderc.Native) from there on their first build (libnode is in the SDK).' 'Connect to the internet (or allow https://api.nuget.org through the proxy), then run install.bat -SelfTest.'
     } else {
@@ -595,8 +596,14 @@ if ($script:Problems.Contains('vulkan')) { Write-Info 'The SDK is in place, but 
 Write-Info 'Make a game:'
 Write-Info '  engine new js-three MyGame C:\games\MyGame'
 Write-Info '  cd C:\games\MyGame'
-Write-Info '  engine dev          (window; saving src\*.js reloads the page)'
+Write-Info '  engine build'
+if (-not $script:Problems.Contains('vulkan')) { Write-Info '  engine dev          (window; saving src\*.js reloads the page)' }
 Write-Info '  engine modules list'
-Write-Info '  engine release      (needs windows-native and C++ tools)'
+if ($distribution.windowsNative) {
+    Write-Info 'If windows-native is missing, get the matching ZIP. Replace D:\Downloads with its folder:'
+    Write-Info '  engine modules add windows-native --source D:\Downloads'
+}
+if ($script:Problems.Contains('vulkan')) { Write-Info '  engine build -Runtime NativeAOT  (build only; needs windows-native and C++ tools)' }
+else { Write-Info '  engine release      (needs windows-native, C++ tools and a working GPU)' }
 Write-Info "Guide: $sdkDir\QUICKSTART.md"
 exit 0

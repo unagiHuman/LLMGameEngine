@@ -5,17 +5,11 @@ engine on Vulkan. C# users can take `game-three` (three.js spelled in C#, [below
 
 ## Install
 
-In a Windows terminal:
-
-~~~powershell
-powershell -c "irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1 | iex"
-~~~
-
-It downloads the newest published SDK, checks its SHA-256 and runs `install.bat`. You can also unpack the distribution
-package yourself and run `install.bat`. It checks the PC, offers to install what is missing
-(PowerShell 7, .NET SDK 10.0.403; Visual Studio C++ tools only for native products), checks the GPU's Vulkan driver,
-unpacks the SDK to `C:\EngineSdk` and adds the `engine` command. `install.bat -WhatIf` only checks. See
-[Install and uninstall](docs/distribution.md).
+If you have already run `install.bat`, go straight to the next step.
+Start with **`engine-sdk-<id>-windows-x64.zip` only**. Extract the folder, leave the inner ZIP closed and run
+`install.bat`. It checks the PC, offers to install PowerShell 7.5+ and .NET SDK 10.0.403 if missing, checks Vulkan,
+unpacks the SDK to `C:\EngineSdk` and offers to add the `engine` command. The first JS build (usually the installer's
+self-test) needs nuget.org for native shaderc (~21 MB). See [Install and uninstall](docs/distribution.md).
 
 ## Make a js-three game
 
@@ -24,8 +18,13 @@ In a new terminal (PowerShell or cmd):
 ~~~powershell
 engine new js-three MyGame C:\games\MyGame
 cd C:\games\MyGame
+engine build
 engine dev
 ~~~
+
+`engine build` prints the CoreCLR product folder. You can also run `engine web C:\games\MyGame-web`
+to export a JS game to a new folder. Both commands work with core. Drawing needs a Vulkan 1.3 GPU.
+If you just built the same game, append `-Product <product-folder>` to the Web command to skip another build.
 
 Keep games in short folders (`C:\games\<name>`) and do not move them later: a game finds the SDK by a relative path,
 and Windows limits paths to 260 characters.
@@ -76,7 +75,11 @@ An error has a code. `engine explain <code>` says what it means and what to do (
 
 ## Product
 
+For NativeAOT, install the Visual Studio C++ tools. Check `engine modules list` and, if missing, download
+`windows-native-<id>.zip` (~255 MB) from the same release. Leave it zipped. Replace `D:\Downloads` with its folder.
+
 ~~~powershell
+engine modules add windows-native --source D:\Downloads
 engine release
 ~~~
 
@@ -84,12 +87,15 @@ For a JS game this builds the native (NativeAOT) product, runs it with `--self-t
 only then replaces `deliverables/product`: `MyGame.exe` with `libnode.dll`, the page, three.js and
 `THIRD-PARTY-NOTICES.txt` beside it. `deliverables/summary.txt` and `stats.json` hold the check. Copy the whole
 `product` folder to share the game. For C# games (`game-three` and the others) `engine release` runs
-`release-game.ps1 -Deliver deliverables` ([below](#product-1)). A native product needs the Visual Studio C++ tools
-and [windows-native](docs/distribution.md) (about 255 MB). Check `engine modules list` and add the matching ZIP with
-`engine modules add windows-native --source D:\Downloads`. Without them, `engine build` makes a CoreCLR product, which needs the .NET 10 runtime on the
-player's PC. See the [distribution checklist](docs/distribution-checklist.md).
+`release-game.ps1 -Deliver deliverables` ([below](#product-1)). To build the starter game without the GPU checks,
+use `engine build -Runtime NativeAOT`. Compiling and linking can take several minutes. The default `engine build`
+makes a CoreCLR product that needs the .NET 10 runtime on the player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 
 ## Common parts
+
+On a modular SDK, use `engine modules list` and select each add-on before importing it.
+For `js-three-parts`, `js-ecs`, `js-ecs-fast` and compute tools, install the pack with `engine modules add addons` first.
+The `examples/` files and detailed reference guides such as `docs/js-parts.md` ship with csharp.
 
 | What | How |
 | --- | --- |
@@ -156,13 +162,15 @@ The `engine` verbs call the SDK's scripts, which can be run directly from PowerS
 ## For C#: game-three
 
 On a modular installation, first run `engine modules add csharp --source D:\Downloads`.
+For C# browser templates, also get `csharp-web-<id>.zip` from a release that includes it and run
+`engine modules add csharp-web --source D:\Downloads` after adding csharp. Wasm builds require Emscripten 3.1.56.
 
 `game-three` takes Three.js code in C#: `engine new game-three MyGame C:\games\MyGame`. For `game-skeleton` and the
 lower-level engine API see [Getting started](docs/getting-started.md).
 
 ### Create a game
 
-From a folder outside the SDK, in PowerShell 7 with .NET SDK 10.0.403 and the Visual Studio C++ tools:
+From a folder outside the SDK, in PowerShell 7.5+ with .NET SDK 10.0.403 (Visual Studio C++ tools for NativeAOT):
 
 ~~~powershell
 & "$sdk/new-game.ps1" -Template game-three -Name MyGame

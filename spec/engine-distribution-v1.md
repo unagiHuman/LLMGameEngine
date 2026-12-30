@@ -12,9 +12,10 @@
   - `distribution.json`：id、元の commit、SDK の `binary-sdk.json` の SHA-256、内側 ZIP の SHA-256・大きさ、展開後の大きさ、最も深い path の長さ、除いた物。
   - `README.txt` は導入手順と署名なしの警告。
 - 標準では横に `windows-native-<id>.zip`（約255 MB）。`distribution.json.windowsNative` にファイル名、長さ、SHA-256、展開量を記録する。ZIP 内の `module.json` は配布 ID と本体目録のハッシュに結び付く。部品は `components/windows-native-<sha16>/` に入り、本体とハードリンクを共有しない。
-- 横に `SHA256SUMS.txt`（両 ZIP、内側 ZIP、導入用 file）と `package-check.json`（下記の検査結果）。
+- 分割版では `addons-<id>.zip`、`csharp-<id>.zip`、ブラウザー入りの場合は `csharp-web-<id>.zip` も横に置く。`distribution.json.packs` に各 ZIP の名前、長さ、SHA-256、展開量を記録する。C# Web は csharp を先に追加する。js-three の Web 出力はコアに含む。
+- 横に `SHA256SUMS.txt`（各 ZIP、内側 ZIP、導入用 file）と `package-check.json`（下記の検査結果）。
 - 作り方：`pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>]`。既定の入力は `artifacts/engine-sdk/current.json` が指す公開 SDK、既定の出力は `artifacts/engine-package/`（git 対象外）。
-- ブラウザ入りは対象外。必要なら `eng/engine.ps1 sdk build` の出力を `-Sdk` に渡す。一括版は別の出力先に `-AllInOne` を指定する。
+- 一括版はブラウザーなしの SDK を使い、別の出力先に `-AllInOne` を指定する。
 
 ### 部品を足す
 
@@ -58,9 +59,9 @@
 
 `.github/workflows/sdk-release.yml` を手で起動すると、GitHub の Windows で次を順に行う。
 
-1. `engine` の先端を短いフォルダに取得し、`sdk setup`、`publish-engine-sdk.ps1 -Destination`、`package-engine-sdk.ps1` で配布物を作る。
-2. 別の、repository を持たない Windows で、ZIP の SHA-256 を照合し、`install.bat -Yes`、二回目の導入、js-three のゲームの作成、CoreCLR の build、部品追加、NativeAOT の build、`engine web`、削除を行う。
-3. 両方が通った時だけ、**下書き**の Release に両 ZIP と `SHA256SUMS.txt` を置く。下書きは他の人には見えない。公開は人が内容を見て行う。
+1. `engine` の先端を短いフォルダに取得し、`sdk setup`、`publish-engine-sdk.ps1 -Destination C:\s -Browser`、`package-engine-sdk.ps1` で配布物を作る。`surface-sdk` の Windows 用見本は WindowsDeferred の最低限の能力（StandardHalf 3 面と ID、D32、tone）を宣言して Cook する。実行時は選択した GPU を照会する。
+2. 別の、repository を持たない Windows で、ZIP の SHA-256 を照合し、`install.bat -Yes`、二回目の導入、js-three のゲームの作成、CoreCLR の build、部品追加、NativeAOT の build、`engine web`、C# と C# Web 部品の導入、削除を行う。
+3. 両方が通り、下書き作成を選んだときだけ、**下書き**の Release に本体と追加 4 ZIP、`SHA256SUMS.txt` を置く。公開は人が内容を見て行う。
 
 - 前提：`libnode-<version>` の Release に engine の libnode の package があること（`eng/libnode/README.md`）。中身は SHA-512 で照合する。
 - GitHub の Windows には GPU が無く、描画（自己確認）は飛ばされる。公開前に、GPU のある Windows で `install.bat -SelfTest` を一度通す。

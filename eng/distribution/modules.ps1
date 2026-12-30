@@ -179,7 +179,10 @@ if ($catalog.packs -and $Action -in 'List','Add','Restore') {
         Write-Output "core $($catalog.id): installed"
         foreach ($key in $catalog.packs.PSObject.Properties.Name) {
             $state=if(Test-Pack $key){'installed'}else{'missing'}
-            Write-Output ("{0} ({1} B): {2}" -f $key,$catalog.packs.$key.packageBytes,$state)
+            $info=$catalog.packs.$key
+            $hintText=if ($state -eq 'missing') { ". Get $($info.package) and run: engine modules add $key --source <folder-or-zip>" } else { '' }
+            if ($state -eq 'missing' -and $key -eq 'csharp-web') { $hintText += ' Requires csharp first.' }
+            Write-Output ("{0} ({1:N1} MB): {2}{3}" -f $key,($info.packageBytes / 1e6),$state,$hintText)
         }
         if ($Game -and !$selection) { Write-Output 'Game: legacy (all add-ons available)' }
         foreach ($key in $index.addons.Keys | Sort-Object) {
