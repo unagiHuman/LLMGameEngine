@@ -15,6 +15,7 @@ internal sealed class WebAudioHost : IDisposable
     private sealed class Context
     {
         public WebAudioGraph Graph;
+        public double FinalTime;
         public WasapiOutput Output;
         public bool Offline, Closed, Stepped;
         public PcmTap Tap;
@@ -57,6 +58,7 @@ internal sealed class WebAudioHost : IDisposable
         o["buffer"] = JSValue.CreateFunction("buffer", a =>
         {
             var c = contexts[a[0].GetValueInt32()];
+            if (c.Closed) return JSValue.Undefined;
             int node = a[1].GetValueInt32();
             AudioBufferData data = null;
             if (!a[2].IsNull() && !a[2].IsUndefined())
@@ -76,6 +78,7 @@ internal sealed class WebAudioHost : IDisposable
         o["data"] = JSValue.CreateFunction("data", a =>
         {
             var g = contexts[a[0].GetValueInt32()].Graph; int node = a[1].GetValueInt32(), kind = a[2].GetValueInt32(), i = a[4].GetValueInt32(); double x = a[5].GetValueDouble(), y = a[6].GetValueDouble();
+            if (g == null) return JSValue.Undefined;
             var c = new AudioCommand { Op = AudioOp.Attr, A = node, X = x }; bool none = a[3].IsNull();
             switch (kind)
             {
@@ -99,8 +102,8 @@ internal sealed class WebAudioHost : IDisposable
             (to[0], to[1], to[2], to[3], to[4]) = BiquadNode.Coefficients(a[0].GetValueInt32(), a[1].GetValueDouble(), a[2].GetValueDouble(), a[3].GetValueDouble(), a[4].GetValueDouble(), a[5].GetValueDouble());
             return JSValue.Undefined;
         });
-        o["reduction"] = JSValue.CreateFunction("reduction", a => (double)((contexts[a[0].GetValueInt32()].Graph.Find(a[1].GetValueInt32()) as DynamicsCompressorNode)?.Reduction ?? 0));
-        o["time"] = JSValue.CreateFunction("time", a => contexts[a[0].GetValueInt32()].Graph.CurrentTime);
+        o["reduction"] = JSValue.CreateFunction("reduction", a => (double)((contexts[a[0].GetValueInt32()].Graph?.Find(a[1].GetValueInt32()) as DynamicsCompressorNode)?.Reduction ?? 0));
+        o["time"] = JSValue.CreateFunction("time", a => { var c = contexts[a[0].GetValueInt32()]; return c.Graph?.CurrentTime ?? c.FinalTime; });
         o["param"] = JSValue.CreateFunction("param", a =>
         {
             var g = contexts[a[0].GetValueInt32()].Graph; int node = a[1].GetValueInt32(), index = a[2].GetValueInt32();
@@ -121,7 +124,7 @@ internal sealed class WebAudioHost : IDisposable
         o["analyser"] = JSValue.CreateFunction("analyser", a =>
         {
             var g = contexts[a[0].GetValueInt32()].Graph;
-            if (g.Find(a[1].GetValueInt32()) is not AnalyserNode n) return JSValue.Undefined;
+            if (g?.Find(a[1].GetValueInt32()) is not AnalyserNode n) return JSValue.Undefined;
             int kind = a[2].GetValueInt32();
             if (kind is 0 or 2) n.Read(kind, a[3].GetTypedArrayData<float>(), default);
             else n.Read(kind, default, a[3].GetTypedArrayData<byte>());
@@ -251,6 +254,7 @@ internal sealed class WebAudioHost : IDisposable
     {
         if (c.Closed) return;
         c.Closed = true;
+        if (c.Offline) { c.FinalTime = c.Graph.CurrentTime; c.Graph = null; }
         c.Output?.Dispose();
         c.Tap?.Dispose();
     }
