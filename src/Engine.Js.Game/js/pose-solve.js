@@ -23,6 +23,8 @@
 // (animal: tail history and hip offset). People use 19..22 for keep and
 // three pose channels, 23 for a leg override. Slots 22..23 are an independent table
 // of animal joints in chain order. The last eight slots hold the local result.
+// Of this file, by eng/make-pose-cs.mjs. A host built from another version (an app with a fixed host) is not used: the page computes the pose.
+export const MARK = 'e4541d876607c4fe';
 const FEET = 128, FOOT = 24, BONES = 224, BONE = 32;
 const index = Math.trunc;
 class V {
@@ -813,7 +815,7 @@ export {neckAngle, contact, kneel};
 const roles = ['','hips','spine','chest','neck','head','Shoulder','UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot'];
 export function walkingPose(a, animal) {
   const host = globalThis.__enginePoses;
-  if (!host || !a.rig.length || a.rig.length > 4096) return null;
+  if (host?.mark !== MARK || !a.rig.length || a.rig.length > 4096) return null;
   const rig = a.rig, at = r => rig.indexOf(r), nodes = rig.map(r => animal ? r.bone : r.node);
   const parent = rig.map(r => animal ? at(r.up) : r.up);
   if (nodes.some((n, i) => n.parent !== (nodes[parent[i]] ?? a.object))) return null;

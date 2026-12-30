@@ -5,6 +5,7 @@ namespace Engine.Js.Game;
 
 internal sealed class JsPoseSolve(int count)
 {
+    public const string Mark = "e4541d876607c4fe";
     private const int FEET = 128, FOOT = 24, BONES = 224, BONE = 32;
     private readonly int count = count;
     public readonly double[] A = new double[BONES + count * BONE];

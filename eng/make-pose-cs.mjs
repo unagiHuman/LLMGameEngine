@@ -2,9 +2,13 @@
 // Like make-ragdoll-cs: translate a small, typed subset of JS. V and Q are
 // immutable values. Multiple declarations on one line are always doubles.
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 const dir = new URL('../src/Engine.Js.Game/', import.meta.url);
 const to = new URL('JsPoseSolve.cs', dir);
-const js = fs.readFileSync(new URL('js/pose-solve.js', dir), 'utf8').replaceAll('\r\n', '\n');
+const from = new URL('js/pose-solve.js', dir), text = fs.readFileSync(from, 'utf8').replaceAll('\r\n', '\n'), line = /^export const MARK = '\w*';$/m;
+if (!line.test(text)) throw Error('missing MARK');
+const mark = createHash('sha256').update(text.replace(line, '')).digest('hex').slice(0, 16);
+const js = text.replace(line, `export const MARK = '${mark}';`);
 function cut(a, b) {
   const i = js.indexOf(a), k = js.indexOf(b, i);
   if (i < 0 || k < 0) throw Error('missing ' + a + ' or ' + b);
@@ -50,6 +54,7 @@ namespace Engine.Js.Game;
 
 internal sealed class JsPoseSolve(int count)
 {
+    public const string Mark = "${mark}";
     ${constants}
     private readonly int count = count;
     public readonly double[] A = new double[BONES + count * BONE];
@@ -65,7 +70,7 @@ ${translate(kernel, true)}
 }
 `;
 if (process.argv.includes('--check')) {
-  const ok = fs.existsSync(to) && fs.readFileSync(to, 'utf8').replaceAll('\r\n', '\n') === source;
+  const ok = js === text && fs.existsSync(to) && fs.readFileSync(to, 'utf8').replaceAll('\r\n', '\n') === source;
   console.log(ok ? 'JsPoseSolve.cs matches pose-solve.js' : 'JsPoseSolve.cs is old: node eng/make-pose-cs.mjs');
   if (!ok) process.exitCode = 1;
-} else fs.writeFileSync(to, source);
+} else { fs.writeFileSync(from, js); fs.writeFileSync(to, source); }

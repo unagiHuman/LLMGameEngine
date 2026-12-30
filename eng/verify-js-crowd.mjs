@@ -295,7 +295,7 @@ execFileSync(process.execPath, [fileURLToPath(new URL('make-pose-cs.mjs', import
 // The JS source of the native solver against the general JS path. Keep
 // references acquired before update, including the actual elements array.
 // Reads must not need an intervening renderer or an explicit batch flush.
-const {PoseSolve} = await import(J + 'pose-solve.js');
+const {PoseSolve, MARK} = await import(J + 'pose-solve.js');
 const {Animator} = await import(J + 'animator.js'), {Ragdoll} = await import(J + 'ragdoll.js');
 const {Cloth, Sway} = await import(J + 'cloth.js');
 class CountedPose extends PoseSolve {
@@ -308,9 +308,13 @@ function paired(type, options = {}, make = model) {
   const ref = new type(make(type), {level, ...options});
   const host = globalThis.__enginePoses;
   try {
-    globalThis.__enginePoses = {create: n => new CountedPose(n)};
+    globalThis.__enginePoses = {mark: MARK, create: n => new CountedPose(n)};
     const fast = new type(make(type), {level, ...options});
     assert.ok(fast._solver && !ref._solver);
+    for (const mark of [undefined, 'another']) {
+      globalThis.__enginePoses = {mark, create: () => { throw Error('a host of another version was used'); }};
+      assert.ok(!new type(make(type), {level, ...options})._solver);
+    }
     return [fast, ref];
   } finally {
     if (host === undefined) delete globalThis.__enginePoses;
