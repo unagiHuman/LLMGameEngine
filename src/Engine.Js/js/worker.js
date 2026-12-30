@@ -105,6 +105,10 @@ g.fetch = async (input, init) => {
 for (const k of ['localStorage', 'sessionStorage', 'Storage', 'process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }
 function listen() { port.on('message', data => { if (!closing) target.dispatchEvent(new MessageEvent('message', {data})); }); port.on('messageerror', data => { if (!closing) target.dispatchEvent(new MessageEvent('messageerror', {data})); }); }
 // npm packages, as in the page (scripts.js): the names the game's scripts import, and files that are all ES modules.
+registerHooks({resolve(specifier, context, next) {
+  const m = /^engine\/([a-z][a-z0-9-]*)(?:\.js)?$/.exec(specifier);
+  return m && m[1] !== 'physics' ? {url: d.engine + m[1] + '.js', format:'module', shortCircuit:true} : next(specifier, context);
+}});
 if (d.packages) {
   const {root, imports} = d.packages, dir = root + 'node_modules/';
   registerHooks({resolve(specifier, context, next) {
@@ -152,7 +156,7 @@ export class Worker extends EventTarget {
     resource(url).then(({bytes}) => {
       if (this.#closed) return;
       const node = this.#node = new NodeWorker(BOOT, {eval: true, name, stdout: false, stderr: false,
-        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages, seed: globalThis.__randomSeed ? globalThis.__randomSeed + counts.started : 0}, transferList: [port2]});
+        workerData: {engine: new URL('./', import.meta.url).href, port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages, seed: globalThis.__randomSeed ? globalThis.__randomSeed + counts.started : 0}, transferList: [port2]});
       node.unref();
       node.on('message', m => this.#control(m));
       node.on('error', e => this.#control({error: {message: 'Uncaught ' + (e?.message ?? e), filename: url.href, lineno: 0, colno: 0, stack: e?.stack ?? ''}}));

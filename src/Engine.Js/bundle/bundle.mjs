@@ -52,10 +52,11 @@ if (opt.html) {
 function resolve(specifier, parent) {
   if (specifier.startsWith('node:')) stop('JS_BUNDLE_BUILTIN', `'${specifier}' in ${rel(parent)}: Node's modules are not on JavaScriptCore`);
   // The engine's own module name, as js/engine/game.js resolves it.
-  if (specifier === 'engine/compute') return rootUrl + 'js/engine/compute.js';
   const base = parent.replace(/#.*$/, '');
   const m = mapped(specifier, base);
   if (m) return m;
+  const helper = /^engine\/([a-z][a-z0-9-]*)(?:\.js)?$/.exec(specifier);
+  if (helper && helper[1] !== 'physics') return rootUrl + 'js/engine/' + helper[1] + '.js';
   try { return import.meta.resolve(specifier, base); }
   catch (e) { stop('JS_BUNDLE_RESOLVE', `'${specifier}' in ${rel(parent)}: ${e.message}`); }
 }
