@@ -89,7 +89,7 @@ function New-CorePayload($Sdk,$Id,$Material) {
     foreach ($file in 'game-modules.ps1','explain-error.ps1','docs/errors.md') {
         Copy-Payload "$repo/eng/binary-sdk/$file" "$Sdk/$file"
     }
-    foreach ($file in 'verify.ps1','game.ps1','dev.ps1','engine.ps1','modules.ps1','window.sh') { Copy-Payload "$PSScriptRoot/$file" "$Sdk/$file" }
+    foreach ($file in 'verify.ps1','game.ps1','dev.ps1','engine.ps1','modules.ps1','release-options.ps1','window.sh') { Copy-Payload "$PSScriptRoot/$file" "$Sdk/$file" }
     Copy-Payload "$out/native/libMoltenVK.dylib" "$Sdk/libMoltenVK.dylib"
     Copy-Payload "$out/devices" "$Sdk/devices"
     Copy-Payload "$out/native/MoltenVK/LICENSE" "$Sdk/notices/MoltenVK/LICENSE"
@@ -138,7 +138,7 @@ if (args is ["--validate-material"]) {
             }
         } finally { $zip.Dispose() }
     }
-    $packs = @(foreach ($file in $result.downloads.Keys -match '^microsoft\.(aspnetcore|netcore)\.app\.') {
+    $packs = @(foreach ($file in $result.downloads.Keys -match '^microsoft\.(aspnetcore|netcore)\.app\.(?!runtime\.nativeaot)') {
         $info = $result.downloads[$file]
         if ($info.status -ne 'passed') { throw $file }
         [ordered]@{name=$file;url=$info.url;bytes=$info.bytes;sha256=$info.digest}
@@ -207,6 +207,9 @@ function New-CoreArchive($Inner,$Outer,$Id,$ZipPath) {
     $dist.packs = @{addons=[ordered]@{package=$name;packageSha256=Get-Sha $path;packageBytes=[IO.FileInfo]::new($path).Length
         unpackedBytes=($items.bytes | Measure-Object -Sum).Sum;entries=$items}}
     [IO.File]::WriteAllText("$path.sha256",$dist.packs.addons.packageSha256+'  '+$name+[Environment]::NewLine)
+    if ($result.stages.productInputs.status -eq 'passed') {
+        $dist.packs['macos-arm64'] = New-ProductArchive $dist (Split-Path $ZipPath)
+    }
     Assert-Distribution $dist $Id
     Assert-Core $sdk $dist
     Save-Json "$Outer/distribution.json" $dist

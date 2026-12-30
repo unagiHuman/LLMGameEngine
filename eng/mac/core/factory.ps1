@@ -2,7 +2,16 @@
 # accepted here. No initial restore or lock generation in the SDK path.
 $physics = @('Engine.Js.Physics','Engine.Physics.SoftStep','Engine.Numerics.Deterministic')
 function Invoke-CoreFactory {
-    Invoke-Stage downloads @() { Test-Downloads "$out/downloads.txt" }
+    Invoke-Stage downloads @() {
+        try { Test-Downloads "$out/downloads.txt" }
+        catch {
+            # Product-only downloads must not suppress the development checks.
+            if ($result.downloads.Count -ne 19 -or @($result.downloads.Keys | Where-Object {
+                $result.downloads[$_].status -ne 'passed' -and $_ -notmatch 'ilcompiler|nativeaot'
+            }).Count) { throw }
+            $stage.missingProductInputs = $_.Exception.Message
+        }
+    }
     Invoke-Stage molten @() { Expand-Library 'libMoltenVK.dylib' 'MoltenVK-macos.tar' }
     Invoke-Stage node @() { Expand-Library 'libnode.dylib' 'microsoft.javascript.libnode.osx-arm64.26.3.27.nupkg' }
     Invoke-Stage shaderc @() { Expand-Library 'libshaderc_shared.dylib' 'silk.net.shaderc.native.2.23.0.nupkg' }

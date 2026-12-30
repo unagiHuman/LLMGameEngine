@@ -127,6 +127,14 @@ function Invoke-CoreExercise {
         }
     }
     Invoke-AddonExercise
+    Invoke-Stage productRepair @('productPack') {
+        $versionDir = "$store/versions/$id"
+        $distribution = Read-Record "$versionDir/distribution.json"
+        $root = Get-ProductRoot $versionDir $distribution
+        [IO.File]::AppendAllText("$root/build.ps1",'damaged')
+        Invoke-Logged /bin/sh $install repairProduct 180 "$out/unpacked"
+        Assert-ProductFiles $versionDir $distribution $distribution.packs.'macos-arm64'
+    }
     Invoke-Stage reinstall @('install') {
         # A damaged file is repaired. What Finder leaves behind is not damage.
         [IO.File]::AppendAllText("$store/versions/$id/EngineSdk/LICENSE",'damaged')
@@ -143,4 +151,5 @@ function Invoke-CoreExercise {
         if ([IO.Directory]::Exists("$store/versions/$id") -or [IO.File]::Exists($engine) -or [IO.File]::Exists("$store/current.json")) { throw 'SDK retained' }
         if ($result.stages.new.status -eq 'passed' -and (Get-Sha "$test/src/index.js") -cne $result.stages.new.source) { throw 'Game changed' }
     }
+    Invoke-MovedProduct
 }

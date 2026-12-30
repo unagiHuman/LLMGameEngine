@@ -10,7 +10,7 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
     # Like Windows, the user may keep the optional ZIP next to the installer.
     # It is checked against the pinned hash at first use.
     Assert-Inventory $d.tools @(Get-Payload $Box | Where-Object {
-        $_.path -cnotin 'distribution.json','core.zip','install.sh',$d.packs.addons.package
+        $_.path -cnotin 'distribution.json','core.zip','install.sh',$d.packs.addons.package,$d.packs.'macos-arm64'.package
     })
     [void][IO.Directory]::CreateDirectory($Store)
     Assert-Plain $Store
@@ -78,6 +78,21 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
                     }
                     Assert-Core $sdk $d
                 } else { Write-Host 'Damaged addons removed during repair. Run engine restore --locked.' }
+            }
+            $product = $d.packs.'macos-arm64'
+            if ($product -and [IO.Directory]::Exists("$version/components")) {
+                $valid = try { Assert-ProductFiles $version $d $product; $true } catch { $false }
+                if ($valid) {
+                    foreach ($entry in $product.entries) {
+                        $path = $entry.path
+                        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$stageDir/$path"))
+                        [IO.File]::Copy("$version/$path","$stageDir/$path")
+                    }
+                    Assert-ProductFiles $stageDir $d $product
+                } else {
+                    try { Install-ProductPack $stageDir $d $Box $null }
+                    catch { Write-Host "Damaged product component removed. $_" }
+                }
             }
             # Installing the same version again repairs it: the checked copy
             # takes the place of a damaged one, which comes back if that fails.

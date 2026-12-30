@@ -62,7 +62,9 @@ function Test-AddonWindow($Name) {
         if ($Name -eq 'sea') {
             $page = $page.Replace('renderer.render(scene, camera);','sea.update(time / 1000); renderer.render(scene, camera);')
         }
+        if ($Name -eq 'physics') { $page += Get-SaveExercise }
         Save-Page $page
+        $stage.source = Get-Sha "$test/src/index.js"
         Invoke-Logged $engine @('dev','start') "$Name-start" 150 $test
         Invoke-Logged $engine @('dev','iterate','-Capture',$png) "$Name-frame" 60 $test
         $session = Read-Record "$test/.cache/js-dev-session.json"
@@ -116,6 +118,7 @@ function Invoke-AddonExercise {
         if (!(Read-Record $lock).resolved.Contains('physics')) { throw 'Physics not selected' }
     }
     Invoke-Stage physicsWindow @('physics','stop') { Test-AddonWindow physics }
+    Invoke-ProductExercise
     Invoke-Stage interrupted @('ocean','physics') {
         $stage.selection = Read-Record $lock
         foreach ($file in $request,$lock) { [IO.File]::Copy($file,"$file.saved") }

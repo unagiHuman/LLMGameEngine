@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishAot>true</PublishAot>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+    <NuGetLockFilePath>packages.binary-nativeaot.osx-arm64.lock.json</NuGetLockFilePath>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <DefineConstants Condition="'$(EnginePhysics)' == 'true'">$(DefineConstants);ENGINE_JS_PHYSICS</DefineConstants>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Reference Include="$(EngineSdk)/lib/Engine.*.dll" Private="true" />
+    <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
+    <PackageReference Include="Microsoft.JavaScript.LibNode.osx-arm64" Version="[26.3.27]" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
+    <Reference Condition="'$(EnginePhysics)' == 'true'" Include="$(EngineSdk)/addons/lib/Engine.*.dll" Private="true" />
+  </ItemGroup>
+</Project>
