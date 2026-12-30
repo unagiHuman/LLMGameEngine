@@ -339,58 +339,77 @@ The requested target is unknown or absent from the lock.
 
 **Fix:** Use a declared target and restore the matching declaration and lock.
 
+### JS_ANDROID_FONT_OUTLINE
+
+Android could not return the outline of the text for the named font family.
+
+**Fix:** Check the family name and that its font file is packaged with the game, or use another font.
+
 ### ANDROID_TOOL_MISSING
 
-Check JDK 21 (JAVA_HOME), platforms/android-33 and build-tools/36.0.0 (ANDROID_HOME), and Node 24 on PATH.
-See [Android prerequisites](distribution.md#build-an-android-debug-apk). Reopen the terminal after changing the environment.
+A tool that the Android build needs is missing or has the wrong version.
+
+**Fix:** Install JDK 21 (JAVA_HOME), platforms/android-33 and build-tools/36.0.0 (ANDROID_HOME), and Node 24 on PATH, then reopen the terminal. See [Android prerequisites](distribution.md#build-an-android-debug-apk).
 
 ### ANDROID_UNSUPPORTED
 
-Use a standard js-three launcher and core helpers. Check the reported file, exact path case, asset format
-and literal imports. Remove custom C#, native dependencies and Windows-only options from this build.
+The game or the command uses something the Android build does not support: custom C#, native dependencies, Windows-only options, or a file, asset format or import it cannot package.
+
+**Fix:** Use a standard js-three launcher and core helpers. Check the reported file, exact path case, asset format and literal imports.
 
 ### ANDROID_CONFIG
 
-Check android.json against the named field. Keep projectId and applicationId stable and use a positive
-integer versionCode at least as high as the previous build.
+A field of android.json is missing or invalid.
+
+**Fix:** Check the named field. Keep projectId and applicationId stable and use a positive integer versionCode at least as high as the previous build.
 
 ### ANDROID_ID_CHANGED
 
-Restore the original applicationId to update that game. Give a separate game its own identity.
+The applicationId differs from the one of this game's previous APK.
+
+**Fix:** Restore the original applicationId to update that game. Give a separate game its own identity.
 
 ### ANDROID_ID_COLLISION
 
-Another project already owns that applicationId. Choose an unused lower-case reverse-domain ID in
-the new game's android.json before its first successful build.
+Another project already owns that applicationId.
+
+**Fix:** Choose an unused lower-case reverse-domain ID in the new game's android.json before its first successful build.
 
 ### ANDROID_BUILD
 
-The Windows preparation build failed. Try engine build in this game and address the first reported error.
-The first shaderc restore requires NuGet access.
+The Windows preparation build failed.
+
+**Fix:** Try engine build in this game and address the first reported error. The first shaderc restore requires NuGet access.
 
 ### ANDROID_COOK_GPU
 
-Check the Windows Vulkan driver and run the indicated query with the specified frame count.
-Include late materials and menus in shader-package.json. Fix the first JS or shader error before rebuilding.
+Collecting or replaying the game's shaders on the Windows GPU failed.
+
+**Fix:** Check the Windows Vulkan driver and run the indicated query with the specified frame count. Include late materials and menus in shader-package.json. Fix the first JS or shader error before rebuilding.
 
 ### ANDROID_SIGN
 
-Check JAVA_HOME and restore the original debug key and protected password under the same Windows
-account. Compare the fingerprint with inspection.json. A fresh key cannot update an installed app.
+The debug key is missing, misplaced or not the one that signed the previous APK. A fresh key cannot update an installed app.
+
+**Fix:** Check JAVA_HOME and restore the original debug key and protected password under the same Windows account. Compare the fingerprint with inspection.json.
 
 ### ANDROID_APK_INVALID
 
-The package failed a manifest, payload, layout or signature check. Keep the previous product,
-verify the matching SDK and tools, then rebuild. Editing the APK invalidates its signature.
+The package failed a manifest, payload, layout or signature check. Editing the APK invalidates its signature.
+
+**Fix:** Keep the previous product, verify the matching SDK and tools, then rebuild.
 
 ### ANDROID_BUSY
 
-Wait for the other build using this application ID or game to finish.
+Another build is using this application ID or game.
+
+**Fix:** Wait for the other build to finish.
 
 ### ANDROID_OUTPUT
 
-Check the previous APK and inspection.json together. Preserve both in a safe backup before moving
-unrecognized files out of the output directory. Use local directories without links.
+The output directory holds unrecognized files or links, or the previous APK does not match its inspection.json.
+
+**Fix:** Check the previous APK and inspection.json together. Preserve both in a safe backup before moving unrecognized files out of the output directory. Use local directories without links.
 
 ### SDK_MODULE_CATALOG_HASH
 

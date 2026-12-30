@@ -8,6 +8,7 @@ internal sealed class JsPoses : IJsPageExtension
     public void Setup(JsPageExtensionContext context)
     {
         var poses = JSValue.CreateObject();
+        poses["mark"] = JsPoseSolve.Mark; // the page leaves a host of another version alone
         poses["create"] = JSValue.CreateFunction("create", a =>
         {
             int count = a[0].GetValueInt32();

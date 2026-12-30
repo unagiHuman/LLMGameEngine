@@ -528,12 +528,13 @@ deer.wag = 1;                                       // 0..1, the tail
 ```
 
 - It walks, trots and gallops by its speed for its size: the order of the feet, the back that bends and stretches, head, tail, leaning into a turn. A fox trots from 1.6 m/s and gallops from 4, a horse from 2.4 and 5.8; `trot`, `gallop` (metres a second) say otherwise, `Infinity`: never. `deer.values.gait`: `'stand'`, `'walk'`, `'trot'`, `'gallop'`, `'air'`; `deer.feet`: `[{name: 'frontLeft', air, position}]`, for sounds and prints.
-- Move it at a speed that such an animal has, and turn it the way it goes: speed 0 to 8 in one frame looks like it.
+- Move and turn the model before each update. Weight shifts onto the planted feet. The shoulders and hips move separately, and a high head stays steadier at a gallop. As soon as the model turns, the head leads the neck, chest and hips into the turn. Use `look` if you want it to notice a turn before you steer. The outside feet take a wider path. When the model stops, the body carries forward and the feet take small steps to settle.
+- Give it time to accelerate and brake. A sudden change of speed can take a foot beyond its reach. For grazing, the neck bends from its base and the chest lowers as needed. With wrists that can fold, the front legs kneel first. Other rigs lower the hindquarters first. Getting up reverses the motion. Sitting brings the hind feet under the hips.
 - Bones: legs, hips, chest, back, neck, head and tail are found by names and form; `deer.names` tells what was found. Otherwise `feet: [...]` (the ends of the four legs, any order), `head`, `tail` (its first bone), `null`: it has none. An animal built in code wants a bone or a `Group` for each joint: hips, back, chest, neck, head, three or four a leg; plain groups with meshes in them will do.
-- In the air: `update(seconds, {grounded: false, up})` (a `Character` tells it by itself). Manner: `bounce`, `lively` (small movements while it stands), `stride`.
+- In the air: `update(seconds, {grounded: false, up})` (a `Character` tells it by itself). Manner: `bounce`, `lively` (breathing, weight shifts and small movements while standing), `stride`. Independent ear bones under the head, such as `earL` and `earR`, can flick. Ears modelled as part of the head follow it.
 - Over clips: `new Animal(model, {level, walk: false})`, then `anim.update`, `deer.update`: the feet of the clip come to the ground, the body tilts with it, and `look`, `eat`, `rest` work.
 - The ground scan is shared with people and other animals on the same `level`. After `deer.update` you can run `Ragdoll`, `Cloth` or `Sway` on the current pose.
-- Not there: swimming, climbing, jumping up and lying down as real animals do it (one end first), ears, eyes, jaws, claws, legs crossed under the body; the fast step of some horses and the sprawling of lizards. Check: `node eng/verify-js-animal.mjs`; sample: the page `animal`.
+- The feet follow the ground. The belly and folded joints can still intersect uneven ground. There is one gallop lead. Swimming, climbing, moving eyes, jaws and claws, pacing and sprawling legs are unsupported. Check: `node eng/verify-js-animal.mjs`; sample: the page `animal`.
 
 ### Anything with legs: `Legs`
 
