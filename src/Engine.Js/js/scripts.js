@@ -1,3 +1,4 @@
+import {displayUrl, displayError} from './network.js';
 // Engine.Js (J9b-2): the page's <script> elements as a browser runs them, on Node's module loader.
 // - <script type="importmap">: its "imports" and "scopes" map specifiers (exact keys and keys ending in "/", longest
 //   match first; scopes by the importing module's URL) before Node's resolver. Unmapped bare specifiers keep Node's
@@ -58,7 +59,7 @@ export function pageScripts(document, pageUrl, prefix) {
         const src = s.getAttribute('src');
         if (!src.trim()) { steps.push({kind: 'classic', el: s, when: 'block', emptySrc: true}); continue; } // Chrome: an 'error' event only
         const u = new URL(src, pageUrl).href;
-        if (!u.startsWith('file:')) throw Error(prefix + '_CLASSIC_SCRIPT_SRC: <script src="' + src + '"> is not a file beside the page (' + u + '); the engine reads page files only');
+        if (!u.startsWith('file:')) throw Error(prefix + '_CLASSIC_SCRIPT_SRC: <script src="' + displayUrl(src) + '"> is not a file beside the page (' + displayUrl(u) + '); the engine reads page files only');
         // defer and async apply to classic scripts with src only (async wins)
         steps.push({kind: 'classic', url: u, el: s, when: s.hasAttribute('async') ? 'async' : s.hasAttribute('defer') ? 'defer' : 'block'});
       } else if (s.textContent.trim()) {
@@ -90,7 +91,7 @@ async function run(document, steps, importModule) {
     let code = st.code;
     if (code === undefined) {
       try { code = fs.readFileSync(url.fileURLToPath(st.url), 'utf8'); }
-      catch (e) { console.error('JS_SCRIPT_LOAD_FAILED: ' + st.url + ': ' + e.message); fire('error', st.el); return; }
+      catch (e) { console.error('JS_SCRIPT_LOAD_FAILED: ' + displayUrl(st.url) + ': ' + displayError(e.message)); fire('error', st.el); return; }
     }
     document.currentScript = st.el;
     try {

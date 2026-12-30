@@ -1570,3 +1570,4 @@ NativeAOT and Web print the names excluded from src (dot files, keys, originals,
 Web resolves both `engine/fir` and `engine/fir.js` from the module catalog. A selected add-on without a Web implementation (such as native physics) stops export with `JS_WEB_MODULE`.
 After `removeBody`, the removed side of `endContact` is `undefined` on the next step. Check it before using it.
 `engine release` replaces a JS delivery only after staging the product, statistics and summary. Keep delivery.json and product/game-product.json together. Choose a fresh destination if the receipts are missing or belong to a different game.
+Resource diagnostics omit URL credentials, queries and fragments. The game still receives the original URL. Avoid logging secrets from your own code.
