@@ -32,7 +32,10 @@ the bundled three.js r174. Run `engine modules list` in the game to see the
 installed packs, direct choices and their dependencies. Use
 `engine modules add ocean --source D:\Downloads` once, then restart an open
 window with `engine dev update`. After that, save edits as usual. A failed
-import on reload keeps the last working page. An error such as
+import on reload keeps the last working page. If a save locks a source or
+temporarily removes the HTML page, check the dev status for the path. The
+window retries automatically. It also checks file sizes and modification
+times periodically in case a change notification was lost. An error such as
 `src/index.js:3 engine/ocean requires ocean` gives the ZIP size and the command.
 Saving never installs anything.
 

@@ -557,7 +557,14 @@ internal sealed class JsGameHost : IDisposable
     private JsWebGl2Host Load(int gen, out string failure)
     {
         failure = null;
-        string page = File.ReadAllText(html);
+        string page;
+        try { page = File.ReadAllText(html); }
+        catch (Exception e) when (gen > 1 && e is IOException or UnauthorizedAccessException)
+        {
+            failure = "JS_GAME_DEV_READ: " + e.Message;
+            dev.RetryRead();
+            return null;
+        }
         string config = JsonSerializer.Serialize(new JsGameConfig
         {
             Html = page, Url = new Uri(html).AbsoluteUri + args.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = dpr, RealTime = !args.Deterministic, Collect = args.CollectScenes,
