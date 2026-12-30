@@ -1967,12 +1967,13 @@ export class World extends EventTarget {
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
     shapeSize(s, io, 3);
     io[26] = s instanceof Cylinder ? s.numSegments : 0;
-    io[27] = parts || (s._hull ? s._hull.id : mesh ? meshShape(s).id : 0);
+    io[27] = parts;
+    const shapes = parts ? b.shapes : mesh ? meshShape(s).shape : s._hull?.shape;
     const so = b.shapeOffsets[0], sq = b.shapeOrientations[0];
     setV(io, 28, so); setV(io, 31, sq); io[34] = sq.w;   // where a plane or a mesh is in its body
     for (let i = 0; i < parts; i++) {
       const o = PARTS_AT + i * PART_STRIDE, p = b.shapes[i], q = b.shapeOrientations[i];
-      io[o] = shapeKind(p); shapeSize(p, io, o + 1); io[o + 4] = p instanceof Cylinder ? p.numSegments : 0; io[o + 5] = p._hull ? p._hull.id : 0;
+      io[o] = shapeKind(p); shapeSize(p, io, o + 1); io[o + 4] = p instanceof Cylinder ? p.numSegments : 0; io[o + 5] = 0;
       setV(io, o + 6, b.shapeOffsets[i]); setV(io, o + 9, q); io[o + 12] = q.w;
       io[o + 13] = this._classes.get(p.material || b.material) ?? 0; io[o + 14] = p.collisionResponse === false ? 1 : 0;
     }
@@ -1985,7 +1986,7 @@ export class World extends EventTarget {
     io[21] = f[0]; io[22] = f[1];
     const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = this._sensor(b);
     io[23] = fg; io[24] = fm; io[25] = sensor ? 1 : 0;
-    const a0 = this._jsMs ? now() : 0, slot = this._n.add();
+    const a0 = this._jsMs ? now() : 0, slot = this._n.add(shapes);
     if (this._jsMs) this._jsMs[4] += now() - a0;
     b._slot = slot; this._slots[slot] = b;
     b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], parts: parts || placed(so, sq) ? partsOf(b) : null, ld: b.linearDamping, ad: b.angularDamping,
