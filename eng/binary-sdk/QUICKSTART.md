@@ -35,6 +35,26 @@ module (`import * as THREE from 'three'`, `three/addons/...`). Images, glTF and 
 relative paths (`new GLTFLoader().load('assets/fox.glb', ...)`). Save progress with `localStorage` and read Xbox gamepads with
 `navigator.getGamepads()`, as in a browser ([details](docs/js-backend.md#saved-data-and-gamepads)).
 
+## Add a feature to this game
+
+The modular Windows download starts with core. In a new `js-three` game, keep
+`engine.modules.json` and `engine.modules.lock.json` in source control.
+Place `addons-<id>.zip` from the same release next to the installer, or give
+its folder with `--source D:\Downloads`. Leave the ZIP closed.
+
+~~~powershell
+engine modules list
+engine modules add ocean
+engine dev update
+~~~
+
+Use `engine dev` if the window is closed. In `src/index.js` import
+`{ Ocean }` from `'engine/ocean'`, add `const sea = new Ocean({wind: 4}); scene.add(sea);`
+and call `sea.update(1 / 60)` before rendering at 60 Hz. The game now includes
+`distort` and `haze` too. Another game still chooses its own add-ons.
+See [packs and restore](docs/distribution.md#choose-packs) for offline ZIP paths,
+other JS templates and C# tools. A full SDK with no module record keeps all helpers available.
+
 ## Develop: save, see
 
 `engine dev` builds the game once and opens its window. Each save under `src/` reloads the page in about 0.25 s; the
@@ -134,6 +154,8 @@ The `engine` verbs call the SDK's scripts, which can be run directly from PowerS
 | `engine release` | `& "$sdk/release-game.ps1" -Project . -Deliver deliverables` |
 
 ## For C#: game-three
+
+On a modular installation, first run `engine modules add csharp --source D:\Downloads`.
 
 `game-three` takes Three.js code in C#: `engine new game-three MyGame C:\games\MyGame`. For `game-skeleton` and the
 lower-level engine API see [Getting started](docs/getting-started.md).

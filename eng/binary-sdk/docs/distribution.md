@@ -15,6 +15,30 @@ in PowerShell with an option:
 For manual installation, download `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
 `install.bat`. It runs `install.ps1` in Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
 
+## Choose packs
+
+The main Windows ZIP contains core, three.js r174, the development host and
+the JS Web exporter. Download only the extra ZIPs you need, from the release
+shown by `engine modules list`. Place them next to install.bat or one folder up,
+or use `--source` with a local folder or ZIP. The installer remembers the folder
+for this build. After the one-line installer use an explicit path.
+
+| ZIP | Command | Scope |
+| --- | --- | --- |
+| addons-<id>.zip | `engine modules add ocean` | Installs JS helpers, tools and extra JS templates once. Selects ocean, distort and haze in this game. |
+| addons-<id>.zip | `engine modules add addons` | Restores all pack files without changing any game. Required before creating js-ecs, js-ecs-fast or js-three-parts. |
+| csharp-<id>.zip | `engine modules add csharp` | C# templates, shader tools, examples and reference docs |
+| windows-native-<id>.zip | `engine modules add windows-native` | Windows NativeAOT products |
+| csharp-web-<id>.zip | `engine modules add csharp-web` | Browser profiles and Wasm, after csharp, in releases built with browser support |
+
+Keep both `engine.modules.json` and `engine.modules.lock.json` with the game.
+Use `modules add` to update them together. To restore a checkout, install the
+same core at the pinned location, then run `engine modules restore --locked --source D:\Downloads`
+to verify the lock and install its JS pack if needed. A hash failure requires the original files from that release.
+No pack is downloaded on save or build. The first restore still needs shaderc
+from NuGet or an existing local package cache. Games made by full SDKs and other
+templates keep the legacy selection. Do not remove their SDK.
+
 ## Choose when to add Windows native builds
 
 The main ZIP is enough for `engine new js-three MyGame`, `cd MyGame`, `engine dev`, editing and CoreCLR builds.
@@ -101,7 +125,7 @@ The package is the published SDK with these differences:
 | Left out | Why |
 | --- | --- |
 | Template `scene-skeletal` and its `CesiumMan.glb` | The model is CC BY 4.0, but its texture carries the Cesium logo. The logo's terms give no rights to use it outside that model, so a game made from the template could not ship it as is. The `animation` case of `examples/threejs-discoverability` uses this model and fails to load it. Skinned animation is still shown by `scene-animation-mixer` and `scene-animation-state` (Fox, CC0 / CC BY 4.0). |
-| Browser profiles, Wasm and the SSGI and nature presets | Not part of the default Windows SDK. |
+| Browser profiles, Wasm and the SSGI and nature presets | Available with csharp and csharp-web in browser-enabled releases. |
 | libnode | In the SDK (`packages/engine.libnode.win-x64.26.15.0-pc.1.nupkg`, the engine's own build). |
 | shaderc native | Downloaded from nuget.org by the first JS build, as for a source checkout. |
 | DLSS | A separate module under NVIDIA's terms, not in the engine. |
