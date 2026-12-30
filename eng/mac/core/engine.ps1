@@ -5,15 +5,19 @@ if (!$IsMacOS -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitect
 $store = [IO.Path]::GetFullPath("$PSScriptRoot/../../..")
 $game = (Get-Location).Path
 $verb = $args[0]
+$moduleWords = @($args)
+if ($verb -eq 'modules') { $moduleWords = @($args | Select-Object -Skip 1) }
+elseif ($verb -in 'add','remove','restore','list') { $verb = 'modules' }
 if (!$verb -or $verb -in 'help','--help') {
     'engine new js-three Name | sdk | doctor | explain CODE | check | build | uninstall [--yes]'
+    'engine [modules] list | add <id> [--source <folder-or-zip>] | remove <id> | restore --locked [--source <folder-or-zip>]'
     'engine dev [start|status|update|iterate|stop] [-Capture new.png]'
     exit 0
 }
 if ($verb -eq 'new' -and $args[1] -eq 'list') { 'js-three'; exit 0 }
-if ($verb -notin 'new','sdk','doctor','explain','check','build','dev','uninstall' -or
+if ($verb -notin 'new','sdk','doctor','explain','check','build','dev','modules','uninstall' -or
     ($verb -eq 'new' -and $args[1] -cne 'js-three')) {
-    throw "SDK_UNAVAILABLE: $verb $($args[1]). This Apple Silicon core supports js-three development only. Add-ons, release and C# games require later modules."
+    throw "SDK_UNAVAILABLE: $verb $($args[1]). This Apple Silicon core supports js-three development only. Conversion tools, release and C# games are unavailable."
 }
 $guard = [IO.File]::Open("$store/guard",'OpenOrCreate','ReadWrite','None')
 try {
@@ -49,6 +53,11 @@ try {
     if ($verb -in 'check','build','dev' -and !$manifest) { throw 'SDK_GAME: run inside a js-three game.' }
     switch ($verb) {
         sdk { $sdk }
+        modules {
+            if (!$d.packs.addons) { throw 'SDK_MODULE_UNAVAILABLE: this game pins a core-only SDK.' }
+            . "$sdk/modules.ps1"
+            Invoke-MacModules $moduleWords $sdk $game $manifest $d $current.sources[$id]
+        }
         explain {
             if (!$args[1]) { throw 'engine explain CODE' }
             & "$sdk/explain-error.ps1" ($args[1..($args.Count-1)] -join ' ')

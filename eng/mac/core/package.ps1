@@ -33,6 +33,49 @@ function Copy-Shaders($Sdk,$Material) {
         }
     }
 }
+function New-AddonPayload($Root,$Owners) {
+    $lock = Read-Record "$PSScriptRoot/locks/imports.json"
+    $hash = [Security.Cryptography.IncrementalHash]::CreateHash('SHA256')
+    try {
+        $hash.AppendData([IO.File]::ReadAllBytes("$repo/eng/modules/js.json"))
+        $paths = [string[]]@(Get-Payload "$candidate/js" 'js/' | ForEach-Object path)
+        [array]::Sort($paths,[StringComparer]::Ordinal)
+        foreach ($path in $paths) {
+            $hash.AppendData([Text.Encoding]::UTF8.GetBytes("$path`n"))
+            $hash.AppendData([Convert]::FromHexString((Get-Sha "$candidate/$path")))
+        }
+        if ([Convert]::ToHexStringLower($hash.GetHashAndReset()) -cne $lock.sha256) {
+            throw 'SDK_IMPORTS: review and regenerate locks/imports.json with node eng/modules/check.cjs --mac-lock'
+        }
+    } finally { $hash.Dispose() }
+    $addons = [ordered]@{}
+    foreach ($key in $Owners.Keys -clike 'addons/*') {
+        $name = $key.Substring(7)
+        # No TypeScript conversion pipeline or game-provided C# ECS bridge here.
+        if ($name -cin 'compute','ecs') { continue }
+        if (!$lock.requires.Contains($name)) { throw "SDK_IMPORTS: $name" }
+        $paths = @(foreach ($f in $Owners[$key]) {
+            $path = "js/engine/$f"
+            Copy-Payload "$candidate/$path" "$Root/$path"
+            $path
+        })
+        $addons[$name] = [ordered]@{requires=$lock.requires[$name];files=$paths}
+    }
+    foreach ($entry in $addons.Values) {
+        foreach ($dep in $entry.requires) {
+            if (!$addons.Contains($dep)) { throw "SDK_MODULE_UNAVAILABLE: $dep" }
+        }
+    }
+    $paths = @(foreach ($dll in $physics) {
+        foreach ($ext in 'dll','xml') {
+            $path = "lib/$dll.$ext"
+            Copy-Payload "$candidate/$path" "$Root/$path"
+            $path
+        }
+    })
+    $addons.physics = [ordered]@{requires=@();files=$paths}
+    return $addons
+}
 function New-CorePayload($Sdk,$Id,$Material) {
     Assert-Name $Id
     foreach ($dll in $scene + $js) { Copy-Payload "$candidate/lib/$dll.dll" "$Sdk/lib/$dll.dll" }
@@ -46,7 +89,7 @@ function New-CorePayload($Sdk,$Id,$Material) {
     foreach ($file in 'game-modules.ps1','explain-error.ps1','docs/errors.md') {
         Copy-Payload "$repo/eng/binary-sdk/$file" "$Sdk/$file"
     }
-    foreach ($file in 'verify.ps1','game.ps1','dev.ps1','engine.ps1','window.sh') { Copy-Payload "$PSScriptRoot/$file" "$Sdk/$file" }
+    foreach ($file in 'verify.ps1','game.ps1','dev.ps1','engine.ps1','modules.ps1','window.sh') { Copy-Payload "$PSScriptRoot/$file" "$Sdk/$file" }
     Copy-Payload "$out/native/libMoltenVK.dylib" "$Sdk/libMoltenVK.dylib"
     Copy-Payload "$out/devices" "$Sdk/devices"
     Copy-Payload "$out/native/MoltenVK/LICENSE" "$Sdk/notices/MoltenVK/LICENSE"
@@ -67,6 +110,9 @@ function New-CorePayload($Sdk,$Id,$Material) {
     foreach ($file in $profile.contentFiles) { Copy-Payload "$template/$file" "$Sdk/template/$file" }
     $program = [IO.File]::ReadAllText("$template/Program.cs.template")
     $check = @"
+#if ENGINE_JS_PHYSICS
+Engine.Js.Physics.JsPhysics.Enable();
+#endif
 if (args is ["--validate-material"]) {
     Engine.Rendering.Vulkan.MaterialShaderPackage.Load(Path.Combine(AppContext.BaseDirectory, "shaders/material-default/package.json"));
     return 0;
@@ -101,17 +147,25 @@ if (args is ["--validate-material"]) {
     Save-Json "$Sdk/$component" ([ordered]@{name='macos-arm64';id=$Id;runtimeIdentifier='osx-arm64'
         developmentTarget='osx-arm64-dev';javascript='libnode';shaderPolicy='shaderc';profile='js-three-v1'})
     Save-Json "$Sdk/build/framework-downloads.json" (@{rid='osx-arm64';version='10.0.14';factory=$packs;game=@()})
+    $addonRoot = "$out/pack/EngineSdk"
+    $addons = New-AddonPayload $addonRoot $owners
     $files = @(Get-Payload $Sdk | Sort-Object path)
+    foreach ($entry in Get-Payload $addonRoot | Sort-Object path) {
+        $entry.pack = 'addons'
+        $files += $entry
+    }
+    $null = Get-Inventory $files
     $table = [ordered]@{}
     foreach ($file in $files) {
+        $root = if ($file.pack) { $addonRoot } else { $Sdk }
         if ($file.path -match '\.(pem|key|pfx|pdb|log)$|(^|/)(\.git|\.env|obj|bin|\.cache)/') { throw "SDK_EXCLUDED: $($file.path)" }
         if ($file.path -match '\.(json|ps1|sh|csproj|template|md|txt|slang|js|cjs)$' -and
-            [IO.File]::ReadAllText("$Sdk/$($file.path)") -match '(/Users/[^/\s]+/|/private/var/folders/|[A-Za-z]:[\\/]Users[\\/]|BEGIN [A-Z ]*PRIVATE KEY)') {
+            [IO.File]::ReadAllText("$root/$($file.path)") -match '(/Users/[^/\s]+/|/private/var/folders/|[A-Za-z]:[\\/]Users[\\/]|BEGIN [A-Z ]*PRIVATE KEY)') {
             throw "SDK_PRIVATE_PATH: $($file.path)"
         }
-        $table[$file.path]='core'
+        $table[$file.path] = $file.pack ?? 'core'
     }
-    Save-Json "$Sdk/modules.json" ([ordered]@{schemaVersion=1;id=$Id;files=$table;addons=@{}})
+    Save-Json "$Sdk/modules.json" ([ordered]@{schemaVersion=1;id=$Id;files=$table;addons=$addons})
     $files += @(Get-Payload $Sdk | Where-Object path -CEQ modules.json)
     $pin = $files | Where-Object path -CEQ $component
     Save-Json "$Sdk/binary-sdk.json" ([ordered]@{schemaVersion=2;contract='engine-binary-sdk-v2';id=$Id
@@ -144,6 +198,15 @@ function New-CoreArchive($Inner,$Outer,$Id,$ZipPath) {
     $dist = [ordered]@{schemaVersion=2;id=$Id;host='osx-arm64';pack='core';target='macos-arm64';profile='js-three-v1'
         archiveBytes=[IO.FileInfo]::new($archive).Length;archiveSha256=Get-Sha $archive;binarySdkJsonSha256=Get-Sha "$sdk/binary-sdk.json"
         shaderc=$result.downloads[$shader];entries=$entries;tools=$tools}
+    $pack = "$out/pack"
+    Save-Json "$pack/module.json" ([ordered]@{id=$Id;host=$dist.host;target=$dist.target;pack='addons';binarySdkJsonSha256=$dist.binarySdkJsonSha256})
+    $name = "addons-$Id-macos-arm64.zip"
+    $path = Join-Path (Split-Path $ZipPath) $name
+    $items = @(Get-Payload $pack | Sort-Object path)
+    Write-Archive $pack $items $path
+    $dist.packs = @{addons=[ordered]@{package=$name;packageSha256=Get-Sha $path;packageBytes=[IO.FileInfo]::new($path).Length
+        unpackedBytes=($items.bytes | Measure-Object -Sum).Sum;entries=$items}}
+    [IO.File]::WriteAllText("$path.sha256",$dist.packs.addons.packageSha256+'  '+$name+[Environment]::NewLine)
     Assert-Distribution $dist $Id
     Assert-Core $sdk $dist
     Save-Json "$Outer/distribution.json" $dist
