@@ -1,6 +1,6 @@
 # Windows から Android 用 APK を作るモジュール v1
 
-2026-12-31　段 5 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
+2026-12-31　段 5・画面復帰の修正 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
 
 ## 使い方と確認範囲
 
@@ -21,7 +21,9 @@ engine build -Target android-arm64
 
 **段 2 の結論。** Windows と同じ固定ソースから Android ARM64 用 libnode を作り、既存の `Engine.Js` を組み込んだ NativeAOT と合わせて **72,255,125 B** の試験 APK にした。Android 16 の x86_64 エミュレーターで ARM64 コードを変換実行し、初回と追加 5 回のコールド起動で `PASS 42`。V8 の JIT、JS から C# への呼出し、GC 後の外部 ArrayBuffer を確認した。実機での動作と性能は未判定。
 
-**段 3〜5 の判定。** [固定ホスト](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52765226704) と [V8](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52743001607) の検査済みバイト列で 2 作品の APK を作成。Windows の標準ゲーム 120 コマはエラー 0 件、Web は従来版と 365 ファイル一致。 通常版は実行に必要な Vulkan の機能を起動時に検査する。`ANDROID_VULKAN_UNSUPPORTED` は機能不足を意味する。GPU 名と不足項目を確認し、必要な機能を備えた端末で試す。手元の Android 16 エミュレーターは `VK_EXT_depth_clip_control` と `VK_KHR_push_descriptor` が不足したため、通常版では理由を表示して停止。診断専用ビルドでのみ頂点の深度変換と記述子プールを使い、標準ページの箱・地面・HTML、2 指、休止、画面再作成、保存、PCM、10 分の連続描画を確認した。端末性能・音の聞こえ方・通常版の描画は [実機で判定](#device-tests)する。
+**画面復帰の修正。** [通常版と診断版のビルド](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52784044628)から通常版を固定し、標準ゲームを作り直した。Android 16 エミュレーターの診断版で、ホーム、最近のアプリ、消灯、別アプリにいる間の回転、短い間隔のホーム往復 40 回を試した。箱の角度、カメラ、JS の変数、音の時刻が休止と復帰で一致した。プロセス終了とデバイス喪失の模擬試験では、再起動後に保存値を読み出した。通常版は下記の GPU 条件を維持する。
+
+**段 3〜5 の判定（修正前）。** [固定ホスト](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52765226704) と [V8](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52743001607) の検査済みバイト列で 2 作品の APK を作成。Windows の標準ゲーム 120 コマはエラー 0 件、Web は従来版と 365 ファイル一致。 通常版は実行に必要な Vulkan の機能を起動時に検査する。`ANDROID_VULKAN_UNSUPPORTED` は機能不足を意味する。GPU 名と不足項目を確認し、必要な機能を備えた端末で試す。手元の Android 16 エミュレーターは `VK_EXT_depth_clip_control` と `VK_KHR_push_descriptor` が不足したため、通常版では理由を表示して停止。診断専用ビルドでのみ頂点の深度変換と記述子プールを使い、標準ページの箱・地面・HTML、2 指、休止、画面再作成、保存、PCM、10 分の連続描画を確認した。端末性能・音の聞こえ方・通常版の描画は [実機で判定](#device-tests)する。
 
 ---
 
@@ -199,6 +201,8 @@ pwsh -NoProfile -File eng/package-engine-sdk.ps1 -Sdk .\build\EngineSdk -Android
 | `eng/binary-sdk/game-modules.ps1`、`build-game.ps1` | 初期選択は従来どおり。明示 add で `engine.modules.json.targets` に Android を追加し、lock に libnode の版・ハッシュ、登録、実行部一覧と pack のハッシュを記録。Android 選択時だけ対象固有の入力を解決ハッシュに含める。通常の build で lock を更新しない |
 | `eng/binary-sdk/android/` | SDK と選択を照合してから `build.ps1` を実行。`game-files.cjs` で静的な参照と大小文字、標準起動部、許可した資材を確認。`shaders.ps1` で収集・再生し、`pack.ps1` で署名・検査。再生していない動的な参照や全形式の復号は保証しない |
 
+**修正後の容量。** 追加 ZIP 49,669,025 B（展開 133,103,454 B）、通常 APK 134,426,557 B。ホスト 22,531,688 B、DEX 35,392 B。以下は圧縮方式を比較した修正前の値。
+
 **容量の根拠。** 段 5 の手元の分割版と標準ゲーム Lake の署名済み APK で比較。1 MB = 1,000,000 B。インストール後は ARM64 変換エミュレーターの `du -ak` でアプリ本体と初回展開データを別々に計測。端末・保存量・OS の最適化で変動する。
 
 | 区分 | 実測 | 条件 |
@@ -231,7 +235,7 @@ pwsh -NoProfile -File eng/package-engine-sdk.ps1 -Sdk .\build\EngineSdk -Android
 1. ARM64 で API 33 の 4 KiB 端末と 16 KiB 対応の新しい端末を用意し、同じ試験 APK をコールド起動。ページサイズ、2 本のロード、JNI、SHA-256、全必須名の検索、Node-API の版、JIT による最適化結果をログに残す。
 2. タイマーと Promise、C# へのコールバック、共有メモリを更新中の GC、シグナル処理の変化、Java への復帰・スレッド終了・プロセス生存を確認。長時間の負荷と繰返し起動で停止・クラッシュ・解放漏れを探す。
 3. 端末で失敗したら JNI 単体、V8 初期化、JIT、外部メモリの順で切り分ける。JIT を止めないと動かない、GC やシグナル競合で固まる、非公開の OS ライブラリが要る場合は画面の統合を止め、原因側の方式を見直す。
-4. Vulkan 機能を計測してから画面へ進む。回転・復帰、入力と音の遅延、性能・発熱・画質は実機判定とする。
+4. Vulkan 機能を計測してから画面へ進む。指を置いたままホームへ移り、最近のアプリ、消灯、離れている間の回転と連続 20 往復を試す。カメラやアニメーションの連続性、指の取り消し、音の重複、GPU 資源数を確認。プロセス終了後は保存から起動することを別に試す。入力と音の遅延、性能・発熱・画質は実機判定とする。
 
 <a id="choices"></a>
 ## 8　採用方針と見直し条件

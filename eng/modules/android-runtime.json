@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "target": "android-arm64",
-  "host": "fca502ede6db099d27126caaac9daac0370edbb1",
+  "host": "6c9808ec7a956ea4cc80822cf4c4e69641379d32",
   "source": "https://github.com/unagiHuman/LLMGameEngine",
   "nodeArchive": "https://codeload.github.com/microsoft/v8-jsi/tar.gz/18d5241173e8111c0aeba6d3415cac010a816a7f",
   "nodeSourceSha256": "19f035360123308b470a1f635390531b1147ada646bc5eb7e2652971b4cde071",
@@ -11,7 +11,7 @@
   "nodeApi": 10,
   "three": "0.174.0",
   "registration": "Engine.Js.Game.JsScreenGame",
-  "hostRun": "52765226704",
+  "hostRun": "52784044628",
   "libnodeRun": "52743001607",
   "node": "26.15.0",
   "icu": "78.3",
@@ -37,8 +37,8 @@
     },
     {
       "path": "classes.dex",
-      "bytes": 33792,
-      "sha256": "767ffb92672d3304688881865959e7ed512c5252696ce75f9e830cee4e45ef0a"
+      "bytes": 35392,
+      "sha256": "7e86ab32e4dd4a66be146d42dcedea76916fafe9bf8f83ef4092bcf7236c3457"
     },
     {
       "path": "notices/dotnet-third-party.txt",
@@ -62,8 +62,8 @@
     },
     {
       "path": "libengine.so",
-      "bytes": 22522176,
-      "sha256": "bb03564ee7acd3c266254426ae24c0078eb5fc9532f1b823b4cdb5cd1f00ed67"
+      "bytes": 22531688,
+      "sha256": "b81805743b54ee2919a6cb909b900da0ca62347e844c684c3613407aebd22ccc"
     },
     {
       "path": "libnode.so",
