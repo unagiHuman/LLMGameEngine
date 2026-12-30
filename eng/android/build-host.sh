@@ -79,7 +79,8 @@ cp "$runtime/LICENSE.TXT" "$notices/dotnet.txt"
 cp "$runtime/THIRD-PARTY-NOTICES.TXT" "$notices/dotnet-third-party.txt"
 # The NuGet carries an MIT expression only. Reuse the same pinned license as the Mac SDK.
 cp eng/mac/core/NodeApi-LICENSE.txt "$notices/node-api-net.txt"
+node eng/android/host-inputs.cjs --record "$out"
 cd "$out"
 for f in notices/*.txt; do test -s "$f"; done
-sha256sum classes.dex AndroidManifest.xml libengine.so notices/*.txt > SHA256SUMS
+sha256sum host-inputs.json classes.dex AndroidManifest.xml libengine.so notices/*.txt > SHA256SUMS
 if [[ $diagnostics == true ]]; then sha256sum diagnostics/* >> SHA256SUMS; fi

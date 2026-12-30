@@ -193,6 +193,7 @@ function androidInputs(sdk, manifest, runtime) {
     }
     const pinned = fs.readFileSync(path.join(__dirname, 'android-runtime.json'));
     const meta = JSON.parse(pinned);
+    require('../android/host-inputs.cjs').verify(meta, read('js/engine/pose-solve.js'));
     const inventory = [...meta.files, {path: 'runtime.json', bytes: pinned.length, sha256: digest(pinned)}];
     const actual = new Set(files(runtime));
     for (const entry of inventory) {
