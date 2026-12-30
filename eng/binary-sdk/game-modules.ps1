@@ -5,10 +5,12 @@ function Get-ModuleHash([string]$File) {
 function Get-ModuleDigest([string]$Text) {
     [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text)))
 }
-function Get-ModuleCatalog([string]$Sdk) {
+function Get-ModuleCatalog([string]$Sdk,[switch]$MacCore) {
     $binary=Join-Path $Sdk 'binary-sdk.json'
     $index=Get-Content -LiteralPath $binary -Raw | ConvertFrom-Json -AsHashtable
     if($index.schemaVersion -ne 2){return}
+    if($MacCore -and ($index.runtimeIdentifier -cne 'osx-arm64' -or $index.browser -ne $false -or
+        $index.components.Count -ne 1 -or $index.components[0].name -cne 'macos-arm64')){throw 'SDK_MODULE_HOST'}
     $files=@{}
     foreach($f in $index.files){$files[$f.path]=$f}
     $path=Join-Path $Sdk 'modules.json'
@@ -22,8 +24,15 @@ function Get-ModuleCatalog([string]$Sdk) {
             if($name.StartsWith('js/engine/')){$owners[$name.Substring(10)]=$id}
         }
     }
-    [pscustomobject]@{id=$catalog.id;manifest=(Get-ModuleHash $binary);catalog=$files['modules.json'].sha256
-        addons=$catalog.addons;files=$files;owners=$owners;bytes=$bytes}
+    $result=[pscustomobject]@{id=$catalog.id;manifest=(Get-ModuleHash $binary);catalog=$files['modules.json'].sha256
+        macCore=[bool]$MacCore;addons=$catalog.addons;files=$files;owners=$owners;bytes=$bytes}
+    if($MacCore){$result | Add-Member NoteProperty addonRoot (Join-Path $Sdk 'addons')}
+    $result
+}
+
+function Get-ModuleTargets($Catalog) {
+    if($Catalog.macCore){return 'osx-arm64-dev','macos-arm64'}
+    'win-x64-dev','windows-native','web-js'
 }
 
 function Resolve-ModuleLock($Catalog,$Request) {
@@ -45,7 +54,7 @@ function Resolve-ModuleLock($Catalog,$Request) {
     foreach($id in $Request.addons){Add-Dependency $id}
     $targets=[ordered]@{}
     foreach($target in $Request.targets){
-        if($target -cnotin 'win-x64-dev','windows-native','web-js'){throw "SDK_MODULE_TARGET: $target"}
+        if($target -cnotin (Get-ModuleTargets $Catalog)){throw "SDK_MODULE_TARGET: $target"}
         $registrations=@()
         if($target -cne 'web-js'){$registrations=@('instances','ragdoll','cloth','fracture','bounce')}
         $targets[$target]=[ordered]@{implementation=$(if($target -ceq 'web-js'){'browser-js'}else{'libnode'});registrations=$registrations}
@@ -79,7 +88,7 @@ function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create,[st
             [IO.File]::Delete($backup)
         }
         if($Create){
-            $request=[ordered]@{schemaVersion=1;addons=@();targets=@('win-x64-dev','windows-native','web-js');include=@()}
+            $request=[ordered]@{schemaVersion=1;addons=@();targets=@(Get-ModuleTargets $Catalog);include=@()}
         }else{
             if(![IO.File]::Exists($requestPath) -or ![IO.File]::Exists($lockPath)){throw 'SDK_MODULE_LOCK: restore both engine.modules*.json files.'}
             $before=[IO.File]::ReadAllText($requestPath)
@@ -117,12 +126,14 @@ function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create,[st
 function Assert-GameModules([string]$Game,$Catalog,$Lock,[string]$Target,[string[]]$Removing){
     if(!$Lock){return}
     if(!$Removing -and !$Lock.targets.Contains($Target)){throw "SDK_MODULE_TARGET: $Target"}
+    $root=if($Catalog.macCore){$Catalog.addonRoot}else{$PSScriptRoot}
     function Require-Addon($Id,$Where,$Name){
+        if($Catalog.macCore -and $Id -cin 'compute','offload'){throw "SDK_MODULE_UNAVAILABLE: $Id needs conversion tools not shipped for macOS."}
         if($Removing){
             if($Id -cin $Removing){throw "SDK_MODULE_IN_USE: $Where $Name requires $Id. Remove this use first."}
             return
         }
-        if($Id -and (!$Lock.resolved.Contains($Id) -or ![IO.File]::Exists((Join-Path $PSScriptRoot $Catalog.addons[$Id].files[0])))){
+        if($Id -and (!$Lock.resolved.Contains($Id) -or ![IO.File]::Exists((Join-Path $root $Catalog.addons[$Id].files[0])))){
             throw "SDK_MODULE_MISSING: $Where $Name requires $Id (addons ZIP $($Catalog.bytes) B). engine modules add $Id"
         }
     }
@@ -139,6 +150,9 @@ function Assert-GameModules([string]$Game,$Catalog,$Lock,[string]$Target,[string
             $name=$m.Groups['name'].Value
             if(!$name){continue}
             $id=$null
+            if($Catalog.macCore -and $name -cmatch '^(?:engine/|(?:\.\./)+js/engine/)(compute|offload|ecs|ecs-fast|effect)(?:\.js)?$'){
+                throw "SDK_MODULE_UNAVAILABLE: $name requires conversion tools or a host bridge outside macOS js-three."
+            }
             if($name -cin 'engine/physics','cannon-es'){$id='physics'}
             elseif($name -cmatch '^engine/([a-z0-9-]+)(?:\.js)?$'){$id=$Catalog.owners[$Matches[1]+'.js']}
             elseif($name.StartsWith('.')){
@@ -162,7 +176,8 @@ function Copy-GameModules([string]$Game,[string]$Sdk,[string]$Output,$Catalog,$L
         if($entry.pack -and !$Lock.resolved.Contains([string]$Catalog.owners[$name])){continue}
         $dest=Join-Path $Output $entry.path
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
-        [IO.File]::Copy((Join-Path $Sdk $entry.path),$dest)
+        $root=if($entry.pack -and $Catalog.macCore){$Catalog.addonRoot}else{$Sdk}
+        [IO.File]::Copy((Join-Path $root $entry.path),$dest)
         if((Get-ModuleHash $dest) -cne $entry.sha256){throw "SDK_MODULE_HASH: $name"}
         $hashes[$name]=$entry.sha256
     }

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+unset CDPATH
+root=$(cd -P "$(dirname "$0")/.." && pwd)
+[ "$(uname -sm)" = "Darwin arm64" ] || { echo 'SDK_HOST: use a native arm64 Mac terminal.' >&2; exit 2; }
+id=$(/usr/bin/plutil -extract id raw -o - "$root/current.json")
+case "$id" in ''|*[!0-9a-f-]*) echo 'SDK_VERSION: invalid current SDK' >&2; exit 2 ;; esac
+pwsh=$(/usr/bin/plutil -extract pwsh raw -o - "$root/current.json")
+export POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_NOLOGO=1
+exec "$pwsh" -NoLogo -NoProfile -NonInteractive -File "$root/versions/$id/EngineSdk/engine.ps1" "$@"

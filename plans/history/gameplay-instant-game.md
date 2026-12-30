@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-12-30：[Gravity Gate の開発用検査](plans/gravitygate-checks-50hz-progress.md)。既定50 Hzの通常・判定変更・扉無効は103／116／120歩、明示64 Hz保存は112／128／136歩。CoreCLRで一括更新、入力保留、別プロセス復元を確認。見本のConsole全行程は再ビルドで時間切れ、生成テンプレートでは完走。
+
 2026-10-23：[G7 LOD crossfadeの追加入力確認](plans/instant-game-lod-crossfade-progress.md#追加の入力確認)。既存Source-free SDK-v3／WASMを変更せず、実Chromeのtrusted Input経路で8条件を確認。近遠button・右drag／W移動・S後退でWeight0.375の境界通過、遷移確認buttonの5段階実画素と通常描画復帰、終了GPU0／audio closed。Intel GPU／fallback false、DOM dispatchEventなし。OS物理device確認はGUI helper起動失敗で未実施。試験profile約65.56MB論理を整理し、試遊8807を維持。現行opaque GBuffer範囲の残務なし。影crossfade等は別の拡張項目。
 
 2026-10-23：[G7 LOD crossfade](plans/instant-game-lod-crossfade-progress.md)を追加。整数時計・可逆8×8 coverage／途中122byte保存を標準SDK33profile／997payload・参照2314fileへ接続。Sourceなし3空cache／空EM_CACHEの3Runtime各115条件、Host／保存／PCM同byte・Scene数値差0。両Windows各180Present・近遠／mouse／5段階、Depth 11692pixelのmask不一致0・ID穴0、renderer245/245・presenter23/23・handle9/9。実Chrome42＋Scene84条件／Intel GPU、DOM入力の境界越え・復元／反転実画素一致・終了GPU0／audio closed。PNG25組中24同byte、補間途中1組の1650pixel／最大10階調差を保持。WGSL location上限と長durationのfloat反転を修正。GUI helper起動失敗で物理device追加確認なし。専用中間物／Temp 10042525093byte論理を整理。起動eng/play-lod-crossfade.ps1。opaque固定topology GBuffer限定、影は50%で支配Meshを切替。影crossfade／geomorph・自動簡略化／streaming・49カテゴリと写実品質／全frame60FPSは継続。

@@ -42,16 +42,25 @@ function Get-Locks($Projects,$LockName) {
     return $hashes
 }
 
-# Restore the exact project closure twice. Every pass uses its own global
+# Stage 0 discovers then checks locks. The SDK supplies locks and runs only
+# the locked pass. Every pass uses its own global
 # packages folder, no HTTP cache and an explicit, single-source configuration.
-function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties) {
+function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties,$LockedFrom) {
     $lockName = "packages.$Kind.osx-arm64.lock.json"
     $settings = $common + $Properties + @("-p:NuGetLockFilePath=$lockName")
     $work = Split-Path $Project
     $config = "$work/NuGet.Config"
     $xml = [Security.SecurityElement]::Escape($Feed)
     [IO.File]::WriteAllText($config, '<configuration><packageSources><clear/><add key="verified" value="'+$xml+'"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>')
-    foreach ($pass in 'initial','locked') {
+    $passes = 'initial','locked'
+    if ($LockedFrom) {
+        $passes = @('locked')
+        foreach ($dir in $Projects) {
+            $id = [IO.Path]::GetFileName($dir)
+            [IO.File]::Copy("$LockedFrom/$id.$lockName","$dir/$lockName")
+        }
+    }
+    foreach ($pass in $passes) {
         $cache = "$out/cache/$Kind-$pass"
         if (Test-Path -LiteralPath $cache) { throw "Not an empty cache: $cache" }
         $env:NUGET_PACKAGES = $cache
@@ -87,14 +96,28 @@ function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties) {
     $stage.packages = @(Get-ChildItem -LiteralPath $cache -Filter '*.nupkg' -Recurse -File | ForEach-Object Name)
 }
 
-function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties) {
+function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties,$LockedFrom) {
     $project = "$factory/src/$Entry/$Entry.csproj"
     $dirs = @($Ids | ForEach-Object { "$factory/src/$_" })
-    Invoke-RestorePair $Kind $project $dirs "$out/feed" $Properties
-    Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $common + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
+    Invoke-RestorePair $Kind $project $dirs "$out/feed" $Properties $LockedFrom
+    $buildFlags = $common
+    if ($LockedFrom) {
+        # Independent projects may compile together. Keep locked restore, analyzers
+        # and the isolated compiler processes. Bound workers on small machines.
+        $buildFlags = @($common -ne '-m:1') + @('-m:3','-clp:PerformanceSummary')
+        $stage.restoreSeconds = [math]::Round($timer.Elapsed.TotalSeconds,3)
+    }
+    $compile = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $buildFlags + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
+    if ($LockedFrom) { $stage.buildSeconds = [math]::Round($compile.Elapsed.TotalSeconds,3) }
     $bin = "$factory/src/$Entry/bin/Release/net10.0/osx-arm64"
     foreach ($id in $Dlls) { Copy-Item -LiteralPath "$bin/$id.dll" -Destination "$candidate/lib" }
-    if ($Kind -eq 'js') { Copy-Inputs "$bin/js" "$candidate/js" }
+    if ($Kind -eq 'js') {
+        Copy-Inputs "$bin/js" "$candidate/js"
+        foreach ($id in $Dlls) {
+            if ($id -notin $js) { Copy-Item -LiteralPath "$bin/$id.xml" -Destination "$candidate/lib" }
+        }
+    }
 }
 
 function New-Candidate {

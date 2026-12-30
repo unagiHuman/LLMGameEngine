@@ -22,7 +22,7 @@ internal static class DevelopmentPreviewStateSuite
         var original = InputRouter.Read(input);
         var idle = original with { RawPackets = [], Frames = Enumerable.Range(1, 4096).Select(i => new InputFrame(i, [])).ToArray() };
         void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_PREVIEW_STATE_SUITE_" + name); }
-        DevelopmentSession Create(InputTape tape, string mode = "cached", IGameModule? selected = null)
+        DevelopmentSession Create(InputTape tape, string mode = "cached", IGameModule? selected = null, bool legacyRate = false)
         {
             string? saved = Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_STATE");
             try
@@ -30,6 +30,7 @@ internal static class DevelopmentPreviewStateSuite
                 Environment.SetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_STATE", mode);
                 var gameModule = selected ?? module;
                 var session = new DevelopmentSession(gameModule, gameModule.CreateScene(), tape, code.Identity, presentation.InitialVisual);
+                if (legacyRate) DevelopmentProgram.Restore64Hz(module, session);
                 session.CommitPrepared(session.PrepareCommand("play")); return session;
             }
             finally { Environment.SetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_STATE", saved); }
@@ -82,9 +83,23 @@ internal static class DevelopmentPreviewStateSuite
         var exported = cached.Snapshot(); exported.State.Game.InputTape.Frames[0] = new(999, []);
         exported.State.CommandJournal[0] = exported.State.CommandJournal[0] with { AfterGameStateSha256 = new('0', 64) };
         Check("full-export-mutation-isolated", cached.PreviewState() == held && cached.Snapshot().State.Game.InputTape.Frames[0].Tick == 1 && cached.Snapshot().State.CommandJournal[0].AfterGameStateSha256 != new string('0', 64));
-        var goal = Create(GravityGateModule.Tape("open")); var goalControl = Create(GravityGateModule.Tape("open"), "legacy");
-        while (goal.PreviewState().Game.Phase == "playing") { Advance(goal, 15); Advance(goalControl, 15); }
-        Check("goal112-and-pending-identical", goal.PreviewState().Game is { Tick: 112, Phase: "goal" } && Equal(goal, goalControl));
+        foreach (bool legacyRate in new[] { false, true })
+        {
+            int goalTick = legacyRate ? 112 : 103;
+            var goal = Create(GravityGateModule.Tape("open"), legacyRate: legacyRate);
+            var goalControl = Create(GravityGateModule.Tape("open"), "legacy", legacyRate: legacyRate);
+            for (int before = 0; before < goalTick; before += 15)
+            {
+                Advance(goal, 15); Advance(goalControl, 15);
+                Check($"goal{goalTick}-batch-{before}", goal.PreviewState().Game.Tick == Math.Min(before + 15, goalTick));
+            }
+            var saved = goal.Snapshot();
+            Check($"goal{goalTick}-and-pending-identical", saved.State.Game is { State.Phase: "goal", Pending: [] } &&
+                saved.State.Game.State.Tick == goalTick && Equal(goal, goalControl));
+            var restart = Create(GravityGateModule.Tape("open"));
+            restart.Restore(saved, DevRestoreMode.Exact, code.Identity);
+            Check($"goal{goalTick}-restore", Equal(goal, restart));
+        }
 
         var failing = new FailingModule(module); var faulted = Create(idle, selected: failing); var beforeFailure = faulted.Snapshot();
         failing.Fail = true;

@@ -78,9 +78,9 @@ function Invoke-Logged($Exe, [string[]]$Arguments, $Label, $Timeout = 180, $Work
     Complete-Logged (Start-Logged $Exe $Arguments $Label $Working) $Timeout
 }
 
-function Test-Downloads {
+function Test-Downloads($List = "$PSScriptRoot/downloads.txt") {
     $result.downloads = [ordered]@{}
-    foreach ($line in Get-Content -LiteralPath "$PSScriptRoot/downloads.txt") {
+    foreach ($line in Get-Content -LiteralPath $List) {
         $bits,$hash,$bytes,$url = $line.Split(' ')
         $file = $url.Split('/')[-1]
         $path = "$out/downloads/$file"

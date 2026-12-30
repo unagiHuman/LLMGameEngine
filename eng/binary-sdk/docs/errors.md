@@ -195,6 +195,12 @@ The product stopped during its 10-second run. `deliverables\product` is unchange
 
 **Fix:** Run the product from the folder named, and read its last lines.
 
+### ENGINE_RELEASE_UNKNOWN
+
+The output folder already holds a `product`, `stats.json`, `summary.txt` or `delivery.json` that is not an earlier passed release of this game, or the build is not a NativeAOT js-three product of it. Nothing was replaced; the message names the path.
+
+**Fix:** Release into a new folder, or move what is there away.
+
 ### SDK_PATH_EMPTY
 
 A path argument is empty.
@@ -362,6 +368,12 @@ The game does not directly select the requested add-on.
 A source file or game feature still uses an add-on that removal would drop.
 
 **Fix:** Remove the use at the reported file and line, or explicitly add a dependency you want to keep. Then retry removal.
+
+### SDK_MODULE_HOST
+
+The macOS js-three core was asked for from an SDK that is not the osx-arm64 SDK with its one `macos-arm64` component.
+
+**Fix:** Use the SDK built for Apple silicon.
 
 ### SDK_COMPONENT_MISSING
 
@@ -570,6 +582,12 @@ The game's source folder is not where the session expects it.
 `--dev` was combined with a bundled page.
 
 **Fix:** Use one of them.
+
+### JS_GAME_DEV_READ
+
+A saved file of the page could not be read, often because an editor still held it. The page before it stays, and the session tries again by itself.
+
+**Fix:** If it stays, close what holds the file or correct its permissions.
 
 ## Starting a game and its page
 
@@ -1131,6 +1149,18 @@ The game changed after the product was built.
 
 **Fix:** Name such a folder, or leave the option out.
 
+### JS_WEB_MODULE
+
+A selected add-on has no Web implementation, or one of its files cannot be exported or is missing from the SDK. The message names it.
+
+**Fix:** Remove the add-on from the game's modules for the Web build; if a file is missing, restore the SDK.
+
+### JS_PRODUCT_LEFT_OUT
+
+A line of the build, not a failure: files under `src` that did not go into the product, such as notes, source maps, keys and art originals. The Web build says `JS_WEB_LEFT_OUT`.
+
+**Fix:** Nothing, unless the game loads one of them; then name it with `-Include 'src/path'`.
+
 ## WebGL2 and shaders
 
 ### WEBGL2_COMMAND_REFUSED
@@ -1247,6 +1277,12 @@ Upscaling was asked for without `DrawsWholeFrame`.
 
 **Fix:** Set `DrawsWholeFrame`, when the page really draws every pixel in each frame.
 
+### JS_GL_CONTEXT_ATTRIBUTE
+
+A warning: the page asked for a context with `depth: false` or `premultipliedAlpha: false`. Here both are always true.
+
+**Fix:** Leave them out, and write premultiplied colours to a transparent canvas.
+
 ## Motion vectors and upscaling (`engine/motion`)
 
 ### JS_MOTION_TARGET
@@ -1296,6 +1332,12 @@ The least and most resolution are not in order.
 The resolution was lowered, but the page draws as many pixels as before.
 
 **Fix:** In the `resize` handler call `renderer.setPixelRatio(devicePixelRatio)` and `renderer.setSize(innerWidth, innerHeight)`.
+
+### JS_MOTION_DISPOSE
+
+A line for the engine's own check, written at the end when the environment variable `ENGINE_JS_CHECK_MOTION` is `1`: how many vertex copies motion vectors made and how many were kept.
+
+**Fix:** Nothing. `kept` other than 0 is a fault of the engine: report it.
 
 ## GPU compute (`.compute.ts`)
 
