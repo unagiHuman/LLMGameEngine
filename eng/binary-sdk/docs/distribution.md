@@ -12,8 +12,29 @@ in PowerShell with an option:
 `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1))) -WhatIf`
 (also `-NativeAot`, `-InstallDir D:\EngineSdk`, `-Yes`, `-Id <id>` for one release).
 
-Without it: the SDK is one ZIP, `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
+For manual installation, download `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
 `install.bat`. It runs `install.ps1` in Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
+
+## Choose when to add Windows native builds
+
+The main ZIP is enough for `engine new js-three MyGame`, `cd MyGame`, `engine dev`, editing and CoreCLR builds.
+For `engine release` or `engine build -Runtime NativeAOT`, get `windows-native-<id>.zip` (about 255 MB)
+from the **same release**. Keep it zipped. In the game folder run:
+
+```powershell
+engine modules list
+engine modules add windows-native --source D:\Downloads
+engine release
+```
+
+You can also give the full path to the ZIP. The launcher checks its length, SHA-256 and unpacked files
+before adding anything. A missing part is never downloaded automatically. To install both at once,
+place the native ZIP beside install.bat and run `install.bat -NativeAot` (or use `get.ps1 -NativeAot`).
+The optional all-in-one package already includes the part. Visual Studio C++ tools are a separate prerequisite.
+
+`engine new` uses the current SDK. In a game folder (or with `-Project <folder>`), `engine sdk`, module commands,
+builds and development use that game's pinned installation. If it is gone, reinstall that release in the same
+place. Changing current does not migrate a game.
 
 ## What install.bat does
 
@@ -47,7 +68,7 @@ and the next step.
 | `-InstallDir D:\EngineSdk` | Installs to another folder. Keep it short. |
 | `-Yes` | Answers yes to every question, including PATH. |
 | `-AddToPath` / `-NoPath` | Adds the engine command to PATH, or doesn't, without asking. |
-| `-NativeAot` | Also offers the Visual Studio C++ tools. |
+| `-NativeAot` | Installs the matching native ZIP and offers the Visual Studio C++ tools. |
 | `-SelfTest` / `-SkipSelfTest` | Runs the self-test again, or skips it. |
 | `-Uninstall` | Removes the SDK (below). |
 

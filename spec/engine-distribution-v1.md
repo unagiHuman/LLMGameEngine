@@ -1,19 +1,26 @@
 # エンジン SDK の外部配布 v1（J26）
 
-2026-12-20。外部の人への主な入口を js-three にし（ユーザー決定）、公開済み SDK を 1 つの ZIP と `install.bat` で配る形を決める。配布物を外部へ上げる場所と時期はユーザーが決める。この版では上げていない。
+2026-12-30。外部の主な入口は js-three。Windows 開発に必要な本体と、製品用の部品を分ける。外部へ上げる場所と時期はユーザーが決める。
 
 ## 配布物の形
 
-- 1 つの ZIP：`engine-sdk-<id>-windows-x64.zip`。中に 1 フォルダ `engine-sdk-<id>/` があり、次を含む。
-  - `install.bat`、`install.ps1`：導入（下記）。Windows PowerShell 5.1 で動き、PowerShell 7 は不要。
-  - `engine.cmd`、`engine.ps1`：導入後の `engine` コマンド（PowerShell 7 で動く）。
-  - `engine-sdk-<id>.zip`：SDK 本体（`EngineSdk/`）と、SDK が固定する部品（`components/windows-native-<sha16>/`、NativeAOT 用）。
+- 本体 `engine-sdk-<id>-windows-x64.zip`。中に 1 フォルダ `engine-sdk-<id>/` があり、次を含む。
+  - `install.bat`、`install.ps1` は Windows PowerShell 5.1 で起動し、必要な PowerShell 7 を確認する。
+  - `engine.cmd`、`engine.ps1` と部品照合用の `modules.ps1`（PowerShell 7.5 以上）。
+  - `engine-sdk-<id>.zip` は SDK 本体（`EngineSdk/`）。`-AllInOne` の場合だけ NativeAOT 用の部品を含む。
     SDK の中で同じ内容の file（`lib/` と `tools/` の hard link など）は 1 回だけ入れ、`links.json` に残りの名前を書く。導入時に hard link（できなければ copy）で戻す。
   - `distribution.json`：id、元の commit、SDK の `binary-sdk.json` の SHA-256、内側 ZIP の SHA-256・大きさ、展開後の大きさ、最も深い path の長さ、除いた物。
-  - `README.txt`：3 行の使い方、署名なしの警告。
-- 横に `SHA256SUMS.txt`（外側 ZIP、内側 ZIP、導入用 file）と `package-check.json`（下記の検査結果）。
+  - `README.txt` は導入手順と署名なしの警告。
+- 標準では横に `windows-native-<id>.zip`（約255 MB）。`distribution.json.windowsNative` にファイル名、長さ、SHA-256、展開量を記録する。ZIP 内の `module.json` は配布 ID と本体目録のハッシュに結び付く。部品は `components/windows-native-<sha16>/` に入り、本体とハードリンクを共有しない。
+- 横に `SHA256SUMS.txt`（両 ZIP、内側 ZIP、導入用 file）と `package-check.json`（下記の検査結果）。
 - 作り方：`pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>]`。既定の入力は `artifacts/engine-sdk/current.json` が指す公開 SDK、既定の出力は `artifacts/engine-package/`（git 対象外）。
-- 大きさは報告（`artifacts/engine-distribution/report.md`）に実測を書く。見かけの大きさは hard link を重ねて数えるので、実際の容量（重複を除いた量）と分けて書く。
+- ブラウザ入りは対象外。必要なら `eng/engine.ps1 sdk build` の出力を `-Sdk` に渡す。一括版は別の出力先に `-AllInOne` を指定する。
+
+### 部品を足す
+
+本体だけで作成、開発、保存反映ができる。ゲームのフォルダーで `engine modules list` を確認し、製品化時に同じ版の ZIP を入手して `engine modules add windows-native --source D:\Downloads` を実行する。ZIP 自体のパスも使える。`install.bat -NativeAot` は同じフォルダーの部品も入れる。`get.ps1 -NativeAot` は部品も取得する。
+
+導入時に版ごとの `builds/<id>/distribution.json` を残す。ZIP の長さと SHA-256、展開した部品のパスと内容のダイジェスト、バイト数を照合し、最後にディレクトリを移す。既存の同一部品は再照合して共用する。新規ゲームは current、既存ゲームは同じ導入先にある固定版を選ぶ。固定先が不明または不一致なら元の版を案内し、別版へ移行しない。
 
 ### 中に入れない物の検査
 
@@ -52,8 +59,8 @@
 `.github/workflows/sdk-release.yml` を手で起動すると、GitHub の Windows で次を順に行う。
 
 1. `engine` の先端を短いフォルダに取得し、`sdk setup`、`publish-engine-sdk.ps1 -Destination`、`package-engine-sdk.ps1` で配布物を作る。
-2. 別の、repository を持たない Windows で、ZIP の SHA-256 を照合し、`install.bat -Yes`、二回目の導入、js-three のゲームの作成、CoreCLR と NativeAOT の build、`engine web`、削除を行う。
-3. 両方が通った時だけ、**下書き**の Release に ZIP と `SHA256SUMS.txt` を置く。下書きは他の人には見えない。公開は人が内容を見て行う。
+2. 別の、repository を持たない Windows で、ZIP の SHA-256 を照合し、`install.bat -Yes`、二回目の導入、js-three のゲームの作成、CoreCLR の build、部品追加、NativeAOT の build、`engine web`、削除を行う。
+3. 両方が通った時だけ、**下書き**の Release に両 ZIP と `SHA256SUMS.txt` を置く。下書きは他の人には見えない。公開は人が内容を見て行う。
 
 - 前提：`libnode-<version>` の Release に engine の libnode の package があること（`eng/libnode/README.md`）。中身は SHA-512 で照合する。
 - GitHub の Windows には GPU が無く、描画（自己確認）は飛ばされる。公開前に、GPU のある Windows で `install.bat -SelfTest` を一度通す。
