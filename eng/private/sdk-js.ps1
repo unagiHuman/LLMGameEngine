@@ -50,6 +50,7 @@ function Export-SdkJsPayload([string]$Dotnet){
     foreach($f in 'run.mjs','convert.mjs','compute.d.ts','README.md'){Copy-SdkFile (Join-Path $taskRoot "tools/compute/$f") "tools/compute/$f"}
     Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/compute/typescript.js'
     foreach($f in 'LICENSE.txt','ThirdPartyNoticeText.txt'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-5.7.3/$f") "notices/typescript-5.7.3/$f"}
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/game-modules.ps1') 'game-modules.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
     # What an error code means and what to do (docs/errors.md; eng/verify-js-errors.mjs keeps it whole).
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/explain-error.ps1') 'explain-error.ps1'
@@ -126,7 +127,7 @@ function Write-SdkJsProps {
     <None Remove="src/**;node_modules/**" />
     <!-- *.compute.ts: build-game.ps1 puts the converted .js into the product (spec/js-compute-build-v1.md). -->
     <Content Include="src/**" Exclude="src/**/*.compute.ts" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(EngineBinarySdkRoot)js/engine/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Condition="'$(EngineModulesVerified)' == ''" Include="$(EngineBinarySdkRoot)js/engine/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(_EngineJsThree)**" Exclude="$(_EngineJsThree)README.md;$(_EngineJsThree)SHA256SUMS.txt" Condition="'$(_EngineJsThree)' != ''" Link="node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- the game's other npm packages: build-game.ps1 puts what its pages import into the product (tools/packages). -->
     <Content Include="node_modules/three/**" Condition="'$(_EngineJsThree)' == ''" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -148,6 +149,11 @@ function Write-SdkJsProps {
     <None Remove="offload/offload.json" />
     <Content Include="offload/offload.json" Condition="Exists('$(MSBuildProjectDirectory)/offload/offload.json')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- A modular game must enter through the wrapper, which verifies the lock before restore. -->
+  <Target Name="CheckGameModules" BeforeTargets="_GenerateRestoreGraphProjectEntry;PrepareForBuild"
+          Condition="Exists('$(MSBuildProjectDirectory)/engine.modules.json') Or Exists('$(MSBuildProjectDirectory)/engine.modules.lock.json')">
+    <Error Condition="'$(EngineModulesVerified)' == ''" Text="SDK_MODULE_LOCK: use engine build." />
+  </Target>
   <!-- J24: the cannon-es shaped physics (import 'cannon-es' or 'engine/physics' in a page; docs/js-backend.md): Engine.Js.Physics
        on SoftStep, enabled by build/JsPhysics.g.cs (ecs-fast.props then leaves out its own SoftStep references). Every JS game has it; a page that never imports it is unchanged.
        <EnginePhysics>false</EnginePhysics> leaves it out. -->

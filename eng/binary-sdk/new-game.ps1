@@ -20,9 +20,17 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     . (Join-Path $sdk 'dotnet-host.ps1')
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
 }
+if([IO.File]::Exists((Join-Path $sdk 'modules.json')) -and !(Test-Path -LiteralPath (Join-Path $sdk "templates/$Template"))){
+    $pack=if($Template -like 'js-*'){'addons'}elseif($Template -like 'browser-*'){'csharp-web'}else{'csharp'}
+    throw "SDK_MODULE_MISSING: $Template requires engine modules add $pack"
+}
 $generatorOutput=@(& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output *>&1)
 $generatorExit=$LASTEXITCODE
 if($generatorExit -eq 0){
+    if($Template -eq 'js-three' -and [IO.File]::Exists((Join-Path $sdk 'modules.json'))){
+        . (Join-Path $sdk 'game-modules.ps1')
+        $null=Get-GameModules $output (Get-ModuleCatalog $sdk) -Create
+    }
     . (Join-Path $sdk 'command-output.ps1')
     $log=Join-Path $output '.cache/new-game.log'
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($log))
