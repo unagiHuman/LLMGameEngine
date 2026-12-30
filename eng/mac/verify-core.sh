@@ -2,11 +2,14 @@
 # A fresh directory is the isolation boundary. Never source a shell profile.
 set -eu
 usage() {
-    echo 'usage: /bin/sh eng/mac/verify-core.sh --out <new directory> --material <material-default cooked on a Mac> [--downloads <downloads of an earlier run>]' >&2
+    echo 'usage: /bin/sh eng/mac/verify-core.sh --out <new directory> --material <material-default cooked on a Mac> [--downloads <downloads of an earlier run>] [--fresh-install]' >&2
     exit 2
 }
 dest= material= downloads=
-while [ "$#" -ge 2 ] && [ -n "$2" ]; do
+fresh=0
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = --fresh-install ]; then fresh=1; shift; continue; fi
+    [ "$#" -ge 2 ] && [ -n "$2" ] || usage
     case "$1" in
         --out) dest=$2 ;;
         --material) material=$2 ;;
@@ -33,12 +36,25 @@ case "$out" in
 esac
 echo 'Mac SDK core candidate: allow 8 GB free and 5-10 minutes. Up to 489 MB downloaded without --downloads.'
 df -k "$parent"
-revision=$(git -c 'safe.directory=*' -C "$here" rev-parse HEAD)
+repo=$(cd -P "$here/../../.." && pwd)
+checkout() { git -c 'safe.directory=*' -C "$repo" "$@"; }
+revision=$(checkout rev-parse --verify HEAD)
+[ -z "$(checkout rev-parse --show-prefix)" ] || { echo 'SDK_CHECKOUT: expected checkout root.' >&2; exit 2; }
+# A partial clone can have a successful HEAD lookup and an incomplete checkout.
+# Check the index as well as the files, including sparse/assume-unchanged entries.
+changes=$(checkout status --porcelain=v1 --untracked-files=all --ignore-submodules=none)
+flags=$(checkout ls-files -v)
+if [ -n "$changes" ] || printf '%s\n' "$flags" | grep -q '^[a-zS] '; then
+    echo 'SDK_CHECKOUT: use a complete, clean checkout (including staged and untracked files).' >&2
+    printf '%s\n' "$changes" >&2
+    printf '%s\n' "$flags" | grep '^[a-zS] ' >&2 || :
+    exit 2
+fi
 mkdir "$out" || exit 2
 cd "$out"
 mkdir home tmp logs downloads powershell dotnet
 echo "Results: $out/result.json"
-exec /usr/bin/env -i PATH="$out/dotnet:$PATH" HOME="$out/home" CFFIXED_USER_HOME="$out/home" \
+exec /usr/bin/env -i ENGINE_TEST_FRESH="$fresh" PATH="$out/dotnet:$PATH" HOME="$out/home" CFFIXED_USER_HOME="$out/home" \
     TMPDIR="$out/tmp/" XDG_CACHE_HOME="$out/home/cache" XDG_CONFIG_HOME="$out/home/config" \
     XDG_DATA_HOME="$out/home/data" DOTNET_CLI_HOME="$out/home" DOTNET_ROOT="$out/dotnet" \
     DOTNET_BUNDLE_EXTRACT_BASE_DIR="$out/tmp/bundle" DOTNET_MULTILEVEL_LOOKUP=0 \

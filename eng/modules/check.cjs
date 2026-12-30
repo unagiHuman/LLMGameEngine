@@ -118,6 +118,7 @@ function checkSdk(sdk) {
 
 try {
     if (process.argv[2] === '--catalog') catalog(process.argv[3]);
+    else if (process.argv[2] === '--mac-lock') macLock();
     else if (process.argv[2]) checkSdk(path.resolve(process.argv[2]));
     else checkSources();
 } catch (error) {
@@ -126,6 +127,44 @@ try {
 }
 // The distribution pack is a transfer unit. The finer owners remain the game's
 // selection units. Shared CoreCLR/NativeAOT IL is stored just once in core.
+// The Mac factory need not install Node. Bind the import graph from the same
+// TypeScript parser to the exact ownership table and JS bytes it will ship.
+function macLock() {
+    const crypto = require('node:crypto');
+    const modules = new Map(), sources = new Map(), requires = {};
+    const digest = crypto.createHash('sha256');
+    digest.update(fs.readFileSync(path.join(__dirname, 'js.json')));
+    for (const project of ['Engine.Js', 'Engine.Js.Game', 'Engine.Js.Ecs']) {
+        const dir = path.join(root, 'src', project, 'js');
+        for (const name of files(dir)) {
+            const file = 'js/engine/' + name;
+            if (sources.has(file)) throw Error('SDK_MODULE_COLLISION: ' + file);
+            sources.set(file, path.join(dir, name));
+            modules.set(file, ownerOf(file));
+        }
+    }
+    for (const file of [...modules.keys()].sort()) {
+        const data = fs.readFileSync(sources.get(file)), owner = modules.get(file);
+        digest.update(file + '\n').update(crypto.createHash('sha256').update(data).digest());
+        if (owner === 'core' && /\.[cm]?js$/.test(file)) checkImports(file, data.toString(), modules);
+        if (!owner.startsWith('addons/')) continue;
+        const deps = requires[owner.slice(7)] ??= [];
+        dependencies(file, data.toString(), modules, deps);
+    }
+    function visit(id, stack) {
+        if (stack.includes(id)) throw Error('SDK_MODULE_CYCLE: ' + id);
+        for (const dep of requires[id]) visit(dep, [...stack, id]);
+    }
+    for (const id of Object.keys(requires)) visit(id, []);
+    console.log(JSON.stringify({sha256: digest.digest('hex'), requires}, null, 2));
+}
+function dependencies(file, text, modules, deps) {
+    checkImports(file, text, modules, (owner, target, name) => {
+        if (!target?.startsWith('addons/')) throw Error('SDK_MODULE_DEPENDENCY: ' + file + ' -> ' + name);
+        const dep = target.slice(7);
+        if (target !== owner && !deps.includes(dep)) deps.push(dep);
+    });
+}
 function catalog(sdk) {
     const manifest = JSON.parse(fs.readFileSync(path.join(sdk, 'binary-sdk.json'), 'utf8'));
     const files = {}, modules = new Map(), addons = {};
@@ -147,11 +186,7 @@ function catalog(sdk) {
     for (const [file, owner] of modules) {
         if (!owner.startsWith('addons/')) continue;
         const entry = addons[owner.slice(7)];
-        checkImports(file, fs.readFileSync(path.join(sdk, file), 'utf8'), modules, (_, target, name) => {
-            if (!target?.startsWith('addons/')) throw Error('SDK_MODULE_DEPENDENCY: ' + file + ' -> ' + name);
-            const dep = target.slice(7);
-            if (target !== owner && !entry.requires.includes(dep)) entry.requires.push(dep);
-        });
+        dependencies(file, fs.readFileSync(path.join(sdk, file), 'utf8'), modules, entry.requires);
     }
     addons.offload.requires.push('ecs-fast');
     addons['ecs-fast'].requires.push('ecs');

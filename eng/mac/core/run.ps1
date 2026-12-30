@@ -13,7 +13,7 @@ $result = [ordered]@{schema=1;start=[long](Get-Content "$out/started");id=$id;re
 $libraries = @('molten','node','shaderc')
 $files = @('libMoltenVK.dylib','libnode.dylib','libshaderc_shared.dylib')
 foreach ($part in 'common','build','app','dev') { . "$PSScriptRoot/../probe/$part.ps1" }
-foreach ($part in 'factory','verify','package','exercise') { . "$PSScriptRoot/$part.ps1" }
+foreach ($part in 'factory','verify','package','exercise','test-modules') { . "$PSScriptRoot/$part.ps1" }
 foreach ($d in 'logs','feed','native','locks') { New-Folder "$out/$d" }
 Invoke-CoreFactory
 $inner = "$out/payload"
@@ -40,6 +40,7 @@ Invoke-Stage validation @('payload') {
 }
 Invoke-Stage package @('validation') {
     New-CoreArchive $inner $outer $id $zipPath
+    $stage.addons = (Read-Record "$outer/distribution.json").packs.addons | Select-Object package,packageBytes,packageSha256,unpackedBytes
     $stage.archive = [IO.Path]::GetFileName($zipPath)
     $stage.bytes = [IO.FileInfo]::new($zipPath).Length
     $stage.expandedBytes = Get-Bytes $inner
@@ -51,6 +52,7 @@ Invoke-Stage extract @('package') {
     [IO.Compression.ZipFile]::ExtractToDirectory($zipPath,"$out/unpacked")
     Assert-Inventory @(Get-Payload $outer) @(Get-Payload "$out/unpacked")
 }
+Invoke-Stage previousBox @('payload') { New-PreviousBox }
 Invoke-CoreExercise
 Invoke-Stage capacity @() {
     $stage.downloadBytes = [long]($result.downloads.Values.bytes | Measure-Object -Sum).Sum

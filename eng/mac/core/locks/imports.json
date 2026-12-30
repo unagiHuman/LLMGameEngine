@@ -1,0 +1,70 @@
+{
+  "sha256": "fcf51bec3b7dae784c8ef467efbf4710c202f3f18b26709d42170385ef0fccba",
+  "requires": {
+    "pose": [
+      "character",
+      "animation"
+    ],
+    "animation": [],
+    "bounce": [],
+    "brain": [],
+    "character": [],
+    "cloth": [
+      "ragdoll"
+    ],
+    "sky": [
+      "haze",
+      "outdoor"
+    ],
+    "compute": [],
+    "cutscene": [],
+    "distort": [],
+    "ecs": [],
+    "particles": [
+      "distort",
+      "haze"
+    ],
+    "fir": [
+      "outdoor"
+    ],
+    "fracture": [
+      "ragdoll"
+    ],
+    "haze": [],
+    "instances": [],
+    "language": [],
+    "lens": [
+      "animation",
+      "targets"
+    ],
+    "outdoor": [],
+    "matrices": [],
+    "motion": [],
+    "navigation": [],
+    "occlusion": [],
+    "ocean": [
+      "distort",
+      "haze"
+    ],
+    "parts": [],
+    "terrain": [
+      "instances",
+      "outdoor"
+    ],
+    "ragdoll": [],
+    "river": [
+      "outdoor",
+      "particles"
+    ],
+    "room": [],
+    "save": [],
+    "targets": [],
+    "volumetric": [
+      "targets"
+    ],
+    "wear": [
+      "outdoor"
+    ],
+    "world": []
+  }
+}

@@ -1,8 +1,10 @@
 # Mac で three.js のゲームを作り、配るためのモジュール v1
 
-2026-12-30 ｜ 承認済み・段1の Mac 実行待ち ｜ Apple Silicon、まず macOS 15 の実機を基準にする。Intel、Mac App Store、iPhone 製品は別工程。
+2026-12-30 ｜ 段1の実機報告あり・段2の Mac 実行待ち ｜ Apple Silicon、まず macOS 15 の実機を基準にする。Intel、Mac App Store、iPhone 製品は別工程。
 
-**段1の現在地。** [実行手順](../eng/mac/CORE.md)と[進捗](../plans/engine-mac-module-stage1-progress.md)。段0は Mac 担当から M3 で成功の報告あり。段1の実装は開発用 js-three のみ。以下の製品・追加部品・容量は引き続き計画値。開発は UseAppHost=false の CoreCLR で、.NET runtime pack は作成機の復元だけに使う。コアにはゲームの lock が参照する9件のうち8件を入れ、shaderc Native は導入時に別途照合する。生成・照合は既存の部品解決を使う Mac 専用 PowerShell から行う。Mac 用の固定素材は作成時に渡す。
+**段2の現在地。** [進捗](../plans/engine-mac-module-stage2-progress.md)。段1は M3 で41段成功との報告。段2は Mac 用 addons と導入・復元を実装し、Windows で模擬導入まで確認。以下の容量は設計時の見積もり。
+
+**コア。** [実行手順](../eng/mac/CORE.md)と[進捗](../plans/engine-mac-module-stage1-progress.md)。段0は Mac 担当から M3 で成功の報告あり。段1の実装は開発用 js-three のみ。製品は引き続き計画。開発は UseAppHost=false の CoreCLR で、.NET runtime pack は作成機の復元だけに使う。コアにはゲームの lock が参照する9件のうち8件を入れ、shaderc Native は導入時に別途照合する。生成・照合は既存の部品解決を使う Mac 専用 PowerShell から行う。Mac 用の固定素材は作成時に渡す。
 
 **最初に取るエンジンの ZIP は一つ。** 約 **103 MB** の Mac 用コアで、回転する箱を開き、色を変えて保存すると、同じ窓に新しい絵が出る。エンジンのソース、Homebrew、別の Node.js は標準ゲームには不要とする。開発用の .NET と PowerShell、初回の shaderc は別途必要。何もない Mac ならここまでの通信は **約426 MB** を見込む。
 
@@ -63,13 +65,15 @@
 | ZIP 案 | 中身 | 転送量の目安 |
 |---|---|---:|
 | `engine-sdk-<id>-macos-arm64.zip` | `install.sh`、`bin/engine`、共通 ps1、案内、`distribution.json`、内側 ZIP（EngineSdk と links.json）。r174 一式、標準ページ、共有 IL、生成器、固定シェーダー、Mac 用 feed と MoltenVK | 103.14 MB |
-| `addons-<id>-macos-arm64.zip` | 機能 JS、依存表に対応する DLL・XML、変換器、関連する許諾文。最初の機能追加時に一式を入れる | 約2.6 MB |
+| `addons-<id>-macos-arm64.zip` | 機能 JS、物理の DLL・XML 3組、module.json。最初の機能追加時に一式を入れる。許諾文はコアに同梱 | Windows 模擬約0.70 MB、Mac 未測定 |
 | `macos-arm64-<id>.zip` | `components/macos-arm64-<sha16>/` 内の NativeAOT 3パッケージ、.app 組立・署名の道具、ひな形、許諾文。コアの IL と dylib は再送しない | 38.17 MB ＋道具分 |
 | 後続 | `ios-arm64` は別。Windows の `csharp`、`windows-native`、`csharp-web` は Mac の依存にしない | 未算定 |
 
 共通に保つのは `eng/modules/js.json` の論理 ID と `check.cjs` が生成する依存、r174、JS ソース、HTML、共通の生成・照合処理、適合する NuGet と素材。固定シェーダーは契約と内容を比較し、同じものだけ共有。DLL は Mac 用で出力し、CoreCLR と NativeAOT で同じ SHA-256 の IL だけを `links.json` で再利用する。Mac 専用は起動・導入、RID 別の設定、libnode、ランタイム、MoltenVK、製品ツール。Windows の MSVC、Windows SDK CPP、独自 libnode、C# 用 Slang 一式は入れない。
 
-**既存の addons ZIP はそのまま使えない。** `eng/package-engine-sdk.ps1` が `module.json` に id・pack・binarySdkJsonSha256 を書き、`eng/distribution/modules.ps1` が3つとも検査する。実物には TypeScript、7本の ps1 のほか、Fast／SoftStep／Offload／Physics 等の DLL 8本がある。Mac の本体は RID・ファイルが変わり、同一 commit でもハッシュが変わる。検査を保って再梱包する。`ocean.js` が読む `distort.js` と `haze.js` は従来の依存解決を使う。`three/addons/…` は r174 に付く別物でコアに残る。
+**段2の開発用。** `engine modules list|add|remove|restore` と短縮形 `engine list|add|remove|restore`。復元は常に宣言・lock を照合する。初回は導入元と親を順に探すか、`--source` で ZIP／フォルダーを指定する。取得の自動通信はない。ZIP の版・対象・本体・内容を確認して版内の `EngineSdk/addons` に一括設置。33件からゲームに選んだ JS と依存だけをコピーする。既存の Physics と Session は本体に残し、`physics` 選択時だけ Js.Physics、SoftStep、Numerics.Deterministic を参照して登録する。compute、offload、ecs、ecs-fast、変換器、製品用の部品は対象外。
+
+**既存の Windows addons ZIP はそのまま使えない。** `eng/package-engine-sdk.ps1` が `module.json` に id・pack・binarySdkJsonSha256 を書き、`eng/distribution/modules.ps1` が3つとも検査する。実物には TypeScript、7本の ps1 のほか、Fast／SoftStep／Offload／Physics 等の DLL 8本がある。Mac の本体は RID・ファイルが変わり、同一 commit でもハッシュが変わる。検査を保って再梱包する。`ocean.js` が読む `distort.js` と `haze.js` は従来の依存解決を使う。`three/addons/…` は r174 に付く別物でコアに残る。
 
 ### 2.2　見積もりを再計算する
 

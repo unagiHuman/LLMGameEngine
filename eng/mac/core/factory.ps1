@@ -1,5 +1,6 @@
 # The source factory is shared with stage 0. Only committed locks are
 # accepted here. No initial restore or lock generation in the SDK path.
+$physics = @('Engine.Js.Physics','Engine.Physics.SoftStep','Engine.Numerics.Deterministic')
 function Invoke-CoreFactory {
     Invoke-Stage downloads @() { Test-Downloads "$out/downloads.txt" }
     Invoke-Stage molten @() { Expand-Library 'libMoltenVK.dylib' 'MoltenVK-macos.tar' }
@@ -16,11 +17,14 @@ function Invoke-CoreFactory {
         if ($stage.version -cne '10.0.403') { throw 'Requires .NET SDK 10.0.403' }
         Invoke-Logged $dotnet @('--info') dotnet
     }
-    Invoke-Stage inputs @() { New-Factory }
+    Invoke-Stage inputs @() {
+        New-Factory
+        foreach ($p in $physics) { Copy-Inputs "$repo/src/$p" "$factory/src/$p" }
+    }
     Invoke-Stage scene @('dotnet','inputs') {
         Build-Libraries scene Scene ($scene + 'Scene') $scene @() "$PSScriptRoot/locks"
     }
     Invoke-Stage js @('scene') {
-        Build-Libraries js Engine.Js.Game $js $js @("-p:EngineSdkLibraries=$candidate/lib") "$PSScriptRoot/locks"
+        Build-Libraries js Engine.Js.Physics ($js + $physics) ($js + $physics) @("-p:EngineSdkLibraries=$candidate/lib") "$PSScriptRoot/locks"
     }
 }
