@@ -1,16 +1,29 @@
 #!/bin/sh
 # A fresh directory is the isolation boundary. Never source a shell profile.
 set -eu
-if [ "$#" != 2 ] || [ "$1" != --out ] || [ -z "$2" ]; then
-    echo 'usage: /bin/sh eng/mac/probe-js-app.sh --out <new directory>' >&2
+usage() {
+    echo 'usage: /bin/sh eng/mac/probe-js-app.sh --out <new directory> --material <material-default cooked on a Mac> [--downloads <downloads of an earlier run>]' >&2
     exit 2
-fi
+}
+dest= material= downloads=
+while [ "$#" -ge 2 ] && [ -n "$2" ]; do
+    case "$1" in
+        --out) dest=$2 ;;
+        --material) material=$2 ;;
+        --downloads) downloads=$2 ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+if [ "$#" != 0 ] || [ -z "$dest" ] || [ ! -f "$material/package.json" ]; then usage; fi
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 unset CDPATH
 umask 077
 here=$(cd -P "$(dirname "$0")/probe" && pwd)
-case "$2" in /*) dest=$2 ;; *) dest=$PWD/$2 ;; esac
+material=$(cd -P "$material" && pwd)
+if [ -n "$downloads" ]; then downloads=$(cd -P "$downloads" && pwd); fi
+case "$dest" in /*) ;; *) dest=$PWD/$dest ;; esac
 parent=$(cd -P "$(dirname "$dest")" && pwd)
 out=$parent/$(basename "$dest")
 case "$out" in
@@ -31,4 +44,4 @@ exec /usr/bin/env -i PATH="$out/dotnet:$PATH" HOME="$out/home" CFFIXED_USER_HOME
     CLANG_MODULE_CACHE_PATH="$out/tmp/clang" DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_GENERATE_ASPNET_CERTIFICATE=false \
     DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1 POWERSHELL_TELEMETRY_OPTOUT=1 \
-    POWERSHELL_UPDATECHECK=Off LANG=en_US.UTF-8 /bin/sh "$here/bootstrap.sh" "$here"
+    POWERSHELL_UPDATECHECK=Off LANG=en_US.UTF-8 /bin/sh "$here/bootstrap.sh" "$here" "$material" "$downloads"

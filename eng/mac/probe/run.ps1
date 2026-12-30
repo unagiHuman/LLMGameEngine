@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$WindowsDotnet)
+param([string]$WindowsDotnet,[string]$Material)
 $ErrorActionPreference = 'Stop'
 $out = (Get-Location).Path
 $repo = [IO.Path]::GetFullPath("$PSScriptRoot/../../..")
