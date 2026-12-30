@@ -121,13 +121,17 @@ Android は **full ICU 78.3** を組み込む。ICU なしでは標準ページ�
 | 項目 | 推奨する実装と理由 | 比較した案・除外範囲 |
 |---|---|---|
 | 画面 | Java Activity ＋ SurfaceView → ANativeWindow → `VK_KHR_android_surface`。端末の `libvulkan.so` を使い、同じデバイスで描画と FIFO 表示を行う。既存の WebGL2 → Vulkan と重ねた HTML を活かせる | NativeActivity は Java UI・保存先との連携が別途必要。OpenGL ES に切り替えるには描画系を追加する必要がある |
-| 時刻と休止 | Choreographer の時刻で進める。画面世代ごとにイベントを区別。休止時は CancelAll、blur、保存、音の停止、描画完了待ち。破棄時は旧 Surface の利用を終えて参照を解放する | 同じ Surface と倍率のサイズ変更だけ Resize。密度変更・回転で Surface が替われば表示先を作り直し、古いイベントを捨てる。保持できない状態は再開条件を表示 |
+| 時刻と休止 | Choreographer の時刻で進める。画面世代ごとにイベントを区別。休止時は CancelAll、blur、保存、音の停止、描画完了待ち。破棄時は旧 Surface の利用を終えて参照を解放する | 同じ Surface は Resize。世代交代では古い入力とフレームを捨て、新しい表示先を同じ GPU に接続。寸法と倍率が変われば出力を更新 |
 | 入力 | MotionEvent の pointerId と物理画素を `PointerSample` に変換し、CSS への換算は既存側で一度だけ。ドラッグ、2 指、キャンセルを扱う | マウス模倣では OrbitControls の 2 指を失う。物理キーボード・IME・ゲームパッドは以後 |
 | 音 | 既存 WebAudioGraph の PCM を [AAudio](https://developer.android.com/ndk/guides/audio/aaudio/aaudio) へ。C 側のバッファーで音声コールバックを JS・GC から切り離す。音声フォーカス喪失・機器変更で停止／再開 | Java AudioTrack も候補だが毎回の JNI 転送が増える。WAV・Vorbis から開始し、MP3・AAC は MediaCodec 等の検証まで拒否 |
 | 保存 | `filesDir/js-storage/<applicationId>` に localStorage を保存。既存の一時ファイルとバックアップ復元を活かし、sessionStorage はメモリに限定 | 共用ストレージ権限は不要。APK と資材キャッシュは保存先に使わない。アンインストール後の復元は保証しない |
 | 画像と文字 | Android の画像デコードと Paint／Canvas 等で画素・文字計測を供給。標準ページの説明文と読込バーを対象にする | WIC、DirectWrite、CoreGraphics の分岐は使えない。HTML を丸ごと隠すと標準の見本を満たさない |
 
-[Surface の生存期間](https://developer.android.com/reference/android/view/SurfaceHolder.Callback)に従い、破棄通知が返るまでに描画側を止める。画面がない状態での再開、幅または高さ 0、surface lost、swapchain の再作成も扱う。
+[Surface の生存期間](https://developer.android.com/reference/android/view/SurfaceHolder.Callback)とゲームの生存期間を分ける。通常版・診断版とも [GameActivity](../eng/android/platform/GameActivity.java) → [GameHost](../src/Engine.Js.Android/GameHost.cs) → [JsScreenGame](../src/Engine.Js.Game/JsScreenGame.cs) → [描画スレッド](../src/Engine.Rendering.Vulkan/AndroidWindowPresentation.cs) を通る。
+
+- ホーム、アプリ切替、消灯で休止する。指を取り消し、音を止め、blur の後で localStorage を書き出す。Android のページでは `performance.now()` とそれを読む requestAnimationFrame から休止時間を除く。実時刻やタイマーの期限は進み得る。
+- `surfaceDestroyed` で未完の表示を待ち、swapchain と Vulkan Surface を破棄し、ANativeWindow の参照を返してから通知を終える。JS ページ、GPU デバイス、描画資源、音声グラフ、保存領域を保持する。新しい画面に寸法とフォーカスがそろったら、同じデバイスで再接続してから focus と音を戻す。画面が残ったときは再接続不要。
+- `VK_ERROR_DEVICE_LOST` では実行部を閉じ、同じ画面での再起動は 1 回まで。OS によるプロセス終了や Activity 終了後も新しいページになる。ゲームが保存した値を起動時に読む。JS 変数や sessionStorage の自動復元はしない。
 
 **対象を絞る理由。** [Android の Vulkan 対応表](https://developer.android.com/games/develop/vulkan/native-engine-support)では 1.3 は API 33 以降で、実際の対応はドライバー次第。[Manifest の uses-feature](https://developer.android.com/guide/topics/manifest/uses-feature-element) に `android.hardware.vulkan.version`、`0x00403000`、required を書き、起動時に次の条件を再照合する。
 

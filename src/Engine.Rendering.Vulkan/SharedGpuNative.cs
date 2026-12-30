@@ -75,7 +75,16 @@ internal static unsafe class SharedGpuNative
     [DllImport("kernel32.dll",SetLastError=true)]internal static extern bool DuplicateHandle(nint sourceProcess,nint sourceHandle,nint targetProcess,out nint targetHandle,uint access,bool inherit,uint options);
     [DllImport("kernel32.dll",SetLastError=true)]internal static extern bool CloseHandle(nint handle);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]internal static extern nint GetModuleHandleW(string? name);
-    internal static void Check(Result result,string operation){if(result!=Result.Success)throw new InvalidOperationException("GPU_SHARED_"+operation+": "+result);}
+    internal static void Check(Result result,string operation)
+    {
+        if(result==Result.Success)return;
+#if ENGINE_ANDROID
+        if(result==Result.ErrorDeviceLost)throw new AndroidVulkan.DeviceLostException("GPU_SHARED_"+operation);
+        if(result is Result.ErrorSurfaceLostKhr or Result.ErrorOutOfDateKhr)
+            throw new AndroidVulkan.SurfaceUnavailableException("GPU_SHARED_"+operation,result);
+#endif
+        throw new InvalidOperationException("GPU_SHARED_"+operation+": "+result);
+    }
     internal static nint DeviceProc(Vk vk,Device device,string name){nint p=(nint)vk.GetDeviceProcAddr(device,name);if(p==0)throw new NotSupportedException("GPU_SHARED_ENTRYPOINT: "+name);return p;}
     internal static nint InstanceProc(Vk vk,Instance instance,string name){nint p=(nint)vk.GetInstanceProcAddr(instance,name);if(p==0)throw new NotSupportedException("GPU_SHARED_ENTRYPOINT: "+name);return p;}
     internal static HashSet<string> DeviceExtensions(Vk vk,PhysicalDevice physical)

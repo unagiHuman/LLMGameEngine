@@ -498,7 +498,14 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Destroyed()=>_destroyed++;
 #endif
     private void Check(Result result,string name)
-    {if(result==Result.Success)return;Poison(name+": "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}
+    {
+        if(result==Result.Success)return;
+        Poison(name+": "+result);
+#if ENGINE_ANDROID
+        if(result==Result.ErrorDeviceLost)throw new AndroidVulkan.DeviceLostException(name);
+#endif
+        throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);
+    }
     private void Poison(string reason){_poisoned=true;_poisonReason=reason;}
     private static string VersionText(uint v)=>$"{(v>>22)&0x7f}.{(v>>12)&0x3ff}.{v&0xfff}";
     private void CheckOwner(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");}
@@ -689,11 +696,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
 #endif
             result = _vk.QueueSubmit(_queue, 1, in submit, _fence);
         LatencySubmitEnd(latencySubmit);
-        if (result != Result.Success)
-        {
-            Poison("QueueSubmit: " + result);
-            throw new GpuFailure("RESTART_REQUIRED: " + _poisonReason);
-        }
+        Check(result, "QueueSubmit");
         AcceptGpuIntervalSubmission(interval);
         _submitted++;
         CommitLocalShadowDraws();
@@ -720,7 +723,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.FenceWait))
 #endif
                     result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);
-                LatencyFenceEnd(latencyFence);_submissions.Add(_submitted,_fence.Handle,(int)result,result==Result.Success);if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;
+                LatencyFenceEnd(latencyFence);_submissions.Add(_submitted,_fence.Handle,(int)result,result==Result.Success);if(_submissions.Count>512)_submissions.RemoveAt(0);Check(result,"Fence");_completed=_submitted;
                 if (_gpuProfileActive)
                 {
                     long observed = Stopwatch.GetTimestamp();

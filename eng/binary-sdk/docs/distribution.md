@@ -93,6 +93,17 @@ device with Vulkan 1.3, depth clip control, push descriptors and the engine's ot
 The app reports missing features at startup. A device test is essential. This target has no store
 signing or AAB export. For a build error, run `engine explain` followed by its code.
 
+Going Home, switching apps or turning off the screen pauses the game. Returning to the same
+running game keeps the scene, JavaScript variables and audio position, even if Android replaced
+the display surface. The game receives pointer cancellation and `blur` on pause, then `focus`
+on return. Handle `resize` for rotation. Animation frame timestamps and `performance.now()`
+exclude the pause. Wall time (`Date.now()`) and timer deadlines can still advance.
+
+Save progress in `localStorage` during play and in the `blur` handler. The engine flushes it
+on pause. If Android ends the process, the activity closes or the graphics device is lost,
+the next start loads the page again. Read your save on startup. In-memory variables and
+`sessionStorage` do not survive a restart.
+
 ## Choose when to add Windows native builds
 
 The main ZIP is enough for `engine new js-three MyGame`, `cd MyGame`, `engine dev`, editing and CoreCLR builds.

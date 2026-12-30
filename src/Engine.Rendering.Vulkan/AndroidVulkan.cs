@@ -10,6 +10,23 @@ public static unsafe class AndroidVulkan
 {
     private static readonly uint MinimumApi = Vk.MakeVersion(1, 3, 0);
 
+    // Keep the actual Vulkan result across the render thread and any resize rollback.
+    // Game errors and a disappearing display must never be taken for a lost device.
+    internal sealed class DeviceLostException(string operation)
+        : InvalidOperationException(operation + ": " + Result.ErrorDeviceLost);
+    internal sealed class SurfaceUnavailableException(string operation, Result result)
+        : InvalidOperationException(operation + ": " + result);
+
+    /// <summary>True only for VK_ERROR_DEVICE_LOST, including inside a failed resize or its rollback.</summary>
+    public static bool IsDeviceLost(Exception error) => error is DeviceLostException ||
+        (error is AggregateException aggregate ? aggregate.InnerExceptions.Any(IsDeviceLost)
+            : error.InnerException is { } inner && IsDeviceLost(inner));
+
+#if ENGINE_ANDROID_DIAGNOSTICS
+    /// <summary>Exercise the host's device-loss branch without losing the emulator's real device.</summary>
+    public static void SimulateDeviceLost() => SharedGpuNative.Check(Result.ErrorDeviceLost, "SimulatedDeviceLoss");
+#endif
+
     /// <summary>Report all gaps, including on drivers that cannot create a renderer instance.
     /// No Vulkan objects from this short-lived probe are used for rendering.</summary>
     public static void Initialize(nint nativeWindow, Action<string> log)

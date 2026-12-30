@@ -115,8 +115,8 @@ public sealed unsafe partial class ForwardRenderer
 internal static unsafe partial class LocalWindowNative
 {
 #if ENGINE_ANDROID
-    // The Java host retains one ANativeWindow reference until the renderer and
-    // presenter have been disposed. Only the renderer thread touches Vulkan.
+    // The host holds one ANativeWindow reference until detach or disposal.
+    // Only the renderer thread touches Vulkan.
     [System.Runtime.InteropServices.LibraryImport("libandroid.so", EntryPoint="ANativeWindow_getWidth")]
     private static partial int AndroidWidth(nint window);
     [System.Runtime.InteropServices.LibraryImport("libandroid.so", EntryPoint="ANativeWindow_getHeight")]
@@ -159,11 +159,15 @@ internal static unsafe partial class LocalWindowNative
 }
 
 /// <summary>Local-window presentation. Ordinary frames never read an image into CPU memory.</summary>
-public sealed class ForwardWindowPresenter : IDisposable
+public sealed partial class ForwardWindowPresenter : IDisposable
 {
     private ForwardRenderer renderer;
     private readonly SharedGpuPresenter presenter;
+#if ENGINE_ANDROID
+    private nint window => presenter.AndroidWindow;
+#else
     private readonly nint window;
+#endif
     private readonly RenderFramePacing pacing;
     private readonly Queue<ForwardRenderer.LocalCompletion> localFrames = new(2);
     private readonly ForwardRenderer.LocalCompletion[] receipts = [new(), new()];
@@ -173,7 +177,13 @@ public sealed class ForwardWindowPresenter : IDisposable
     private string? localFrameFallback;
     private readonly bool distributionAuditRegistered;
     internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter, RenderFramePacing pacing, nint window)
-    { this.renderer = renderer; this.presenter = presenter; this.pacing = pacing; this.window = window; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
+    {
+        this.renderer = renderer; this.presenter = presenter; this.pacing = pacing;
+#if !ENGINE_ANDROID
+        this.window = window;
+#endif
+        distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted();
+    }
 
     /// <summary>Enable collection before submitting the first frame.</summary>
     public void MeasureGpuFrames(GpuFrameStatistics statistics)

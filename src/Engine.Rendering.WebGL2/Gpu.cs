@@ -89,7 +89,12 @@ unsafe sealed class Gpu {
         if (!Core14 && !vk.TryGetDeviceExtension(Instance, Device, out pushKhr)) throw new Exception("VK_KHR_push_descriptor entry points");
 #endif
     }
-    public static void Check(Result r) { if (r != Result.Success) throw new Exception("Vulkan " + r); }
+    public static void Check(Result r) {
+#if ENGINE_ANDROID
+        if (r == Result.ErrorDeviceLost) throw new AndroidVulkan.DeviceLostException("WebGL2");
+#endif
+        if (r != Result.Success) throw new Exception("Vulkan " + r);
+    }
 
     // Called at the start of recording into an engine slot (the slot's previous submission has completed).
     public void BeginSlot(int slot, CommandBuffer cmd) {

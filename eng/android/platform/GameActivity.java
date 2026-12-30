@@ -45,7 +45,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static final Executor OWNER = Executors.newSingleThreadExecutor(job ->
             new Thread(null, job, "EngineOwner", 8 * 1024 * 1024L));
     private static final int START = 1, RESIZE = 2, TOUCH = 3, FRAME = 4, SUSPEND = 5,
-            RESUME = 6, SOUND = 7, STOP = 8, CHECK = 9;
+            RESUME = 6, SOUND = 7, STOP = 8, CHECK = 9, DETACH = 10, ATTACH = 11;
+    private static final int DEVICE_LOST = 2;
     private static native int dispatch(int op, Surface surface, String root, String storage, int a,
                                        int b, float x, float y, float z, long timeNs);
     private static volatile String detail;
@@ -66,12 +67,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private int width, height;
     private long frameCount;
     private volatile boolean failed;
-    private volatile int generation, live;
+    private volatile int generation, live; // live is the attached generation, zero while detached
     private final AtomicBoolean pending = new AtomicBoolean();
 
     // OWNER only
-    private boolean started, paused, checked, played;
-    private String root, storage;
+    private boolean started, paused, checked, retried;
+    private String root, storage, diagnosticMessage;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -141,7 +142,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void updateActive() {
-        boolean next = resumed && focused && !failed && width > 0 && height > 0;
+        boolean next = resumed && focused && hasSurface && !failed && width > 0 && height > 0;
         if (active == next) return;
         active = next;
         Log.i(TAG, (active ? "resume" : "pause") + " generation=" + generation);
@@ -189,6 +190,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         float scale = getResources().getDisplayMetrics().density;
         boolean allowed = soundAllowed;
         enqueue(() -> {
+            boolean restarting = !started && retried;
             if (!started) {
                 if (diagnostics && !checked) {
                     result(CHECK, dispatch(CHECK, null, root, storage, w, h, scale, allowed ? 1 : 0, 1, 0));
@@ -202,28 +204,33 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                         allowed ? 1 : 0, diagnostics ? 1 : 0, 0);
                 boolean unsupported = diagnostics && code == 1;
                 if (!unsupported) result(START, code);
-                String message = unsupported ? "Diagnostics only · " + detail : null;
-                boolean restarting = played;
-                played = true;
+                diagnosticMessage = unsupported ? "Diagnostics only · " + detail : null;
                 paused = false;
-                live = stamp;
                 frameCount = 0;
                 Log.i(TAG, "started generation=" + stamp + " audio=" + allowed + " diagnosticOnly=" + unsupported);
-                runOnUiThread(() -> {
-                    if (stamp != generation || failed) return;
-                    status.setVisibility(message == null ? View.GONE : View.VISIBLE);
-                    status.setText(message);
-                    if (restarting) Toast.makeText(this,
-                            "Display recreated. The game restarted from saved data.", Toast.LENGTH_SHORT).show();
-                });
             } else {
-                send(RESIZE, w, h, scale, 0, 0, 0);
+                if (live == 0) {
+                    result(ATTACH, dispatch(ATTACH, window, null, null, w, h, scale, 0, 0, 0));
+                    Log.i(TAG, "attached generation=" + stamp + " frames=" + frameCount);
+                } else {
+                    send(RESIZE, w, h, scale, 0, 0, 0);
+                }
                 if (paused) {
                     send(RESUME, 0, 0, 0, 0, 0, 0);
                     send(SOUND, allowed ? 1 : 0, 0, 0, 0, 0, 0);
                     paused = false;
                 }
+                if (live == stamp) return;
             }
+            live = stamp;
+            String message = diagnosticMessage;
+            runOnUiThread(() -> {
+                if (stamp != generation || failed) return;
+                status.setVisibility(message == null ? View.GONE : View.VISIBLE);
+                status.setText(message);
+                if (restarting) Toast.makeText(this,
+                        "Graphics device lost. The game restarted from saved data.", Toast.LENGTH_SHORT).show();
+            });
         });
     }
 
@@ -235,6 +242,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (view != null) {
             view.getHolder().removeCallback(this);
             retireSurface();
+            // Closing the Activity also ends a game that was already detached in the background.
+            OWNER.execute(() -> {
+                try { stop(); }
+                catch (Throwable error) { Log.e(TAG, "Release failed", error); }
+            });
         }
         super.onDestroy();
     }
@@ -243,17 +255,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!hasSurface) return;
         hasSurface = false;
         width = height = 0;
-        // Queue suspend before invalidating the old epoch. stop() covers any skipped pause.
+        // Invalidate queued frames and touches. The owner covers any skipped pause below.
         updateActive();
         if (!failed) {
-            status.setText("Reopening game…");
+            status.setText("Resuming game…");
             status.setVisibility(View.VISIBLE);
         }
         int old = generation++;
         CountDownLatch released = new CountDownLatch(1);
         OWNER.execute(() -> {
-            try { stop(); }
-            catch (Throwable error) { fail(error); }
+            try {
+                if (live != 0) {
+                    if (!paused) suspend();
+                    send(DETACH, 0, 0, 0, 0, 0, 0);
+                    live = 0;
+                    retried = false;
+                }
+            } catch (Throwable error) { handleFailure(error); }
             finally { released.countDown(); }
         });
         // Returning before the native owner releases this surface is unsafe.
@@ -299,7 +317,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                         Log.i(TAG, "frame=" + frameCount + " generation=" + stamp);
                 }
             } catch (Throwable error) {
-                fail(error);
+                handleFailure(error);
             } finally { pending.set(false); }
         });
     }
@@ -338,7 +356,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         OWNER.execute(() -> {
             if (failed || generation != stamp) return;
             try { task.run(); }
-            catch (Throwable error) { fail(error); }
+            catch (Throwable error) { handleFailure(error); }
         });
     }
 
@@ -347,7 +365,31 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private static void result(int op, int code) {
+        if (code == DEVICE_LOST) {
+            if (op == STOP) return;
+            throw new DeviceLost("Android engine event " + op + " " + detail);
+        }
         if (code != 0) throw new IllegalStateException("Android engine event " + op + " (" + code + ") " + detail);
+    }
+
+    private static final class DeviceLost extends RuntimeException {
+        DeviceLost(String message) { super(message); }
+    }
+
+    private void handleFailure(Throwable error) {
+        // One retry per surface. Don't loop if the replacement device fails too.
+        if (error instanceof DeviceLost) paused = true; // Skip suspend/drain on a lost device.
+        if (error instanceof DeviceLost && started && !retried) {
+            retried = true;
+            Log.w(TAG, "Graphics device lost", error);
+            try { stop(); }
+            catch (Throwable cleanup) { fail(cleanup); return; }
+            runOnUiThread(() -> {
+                if (active && !failed && live == 0) syncSurface();
+            });
+        } else {
+            fail(error);
+        }
     }
 
     private void fail(Throwable error) {

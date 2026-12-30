@@ -8,10 +8,10 @@ using Engine.Rendering.Vulkan;
 namespace Engine.Js.Android;
 
 // GameActivity serializes every call on one thread. No JNI local reference survives a call.
-// Stop is synchronous: Android needs the surface back before surfaceDestroyed returns.
+// Detach and Stop are synchronous: Android needs the surface back before surfaceDestroyed returns.
 internal static unsafe partial class GameHost
 {
-    private enum Event { Start = 1, Resize, Touch, Frame, Suspend, Resume, Sound, Stop, Check }
+    private enum Event { Start = 1, Resize, Touch, Frame, Suspend, Resume, Sound, Stop, Check, Detach, Attach }
     private static bool logging;
     private static JsScreenGame? page;
     private static nint window;
@@ -58,8 +58,7 @@ internal static unsafe partial class GameHost
                     throw new InvalidOperationException("ANDROID_DIAGNOSTICS_DISABLED");
 #endif
                 }
-                window = android_window(env, surface);
-                if (window == 0) throw new InvalidOperationException("ANDROID_WINDOW");
+                AcquireWindow(env, surface);
                 var options = new JsScreenGameOptions { Folder = folder, StorageFolder = storage, StartAudioAllowed = y != 0 };
 #if ENGINE_ANDROID_DIAGNOSTICS
                 diagnostics = z == 1;
@@ -85,6 +84,22 @@ internal static unsafe partial class GameHost
             var game = page ?? throw new InvalidOperationException("ANDROID_NO_PAGE");
             switch (op)
             {
+                case Event.Detach:
+                    // Keep the window ref until the renderer has finished using it. On failure
+                    // Java calls Stop, which tears down the renderer before releasing the ref.
+                    game.DetachAndroidSurface();
+                    ReleaseWindow();
+                    Log($"ANDROID_DETACH frames={game.Frames} audio={game.SoundFrames}");
+                    break;
+                case Event.Attach:
+                    AcquireWindow(env, surface);
+#if ENGINE_ANDROID_DIAGNOSTICS
+                    if (diagnostics && File.Exists(Path.Combine(AppContext.BaseDirectory, "diagnostics", "device-lost-on-attach")))
+                        AndroidVulkan.SimulateDeviceLost();
+#endif
+                    game.AttachAndroidSurface(window, a, b, x);
+                    Log($"ANDROID_ATTACH {a}x{b} frames={game.Frames} audio={game.SoundFrames}");
+                    break;
                 case Event.Resize:
                     game.Resize(a, b, x);
                     Log($"ANDROID_RESIZE {a}x{b} density={x}");
@@ -138,8 +153,21 @@ internal static unsafe partial class GameHost
         catch (Exception e)
         {
             try { Error($"ANDROID_{op}: {e}"); } catch { }
-            return -1;
+            return AndroidVulkan.IsDeviceLost(e) ? 2 : -1;
         }
+    }
+
+    private static void AcquireWindow(nint env, nint surface)
+    {
+        if (window != 0) throw new InvalidOperationException("ANDROID_WINDOW_ATTACHED");
+        window = android_window(env, surface);
+        if (window == 0) throw new InvalidOperationException("ANDROID_WINDOW");
+    }
+
+    private static void ReleaseWindow()
+    {
+        if (window != 0) android_release(window);
+        window = 0;
     }
 
     private static void Stop()
@@ -150,8 +178,7 @@ internal static unsafe partial class GameHost
             page = null;
             pointers.Clear();
             lastFrame = sequence = 0;
-            if (window != 0) android_release(window);
-            window = 0;
+            ReleaseWindow();
         }
         Log("ANDROID_STOP released");
     }
