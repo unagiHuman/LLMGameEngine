@@ -44,14 +44,22 @@ function Get-Locks($Projects,$LockName) {
 
 # Restore the exact project closure twice. Every pass uses its own global
 # packages folder, no HTTP cache and an explicit, single-source configuration.
-function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties) {
+function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties,$LockedFrom) {
     $lockName = "packages.$Kind.osx-arm64.lock.json"
     $settings = $common + $Properties + @("-p:NuGetLockFilePath=$lockName")
     $work = Split-Path $Project
     $config = "$work/NuGet.Config"
     $xml = [Security.SecurityElement]::Escape($Feed)
     [IO.File]::WriteAllText($config, '<configuration><packageSources><clear/><add key="verified" value="'+$xml+'"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>')
-    foreach ($pass in 'initial','locked') {
+    $passes = 'initial','locked'
+    if ($LockedFrom) {
+        $passes = @('locked')
+        foreach ($dir in $Projects) {
+            $id = [IO.Path]::GetFileName($dir)
+            [IO.File]::Copy("$LockedFrom/$id.$lockName","$dir/$lockName")
+        }
+    }
+    foreach ($pass in $passes) {
         $cache = "$out/cache/$Kind-$pass"
         if (Test-Path -LiteralPath $cache) { throw "Not an empty cache: $cache" }
         $env:NUGET_PACKAGES = $cache
@@ -87,10 +95,10 @@ function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties) {
     $stage.packages = @(Get-ChildItem -LiteralPath $cache -Filter '*.nupkg' -Recurse -File | ForEach-Object Name)
 }
 
-function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties) {
+function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties,$LockedFrom) {
     $project = "$factory/src/$Entry/$Entry.csproj"
     $dirs = @($Ids | ForEach-Object { "$factory/src/$_" })
-    Invoke-RestorePair $Kind $project $dirs "$out/feed" $Properties
+    Invoke-RestorePair $Kind $project $dirs "$out/feed" $Properties $LockedFrom
     Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $common + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
     $bin = "$factory/src/$Entry/bin/Release/net10.0/osx-arm64"
     foreach ($id in $Dlls) { Copy-Item -LiteralPath "$bin/$id.dll" -Destination "$candidate/lib" }
