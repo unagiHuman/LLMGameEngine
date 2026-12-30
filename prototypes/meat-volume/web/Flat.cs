@@ -121,6 +121,7 @@ public struct Vector4(float x, float y, float z, float w)
     [MethodImpl(In)] public static Vector4 Transform(Vector4 v, in Matrix4x4 m) => new(v.X * m.M11 + v.Y * m.M21 + v.Z * m.M31 + v.W * m.M41, v.X * m.M12 + v.Y * m.M22 + v.Z * m.M32 + v.W * m.M42, v.X * m.M13 + v.Y * m.M23 + v.Z * m.M33 + v.W * m.M43, v.X * m.M14 + v.Y * m.M24 + v.Z * m.M34 + v.W * m.M44);
     [MethodImpl(In)] public static Vector4 Transform(Vector3 v, in Matrix4x4 m) => Transform(new Vector4(v, 1), m);
     [MethodImpl(In)] public static Vector4 Lerp(Vector4 a, Vector4 b, float t) => a * (1 - t) + b * t;
+    [MethodImpl(In)] public static Vector4 Clamp(Vector4 v, Vector4 a, Vector4 b) => new(Min(Max(v.X, a.X), b.X), Min(Max(v.Y, a.Y), b.Y), Min(Max(v.Z, a.Z), b.Z), Min(Max(v.W, a.W), b.W));
 }
 
 public struct Quaternion(float x, float y, float z, float w)
@@ -138,6 +139,14 @@ public struct Quaternion(float x, float y, float z, float w)
     {
         var (sr, cr) = SinCos(roll * .5f); var (sp, cp) = SinCos(pitch * .5f); var (sy, cy) = SinCos(yaw * .5f);
         return new(cy * sp * cr + sy * cp * sr, sy * cp * cr - cy * sp * sr, cy * cp * sr - sy * sp * cr, cy * cp * cr + sy * sp * sr);
+    }
+    public static Quaternion CreateFromRotationMatrix(Matrix4x4 m)
+    {
+        float all = m.M11 + m.M22 + m.M33;
+        if (all > 0) { float s = Sqrt(all + 1), k = .5f / s; return new((m.M23 - m.M32) * k, (m.M31 - m.M13) * k, (m.M12 - m.M21) * k, s * .5f); }
+        if (m.M11 >= m.M22 && m.M11 >= m.M33) { float s = Sqrt(1 + m.M11 - m.M22 - m.M33), k = .5f / s; return new(.5f * s, (m.M12 + m.M21) * k, (m.M13 + m.M31) * k, (m.M23 - m.M32) * k); }
+        if (m.M22 > m.M33) { float s = Sqrt(1 + m.M22 - m.M11 - m.M33), k = .5f / s; return new((m.M21 + m.M12) * k, .5f * s, (m.M32 + m.M23) * k, (m.M31 - m.M13) * k); }
+        { float s = Sqrt(1 + m.M33 - m.M11 - m.M22), k = .5f / s; return new((m.M31 + m.M13) * k, (m.M32 + m.M23) * k, .5f * s, (m.M12 - m.M21) * k); }
     }
     public static Quaternion Slerp(Quaternion a, Quaternion b, float t)
     {
@@ -175,6 +184,7 @@ public struct Matrix4x4(float a, float b, float c, float d, float e, float f, fl
     public static Matrix4x4 CreateScale(Vector3 s) => CreateScale(s.X, s.Y, s.Z);
     public static Matrix4x4 CreateScale(float x, float y, float z) => new(x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1);
     public static Matrix4x4 CreateRotationX(float t) { var (s, c) = SinCos(t); return new(1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1); }
+    public static Matrix4x4 CreateRotationX(float t, Vector3 at) { var (s, c) = SinCos(t); return new(1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, at.Y * (1 - c) + at.Z * s, at.Z * (1 - c) - at.Y * s, 1); }
     public static Matrix4x4 CreateRotationY(float t) { var (s, c) = SinCos(t); return new(c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1); }
     public static Matrix4x4 CreateRotationZ(float t) { var (s, c) = SinCos(t); return new(c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); }
     public static Matrix4x4 CreateFromQuaternion(Quaternion q)

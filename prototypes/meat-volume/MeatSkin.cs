@@ -79,7 +79,9 @@ public sealed partial class MeatSkin
         for (int turn = 0; fur && turn < 3; turn++) { for (int n = 0; n < x.Count; n++) smooth[n] = up[n] * 2; foreach (var l in links) if (l.Firm == 1) { smooth[l.A] += up[l.B]; smooth[l.B] += up[l.A]; } for (int n = 0; n < x.Count; n++) if (smooth[n].LengthSquared() > 1e-6f) up[n] = Vector3.Normalize(smooth[n]); }
         for (int n = 0; n < x.Count; n++)
         {
-            if (Idle7(n) || hooks[n].Cell < 0) continue; var normal = up[n]; var p = on[n] + normal * Gap; if (raised7.Length > 0) p += Lifted7(rest[n].Anchor); if (stuck[n]) x[n] += p - place[n]; place[n] = p;
+            if (Idle7(n) || hooks[n].Cell < 0) continue; var normal = up[n]; var p = on[n] + normal * Gap;
+            if (off && soft.PoleHeat != null && stuck[n]) p = RoundHem(n, p);
+            if (raised7.Length > 0) p += Lifted7(rest[n].Anchor); if (stuck[n]) x[n] += p - place[n]; place[n] = p;
         }
         if (links.Length > 0 && !SkinFirst) Part(); Roll();
     }
@@ -1262,7 +1264,15 @@ public sealed partial class MeatSkin
             {
                 ref readonly var blade = ref set.Blades[j]; var d = blade.Tip; var w = blade.Spread;
                 float tone = blade.Tone, length = blade.Fringe ? span : nap;
-                if (burnt > .02f) { length *= 1 - .78f * burnt * (.7f + .3f * Math.Min(1, tone)); tone = -Math.Min(1, 1.3f * burnt); }
+                if (burnt > .02f && off && soft.PoleHeat != null)
+                {
+                    float curl = blade.Tilt * 3.1f + blade.Root.Y - .5f;
+                    length *= 1 - burnt * (.63f + .24f * blade.Root.X);
+                    d.Y += d.X * curl * burnt; d.Z += .0024f * burnt * blade.Root.X;
+                    tone = -2 - Math.Min(1, (1.05f + .28f * blade.Root.Y) * burnt);
+                }
+                else if (burnt > .02f) { length *= 1 - .78f * burnt * (.7f + .3f * tone); tone = -Math.Min(1, burnt * 1.3f); }
+                if (compressed.Length != 0) length *= 1 - .94f * Math.Max(compressed[a], Math.Max(compressed[b], compressed[c]));
                 var root = origin + e * blade.Root.X + h * blade.Root.Y;
                 var tip = root + (along * d.X + across * d.Y + normal * d.Z) * length;
                 var wide = along * w.X + across * w.Y + normal * w.Z;
@@ -1338,6 +1348,8 @@ public sealed partial class MeatSkin
         int rest1 = vertices.Length - edge; Array.Copy(vertices, edge, left, 2 * used, rest1); Array.Copy(tint, edge, tone, 2 * used, rest1);
         for (int i = 0; i < indices.Length; i++) { int v0 = (int)indices[i]; indices[i] = (uint)(v0 < count ? to[v0] : v0 < edge ? to[v0 - count] + used : v0 - edge + 2 * used); } return (left, tone);
     }
+    private float[] compressed = [];
+    private int pressAt;
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1347,13 +1359,23 @@ public sealed partial class MeatSkin
         int strands = rack && Holding ? PeelFront(threads) : 0;
         int web = edge + border.Count * 4, start = faces.Count * 6 + border.Count * 6;
         var vertices = new ForwardVertex[web + strands * 6]; var tint = new Vector4[vertices.Length]; var indices = new uint[start + strands * 24];
+        bool newPress = off && pressAt != (soft.Pole?.BeltRevision ?? 0);
+        pressAt = soft.Pole?.BeltRevision ?? 0;
+        if (off && soft.Pole?.Occupied == true) { if (compressed.Length != count) compressed = new float[count]; }
+        else compressed = [];
         bool shut = shutWas = Shut; var ups = new Vector3[count]; float scale = tissue.Volume.ColourScale; Vector4 Place(Vector3 p) => new(MeatFlank.Packed(p) / scale + new Vector3(.5f), 1);
         for (int n = 0; n < count; n++)
         {
             float l = normal[n].Length(); var up = ups[n] = l > 1e-12f ? normal[n] / l : Vector3.UnitY; float loose = stuck[n] ? 0 : 1; if (shut && stuck[n] && OnMiddle(n)) up = ups[n] = Sure(up - Across6 * Vector3.Dot(up, Across6));
-            float burnt = Singe(n), tone = burnt > .02f ? -Math.Min(1, burnt * 1.3f) : shades[n] + Deer;
+            float burnt = Singe(n), tone = shades[n] + Deer;
+            if (!off || soft.PoleHeat == null)
+            {
+                if (burnt > .02f) tone = -Math.Min(1, burnt * 1.3f);
+                burnt = 0;
+            }
+            float press = compressed.Length == 0 ? 0 : (compressed[n] = soft.Pole!.Press(x[n]));
             var lap = shut && stuck[n] && OnMiddle(n) ? Across6 * (-.0009f * this.half) : default; /* the halves lie over each other by a hair, or the seam is seen */
-            vertices[n] = new(x[n] + lap + up * (fat ? half + Leather0 * thickness[n] : half), up, new(tone, 2)); vertices[n + count] = new(x[n] - up * (fat ? seam7.Contains(n) ? Math.Min(half + Fat * thickness[n], Gap * .9f) /* at a sawn edge it lies on the meat and not in it */ : half + Fat * thickness[n] : half), -up, new(loose, 3)); tint[n] = tint[n + count] = Place(rest[n].Position);
+            vertices[n] = new(x[n] + lap + up * float.Lerp(fat ? half + Leather0 * thickness[n] : half, -.001f, press), up, new(tone, 2 + .4f * burnt)); vertices[n + count] = new(x[n] - up * (fat ? seam7.Contains(n) ? Math.Min(half + Fat * thickness[n], Gap * .9f) /* at a sawn edge it lies on the meat and not in it */ : half + Fat * thickness[n] : half), -up, new(loose, 3)); tint[n] = tint[n + count] = Place(rest[n].Position);
         }
         for (int f = 0; f < faces.Count; f++) { var (a, b, c) = faces[f]; int i = f * 6; indices[i] = (uint)a; indices[i + 1] = (uint)b; indices[i + 2] = (uint)c; indices[i + 3] = (uint)(a + count); indices[i + 4] = (uint)(c + count); indices[i + 5] = (uint)(b + count); }
         var sides = fat ? new Vector3[count] : []; if (fat) foreach (var (a, b) in border) { var s = Vector3.Cross(x[b] - x[a], ups[a]); sides[a] += s; sides[b] += s; }
@@ -1422,7 +1444,7 @@ public sealed partial class MeatSkin
         bool every = coats[g] is null, moved = true;
         if (coats[g] is { } old)
         {
-            bool still = now.Length == old.Made.Length;
+            bool still = !newPress && now.Length == old.Made.Length;
             if (rack && hot)
             {
                 // Track local charring even if the rack lies still.
@@ -1442,7 +1464,7 @@ public sealed partial class MeatSkin
             }
             for (int n = 0; still && n < now.Length; n++) still = Vector3.DistanceSquared(now[n], old.Made[n]) < Unseen * Unseen;
             if (still && (looks[g] >= Turns || !Lay)) return; moved = !still;
-            if (Broad && (g + turn) % 2 != 0 && OperatingSystem.IsBrowser()) return; // one thread there: the hair of a large flying sheet follows every other picture
+            if (!newPress && Broad && (g + turn) % 2 != 0 && OperatingSystem.IsBrowser()) return; // one thread there: the hair of a large flying sheet follows every other picture
         }
         looks[g] = rack || every ? Turns : moved ? 1 : looks[g] + 1;
         if (rack)
@@ -1575,7 +1597,7 @@ public sealed partial class MeatSkin
     private bool Shut => Twin is { } t && t.faces.Count > 0 && t.Free * 20 < t.Points && !t.Holding;
     internal string Seam6() { var ys = border.SelectMany(e => new[] { e.A, e.B }).Distinct().Where(n => MathF.Abs(rest[n].Position.X) < .2f).Select(n => (rest[n].Position.Y - (float)MeatFlank.Core) * 1000).Order().ToArray(); return $"rim points {ys.Length}: {string.Join(" ", ys.Where((_, k) => k % Math.Max(1, ys.Length / 24) == 0).Select(y => y.ToString("F1")))}, shut {Shut}, middle {Across6}, twin {Twin is not null}"; }
     private bool OnMiddle(int n) => MathF.Abs(rest[n].Position.Y - (float)MeatFlank.Core) < .0001f;
-    private bool Lies => lastPelt is not null && shutWas == Shut && coatOf == knitted && (!Combed || pulling == Holding && seenSinge.AsSpan().SequenceEqual(singe)) && Unseen > peltScale * .8f && pictured.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(x)) && loosened.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(stuck)) && (ready || !Lay || Array.TrueForAll(looks, l => l >= Turns));
+    private bool Lies => (!off || pressAt == (soft.Pole?.BeltRevision ?? 0)) && lastPelt is not null && shutWas == Shut && coatOf == knitted && (!Combed || pulling == Holding && seenSinge.AsSpan().SequenceEqual(singe)) && Unseen > peltScale * .8f && pictured.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(x)) && loosened.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(stuck)) && (ready || !Lay || Array.TrueForAll(looks, l => l >= Turns));
     private bool ready; // made by Prepare for a picture that has not come yet
     public ForwardMesh[] Mesh(string hash)
     {
@@ -1659,8 +1681,15 @@ public sealed partial class MeatSkin
                 } else {
                     color *= 0.69 + napContrast * (0.65 * strand + 0.35 * line - 0.5) * clamp(1.4 - pixel * 2000.0, 0.0, 1.0);
                 }
-                if (tone < 0.0) color = mix(color, vec3(0.026, 0.015, 0.010), min(1.0, -1.5 * tone));
-                materialRoughness = 0.66;
+                if (tone < 0.0 && tone >= -1.0) color = mix(color, vec3(0.015, 0.009, 0.005), -tone);
+                float soot = hair ? clamp(-tone - 2.0, 0.0, 1.0) : clamp((vUv.y - 2.0) * 2.5, 0.0, 1.0);
+                if (soot > 0.0) {
+                    float flecks = fast(p * vec3(86.0, 140.0, 96.0) + 6.0);
+                    float ash = smoothstep(0.54, 0.81, 0.59 * flecks + 0.25 * line + 0.16 * strand);
+                    vec3 burntNap = mix(vec3(0.014, 0.009, 0.006), vec3(0.105, 0.093, 0.077), ash);
+                    color = mix(color, burntNap * (hair ? 1.28 : 0.72 + 0.53 * strand), smoothstep(0.0, 0.85, soot));
+                }
+                materialRoughness = 0.66 + 0.21 * soot;
             } else if (vUv.y > 3.5) {
                 // The cut edge: a dark line of leather, and under it the fat in small lobes.
                 float down1 = vUv.y - 4.0, lobe = fast(p * vec3(420.0, 420.0, 420.0) + 5.0), soft1 = fast(p * vec3(150.0, 150.0, 150.0) + 17.0);

@@ -87,9 +87,9 @@ public sealed class MeatFire
     /// <summary>Where smoke starts, and how much.</summary>
     internal readonly List<(Vector3 At, float Thick)> Fumes = [];
 
-    internal void Drop(Vector3 at, float grams)
+    internal void Drop(Vector3 at, float grams, bool show = true)
     {
-        Drops++; Burnt += grams; at.Y = Embers(at.X, at.Z); if (Strength < .3f) return; Heard.Add(grams); Fumes.Add((at + new Vector3(0, .006f, 0), Math.Min(1, .35f + grams * 16))); float fuel = .15f + 8f * grams;
+        Drops++; Burnt += grams; if (!show) return; at.Y = soft.Pole is { } spit && at.Z < -1 ? spit.Coal.Y : Embers(at.X, at.Z); if (Strength < .3f) return; Heard.Add(grams); Fumes.Add((at + new Vector3(0, .006f, 0), Math.Min(1, .35f + grams * 16))); float fuel = .15f + 8f * grams;
         int near = -1; float best = .024f * .024f; for (int n = 0; n < flareCount; n++) { float d = Vector3.DistanceSquared(flares[n].At, at); if (d < best) { best = d; near = n; } }
         if (near >= 0) { flares[near].Fuel = Math.Min(1.3f, flares[near].Fuel + fuel); flares[near].At = Vector3.Lerp(flares[near].At, at, .3f); }
         else if (flareCount < flares.Length) flares[flareCount++] = new() { At = at, Fuel = fuel, Seed = random.NextSingle() };
@@ -115,7 +115,19 @@ public sealed class MeatFire
             ref var s = ref sparks[n]; s.Age += dt; if (s.Age > s.Life) continue; s.Speed *= 1 - 1.1f * dt; s.Speed += new Vector3(MathF.Sin(s.At.Y * 60 + n * 2.1f + time * 5), .25f, MathF.Cos(s.At.Y * 53 + n * 1.3f)) * (1.3f * dt); s.At += s.Speed * dt;
             if (s.At.Y > Top - .004f && Covered(s.At.X, s.At.Z) < s.At.Y) continue; sparks[left++] = s;
         }
-        sparkCount = left; sparkDue -= dt; if (sparkDue < 0 && Strength > .5f) { sparkDue = R(.10f, .7f); float a = R(0, MathF.Tau), far = R(0, .1f); Throw(new(Middle.X + MathF.Cos(a) * far, Ground + .035f, Middle.Y + MathF.Sin(a) * far)); }
+        sparkCount = left;
+        if (soft.Pole is { } pole && beat % 19 == 0)
+        {
+            var point = pole.Coal + new Vector3(MathF.Sin(beat * .233f) * .59f, .022f, .031f * MathF.Sin(beat));
+            // Leave the original fire's random stream alone.
+            if (sparkCount < sparks.Length) sparks[sparkCount++] = new()
+            {
+                At = point, Speed = new(.12f * MathF.Sin(beat), .70f + .24f * MathF.Cos(beat), .09f * MathF.Cos(beat * 1.67f)),
+                Life = .74f + .3f * MathF.Sin(beat * .74f)
+            };
+            if (beat % 38 == 0 && Fumes.Count < 40) Fumes.Add((point, .12f));
+        }
+        sparkDue -= dt; if (sparkDue < 0 && Strength > .5f) { sparkDue = R(.10f, .7f); float a = R(0, MathF.Tau), far = R(0, .1f); Throw(new(Middle.X + MathF.Cos(a) * far, Ground + .035f, Middle.Y + MathF.Sin(a) * far)); }
         for (int n = 0; n < flames.Length; n++) { ref var f = ref flames[n]; f.Age += dt; if (f.Age < f.Life) continue; float a = R(0, MathF.Tau), far = MathF.Sqrt(R(.05f, 1)); f = new() { At = Spot(a, far), Life = R(.7f, 2.2f), Tall = R(.05f, .125f), Wide = R(.011f, .023f), Seed = random.NextSingle() }; }
     }
 
@@ -147,6 +159,9 @@ public sealed class MeatFire
             void Lamp(string id, Vector3 at, Vector3 c, float power, float range) { float near = Seen is { } x ? Math.Clamp((1.15f - MathF.Abs(at.X - x)) / .40f, 0, 1) : 1; near *= near * (3 - 2 * near); if (near > .002f) lights.Add(RenderLight.Point(id, at, c, power * near, range)); }
             var h = MeatKitchen.Hearth; Lamp("hearth", new(h.X, Ground + .055f, h.Y + .060f), warm, .030f * g, 1.6f); Lamp("hearth-front", new(h.X - .02f, Ground + .150f, h.Y + .230f), new(1, .60f, .30f), .020f * f, 2); Lamp("lantern-box", new(MeatKitchen.Box.X + .10f, Top + .45f, MeatKitchen.Box.Y + .26f), new(1, .93f, .80f), .16f, 2); Lamp("lantern-tree", new(MeatKitchen.Tree.X + .42f, Ground + .55f, MeatKitchen.Tree.Y + .80f), new(1, .90f, .74f), MeatKitchen.Deer > 0 ? 7f : 1.5f, 4f); Lamp("lantern-guest", new(MeatKitchen.Guest.X - .22f, Ground + .60f, MeatKitchen.Guest.Y + .12f), new(1, .88f, .70f), 1.1f, 4f);
         }
+        if (soft.Pole is { } pole)
+            for (int i = -1; i <= 1; i += 2)
+                lights.Add(RenderLight.Point(i < 0 ? "pole-a" : "pole-b", pole.Coal + new Vector3(i * .28f, .067f, .03f), warm, .26f * (i < 0 ? f : g), 1.8f));
         if (AtBoard > .01f) lights.Add(P("board", -.34f, Top + .50f, .30f, new(1, .82f, .64f), .115f * AtBoard * (.92f + .08f * f) * Math.Max(.35f, Strength)));
         // A lantern hangs over the place where the cook works, whiter than the fire: under firelight alone green leaves are black and everything else is orange.
         if (AtBoard > 1.5f) lights.Add(RenderLight.Point("lantern", new(Middle.X - .625f, Top + .56f, Middle.Y + .46f), new(1, .93f, .80f), .38f, 4f));
@@ -155,8 +170,29 @@ public sealed class MeatFire
     }
 
     // ---- drawing ------------------------------------------------------------------------------------------------------
-    private const int Rows = 9, Tongues = 13 + 14 + 5, Sparks = 70, Falling = 48;
-    private static readonly uint[] Corners = [.. Enumerable.Range(0, Tongues).SelectMany(n => Enumerable.Range(0, Rows - 1).SelectMany(r => new[] { 0, 1, 3, 0, 3, 2 }.Select(k => (uint)(n * Rows * 2 + r * 2 + k)))), .. Enumerable.Range(0, Sparks + Falling).SelectMany(n => new[] { 0, 1, 2, 0, 2, 3 }.Select(k => (uint)(Tongues * Rows * 2 + n * 4 + k)))];
+    private const int Rows = 9, Sparks = 70, Falling = 48;
+    internal bool HasPole => soft.Pole != null;
+    private static ReadOnlySpan<float> Fires => [-.565f, -.287f, -.095f, .083f, .269f, .534f];
+    private static ReadOnlySpan<int> Tips => [4, 6, 3, 4, 5, 4];
+    internal IEnumerable<(Vector3 At, float Tall, float Wide, float Strong, float Seed)> PoleFlames(MeatPole pole)
+    {
+        // One broad low sheet per log, then three to five licking tips.
+        int i = 0;
+        for (int j = 0; j < Fires.Length; j++)
+        for (int k = 0; k < Tips[j]; k++, i++)
+        {
+            float phase = i * 1.63f + time * (3.3f + i % 4);
+            float x = Fires[j] + (k == 0 ? 0 : (k - Tips[j] * .5f) * .041f + .014f * MathF.Sin(phase));
+            float power = MeatPole.Fuel(Fires[j]) * (.72f + .26f * MathF.Sin(phase) + .12f * MathF.Sin(.61f * phase));
+            var at = pole.Coal + new Vector3(x, -.024f + .009f * MathF.Cos(phase), .044f * MathF.Sin(i * 2.9f));
+            float tall = k == 0 ? .061f + .051f * power : .067f + .222f * power * (.84f + .18f * MathF.Cos(i * 3.7f));
+            float wide = k == 0 ? .108f + .036f * power : .027f + .026f * power;
+            yield return (at, tall, wide, .45f + power * .48f, (i * 23 % 61) / 61f);
+        }
+    }
+    private int Tongues => soft.Pole == null ? 32 : 58;
+    private uint[]? corners;
+    private uint[] Corners => corners ??= [.. Enumerable.Range(0, Tongues).SelectMany(n => Enumerable.Range(0, Rows - 1).SelectMany(r => new[] { 0, 1, 3, 0, 3, 2 }.Select(k => (uint)(n * Rows * 2 + r * 2 + k)))), .. Enumerable.Range(0, Sparks + Falling).SelectMany(n => new[] { 0, 1, 2, 0, 2, 3 }.Select(k => (uint)(Tongues * Rows * 2 + n * 4 + k)))];
     /// <summary>All flames as bent ribbons that face the camera, far ones first, then the sparks.</summary>
     public ForwardMesh Mesh(Vector3 eye, string hash, MeatJuice juice)
     {
@@ -164,6 +200,14 @@ public sealed class MeatFire
         for (int n = 0; n < flames.Length; n++) { ref readonly var f = ref flames[n]; float t = f.Age / f.Life, s = Math.Min(1, 5 * t) * Math.Min(1, 3.5f * (1 - t)) * MathF.Sqrt(Strength); var at = new Vector3(f.At.X, Embers(f.At.X, f.At.Y) - .012f, f.At.Y); if (s > .02f) list.Add((Vector3.Distance(at, eye), at, f.Tall * (.15f + .85f * s) * (Spit ? 1.10f : 1), f.Wide * (Spit ? 1.35f : 1), s * .8f, f.Seed)); }
         for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; var at = f.At - new Vector3(0, .008f, 0); list.Add((Vector3.Distance(at, eye), at, .06f + .16f * f.Now, .010f + .011f * f.Now, Math.Min(1, f.Now * 2.2f), f.Seed)); }
         foreach (var e in Extra) if (list.Count < Tongues) list.Add((Vector3.Distance(e.At, eye), e.At, e.Tall, e.Wide, e.Strong, e.Seed));
+        if (soft.Pole is { } pole)
+        {
+            foreach (var f in PoleFlames(pole))
+            {
+                if (list.Count >= Tongues) break;
+                list.Add((Vector3.Distance(f.At, eye), f.At, f.Tall, f.Wide, f.Strong, f.Seed));
+            }
+        }
         list.Sort((a, b) => b.Far.CompareTo(a.Far)); int count = 0; int clock = (int)(time * 60) & 2047;
         foreach (var (_, at, tall, wide, strong, seed) in list)
         {
@@ -173,7 +217,7 @@ public sealed class MeatFire
             {
                 float t = r / (Rows - 1f); if (r > 0)
                 {
-                    var away = Away(p.X, p.Z); float roof = Covered(p.X, p.Z); var way = Spit ? Vector3.UnitY : new Vector3(away.X * .9f, 1, away.Y * .9f); way = Vector3.Normalize(way); var to = p + way * step;
+                    bool longFire = soft.Pole != null && at.Z < -1; var away = longFire ? default : Away(p.X, p.Z); float roof = longFire ? float.PositiveInfinity : Covered(p.X, p.Z); var way = Spit ? Vector3.UnitY : new Vector3(away.X * .9f, 1, away.Y * .9f); way = Vector3.Normalize(way); var to = p + way * step;
                     if (!Spit && to.Y > roof - .002f && p.Y < roof + .03f) { var flat = away.LengthSquared() > 1e-4f ? Vector2.Normalize(away) : default; to = new(p.X + flat.X * step, Math.Min(p.Y, roof - .002f), p.Z + flat.Y * step); if (flat == default) cut *= .3f; spread = Math.Min(1.35f, spread + .1f); } p = to;
                 }
                 float sway = MathF.Sin(time * 9 + seed * 40 - t * 5) * .10f * t; var c = p + side * (sway * wide * 3); float q = Math.Clamp(strong * cut, 0, 1); var pack = new Vector3(1.2f * (q - .5f), 0, 0); pack.Z = MathF.Sqrt(1 - pack.X * pack.X);
@@ -195,10 +239,14 @@ public sealed class MeatFire
             v[i] = new(at - cross - along * top, pack, new(side - half, -top)); v[i + 1] = new(at + cross - along * top, pack, new(side + half, -top)); v[i + 2] = new(at + cross + along * end, pack, new(side + half, end)); v[i + 3] = new(at - cross + along * end, pack, new(side - half, end));
         }
         static float Read(float r) => 1.2f * (r + Math.Max(0, .0026f - r) * .40f); // a little larger than life, small ones more so
+        if (soft.Pole is { } shaft)
+            foreach (var l in shaft.Loads)
+                if (l.Prepared && l.Heat.Bulb > 0)
+                    Liquid(l.Heat.Outlet, l.Heat.Bulb, -Vector3.UnitY, l.Heat.Neck, 1, true);
         juice.Falling((at, speed, radius, age, own) =>
         {
             // The torn thread runs into the ball, which goes on wobbling between flat and long. The thread leaves two or three far smaller drops. The faster, the longer the streak that an eye or a camera sees.
-            radius = Read(radius); float quick = speed.Length(), wobble = .26f * MathF.Exp(-age * 9) * MathF.Cos(age * 95), streak = quick / 260 / 2 / radius; Liquid(at, radius, -Vector3.UnitY, 2.2f * MathF.Max(0, 1 - age / .045f), 1 + wobble + streak, false);
+            if (at.Z >= -1 || soft.Pole == null) radius = Read(radius); float quick = speed.Length(), wobble = .26f * MathF.Exp(-age * 9) * MathF.Cos(age * 95), streak = quick / 260 / 2 / radius; Liquid(at, radius, -Vector3.UnitY, 2.2f * MathF.Max(0, 1 - age / .045f), 1 + wobble + streak, false);
             for (int k = 0; k < (own % 5 == 0 ? 0 : 1 + own / 5 % 2); k++) { float luck = MathF.Abs(MathF.Sin(own * 7.13f + k * 2.7f)), small = radius * (k == 0 ? .20f + .16f * luck : .12f + .06f * luck), back = radius * (2.0f + 1.9f * luck + 2.8f * k) * Math.Min(1, .4f + age * 14) + .25f * age * (.05f + .03f * k); if (age > .012f) Liquid(at + new Vector3(0, back, 0), small, -Vector3.UnitY, 0, 1 + Math.Min(1.6f, quick / 260 / 2 / small), false); }
         });
         juice.Hanging((at, radius, deep) => { radius = Read(radius); Liquid(at + Vector3.UnitY * .0006f + Vector3.Normalize(eye - at) * (radius * .4f), radius, -Vector3.UnitY, deep, 1, true); });
@@ -249,7 +297,7 @@ public sealed class MeatFire
                     float nv = clamp(dot(front, v), 0.0, 1.0), fresnel = 0.035 + 0.965 * pow(1.0 - nv, 5.0), path = 2.0 * z; vec2 bend = -vec2(x, w * slope * 0.6) / max(w, 0.05) * (0.35 + 0.65 * r * r) * vec2(0.030, 0.053) * min(w, 1.0); vec3 behind = vec3(0.0);
                     for (int k = 0; k < 5; k++) { vec2 aside = k == 0 ? vec2(0.0) : vec2(k < 3 ? 1.0 : -1.0, k == 1 || k == 3 ? 1.0 : -1.0) * vec2(0.006, 0.010); behind += min(textureLod(opaqueColor, clamp(vScreenUv + bend + aside, vec2(0.002), vec2(0.998)), 0.0).rgb, vec3(1.5)) * 0.2; }
                     // The fire below lights the drop from within: strongest near the rim that faces away from it, upside down like all the rest, and a little everywhere.
-                    float warm = smoothstep(0.45, 0.16, distance(vWorldPosition, vec3(0.425, -0.10, 0.0))), rise = dot(s, vec3(0.0, -1.0, 0.0)), flicker = 0.8 + 0.4 * fast(vWorldPosition * 45.0);
+                    float warm = vWorldPosition.z < -1.0 ? 0.98 : smoothstep(0.45, 0.16, distance(vWorldPosition, vec3(0.425, -0.10, 0.0))), rise = dot(s, vec3(0.0, -1.0, 0.0)), flicker = 0.8 + 0.4 * fast(vWorldPosition * 45.0);
                     vec3 glow = vec3(1.15, 0.36, 0.045) * warm * flicker * (0.10 + 0.42 * smoothstep(-0.2, 0.95, -rise) * (1.0 - 0.6 * nv) + 0.55 * smoothstep(0.35, 1.0, rise) * (1.0 - 0.5 * nv));
                     vec3 amber = exp(-path * vec3(0.04, 0.26, 0.80)), shine = min(mirror(reflect(-v, front), 0.0), vec3(1.2)) * min(fresnel, 0.45);
                     // Two small gleams: the fire's brightest place, and the pale sky.

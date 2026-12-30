@@ -4,7 +4,7 @@ namespace MeatVolumePrototype;
 internal sealed class MeatChat(Random random)
 {
     /// <summary>What can have happened. The later ones matter more: when several wait, the last of them speaks.</summary>
-    public enum About { Begin, Idle, Look, Knife, Peeling, Slice, Fire, Bone, Nearer, Browned, Turned, Bare, Loose, Dished, Burnt, Close, End }
+    public enum About { Begin, Idle, Look, Knife, Peeling, Slice, Fire, Bone, Nearer, Browned, Turned, Bare, Loose, Dished, Burnt, Close, Whole, Roll, RoastReady, End }
     /// <summary>What can be said of it: where one cuts anywhere, nobody names the cut.</summary>
     private static string[] Of(About what) => MeatFlank.On ? [.. words[what].Where(w => !w.Contains("リブロース") && !w.Contains("骨付き"))] : words[what];
     private static readonly Dictionary<About, string[]> words = new()
@@ -25,6 +25,9 @@ internal sealed class MeatChat(Random random)
         [About.Dished] = ["盛り付けだ", "お皿にのると急にごちそう", "おいしそう……", "最高の一皿"],
         [About.Burnt] = ["焦げもまた香ばしい", "ちょっと黒くなってきたかも", "煙がすごい"],
         [About.Close] = ["うわ、近くで見るとすごい", "この照り、たまらない", "ずっと見ていられる"],
+        [About.Whole] = ["一頭まるごと焼くんだ！", "足までしっかり縛ったね", "この竿、鹿より長い！"],
+        [About.Roll] = ["ゆっくり回ってる", "向こう側も見えた！", "回すたびに肉汁が落ちるね"],
+        [About.RoastReady] = ["芯まで焼けた！", "切り口が見たいな", "そろそろ食べごろだね"],
         [About.End] = ["おつかれさま！", "いいもの見た", "次も楽しみ", "ごちそうさまでした"],
     };
     private const int Pause = 60 * 4, Shown = 60 * 8, Again = 60 * 25;

@@ -199,6 +199,8 @@ internal sealed class MeatCamp(MeatFire fire)
                 c = mix(vec3(0.004), vec3(0.055, 0.050, 0.047), ash); rough = 1.0; materialMetallic = 1.0;
                 e = mix(vec3(1.4, 0.060, 0.003), vec3(3.2, 0.72, 0.075), smoothstep(0.20, 0.95, glow)) * glow * 1.3 + vec3(0.052, 0.040, 0.034) * ash * (0.3 + 0.7 * fine) * (0.3 + heat);
             } else if (kind < 1.5) {
+                bool poleLog = p.z < -1.0 && abs(vColor.b - 0.08) < 0.01 && vColor.g > 0.97;
+                if (poleLog) far = 0.24 + 0.24 * big;
                 float here = vColor.g > 0.99 && vColor.r > 0.99 ? 0.0 : vColor.g, inner = 1.0 - smoothstep(0.35, 1.05, far + 0.5 * (big - 0.5)), burnt = here * (1.0 - smoothstep(0.95, 1.55, far + 0.8 * (big - 0.5)));
                 float ridge = fast(vec3(vUv.y * 40.0, run * 60.0 + 3.0 * mid, big * 3.0)), ring = 0.5 + 0.5 * sin(900.0 * length(p.xy) + 5.0 * big);
                 vec3 bark = mix(vec3(0.022, 0.015, 0.010), vec3(0.115, 0.082, 0.056), smoothstep(0.25, 0.8, 0.65 * ridge + 0.35 * fine)); if (vUv.y > 1.5) bark = mix(vec3(0.22, 0.145, 0.082), vec3(0.34, 0.235, 0.140), ring); if (vUv.y > 2.5) {
@@ -210,7 +212,11 @@ internal sealed class MeatCamp(MeatFire fire)
                 // Charcoal breaks across the grain into small blocks.
                 float gap = 1.0; if (burnt > 0.0 || here * inner > 0.0) { vec2 field = vUv.y > 1.5 ? p.zy * 150.0 : vec2(vUv.y * 9.0 + 1.6 * big, run * 120.0 + 2.2 * fast(p * 75.0)); gap = cracks(field); } float open = 1.0 - smoothstep(0.01, 0.10 + 0.08 * mid, gap), dust = smoothstep(0.45, 0.85, 0.5 * fine + 0.5 * mid + 0.22 * n.y) * inner;
                 vec3 coal = mix(vec3(0.007, 0.0065, 0.0065), vec3(0.17, 0.155, 0.145), 0.75 * dust) * (1.0 - 0.7 * open); c = mix(bark, coal, burnt); rough = mix(0.9, 0.66, burnt * (1.0 - dust)); materialMetallic = 0.85 * burnt * (1.0 - dust);
-                if (p.z < -1.5) e = bark * vec3(0.10, 0.15, 0.26) * (0.15 + max(0.0, dot(n, vec3(-0.75, 0.2, 0.62)))); else e = here * vColor.r * inner * (vec3(1.9, 0.20, 0.010) * open * smoothstep(0.30, 0.75, big) + vec3(0.55, 0.035, 0.002) * smoothstep(0.45, 0.9, big) * (1.0 - 0.6 * dust));
+                if (poleLog) {
+                    e = vColor.r * vec3(2.25, 0.32, 0.012) * open * (0.28 + 0.72 * big) * (1.0 - 0.8 * dust);
+                    e += vec3(0.096, 0.086, 0.076) * dust * (1.0 - open) * (0.35 + 0.65 * fine);
+                }
+                else if (p.z < -1.5) e = bark * vec3(0.10, 0.15, 0.26) * (0.15 + max(0.0, dot(n, vec3(-0.75, 0.2, 0.62)))); else e = here * vColor.r * inner * (vec3(1.9, 0.20, 0.010) * open * smoothstep(0.30, 0.75, big) + vec3(0.55, 0.035, 0.002) * smoothstep(0.45, 0.9, big) * (1.0 - 0.6 * dust));
             } else if (kind < 2.5) {
                 float grit = fast(t * 900.0), speck = smoothstep(0.62, 0.86, 0.75 * fast(t * 330.0 + 4.0) + 0.25 * grit), bed = fast(vec3(p.x * 12.0, p.y * 260.0, p.z * 12.0)), chip = 0.0, moss = 0.0; if (big > 0.5) chip = 1.0 - smoothstep(0.0, 0.030, cracks(p.xz * 13.0 + p.y * 9.0 + 0.8 * big)); if (mid > 0.40) moss = smoothstep(0.60, 0.78, fast(p * 17.0 + 11.0)) * smoothstep(0.40, 0.65, mid); // both are looked up only where they show
                 c = mix(vec3(0.040, 0.041, 0.043), vec3(0.140, 0.141, 0.144), 0.25 * mid + 0.30 * big + 0.25 * grit + 0.20 * mix(bed, big, clamp(n.y, 0.0, 1.0))) * (0.76 + 0.48 * fine); c = mix(c, vec3(0.20, 0.20, 0.205), 0.40 * speck); c = mix(c, vec3(0.080, 0.115, 0.100), 0.4 * moss); c *= 1.0 - 0.5 * chip * smoothstep(0.5, 0.7, big);

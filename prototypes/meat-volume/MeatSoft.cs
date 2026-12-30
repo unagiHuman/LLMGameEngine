@@ -185,6 +185,7 @@ public sealed partial class MeatSoft
                     if (gx + 1 < x1) Visit(i + 1, i, 0); if (gx > x0) Visit(i - 1, i - 1, 0); if (gy + 1 < y1) Visit(i + sy, i, 1); if (gy > y0) Visit(i - sy, i - sy, 1); if (gz + 1 < z1) Visit(i + sz, i, 2); if (gz > z0) Visit(i - sz, i - sz, 2);
                 }
                 cells[id] = new() { Lattice = lattice, Grains = tail, First = start, Fill = (float)tail / queue.Length, Turn = from >= 0 ? cells[from].Turn : Quaternion.Identity, Alive = true, Asleep = from >= 0 && cells[from].Asleep, Piece = from >= 0 ? cells[from].Piece : 0 }; if (volume.Kind is not null) Fabric(id, queue.AsSpan(0, tail));
+                PoleHeat?.Inherit(id, from);
                 forms[id] = from >= 0 ? forms[from] : Form.Raw;
                 if (from >= 0) Array.Copy(corners, from * 8, corners, id * 8, 8); else for (int k = 0; k < 8; k++) corners[id * 8 + k] = -1;
                 void Visit(int to, int low, int axis) { if (grainCell[to] != id && volume.Inside[to] && volume.Linked(low, axis)) { grainCell[to] = id; queue[tail++] = to; } }
@@ -224,7 +225,7 @@ public sealed partial class MeatSoft
             { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); Swept++; grainCell[i] = -1; } }
             cells[n].Alive = false; copies[l].Remove(n); free.Push(n); for (int axis = 0; axis < 3; axis++) { joins[l * 3 + axis]?.RemoveAll(j => j.Low == n); if (Along(l, axis) > 0) joins[(l - step[axis]) * 3 + axis]?.RemoveAll(j => j.High == n); }
         }
-        if (wholeCuts) Refit(weight, previous, board);
+        if (wholeCuts || Pole?.Occupied == true) Refit(weight, previous, board);
         // A lump sleeps or wakes as a whole. Its number may have changed; what it rests on has not.
         var awake = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) awake.Add(cells[n].Piece); for (int n = 0; n < cellCount; n++) if (awake.Contains(cells[n].Piece)) cells[n].Asleep = false;
         var kept = props.ToArray(); props.Clear(); foreach (var (now, was) in cameFrom) if (!awake.Contains(now)) foreach (var (piece, list) in kept) if (piece == was) props[now] = list; calm.Clear(); tired.Clear(); sinceLook = 0;

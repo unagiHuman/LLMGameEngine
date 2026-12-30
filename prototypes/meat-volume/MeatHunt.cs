@@ -356,16 +356,29 @@ internal sealed partial class MeatKitchen
     }
     private void Floor(CampShape s)
     {
-        var m = HuntAt; var burns = new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1); s.Face(3, burns, new(m.X - 5, ground, m.Z - 5), new(m.X - 5, ground, m.Z + 5), new(m.X + 5, ground, m.Z + 5), new(m.X + 5, ground, m.Z - 5));
+        var m = HuntAt; var burns = new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1);
+        float FloorY(float z) => fire.HasPole ? ground - MeatPole.Lower(z) : ground;
+        void Strip(float a, float b) => s.Face(3, burns, new(m.X - 5, FloorY(a), a), new(m.X - 5, FloorY(b), b),
+            new(m.X + 5, FloorY(b), b), new(m.X + 5, FloorY(a), a));
+        if (fire.HasPole)
+        {
+            // A soft hollow: lit like level ground, or the slope would show as a dark band.
+            const int steps = 12; int first = s.V.Count;
+            Strip(m.Z - 5, MeatPole.FarEdge);
+            for (int n = 0; n < steps; n++) Strip(float.Lerp(MeatPole.FarEdge, MeatPole.NearEdge, n / (float)steps), float.Lerp(MeatPole.FarEdge, MeatPole.NearEdge, (n + 1) / (float)steps));
+            Strip(MeatPole.NearEdge, m.Z + 5);
+            for (int n = first; n < s.V.Count; n++) s.V[n] = s.V[n] with { Normal = Vector3.UnitY };
+        }
+        else Strip(m.Z - 5, m.Z + 5);
         bool Clear(float x, float z) => MathF.Abs(x - RockAt.X) < RockWide * 1.03f && MathF.Abs(z - RockAt.Z) < RockDeep * 1.05f || Vector2.Distance(new(x, z), fire.Middle) < .19f || Vector2.Distance(new(x, z), TreeAt) < .13f;
         for (int n = 0; n < 270; n++)
         {
-            float x = m.X + R(-1.9f, 1.9f), z = m.Z + .75f - 3.1f * MathF.Pow(r.NextSingle(), 1.3f); if (Clear(x, z)) continue; float size = R(.012f, .030f), turn = R(0, 6.28f), curl = R(.1f, .55f), skew = R(.75f, 1.3f), dry = r.NextSingle(); var at = new Vector3(x, ground + R(.001f, .010f), z);
+            float x = m.X + R(-1.9f, 1.9f), z = m.Z + .75f - 3.1f * MathF.Pow(r.NextSingle(), 1.3f); if (Clear(x, z)) continue; float size = R(.012f, .030f), turn = R(0, 6.28f), curl = R(.1f, .55f), skew = R(.75f, 1.3f), dry = r.NextSingle(); var at = new Vector3(x, FloorY(z) + R(.001f, .010f), z);
             var u = new Vector3(MathF.Cos(turn), R(-.25f, .25f), MathF.Sin(turn)) * size; var w = new Vector3(-MathF.Sin(turn), R(-.3f, .3f), MathF.Cos(turn)) * size * R(.35f, .6f); var tone = Vector3.Lerp(new(.105f, .050f, .024f), new(.25f, .165f, .085f), dry * dry) * R(.6f, 1.1f);
             s.Smooth(2, 5, (a, b) => { float t = b / 5f, wide = b is 0 or 5 ? 0 : MathF.Sin(MathF.PI * MathF.Pow(t, skew)); return at + u * (2 * t - 1) + w * (wide * (a - 1)) + new Vector3(0, size * curl * ((2 * t - 1) * (2 * t - 1) * .7f + wide * .8f * MathF.Abs(a - 1)), 0); }, 5, new(tone, 1), false);
         }
         for (int n = 0; n < 11; n++) { float a = .3f + n * MathF.Tau / 11; s.Stone(new(fire.Middle.X + MathF.Cos(a) * .185f, ground + .010f, fire.Middle.Y + MathF.Sin(a) * .195f), new Vector3(.040f, .028f, .034f) * R(.8f, 1.2f), n, 3.2f); }
-        for (int n = 0; n < 22; n++) { float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle(), w = R(.035f, .090f); s.Rod(new(x, ground - .02f, z), new(x + R(-.12f, .12f), ground + 2.4f, z), w, 12, 1, .25f, 5, n + 20); }
+        for (int n = 0; n < 22; n++) { float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle(), w = R(.035f, .090f); s.Rod(new(x, FloorY(z) - .02f, z), new(x + R(-.12f, .12f), ground + 2.4f, z), w, 12, 1, .25f, 5, n + 20); }
     }
     /// <summary>The wood behind whoever stands before the deer: one sees it when one walks round.</summary>
     private void Wood(CampShape s, int part)
@@ -375,10 +388,10 @@ internal sealed partial class MeatKitchen
         {
             // Three parts of a ring: right, before the deer, left.
             float a = (-.62f + part * 1.45f + n * 1.45f / 13 + Any(0, .08f)), far = Any(2.7f, 4.4f); var at = new Vector2(m.X + MathF.Cos(a) * far, m.Z + MathF.Sin(a) * far);
-            s.Rod(new(at.X, ground - .02f, at.Y), new(at.X + Any(-.12f, .12f), ground + 2.6f, at.Y), Any(.040f, .100f), 12, 1, .25f, 5, n + 60 + part * 20);
+            s.Rod(new(at.X, ground - .02f - (fire.HasPole ? MeatPole.Lower(at.Y) : 0), at.Y), new(at.X + Any(-.12f, .12f), ground + 2.6f, at.Y), Any(.040f, .100f), 12, 1, .25f, 5, n + 60 + part * 20);
         }
         // The last light between the trees, all the way round.
-        for (int n = 0; n < 6; n++) { Vector3 On(int k, float up) { float a = (part * 6 + k) * MathF.Tau / 18; return new(m.X + MathF.Cos(a) * 4.7f, ground - .1f + up, m.Z + MathF.Sin(a) * 4.7f); } int first = s.V.Count; s.Face(6, Vector4.One, On(n + 1, 0), On(n + 1, 4.5f), On(n, 4.5f), On(n, 0)); for (int k = 0; k < 4; k++) s.V[first + k] = s.V[first + k] with { Uv = new(6, 9 + (part * 6 + (k < 2 ? n + 1 : n)) * 1.21f) }; }
+        for (int n = 0; n < 6; n++) { Vector3 On(int k, float up) { float a = (part * 6 + k) * MathF.Tau / 18; return new(m.X + MathF.Cos(a) * 4.7f, ground - .1f + up, m.Z + MathF.Sin(a) * 4.7f); } int first = s.V.Count; float foot = fire.HasPole ? -MeatPole.Drop : 0; s.Face(6, Vector4.One, On(n + 1, foot), On(n + 1, 4.5f), On(n, 4.5f), On(n, foot)); for (int k = 0; k < 4; k++) s.V[first + k] = s.V[first + k] with { Uv = new(6, 9 + (part * 6 + (k < 2 ? n + 1 : n)) * 1.21f) }; }
         for (int n = 0; n < 60; n++)
         {
             float a = -.62f + part * 1.45f + Any(0, 1.45f), far = Any(.9f, 2.6f); var at = new Vector3(m.X + MathF.Cos(a) * far, ground + Any(.001f, .008f), m.Z + MathF.Sin(a) * far); if (MathF.Abs(at.X - RockAt.X) < RockWide * 1.03f && MathF.Abs(at.Z - RockAt.Z) < RockDeep * 1.05f) continue;

@@ -23,9 +23,10 @@ public sealed class MeatJuice
     public double Waiting => springs + cuts + wells.Values.Sum(w => (double)w.Skin + w.Cut);
     /// <summary>Grams that boil away on the open plate per second of cooking.</summary>
     public float Boiling { get; private set; }
+    internal float Sizzle => Boiling + (soft.Pole?.Sizzle ?? 0);
     public float Ground => soft.PlateTop;
     /// <summary>Drops in the air: place, speed, radius, seconds since they came loose, and a number of their own.</summary>
-    internal void Falling(Action<Vector3, Vector3, float, float, int> see) { for (int n = 0; n < count; n++) if (beads[n].Falls) see(beads[n].At, beads[n].Speed, Ball(beads[n].Grams), beads[n].Age, beads[n].Grain); }
+    internal void Falling(Action<Vector3, Vector3, float, float, int> see) { for (int n = 0; n < count; n++) if (beads[n].Falls) see(beads[n].At, beads[n].Speed, beads[n].At.Z < -1 && soft.Pole != null ? PoleRadius(beads[n].Grams) : Ball(beads[n].Grams), beads[n].Age, beads[n].Grain); }
     /// <summary>Beads that have swollen below the lump: the point where they hold on, the radius of the liquid as a ball, and how far it reaches down, in such radii.</summary>
 internal void Hanging(Action<Vector3, float, float> see)
     {
@@ -178,15 +179,54 @@ internal void Hanging(Action<Vector3, float, float> see)
         float L(int y, int z) => H(x, y, z) + (H(x + 1, y, z) - H(x, y, z)) * a; float P(int z) => L(y, z) + (L(y + 1, z) - L(y, z)) * b; return P(z) + (P(z + 1) - P(z)) * c;
     }
 
-    private bool Move(ref Bead b, float dt)
+    internal static float PoleRadius(float grams) => Math.Clamp(Ball(grams) * 1.95f, .0021f, .0056f);
+    internal bool FromPole(Vector3 at, int grain, float grams, Vector3 speed)
+    {
+        if (count >= Most) return false;
+        beads[count++] = new() { Falls = true, Grain = grain, At = at, Grams = grams, Shown = grams, Speed = speed - Vector3.UnitY * .06f };
+        Received += grams;
+        return true;
+    }
+
+    // During a time skip only airborne spit drops need the gravity step.
+    internal void SkipPole()
+    {
+        for (int i = count - 1; i >= 0; i--)
+        {
+            if (!beads[i].Falls || beads[i].At.Z >= -1) continue;
+            Move(ref beads[i], MeatSoft.StepTime, false);
+            if (beads[i].Grams <= 0) beads[i] = beads[--count];
+        }
+    }
+
+    private bool Move(ref Bead b, float dt, bool show = true)
     {
         b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
         if (b.Falls)
         {
-            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At - soft.Dish!.Moved, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && Fire.OnSlab(b.At)) { if (b.At.Y < Fire.SlabTop + .001f) { Fire.Hiss(b.At, b.Grams); Fallen++; b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt;
+            if (b.At.Z < -1 && soft.Pole is { } pole && Fire != null)
+            {
+                if (b.At.Y <= pole.Coal.Y)
+                {
+                    Fire.Drop(b.At, b.Grams, show);
+                    if (pole.On(soft.PieceOf(b.Grain)) is { Prepared: true } on) on.Heat.Hits++;
+                    Fallen++; b.Grams = 0;
+                }
+                return true;
+            }
+            if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At - soft.Dish!.Moved, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && Fire.OnSlab(b.At)) { if (b.At.Y < Fire.SlabTop + .001f) { Fire.Hiss(b.At, b.Grams); Fallen++; b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
         if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { Lost += b.Grams; b.Grams = 0; return true; } // it went with its mouthful or crumb
-        b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking)
+        b.Piece = piece; b.At = now.At; b.Way = now.Way;
+        if (soft.Pole?.On(piece) is { } load)
+        {
+            var pose = soft.Pole.Pose(load);
+            b.At = Vector3.Transform(b.At, pose); b.Way = Vector3.TransformNormal(b.Way, pose);
+            b.Falls = !soft.Pole.Busy && b.Way.Y < -.5f;
+            return true;
+        }
+        if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking)
             {
                 // The thread breaks. On the spit a quarter of the juice stays, draws back, and the next drop swells at the same place; from the grate all of it falls.
                 float ball = Ball(b.Grams), part = Fire is { Spit: true } ? .76f : 1; var drop = b with { Grams = b.Grams * part, Shown = b.Grams * part, At = b.At - Vector3.UnitY * (Sag(b) + .85f * ball), Speed = new(0, -.12f, 0), Falls = true, Age = 0, Let = 0 }; if (left2 >= behind.Length) return true; behind[left2++] = drop; b.Grams *= 1 - part; b.Shown = b.Grams; b.Let = 0; b.Left = beat / 60f; b.Speed = default;

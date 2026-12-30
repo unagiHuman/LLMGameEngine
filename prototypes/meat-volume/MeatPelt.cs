@@ -87,7 +87,7 @@ public sealed partial class MeatSkin
     }
 
     /// <summary>The saw went through: what lies on the pieces goes over to the sheet that travels with them. An owner below zero stays.</summary>
-    internal int Give(MeatSkin to, Func<int, int> owner)
+    internal int Give(MeatSkin to, Func<int, int> owner, bool roundHips = false)
     {
         if (Stripped) return 0;
         Release(); LiftBlade(); int had = Math.Max(1, Drawn); var label = Share(owner); // 0 are the shreds, 1 is the deer
@@ -102,6 +102,21 @@ public sealed partial class MeatSkin
                 var c = rest[n];
                 if (OnMiddle(n))
                 {
+                    // The two flanks meet at the spine. Beyond the rump the
+                    // inner edges instead turn back around separate thighs.
+                    if (roundHips && MeatFlank.Hip && c.Position.X > MeatFlank.Tail - .085)
+                    {
+                        var root = soft.HemRoot(c.Anchor);
+                        if (MathF.Abs(root.Y) > .008f)
+                        {
+                            var (_, z) = MeatFlank.Middle(c.Position.X);
+                            var tuck = c.Position with { Y = root.Y, Z = float.Lerp(c.Position.Z, (float)z, .65f) };
+                            there = to.Add(c with { Position = tuck, Normal = -half * Vector3.UnitY });
+                            to.Hold(there, c.Anchor);
+                            if (seam7.Contains(n)) to.seam7.Add(there);
+                            return goes[(own, n)] = there;
+                        }
+                    }
                     there = -1; float near = .003f; foreach (var (whose, half, point) in middle) if (whose == own && half != this.half && Vector3.Distance(to.rest[point].Position, c.Position) is var d && d < near) (near, there) = (d, point);
                     if (there >= 0) return goes[(own, n)] = there;
                 }
@@ -154,6 +169,27 @@ public sealed partial class MeatSkin
         Knit(); Drop(tick, before);
         for (int n = 0; n < x.Count; n += 3) if (!drawn[n] && soft.PieceAt(rest[n].Anchor) == piece) sawn7.Add(rest[n].Position);
         changed = true; if (Stripped) { lastPelt = null; combs = []; coats = []; busy = []; } return true;
+    }
+    // Round each half of the hem back towards its own thigh.
+    private Vector3 RoundHem(int n, Vector3 p)
+    {
+        var q = rest[n].Position;
+        float end = (float)MeatFlank.Tail - q.X;
+        if (end > .052f || !MeatFlank.Hip) return p;
+        var (y, z) = MeatFlank.Middle(MeatFlank.Tail - .018);
+        var offset = new Vector3(0, q.Y - MathF.CopySign((float)y, q.Y), q.Z - (float)z);
+        float rim = Math.Clamp(1 - end / .052f, 0, 1);
+        float round = Math.Clamp(1 - offset.LengthSquared() / .0064f, 0, 1);
+        var bend = new Vector3(.022f * round - .006f, 0, 0) - .24f * offset;
+        return p + soft.HemVector(hooks[n].Cell, bend * (rim * rim));
+    }
+    internal void SingeOnPole(MeatHeat heat)
+    {
+        if (Stripped) return;
+        heat.ReadCorners();
+        if (singe.Length < x.Count) Array.Resize(ref singe, x.Count);
+        for (int n = 0; n < x.Count; n++) if (drawn[n] && hooks[n].Cell >= 0)
+            singe[n] = Math.Max(singe[n], heat.HairAt(rest[n].Anchor, rest[n].Position));
     }
     private bool cooked7; internal float Singed7 => singe.Length == 0 ? 0 : singe.Max();
     /// <summary>Over the fire the hair burns off, and the hide keeps the heat from the meat. Only for pieces that lie there.</summary>

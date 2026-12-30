@@ -135,7 +135,7 @@ internal sealed class MeatWords
         canvas.AddPanel(new(x, y, wide, 16), new(.16f, .14f, .12f, 1)); canvas.AddPanel(new(At(low), y, At(high) - At(low), 16), new(.50f, .33f, .10f, 1)); canvas.AddPanel(new(x, y + 4, Math.Max(1, At(now) - x), 8), new(.96f, .94f, .90f, 1)); canvas.AddPanel(new(At(now) - 3, y - 6, 6, 28), new(1, 1, 1, 1)); return canvas.Build();
     }
     /// <summary>One thing over the fire. At and the ends of the stretches run from 0 to 1. Mood: 0 not yet, 1 good now, 2 too much. Without a bar it is one short line.</summary>
-    public readonly record struct Card(string Name, string State, int Mood, float At, float[] Ends, string Line, bool Call, Vector2 Where, bool Bar);
+    public readonly record struct Card(string Name, string State, int Mood, float At, float[] Ends, string Line, bool Call, Vector2 Where, bool Bar, bool OnPole = false);
     private static readonly Vector3[] Stretch = [new(.40f, .050f, .055f), new(.62f, .17f, .09f), new(1, .62f, .16f), new(.46f, .24f, .12f), new(.17f, .11f, .08f)];
     private readonly Dictionary<(char, int), Texture2DAsset> glyphs = [];
     /// <summary>Text whose numbers change all the time: letter by letter, each drawn once.</summary>
