@@ -96,6 +96,16 @@ internal static unsafe partial class GameHost
                     pointers.Add(new(++sequence, new(InputSource.Touch, "touch0", a), kind, new(x, y)));
                     break;
                 case Event.Frame:
+#if ENGINE_ANDROID_DIAGNOSTICS
+                    if (diagnostics && game.Frames == 30 && File.Exists(Path.Combine(AppContext.BaseDirectory, "diagnostics", "capture")))
+                    {
+                        var (width, height) = game.RenderSize;
+                        byte[] pixels = game.Capture();
+                        string Sample(int px, int py) => Convert.ToHexString(pixels.AsSpan((py * width + px) * 4, 4));
+                        Log($"ANDROID_CAPTURE {width}x{height} center={Sample(width / 2, height / 2)} bottom={Sample(width / 2, 3 * height / 4)}");
+                    }
+                    else
+#endif
                     game.Frame(pointers, lastFrame == 0 ? 0 : (timeNs - lastFrame) * 1e-9);
                     lastFrame = timeNs;
                     pointers.Clear();

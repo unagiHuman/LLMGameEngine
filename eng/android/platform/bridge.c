@@ -1,5 +1,8 @@
 // Compiled into libengine.so. No global JNIEnv or retained Java Activity.
 // JNI calls never let exceptions escape through NativeAOT.
+#if defined(ENGINE_ANDROID_DIAGNOSTICS) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1 // pipe2
+#endif
 #include <aaudio/AAudio.h>
 #include <android/log.h>
 #include <android/native_window_jni.h>
@@ -9,6 +12,12 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ENGINE_ANDROID_DIAGNOSTICS
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <unistd.h>
+#endif
 
 #define TAG "EngineGame"
 #define BUFFER "Ljava/nio/ByteBuffer;"
@@ -17,6 +26,43 @@ static JavaVM *vm;
 static jclass activity, graphics, digest;
 static jmethodID notify_error, text_method, image_method, outlines_method;
 static jmethodID sha_create, sha_update, sha_finish;
+
+#ifdef ENGINE_ANDROID_DIAGNOSTICS
+// NativeAOT fail-fast messages go directly to fd 2, bypassing Console.Error.
+// Log chunks immediately, even a partial final line. No managed callbacks or
+// abort handler: the VM and Android still handle fatal signals normally.
+static void *read_stderr(void *arg) {
+    int fd = (int)(intptr_t)arg;
+    pthread_detach(pthread_self());
+    char message[3072];
+    for (;;) {
+        ssize_t count = read(fd, message, sizeof(message) - 1);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        message[count] = 0;
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "native stderr: %s", message);
+    }
+    close(fd);
+    return NULL;
+}
+
+// One diagnostic reader per process, across surface and activity changes.
+// On setup failure leave stderr alone and keep running the original test.
+static int capture_stderr(void) {
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) != 0) return -1;
+    pthread_t thread;
+    if (fds[0] <= STDERR_FILENO || fds[1] <= STDERR_FILENO ||
+            pthread_create(&thread, NULL, read_stderr, (void *)(intptr_t)fds[0]) != 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return -1;
+    }
+    int result = dup3(fds[1], STDERR_FILENO, O_CLOEXEC);
+    close(fds[1]); // reader sees EOF if dup3 failed
+    return result;
+}
+#endif
 
 // Opt-in diagnostics. Observe the actions visible through Android's signal
 // chain without installing a handler, changing signal masks or sending signals.
@@ -80,6 +126,10 @@ int android_init(JNIEnv *env, jclass cls) {
     if (failed(env) || !graphics) goto fail;
     digest = (*env)->NewGlobalRef(env, md);
     if (failed(env) || !digest) goto fail;
+#ifdef ENGINE_ANDROID_DIAGNOSTICS
+    __android_log_print(ANDROID_LOG_INFO, TAG, "native stderr capture %s",
+                        capture_stderr() >= 0 ? "enabled" : "unavailable");
+#endif
     vm = runtime;
     return 0;
 fail:

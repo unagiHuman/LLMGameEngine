@@ -19,7 +19,9 @@ bash eng/android/platform/build-dex.sh "$out" "$diagnostics"
 test -s "$out/classes.dex"
 test -s "$out/AndroidManifest.xml"
 work=$(mktemp -d)
-aarch64-linux-android33-clang -Os -Wall -Werror -fvisibility=hidden -fPIC \
+flags=()
+if [[ $diagnostics == true ]]; then flags+=(-DENGINE_ANDROID_DIAGNOSTICS); fi
+aarch64-linux-android33-clang "${flags[@]}" -Os -Wall -Werror -fvisibility=hidden -fPIC \
     -fstack-protector-strong -c eng/android/platform/bridge.c -o "$work/bridge.o"
 # Each project restores into its own intermediate directory (Directory.Build.targets).
 # Seed it from the reviewed Linux lock set, separate from Windows and Apple targets.
