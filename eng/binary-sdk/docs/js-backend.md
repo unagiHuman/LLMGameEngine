@@ -1146,7 +1146,7 @@ save.reset();                                                  // everything as 
 - Constants that things point to: `new Save(name, {tables: {ITEMS}})`; then `player.weapon` is `ITEMS.bow` itself again, with the numbers of today's version. Without it, it is a copy.
 - `skip: ['keys', 'game']` leaves fields of that name alone everywhere. A class with `#fields` needs `toJSON()` and `fromJSON(data)`; other classes may have them.
 - A new field that an old save does not have gets the value it had at `keep`. When something changed its name or meaning, raise `version` and add an `upgrade`. It sees the save as JSON: a vector is
-  `{"$": "Vector3", "v": [1, 2, 3]}`. A slot that this game cannot read (`SAVE_NEWER`, `SAVE_UPGRADE`, `SAVE_DAMAGED`) stays in the list with `broken`; the next `write` puts its text aside, not over it.
+  `{"$": "Vector3", "v": [1, 2, 3]}`. Autosaving before all calls to keep preserves references to and from the remaining objects. A slot that this game cannot read (`SAVE_NEWER`, `SAVE_UPGRADE`, `SAVE_DAMAGED`) stays in the list with `broken`; the next `write` puts its text aside, not over it.
 - The slots are in `localStorage`: 5 million letters for all of them (about 25,000 small things). Full: `write` returns false, `problem` is `SAVE_FULL`, and the old slot is still there. 5,000 things take
   about 0.1 s to write and 0.15 s to read, so do not write each frame.
 - `renderer`-level state, timers and animations in progress are not saved. After a `read` things may be drawn in another order (three.js orders by material number).

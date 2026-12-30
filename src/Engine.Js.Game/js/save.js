@@ -205,7 +205,27 @@ export class Save {
     const reach = v => { const next = [v]; reached.add(v); while (next.length) for (const w of held.get(next.pop()) ?? []) if (!reached.has(w)) { reached.add(w); next.push(w); } }; for (const v of tops.keys()) reach(v);
     while (reached.size < seen.size) for (const [v, parent, p] of edges) if (!reached.has(v) && reached.has(parent)) { Object.assign(owner.get(v), {parent, p}); reach(v); } // a ring that only owned itself: opened where something else points to it
 
-    const nodes = new Map(), ids = new Map(), lists = [], refTo = v => { if (!ids.has(v)) ids.set(v, ids.size + 1); return {$: 'ref', v: ids.get(v)}; };
+    // Waiting roots still use the numbers in the file. Reserve them and keep their
+    // incoming edges, even when nothing in the loaded half points back.
+    const nodes = new Map(), ids = new Map(), lists = [], pending = new Map();
+    let next = 1;
+    if (!start && this.waiting && Object.keys(this.waiting).length) {
+      for (const [id, v] of this.ids) {
+        next = Math.max(next, id + 1);
+        if (seen.has(v)) ids.set(v, id);
+      }
+      for (const fix of this.fixes) {
+        if (!pending.has(fix.root)) pending.set(fix.root, new Map());
+        pending.get(fix.root).set(fix.path, fix.node);
+      }
+      const reserve = n => {
+        if (!n || typeof n !== 'object') return;
+        if (Number.isInteger(n.$id)) next = Math.max(next, n.$id + 1);
+        for (const child of Object.values(n)) reserve(child);
+      };
+      reserve(this.waiting);
+    }
+    const refTo = v => { if (!ids.has(v)) ids.set(v, next++); return {$: 'ref', v: ids.get(v)}; };
     const encode = (v, root, path, parent, p, mode) => {
       if (mode !== 'home' || start || v === null || typeof v !== 'object' || this.homes.has(v) || !kindOf(v) || kindOf(v) === 'part') return write(v, root, path, parent, p, mode);
       try { return write(v, root, path, parent, p, mode); } catch (e) { if (e.code !== 'SAVE_NEW' && e.code !== 'SAVE_FUNCTION') throw e; lost.add(v); this._tell(e); return null; }
@@ -214,7 +234,8 @@ export class Save {
       switch (typeof v) {
         case 'undefined': return {$: 'undefined'}; case 'bigint': return {$: 'bigint', v: String(v)}; case 'number': return Number.isFinite(v) && !Object.is(v, -0) ? v : {$: 'number', v: Object.is(v, -0) ? '-0' : String(v)}; case 'string': case 'boolean': return v;
       }
-      if (v === null || lost.has(v)) return null; const where = () => wordsOf(root.name, path), kind = kindOf(v), table = this.tables.get(v); if (table !== undefined) return {$: 'table', v: table};
+      if (v === null) return pending.get(root)?.get(path) ?? null;
+      if (lost.has(v)) return null; const where = () => wordsOf(root.name, path), kind = kindOf(v), table = this.tables.get(v); if (table !== undefined) return {$: 'table', v: table};
       if (kind === 'part') { if (mode === 'new') fail('SAVE_FUNCTION', `${where()} is ${typeof v === 'function' ? 'a function' : `a ${v.constructor?.name}`} in something that came after keep(), so it cannot be made again when the game is read.`); return mode === 'made' && kindOf(parent) === 'plain' ? {$: 'part'} : undefined; }
       if (elsewhere(v, root)) { const h = this.homes.get(v); return {$: 'home', v: [h.root.name, h.path]}; }
       const place = owner.get(v); if (place.parent !== parent || (parent ? place.p !== p : tops.get(v) !== root)) return refTo(v);
@@ -284,7 +305,8 @@ class Reading {
   undo() { for (const [root, v, k] of this.things) { const c = root.get(); if (!isList(c) ? c !== v : c instanceof Map ? c.get(k) !== v : Array.isArray(c) ? !c.includes(v) : !c.has(v)) try { root.drop(v, k); } catch {} } }
 
   put(n, at, set) {
-    if (special(n) !== 'ref') return set(this.make(n, at)); const {ids, find} = at.space, get = () => ids.get(n.v) ?? find?.(n.v); if (at.mode === 'copy') return set(this.copyOf(n.v, at) ?? get()); const v = get(); if (v !== undefined) return set(v); set(null); this.fixes.push(() => { const w = get(); if (w === undefined) return this.missing; set(w); return true; }); // missing: it was inside of something that make() did not give
+    if (special(n) !== 'ref') return set(this.make(n, at)); const {ids, find} = at.space, get = () => ids.get(n.v) ?? find?.(n.v); if (at.mode === 'copy') return set(this.copyOf(n.v, at) ?? get()); const v = get(); if (v !== undefined) return set(v); set(null); const resolve = () => { const w = get(); if (w === undefined) return this.missing; set(w); return true; };
+    this.fixes.push(Object.assign(resolve, {root: at.root, path: at.path, node: n})); // missing: it was inside of something that make() did not give
   }
   // The data for make() may point to a vector or a list that belongs to another thing: it gets a copy too.
   copyOf(id, at) {

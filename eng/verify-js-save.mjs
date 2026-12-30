@@ -15,6 +15,17 @@ const said = []; for (const k of ['warn', 'error']) console[k] = t => said.push(
 const near = (a, b) => assert(a.distanceTo(b) < 1e-9, `${a.toArray()} is not ${b.toArray()}`), mesh = (x = 0) => { const m = new Mesh(); m.position.x = x; return m; };
 
 const tests = {
+  'autosave during loading keeps both directions and new edits'() {
+    const storage = new Storage(), begin = full => {
+      const save = new Save('auto', {storage}), a = {hp: 1}, b = {};
+      save.keep('a', a); if (full) save.keep('b', b); return {save, a, b};
+    };
+    const x = begin(true); x.a.target = x.b; x.b.target = x.a; assert(x.save.write());
+    const y = begin(false); assert(y.save.read()); y.a.hp++; y.a.loop = {}; y.a.loop.self = y.a.loop;
+    assert(y.save.write()); assert(y.save.write());
+    const z = begin(true); assert(z.save.read(), z.save.problem); assert.equal(z.a.hp, 2);
+    assert.equal(z.a.target, z.b); assert.equal(z.b.target, z.a); assert.equal(z.a.loop.self, z.a.loop);
+  },
   'a started game gets what the last one had, in its own objects'() {
     const storage = new Storage(), begin = () => {
       const scene = new Group(), player = {mesh: mesh(), hp: 100, bag: new Map([['wood', 1]]), seen: new Set(['home']), velocity: new Vector3(), look: {colour: new Color(1, 0, 0), box: new THREE.Box3()}, at: new Date(0), grid: new Float32Array(3), target: null, onHit: () => 'hit'};
