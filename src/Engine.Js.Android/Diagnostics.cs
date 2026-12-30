@@ -18,18 +18,9 @@ internal static unsafe partial class GameHost
     private static void RunChecks(string folder, string storage, bool sound)
     {
         Log("ANDROID_CHECK begin");
-        Task.Run(() =>
-        {
-            for (int i = 0; i < 8; i++)
-            {
-                byte[] data = new byte[512 * 1024];
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-                GC.KeepAlive(data);
-            }
-        }).GetAwaiter().GetResult();
-        Log("ANDROID_GC worker collections=8");
         AppContext.SetSwitch("Engine.Android.DiagnosticJit", true);
         if (android_handlers(0) != 0) throw new InvalidOperationException("ANDROID_SIGNAL_SNAPSHOT");
+        CheckNode(folder);
         string result = JsTool.Run(JsWebGl2Host.LibNodeFileName, Path.Combine(folder, "diagnostics", "intl.mjs"), "");
         Log("INTL " + result);
         int changed = android_handlers(1);
@@ -37,6 +28,82 @@ internal static unsafe partial class GameHost
         Log("ANDROID_SIGNALS unchanged");
         CheckData(folder, storage, sound);
         Log("ANDROID_CHECK pass");
+    }
+
+    private static void CheckNode(string folder)
+    {
+        string path = Path.Combine(folder, "diagnostics", "required-node-symbols.txt");
+        string[] names = File.ReadAllLines(path).Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+        if (names.Length != 174 || names.Distinct(StringComparer.Ordinal).Count() != names.Length)
+            throw new InvalidOperationException("ANDROID_NODE_SYMBOL_LIST");
+        // The Java host and Node-API hold their own references. The diagnostic dlopen is temporary.
+        nint library = NativeLibrary.Load(JsWebGl2Host.LibNodeFileName);
+        try
+        {
+            foreach (string name in names) _ = NativeLibrary.GetExport(library, name);
+            Log($"ANDROID_NODE dynamic exports={names.Length}");
+            using var runtime = new NodePageRuntime(JsWebGl2Host.LibNodeFileName, null);
+            using var scopes = new JsPageScopes(runtime);
+            using (scopes.Enter())
+            {
+                var getVersion = (delegate* unmanaged[Cdecl]<nint, uint*, int>)NativeLibrary.GetExport(library, "napi_get_version");
+                var env = JSValueScope.Current.EnvironmentHandle;
+                uint version;
+                if (getVersion(env.Handle, &version) != 0 || version < 8 ||
+                    runtime.Api.GetVersion(env, out uint bound) != 0 || bound != version)
+                    throw new InvalidOperationException("ANDROID_NODE_VERSION");
+                Log($"ANDROID_NODE Node-API={version} dynamic and binding agree");
+            }
+            CheckCallback(runtime, scopes);
+        }
+        finally { NativeLibrary.Free(library); }
+    }
+
+    private static void CheckCallback(NodePageRuntime runtime, JsPageScopes scopes)
+    {
+        int owner = Environment.CurrentManagedThreadId;
+        int[] ring = [20, 0, 0, 0];
+        using (scopes.Enter())
+        {
+            var global = JSValue.Global;
+            global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.AsMemory());
+            global["__twice"] = JSValue.CreateFunction("twice", a =>
+                Environment.CurrentManagedThreadId == owner ? 2 * a[0].GetValueInt32() : -1);
+            JSValue.RunScript("globalThis.buf = new Int32Array(__ring); buf[1] = __twice(buf[0])");
+        }
+        if (ring[1] != 40) throw new InvalidOperationException("ANDROID_EXTERNAL_BUFFER");
+        ring[0] = 21;
+        int before = GC.CollectionCount(GC.MaxGeneration);
+        var worker = new Thread(() =>
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                byte[] data = new byte[512 * 1024];
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.KeepAlive(data);
+            }
+        }) { IsBackground = true, Name = "Engine.Android.GCCheck" };
+        worker.Start();
+        using (scopes.Enter())
+            JSValue.RunScript("""
+                function hot(x) { return (x * 3 + 1) | 0; }
+                let acc = 0;
+                for (let i = 0; i < 200000; ++i) acc = hot(acc);
+                buf[2] = __twice(buf[0]);
+                setTimeout(() => Promise.resolve(buf[0]).then(x => { buf[3] = __twice(x); }), 1);
+                """);
+        if (!worker.Join(TimeSpan.FromSeconds(15))) throw new TimeoutException("ANDROID_GC_WORKER");
+        int collections = GC.CollectionCount(GC.MaxGeneration) - before;
+        long until = Environment.TickCount64 + 10000;
+        while (ring[3] == 0 && Environment.TickCount64 < until)
+        {
+            using (scopes.Enter()) runtime.LoopNoWait();
+            if (ring[3] == 0) Thread.Sleep(1);
+        }
+        using (scopes.Enter()) JSValue.RunScript("buf[1] = __twice(buf[0])");
+        if (ring[1] != 42 || ring[2] != 42 || ring[3] != 42 || collections < 1 || owner != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException($"ANDROID_NODE_CALLBACK {ring[1]} {ring[2]} {ring[3]} collections={collections}");
+        Log($"ANDROID_GC worker collections={collections} owner unchanged ring=42 external buffer callback Promise timer OK");
     }
 
     private static void CheckData(string folder, string storage, bool sound)

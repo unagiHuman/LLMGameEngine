@@ -24,7 +24,7 @@ aarch64-linux-android33-clang -Os -Wall -Werror -fvisibility=hidden -fPIC \
 dotnet publish src/Engine.Js.Android/Engine.Js.Android.csproj -c Release \
     --source https://api.nuget.org/v3/index.json --artifacts-path "$work/obj" -o "$work/public" \
     -p:EngineAndroid=true -p:EngineAndroidDiagnostics="$diagnostics" -p:AndroidBridge="$work/bridge.o" -p:RuntimeIdentifier=linux-bionic-arm64 \
-    -p:CrossCompileAbi=android33 -p:PublishAotUsingRuntimePack=true \
+    -p:PublishAotUsingRuntimePack=true \
     -p:PathMap="$PWD=/_/" -p:ContinuousIntegrationBuild=true -p:StripSymbols=true \
     -p:IlcGenerateMapFile=true
 cp "$work/public/libengine.so" "$out/"

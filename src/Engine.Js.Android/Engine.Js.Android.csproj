@@ -19,7 +19,6 @@
     <ProjectReference Include="../Engine.Js.Game/Engine.Js.Game.csproj" />
     <DirectPInvoke Include="__Internal" />
     <NativeLibrary Include="$(AndroidBridge)" />
-    <LinkerArg Include="-Wl,--build-id=sha1" />
     <LinkerArg Include="-landroid" />
     <LinkerArg Include="-llog" />
     <LinkerArg Include="-laaudio" />
@@ -27,6 +26,18 @@
     <LinkerArg Include="-Wl,-z,defs" />
     <LinkerArg Include="-Wl,-z,max-page-size=16384" />
   </ItemGroup>
+  <!-- .NET 10's SetupOSSpecificProps unconditionally chooses Android 21.
+       Reset the linker triple after that target so AAudio uses the API 33 stubs. -->
+  <Target Name="UseAndroid33" AfterTargets="SetupOSSpecificProps">
+    <PropertyGroup>
+      <TargetTriple>aarch64-linux-android33</TargetTriple>
+    </PropertyGroup>
+    <ItemGroup>
+      <LinkerArg Remove="--target=aarch64-linux-android21;--target=aarch64-linux-android33" />
+      <LinkerArg Include="--target=$(TargetTriple)" />
+    </ItemGroup>
+    <Message Importance="high" Text="Android host link target $(TargetTriple)" />
+  </Target>
   <Target Name="CheckAndroidBuild" BeforeTargets="CoreCompile">
     <Error Condition="'$(EngineAndroid)' != 'true' or '$(RuntimeIdentifier)' != 'linux-bionic-arm64'"
            Text="Build this host with -p:EngineAndroid=true -r linux-bionic-arm64." />
