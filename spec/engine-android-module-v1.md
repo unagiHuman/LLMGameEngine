@@ -1,6 +1,6 @@
 # Windows から Android 用 APK を作るモジュール v1
 
-2026-12-30　段 1 の設計案 ｜ 基点 `14044a66` ｜ **最小 APK の組み立てと静的検査まで確認。モジュールは未実装。**
+2026-12-30　段 2 ｜ 基点 `c78e3878`（レビュー修正を含む）｜ **NativeAOT ＋ V8 を採用。標準ゲームのモジュールは未実装。**
 
 ## まず何ができるようになるか
 
@@ -16,34 +16,38 @@ engine build -Target android-arm64
 | 何を用意するか | 使っている Windows SDK と同じ版の追加 ZIP。PC には JDK 21、Android SDK Platform 33 と Build-Tools 36.0.0、Node 24、シェーダー収集用の Vulkan GPU が必要。Unity、Android Studio、NDK、Android workload はゲーム作者には不要とする |
 | 何ができるか | 例は `deliverables/android/Lake-debug.apk` と検査記録 `inspection.json`。検査前には前回の成功品を置き換えない。端末への転送・起動、ストア用の鍵と AAB は扱わない |
 | どんな端末を狙うか | ARM64、Android 13（API 33）以上、Vulkan 1.3 と[必要な機能](#device)。OS が新しくても対象外の GPU がある |
-| 何を配るか | エンジン側で Java の入口、.NET 10 NativeAOT の本体、QuickJS を先に作る。ゲームごとに差し替えるのはアプリ ID、表示名、JS、素材、変換済みシェーダー。追加 ZIP は **約 20 MB の仮予算**。実測は[内訳](#size)参照 |
+| 何を配るか | 配布側で Java の入口、.NET 10 NativeAOT の本体、V8 を含む `libnode.so` を作る。ゲームごとに差し替えるのはアプリ ID、表示名、JS、素材、変換済みシェーダー。転送量と端末上の容量は[内訳](#size)を参照 |
 | どこで止まるか | 不足している版・容量・設定先をまとめて表示。別版の ZIP、未対応の C# 拡張、素材欠品、シェーダー不足、署名失敗を区別する。インストールや許諾への同意は自動化しない |
 
-**今回の根拠。** Windows で Java → C# → QuickJS の呼出しを組み込んだ **1,671,742 バイト**の ARM64 APK を作り、署名、DEX、JNI の入口、ライブラリ間の参照、16 KiB 配置を検査した。アプリ ID を変えても同じ実行部で再署名できた。そこで、実行部は配布側で固定する。Android 端末での実行は未確認。JS の計算結果と three.js の一部の読込みは Windows の別試験で確認した。
+**段 2 の結論。** Windows と同じ固定ソースから Android ARM64 用 libnode を作り、既存の `Engine.Js` を組み込んだ NativeAOT と合わせて **72,255,125 B** の試験 APK にした。Android 16 の x86_64 エミュレーターで ARM64 コードを変換実行し、初回と追加 5 回のコールド起動で `PASS 42`。V8 の JIT、JS から C# への呼出し、GC 後の外部 ArrayBuffer を確認した。実機での動作と性能は未判定。
 
-**最大の残件。** この NativeAOT 経路は実験扱いで、Java 連携は自作になる。QuickJS から既存の描画命令を送る接続、Android の画面と GPU、ゲーム全体のビルドは未確認。次は JS と C# の接続を Windows で小さく試す（1 人で 6〜10 作業日）。着手前に[末尾の 3 点](#choices)を確認する。
+**次の判定。** 実験扱いの NativeAOT と独自の JNI 接続を、まず [ARM64 実機で試す](#device-tests)。段 3 は標準 `js-three` の画面、入力、音、保存へ進む。ゲーム全体の動作と Vulkan の機種対応は未確認。
 
 ---
 
 <a id="probe"></a>
 ## 1　試験で通った範囲
 
-証拠は共通ルートの `artifacts/engine-android/probe/`。この仕様だけを checkout しても試験 APK は付いてこない。`README.md` に再現手順、`logs/` に検査出力を置く。
+証拠は共通ルートの `artifacts/engine-android/stage2/` に保管。公開リポジトリには [専用 workflow](../.github/workflows/android-libnode.yml) と [ビルドスクリプト](../eng/libnode/android/build.sh) を置き、試験用の APK、端末ログ、鍵は含めない。
 
 | 操作 | 結果と検査し直す場所 |
 |---|---|
-| Windows x64 で C# の共有ライブラリを作る | `Probe.csproj` は `net10.0`、`linux-bionic-arm64`、`NativeLib=Shared`、`PublishAot=true`、`PublishAotUsingRuntimePack=true`、`DisableUnsupportedError=true`。SDK 10.0.403、Runtime 10.0.14。空の CLI ホーム・NuGet・HTTP キャッシュ、nuget.org のみで `dotnet publish -c Release -p:RestoreLockedMode=true` 成功。復元時は既存の lock を使用。クロス OS 制限を外す設定は試験専用プロジェクトに限定した |
-| JS を呼ぶ | [QuickJS 2026-06-04](https://bellard.org/quickjs/) の公式ソース 621,500 B。NDK clang で本体と `bridge.c` をコンパイル。`Entry.cs` の `DirectPInvoke` 対象を直接リンクし、未解決をリンク時に検査。Java の `onCreate` から引数なしの native メソッド → `UnmanagedCallersOnly` → `run_js` → `JS_Eval` で Uint8Array の 20 と 22 を加算するコード。期待値は 42 |
-| 梱包 | PC にあった Unity 2022.3.34f1 の NDK 23.1.7779620 と Android Studio の JBR 21.0.6 を試験でだけ使用。SDK はユーザー領域の Platform 33 rev.3 と Build-Tools 36.0.0。AOT のリンク先は android21、QuickJS は同 NDK 上限の android31。アプリの min/target/compile はすべて 33。Vulkan の要求を宣言したが、この試験の画面は TextView だけ |
-| 署名後の実物 | `stage1.apk` の SHA-256 は `2742753b866d823c1c9ed71be826df92aa1983493624e5d6bbff0c3a1405a62c`。`inspect.ps1` で 8 項目を再展開。通常の apksigner 検証は v3、検証下限だけを 24 に広げた別検査で v2 も確認。これは API 24 対応を意味しない。自己署名鍵は試験後に破棄 |
-| 参照の追跡 | `dex.txt` の `MainActivity.probe:()I` と `loadLibrary("probe")`、`libprobe.txt` の JNI 公開名、`DT_NEEDED=libprobejs.so` と未定義の `run_js`、`libprobejs.txt` の同名定義が対応。両方 ELF64 AArch64、他の依存は libc、libdl、libm のみ。LOAD は全 8 本が 0x4000。非圧縮 .so の ZIP 内開始位置は 16,384 と 737,280。実ロードは未確認 |
-| 固定実行部の再利用 | `repack.ps1` で PATH から dotnet と clang を外し、`org.example.engineprobe` → `org.example.secondprobe` に変更。Activity の完全修飾名は固定。別鍵で署名、v3・zipalign 合格。DEX・2 本の .so・表示文 3 件の SHA-256 がすべて同じ（`repack.txt`）。新しい PC での検証は未実施 |
+| libnode | [ビルド 52740445869](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52740445869) の `android-libnode-arm64` を回収。API 33、AArch64、`libnode.so` の SHA-256 は `fcf768c28fa75db53f9aff3f9596e0766c04c1ac9be543076f75990cd4a09239`。GitHub の成功表示だけで判断せず `node/SHA256SUMS` と現物を照合する |
+| C# の発行 | Windows x64 から SDK 10.0.403、Runtime 10.0.14、`net10.0`、`linux-bionic-arm64`、`NativeLib=Shared`、`PublishAot=true`、`PublishAotUsingRuntimePack=true`、`DisableUnsupportedError=true`。試験プロジェクト内だけでクロス OS 制限を外す。手元の Unity 付属 NDK 23.1.7779620 をリンクに使用。Windows 用の印がある `Engine.Js.dll` で CS8012 が出る。IL のみであることと、ARM64 のリンクマップへの収録、変換実行を確認。製品では対象に合わせて発行する |
+| 既存の接続 | `host/Probe.cs` は公開 SDK `20261230-070634-14044a6` の `Engine.Js` と Node-API .NET 0.9.47 を参照。`JsTool.Run` → `NodePageRuntime` → `import.cjs` → `.mjs` で Promise とタイマーを実行する。別の実行環境で C# のコールバック、共有配列、GC を試す。ゲームの描画は含まない |
+| Windows x64 の対照 | 同じ固定版の Windows DLL で NativeAOT を実行。`%GetOptimizationStatus` は 41（この版の最適化済みと TurboFan のビットあり）。直接参照と動的読込みはともに Node-API 10。別スレッドの強制 GC 8 回を挟んで外部 ArrayBuffer 上の計算結果 42 を確認。`host/logs/WinAOT.run.log` |
+| JNI 単体の対照 | API 36 の x86_64 エミュレーター（ARM64 変換 `libndk_translation`、4 KiB）で検査。初回、GC 8 回後に C# が成功を記録した直後、Java に戻る前に `RhFailFast` で停止した。初回の JNI 入口に `stackalloc` があると .NET 初期化前のスタック保護値を保存する。入口を薄くし、初期化後のインライン化しない関数へ移して解決。Java と画面で 41 を確認。`host/logs/jni-*-symbols.txt`、`emulator/jni-second.txt` |
+| 署名後の実物 | `apk/stage2.apk` の SHA-256 は `9dd5cb4b33c6afe1ac57dbf3b3180fee79665301e6a3f3f8121965e0ad09caf6`。`apk/logs/inspection.json` に v3 と下限を変えた v2 検査、Manifest、DEX、JNI `probe([B)I`、表示文 14 件を記録。全 8 LOAD が 16 KiB。ZIP 内開始位置は 409,600 と 69,812,224 B。実際の画面で Node の許諾本文を確認 |
+| ELF と依存 | `libprobe.so` は `libnode.so` の `napi_get_version` を直接参照。両方のシステム依存は libc、libm、libdl、liblog のみ。API 33 スタブとの名前照合で強い参照の不足 0、任意の弱い参照は TLS 初期化 3、Zstd トレース 4 が未解決。Node 関連の公開関数 189、.NET 側が定義する 174 すべてあり、追加 15。ゲームがすべてを呼ぶ意味ではない |
+| ARM64 変換実行 | `emulator/v8-first.txt` と `repeats.txt`。Java が 2 本をロードし、全 174 関数を動的検索。直接と動的の両方で Node-API 10。`abc` の SHA-256 は Java の MessageDigest、Node の crypto と既知値が一致。最適化状態 41、強制 GC 8 回の後も所有スレッドと共有配列の値 42 を確認。`sigaction` で読めたハンドラーと `SA_SIGINFO` に変化なし。Java に復帰しプロセスの生存を確認 |
 
-**空の PC で失敗する条件。** 通常の `dotnet restore --locked-mode` の後に Release の `publish --no-restore` を行うと、通常版の Runtime を取得していて NativeAOT 版が欠け、`NETSDK1112`。どちらも取得は 5 個で、件数だけでは分からない。`packages.lock.json` のほか、発行で実際に取得した 5 個の名前・版・長さ・ハッシュを `logs/packages.csv` に残した。これだけを別のローカル feed に置き、新しいキャッシュで発行と JNI・JS 参照の照合を再度通した。端末用エンジン全体の依存は段 3 で採り直す。
+**ビルドを再現する。** `codex/engine-android` への push のうち workflow・`eng/libnode/android/`・固定版 JSON の変更だけで起動する。既設の NDK r30 を使い、Linux 用ツールと ARM64 用本体を両方 clang 21 で作る。`mksnapshot` は Linux 側の `libatomic` を明示。取得したソースの写しにだけ、OpenSSL の ARM64 ヘッダー選択、zlib の `getauxval` 使用、V8 のホストと端末での WebAssembly トラップ処理の無効化を適用。ソースの照合、`-z defs`、公開名、ELF、strip 後の SHA-256 の検査を通してから成果物を渡す。キャッシュ利用時の所要時間を初回の見積りに使わない。
 
-**JS の補助試験。** `windows-smoke.ps1` は標準 `src/index.html` と JS、three r174 の写しを Node 24.13.1 と既存の `bundle.mjs` で束ねた。検査用に OrbitControls と prepare の公開も指定。42 モジュール、2,741,307 B。Windows x64 で同版の QuickJS に `jsc/web.js` と束を読み、8 ジョブを実行。結果 `174,5,24,function,function` は版、Vector3(3,4,0) の長さ、BoxGeometry の position 数、OrbitControls と prepare の型。C の入口で式の 42 も確認。ページの開始、WebGLRenderer、描画、C# コールバックは含まない。
+段 1 の証拠は同じルートの `probe/` に保存。QuickJS 版の最小 APK は 1,671,742 B。`repack.ps1` で dotnet と clang を PATH から外し、異なるアプリ ID で同じ DEX と 2 本の .so を再署名できた。この結果を V8 版のサイズやゲームの動作判定には使わない。
 
-Windows 用 clang の MSVC ABI では 3 ビットの列挙型に 7 を入れると −1 になり、最初の実行は QuickJS のクロージャー作成中に停止した。小さな C の照合で Android 向けは 7、Windows 向けは −1（`win/enum.c` と `logs/*-tag.ll`）。Windows 試験用の写しだけ符号なしに変更し、pthread を使わない構成と時刻の補助を使った。Android 用ソースは原版。Windows 版の差は固定して試験し、同一動作の保証に使わない。
+**復元の注意。** 段 1 では通常の `dotnet restore --locked-mode` 後の Release `publish --no-restore` が NativeAOT 版の Runtime 不足で `NETSDK1112` になった。発行時にロック付きで復元する。最小の 5 パッケージだけでも再発行できた（`probe/logs/packages.csv`）。描画を含む依存一覧は段 3 で採り直す。
+
+**診断の限界。** ARM64 変換では実機のシグナル配信やメモリ保護を再現しきれない。初期化前後の比較は瞬間的な変更や OS の内部処理を検出しない。今回の libnode では GNU ビルド ID を確認できなかった。製品ではビルド ID を付け、同じ版のデバッグシンボルを別保管してログと照合する。
 
 ## 2　使う人の手順と不足時の案内
 
@@ -59,7 +63,7 @@ Windows 用 clang の MSVC ABI では 3 ビットの列挙型に 7 を入れる�
 | 版に非対応・追加物なし | `SDK_MODULE_UNAVAILABLE` は固定版と対応版を示す。`SDK_MODULE_SOURCE` は必要な ZIP 名、バイト数と上記 add 行を表示 |
 | 破損・取り違え | `SDK_MODULE_ARCHIVE_HASH`、`SDK_MODULE_VERSION`、`SDK_MODULE_HASH`、`SDK_MODULE_INCOMPLETE` に先頭の不一致と同版の再導入手順。旧製品・既存の固定先を保持 |
 | 開発道具 | `ANDROID_TOOL_MISSING` に例として `%ANDROID_HOME%\platforms\android-33\android.jar`、検出版・要求版、下表の取得元と量。NDK は配布側の作成時だけ検査 |
-| 内容 | `ANDROID_UNSUPPORTED` に import 元と行、未対応の機能。標準外 C#、動的に確定しない参照、未移植アドオン、Node 固有 API は欠いたまま通さない。素材のパス重複・大文字小文字の違いも報告 |
+| 内容 | `ANDROID_UNSUPPORTED` に import 元と行、未対応の機能。標準外 C#、動的に確定しない参照、未移植アドオン、ネイティブ拡張 `.node`、無効な組込み機能を検出する。素材のパス重複・大文字小文字の違いも報告 |
 | GPU・シェーダー | `ANDROID_COOK_GPU` は Windows の GPU と不足機能、`WEBGL2_SHADER_NOT_PACKAGED` は経路・フレーム・キーを示す。試す場面を追加して再収集。GPU なしでは既知の試験データの梱包検査まで |
 | 鍵・検査 | `ANDROID_SIGN` または `ANDROID_APK_INVALID` に工程・終了値・該当ファイル。パスワードは出さない。復帰方法を `engine explain` にも登録 |
 
@@ -72,8 +76,8 @@ Windows 用 clang の MSVC ABI では 3 ビットの列挙型に 7 を入れる�
 | 作者 | 通常の Windows コア、PowerShell 7.5 以上、.NET SDK 10.0.403、Windows 側 shaderc と Vulkan 環境 | [既存の配布手順](engine-distribution-v1.md)。Android を使わない人の前提を増やさない。初回の shaderc と追加の npm 取得分は Android ZIP の外 |
 | 作者 | JDK 21（ZIP 約 205 MB）、Node 24（24.13.1 の ZIP 約 36 MB） | [Temurin](https://adoptium.net/en-GB/temurin/releases?arch=x64&os=windows&package=jdk&version=21) は [GPLv2＋Classpath Exception](https://adoptium.net/docs/faq/)。[Node](https://nodejs.org/download/release/v24.13.1/) は [MIT と同梱分の条件](https://github.com/nodejs/node/blob/v24.13.1/LICENSE)。PC でのみ使用 |
 | 作者 | `platforms;android-33` 67,334,237 B、`build-tools;36.0.0` 58,699,878 B。導入管理用の command-line tools がなければ約 148.4 MB 追加 | [Android SDK](https://developer.android.com/studio#command-tools) と [sdkmanager](https://developer.android.com/tools/sdkmanager)。Google の Android SDK License Agreement。導入済みなら通常ビルドに sdkmanager は不要 |
-| 配布側だけ | NDK r28c（`28.2.13676358`）748,118,221 B を次の固定候補にする。試験の r23b とは別で未確認 | [NDK 公式アーカイブ](https://developer.android.com/ndk/downloads/older_releases) と [許諾](https://developer.android.com/ndk/downloads)。Vulkan 1.3 のヘッダー、[16 KiB 対応](https://developer.android.com/guide/practices/page-sizes)を考慮。取得・同意は保留 |
-| 配布側だけ | .NET 発行用 NuGet 5 個 52,293,488 B、QuickJS ソース約 0.62 MB、Windows の JS 検査用 C コンパイラー | 今回の最小構成。NuGet は [nuget.org](https://www.nuget.org/)、[.NET の MIT 表示](https://github.com/dotnet/runtime/blob/release/10.0/LICENSE.TXT)とパッケージ別の付属文書を保存。Windows 補助試験は既存 VS の clang 19。作者の SDK にコンパイラーを入れない |
+| 配布側だけ | GitHub の Ubuntu 24.04 に既設の NDK r30（`30.0.16248370`、clang 21）を libnode に使用。手元の NativeAOT は r23b | [NDK](https://developer.android.com/ndk/downloads) と [16 KiB 対応](https://developer.android.com/guide/practices/page-sizes)。段 3 では Windows の Vulkan 1.3 ヘッダーを含む NDK を再選定。手元には追加導入せず、許諾への同意は保留 |
+| 配布側だけ | 固定ソースの圧縮ファイル 116,231,840 B、Linux の clang・Ninja・ccache、Windows の .NET 発行環境と Node-API .NET | [Windows と同じ出どころ](../eng/libnode/libnode.json)をハッシュで照合する。作者への配布物にはソース、コンパイラー、ビルドキャッシュを入れない |
 
 ## 3　実行方式の選択
 
@@ -91,18 +95,22 @@ Windows 用 clang の MSVC ABI では 3 ビットの列挙型に 7 を入れる�
 
 Java の Activity は表示・権限・OS イベントの窓口とし、アプリ ID に依存しないクラス名で `System.loadLibrary` を呼ぶ。JNI の入口は C# の静的な関数に固定し、オブジェクト操作や `ANativeWindow_fromSurface` には NDK の小さな C 関数を使う。例外は境界で止めてエラー番号を返す。JNIEnv とローカル参照を他スレッドに持ち越さない。イベントはコピーし、JS はゲームの所有スレッド、Vulkan は既存の描画スレッドからのみ操作する。
 
-**リンクだけでは見えない依存。** Bionic の `net10.0` で `OperatingSystem.IsAndroid()` が真になる前提を置かず、ホスト種別を明示する。リフレクション・動的コード・P/Invoke・文字列変換・ファイル・スレッド・時刻を個別に検査する。試験の `InvariantGlobalization` で日本語フォントの正しさは分からない。特に `SpirvPackage.cs` は SHA-256 を使う。発行ログには OpenSSL 用静的ライブラリがあるが、最小式はこの API を通らない。OS 内部の非公開ライブラリに依存しないことを調べ、必要なら Java の MessageDigest など実績ある実装を使い、同一入力の結果を Windows と照合する。
+**実行時の依存。** `linux-bionic-arm64` で `OperatingSystem.IsAndroid()` の値に頼らず、ホストが明示的に Android 用の設定を渡す。リフレクション、動的コード、P/Invoke、文字列変換、ファイル、時刻を個別に調べる。試験の `InvariantGlobalization` は日本語フォントやロケール依存の変換を保証しない。
+
+`SpirvPackage.cs` などが使う SHA-256 は、端末向けの呼出しを Java の `MessageDigest` に集約する案。`SHA256.HashData` の Bionic 発行物には実行時に OpenSSL を探す処理が残り、ELF の依存欄だけでは分からない。Node 内蔵の OpenSSL は Node の管理下に置く。アプリから Android 内部の libssl や libcrypto を開かない。段 3 で分割入力、大きな実ファイル、末尾を破損したパッケージを Windows と照合する。
 
 ### JavaScript と描画命令
 
 | 候補 | 判断 |
 |---|---|
-| **QuickJS 2026-06-04** | MIT。今回の ARM64 実体は 719,896 B。TypedArray・Promise と r174 の一部を Windows で確認。C の小さな境界を持てる。JIT がなく速度は未知。既存の Node-API に相当する値と寿命の実装が主な費用 |
+| **V8／libnode を採用** | Windows と同じ [Microsoft v8-jsi の固定版](https://github.com/microsoft/v8-jsi/tree/18d5241173e8111c0aeba6d3415cac010a816a7f/deps/nodejs)から Android 用を作る。Node 26.15.0、V8 14.6.202.34-node.58。JIT とポインター圧縮を有効にし、V8 sandbox は無効にして外部 ArrayBuffer を使う。信頼する同梱コードだけを実行する |
 | JavaScriptCore | iPhone の現行コードに最も近い。Apple のシステム framework を Android では参照できない。別の移植版の公開関数、依存 .so、配布条件と保守を再検査する必要がある |
-| V8／libnode | Windows の Node-API 実装に近い。独自 `Engine.LibNode.win-x64` は PE で Android に入らない。ARM64 Bionic 版のビルド・配布・更新と JIT 検査が必要 |
+| [QuickJS 2026-06-04](https://bellard.org/quickjs/) | V8 固有の問題が実機で解消できない場合の戻り先。段 1 の ARM64 版 719,896 B は軽いが JIT がなく、値の寿命、コールバック、外部メモリ、ジョブ処理に別の橋渡しが要る。切替は利用者と決める |
 | WebView | ブラウザーの機能は多いが OS ごとに版が変わる。WebGL の命令を既存の Vulkan 描画系へ送る境界が変わるので別の出力先として扱う |
 
-既存の `Microsoft.JavaScript.NodeApi` が公開する `JSRuntime` のうちゲームが通る操作を洗い出す。`QuickJsPageRuntime` と薄い C の橋を追加し、C# に QuickJS の構造体配置を露出させない。参照保持と解放、例外と元ファイル位置、関数の受渡し、外部 ArrayBuffer、TypedArray の offset、Promise のジョブ処理、タイマー、終了時の回収を同じテストで比較する。ジョブには上限を設け、無限にフレームを占有した場合は停止理由を残す。
+`Microsoft.JavaScript.NodeApi` で Windows と同じ値・関数・例外・イベントループを使う。`libnode.so` は同じプロセスに一度だけロード。ページを閉じたらその実行環境を破棄し、プラットフォームは再利用する。Android は `NoDefaultSignalHandling` と `NoStartDebugSignalHandler` を `JsPageRuntime.cs` で明示する。段 2 の固定 SDK は macOS のみ条件があり、試験コードで先にプラットフォームを初期化して渡している。製品で非公開フィールドへの書込みや JIT 診断用 `--allow-natives-syntax` は使わない。
+
+Android 版は容量とビルド負担を抑えるため、ICU、Temporal、inspector、組込み TypeScript、FFI、SQLite、Node 用の起動スナップショットとコードキャッシュを省く。Windows との違いとして `Intl`、文字コード、初回ロード時間を検査する。外部から得た JS やアドオン、開発用のデバッガー接続は対象外。障害時は版と build ID に対応したシンボル、logcat、例外位置で調査する。Node・V8・OpenSSL・.NET の更新は配布側で再ビルドし、試験と版固定をやり直す。
 
 特に `JsScreenGame` の 2 × 2 MiB の描画命令領域は、GPU に渡した範囲を再利用するまで所有者が必要。外部メモリの解放は一度だけ行い、拡張転送、読み戻し、参照を残したままのページ破棄も試す。JS の式が動く段階と、これを通して最初の箱が出る段階を分ける。
 
@@ -137,30 +145,30 @@ Java の Activity は表示・権限・OS イベントの窓口とし、アプ�
 | `assets/templates/js-three/sdk-template.json`、`src/Engine.Gameplay.SdkGenerator/JsTemplate.cs` | 標準ページ、three r174、OrbitControls、prepare、素材、固定 SDK の照合 | schema 37、win-x64、JsGame.Run を Windows の開発用に保持。ゲームの csproj を Android RID に書き換えず、固定ホストへゲームデータを渡す |
 | `src/Engine.Platform.Ios/IosGameHost.cs`、`src/Engine.Js.Ios/JsIosGame.cs`、`src/Engine.Js.Game/JsScreenGame.cs` | Start、Frame、Resize、Suspend、Resume、SoundAllowed、Stop の順とページ管理 | UIKit、CADisplayLink、AVAudioSession、CAMetalLayer を `Engine.Platform.Android` と `Engine.Js.Android` の Activity・JNI・Surface に置換 |
 | `src/Engine.Js/Engine.Js.csproj`、`src/Engine.Js.Game/Engine.Js.Game.csproj` | 共通の JS と C# の接続、WebGL2、DOM | win/osx の RID、独自 libnode、他 RID への LibNode 参照、Platform.Windows 参照を分離。Android 専用の発行プロジェクトから共有部分だけをリンク |
-| `src/Engine.Js/JsWebGl2Host.cs`、`JsPageRuntime.cs`、`JsPageScope.cs`、`Jsc/JscRuntime.cs`、`Jsc/JscPageRuntime.cs`、`Jsc/JscNative.cs` | 値とスコープ、イベントループ、外部転送、`__native` の契約 | 今は Bundle があれば JSC、なければ Node。実行部を独立して選ぶ。Apple 固有の JSC 呼出しは流用できない |
+| `src/Engine.Js/JsWebGl2Host.cs`、`JsPageRuntime.cs`、`JsPageScope.cs`、`js/import.cjs` | Node のスコープ、イベントループ、外部転送、`__native` | `Bundle` は未指定で `NodePageRuntime` を選ぶ。`LibNodeFileName` の現行 win/mac 分岐に頼らず `libnode.so` と展開先を渡す。JSC 専用の `--js-bundle` や Apple の補助 JS は使わない |
 | `src/Engine.Rendering.Vulkan/SystemVulkanContext.cs`、`WindowPresentPath.cs`、`SharedGpuPresentation.cs`、`ForwardWindowPresenter.cs`、`ForwardDevice.cs` | 同一 GPU 表示、同期、転送、能力検査 | DLL／MoltenVK の絶対パスとファイルハッシュ前提、Win32／Metal surface、窓サイズ・所有者取得を分ける。システム loader は soname で開き、デバイスとドライバーで識別。ASTC 等は機能照会で決める |
 | `src/Engine.Js.Game/Audio/WebAudioHost.cs`、`src/Engine.Rendering/AudioGraph/WebAudioGraph.cs`、`src/Engine.Assets/WebAudio/WebAudioIo.cs`、`WebAudioIo.Mac.cs` | PCM ミキサー、音量と時刻制御 | WASAPI／AudioQueue、Media Foundation／AudioToolbox への分岐を Android から隔離 |
 | `src/Engine.Js.Game/JsStorage.cs`、`src/Engine.Rendering/WindowsRgbaImageDecode.cs`、`src/Engine.Assets/HtmlTextRasterizer.cs`、`src/Engine.Js/JsFontOutlines.cs` | 保存形式、デコード後の画素、HTML の配置 | 保存先を注入。画像、文字幅、字形、縦横・アルファの取り扱いを Android 用に追加 |
 
 ### 素材とシェーダーの作り方
 
-1. **入力を一つに固定する。** `eng/ios/build-js-game-package.sh` の手順を Windows 用に組み直す。固定した npm・import map・SDK の依存表から `src/Engine.Js/bundle/bundle.mjs` で `page.bundle.js` を作る。`js/engine/game.js` も含め、`src/Engine.Js/js/jsc/web.js` のブラウザー補助と対応するネイティブ機能を検査する。Node 24 の内部 Acorn と `--experimental-import-meta-resolve` に依存するので実行前に確認。結合できない動的 import や Worker は対象を示して止める。端末で npm を解決しない。
-2. **PC で実際の場面を通す。** `eng/binary-sdk/build-game.ps1` の従来の任意収集を参考に、Android では必須にする。まず `src/Engine.Js.Game/JsGame.cs` の Windows libnode で標準ページと `shader-package.json` の各 query・フレームを `--self-test --shader-package-out … --collect-scenes` で収集する。設定なしでも標準経路を収集。続けて `--self-test --shader-package …` で翻訳を許さず再生。現状の `--js-bundle` は Windows で JSC を選んで失敗するので、段 2 で選択を分け、最終的には **出荷する束と同じ QuickJS 経路** でも照合する。
+1. **入力を一つに固定する。** Windows 製品と同じ `js/engine/`、`import.cjs`、`game.js`、ゲームの `src/`、three r174 と使用する npm パッケージを選ぶ。`src/Engine.Js/js/scripts.js` の import map と `node_modules/packages.json` を保ち、相対参照と大文字小文字を検査する。アプリ専用の展開先に `package.json` を置き、上位探索を抑える。端末で npm を実行しない。
+2. **PC で同じファイルを通す。** `eng/binary-sdk/build-game.ps1` の任意収集を Android では必須にする。`src/Engine.Js.Game/JsGame.cs` の Windows libnode で標準ページと `shader-package.json` の各 query・フレームを `--self-test --shader-package-out … --collect-scenes` で収集する。設定なしでも標準経路を収集。続けて `--self-test --shader-package …` で翻訳を許さず再生。Android 用の省略機能と端末依存の差は別に検査する。
 3. **収集漏れを失敗にする。** `src/Engine.Rendering.WebGL2/ShaderCompiler.cs` の Vulkan 1.3 向け shaderc を PC に残す。Android は必須パッケージのみ。Windows と Android で `UnfusedArithmetic` を明示してそろえ、`SpirvPackage.cs` の WGL2PKG2、規則・各キー・末尾の SHA-256 を検査する。未到達のシーンや後から生成する材質の網羅は保証できない。端末での再翻訳や空の描画への置換は行わない。
-4. **ファイルとして読む資材だけを展開する。** `assets/game/` に束、ブラウザー補助、`src/index.html`、選択素材、`shaders.pkg`、固定 SPIR-V と反射情報、`material-default`、必要なら `pipelines.txt`、各ファイルの長さとハッシュを入れる。端末では AssetManager からアプリ専用の版別一時領域に読み、照合後に切り替える。既存のファイル API を保つためで、直接読出しより初回の時間と展開容量が要る。空き不足、絶対パス、親参照、重複名は拒否。保存データは別に保つ。
+4. **ファイルとして読む資材だけを展開する。** `assets/game/` に JS 一式、`src/index.html`、選択素材、`shaders.pkg`、固定 SPIR-V と反射情報、`material-default`、必要なら `pipelines.txt`、各ファイルの長さとハッシュを入れる。AssetManager からアプリ専用の版別一時領域に読み、照合後に切り替える。ファイル API と `file:` URL を保つため、初回の時間と展開容量が要る。空き不足、絶対パス、親参照、重複名は拒否。保存データは別に保つ。
 
 ## 5　APK の組み立てと合格条件
 
 ### 配布側で一度だけ作るもの
 
-Windows 上で標準ゲームに必要な登録を固定して NativeAOT で `libengine.so` を作り、QuickJS と C の橋を `libenginejs.so` にする。Java の Activity は javac と [D8](https://developer.android.com/tools/d8) で `classes.dex` にする。試験のファイル名は `libprobe.so` と `libprobejs.so`。APK ごとの Java ソース生成、Gradle プロジェクト、作者の C# の再コンパイルは標準経路に含めない。
+Windows 上で標準ゲームに必要な登録を固定して NativeAOT の `libengine.so` を作り、Linux で作った `libnode.so` と組み合わせる。Java の Activity は javac と [D8](https://developer.android.com/tools/d8) で `classes.dex` にする。段 2 の C# 側は小さな `libprobe.so`。ゲームごとの Java ソース生成、Gradle プロジェクト、作者の C# の再コンパイルは標準経路に含めない。
 
 配布側では NDK の llvm-readelf で公開関数、JNI の署名、依存先、ABI、LOAD の配置を検査する。JNI のクラス名は固定し、Java コードがゲーム固有の R クラスや package 定数を要しないようにする。検査済みの DEX・ELF と各ハッシュ、対応するデータ形式、登録表、ライセンスを束に固定する。新しいゲーム固有の C# が必要な時はこの方式の対象外。
 
 ### 作者の PC で毎回行うこと
 
 1. ゲームの隣の新しい作業領域を使う。承認済みの入力一覧から [AAPT2](https://developer.android.com/tools/aapt2) で Manifest とリソースを作る。launcher Activity は完全修飾名・exported を明示。min/target/compile 33 は今回のローカル用。デバッグ表示、要求する Vulkan 版、不要な権限がないことを確認する。
-2. 固定 DEX、`lib/arm64-v8a/` の 2 本、ゲーム資材、第三者表示だけを追加。区切りは `/` に統一する。試験の初回、Windows の AAPT2 に入れ子の assets を渡すと名前に逆斜線が残った。最終版は ZIP 項目名を明示し、展開後も照合した。秘密鍵、.env、ログ、元の開発ツリー、Windows DLL、libnode、MoltenVK、shaderc は除外。
+2. 固定 DEX、`lib/arm64-v8a/libengine.so` と `libnode.so`、ゲーム資材、第三者表示だけを追加。区切りは `/` に統一し、展開後も照合する。秘密鍵、.env、ログ、元の開発ツリー、Windows DLL、他 OS の libnode、MoltenVK、shaderc は除外。
 3. `extractNativeLibs=false` とし、.so は無圧縮で格納。[zipalign](https://developer.android.com/tools/zipalign) の `-P 16 -f 4` を **署名前** に実行する。ELF 自体の配置と ZIP 内オフセットは別々に検査する。
 4. [デバッグ署名](https://developer.android.com/studio/publish/app-signing)用の鍵を初回にユーザー専用領域で生成。以後同じアプリは同じ鍵を使用し、紛失時に無断で作り直さない。鍵と秘密は SDK・ゲーム・ログの外に置く。[apksigner](https://developer.android.com/tools/apksigner) で v2/v3 署名し、署名後のファイルを変更しない。ストア配布用の署名とは区別する。
 5. 署名済み APK そのものに `apksigner verify --verbose --print-certs`、`zipalign -c -P 16 -v 4`、`aapt2 dump badging` と Manifest の読戻しを行う。証明書、ID、版、権限、Activity、ABI、全項目名、圧縮方法、長さ、ハッシュ、必要素材、シェーダー照合結果を検査。DEX と ELF は配布側で検査したバイト列との一致を必須にする。作者側で NDK を要しない。
@@ -173,42 +181,50 @@ Windows 上で標準ゲームに必要な登録を固定して NativeAOT で `li
 
 | 変更候補 | 現在の境界と実装方針 |
 |---|---|
-| `eng/modules/owners.json`、`js.json`、`check.cjs` | `platforms/android-arm64/**` に DEX、ELF、雛形、梱包・検査器、Windows 用 QuickJS と接続 DLL、束ねる道具、表示文を集約。`check.cjs` の既定 core に落とさず pack を明示。現状 `jsc/web.js` は apple-jsc 所有。共通化した原本から対象別に出力し、同じ SDK パスを二重所有しない |
+| `eng/modules/owners.json`、`js.json`、`check.cjs` | `platforms/android-arm64/**` に DEX、ELF、雛形、梱包・検査器、表示文を集約。`import.cjs` などの core、`core/web` の共通 JS を再利用。Windows 側の libnode は従来の開発用を使い、`platforms/apple-jsc` とファイルを共用しない。所有元の欠落・重複と core の依存違反の検査を維持 |
 | `eng/package-engine-sdk.ps1`、`src/Engine.Gameplay.SdkGenerator/BinarySdkBinding.cs` | 新しい分割版の生成時に専用入力を結び、`files[].pack` の許可リストに追加。現在の `components` の順序や web 判定に割り込ませない。未導入は全件なし、導入済みは全件一致。既存 v1 と一括出力への混入を防ぐ |
 | `eng/distribution/modules.ps1`、`engine.ps1` | `distribution.json.packs` の長さと SHA-256、`module.json` の id・pack・binarySdkJsonSha256 と各ファイルを照合。余分な項目・リンク・異なる版を拒否してから一括導入。list、add、対象別 Require、再導入を揃える。現行の Require は windows-native 用 |
-| `eng/binary-sdk/game-modules.ps1`、`build-game.ps1` | 現行の対象は win-x64-dev、windows-native、web-js。非 Web を libnode と 5 登録に決め打ちする箇所を分け、明示 add の時だけ `engine.modules.json.targets` と lock に QuickJS・対応登録・固定 pack の識別情報を記録。解決ハッシュに対象固有の入力も含める。既存 lock の読込みや通常の build で自動更新しない |
-| 同上と `eng/binary-sdk/game-product.ps1` | `-Target android-arm64` は既存 SDK 照合後に専用スクリプトへ渡す。`-Runtime NativeAOT` との併用は拒否。Windows の exe 実行検査に送らない。復元は選択・固定版を照合し、不足する出力先には同版の add を案内する |
+| `eng/binary-sdk/game-modules.ps1`、`build-game.ps1` | 現行の win-x64-dev、windows-native、web-js から対象を分ける。明示 add の時だけ `engine.modules.json.targets` と lock に Android 用 libnode の版・ハッシュ、対応登録、固定 pack の識別情報を記録。解決ハッシュに対象固有の入力も含める。通常の build で既存 lock を自動更新しない |
+| 同上と `eng/binary-sdk/game-product.ps1` | `-Target android-arm64` は SDK 照合後に専用スクリプトへ渡す。`-Runtime NativeAOT` との併用は拒否。Windows exe 実行検査に送らない。レビュー修正後の `engine.ps1` で引数検証と検査済み製品の入替を保つ。Windows・Web の収録対象を流用せず、Android 専用の許可一覧にする |
 
-**容量の根拠。** 追加 ZIP の目安 20 MB は予算。今回の APK はゲーム本体のサイズを予測するサンプルには小さすぎる。段 3 で本体、段 5 で転送・展開・初回取得・APK の実量を報告する。
+**容量の根拠。** `stage2/sizes.ps1` が署名済み APK の DEX・.so・表示文をメモリ上で ZIP にし、`sizes.csv` と `sizes.json` に出力。端末用は .so を圧縮しないので、追加 ZIP より APK が大きい。1 MB = 1,000,000 B。
 
 | 区分 | バイトまたは予算 | 算出方法 |
 |---|---:|---|
-| 最小 APK 内の DEX、NativeAOT、QuickJS | 1,524 ＋ 910,248 ＋ 719,896 B | `logs/files.csv`。署名と表示文などを含む APK は約 1.67 MB |
-| 比較用の既存エンジン | 展開 20,754,624 B、Deflate 7,046,198 B | 公開 SDK `20261230-070634-14044a6` の scene-window/coreclr 15 DLL と js/coreclr 4 DLL。各ファイルを Optimal で圧縮した和。Windows の IL であり Android AOT の測定値ではない |
-| 追加 ZIP の仮配分 | ARM64 本体 14 MB、QuickJS と DEX 1 MB、Windows の接続・検査・スクリプト・表示文 5 MB | 本体枠は上記 IL 圧縮量の約 2 倍を仮置き。QuickJS は試験 .so の Deflate が 353,498 B。`logs/sizes.csv` 参照。超えれば内訳で再評価。ゲーム別の束と資材は入れない |
-| 配布側の作成環境 | .NET 発行用約 52.29 MB、NDK 候補約 748.12 MB | 配布側の負担。ビルド済み方式により、既報の Windows コア約 102.25 MB や作者の Android ZIP に載せない |
+| ARM64 libnode 実測 | リンク直後 104,534,624 B → strip 後 69,389,584 B | `node/sizes.txt` の gzip -9 は 22,483,235 B。Windows の .NET ZIP（Optimal）では 23,520,286 B |
+| 試験 APK 実測 | 72,255,125 B | NativeAOT 2,433,296 B、DEX 8,940 B、上記の strip 済み libnode、表示文・署名ほか。DEX・.so・表示文の ZIP は 25,057,294 B |
+| ゲーム用の概算 | 追加 ZIP の実行部 **約 34 MB**、APK の固定分 **約 93 MB** | 別試験 `consult-aot/logs/results.json` の `JsScreenGame` を含む発行物 22,757,008 B（Deflate 10,069,196 B）で小さな試験ホストを置換した概算。完成品の計測は段 3〜5。梱包スクリプト、シェーダー、素材、追加の依存と展開時の空き容量は別途 |
+| 配布側の作成環境 | 取得元の圧縮ファイル約 116 MB ほか | NDK、.NET 発行用パッケージ、展開したソースと中間物は、既存の Windows コアにも Android 追加 ZIP にも含めない |
 
-**第三者表示。** SDK の追加 ZIP には版、取得元、ハッシュ、パッチ、著作権表示と許諾全文をまとめる。APK には実際に入る [QuickJS](https://bellard.org/quickjs/) の LICENSE と各ソースの権利表示、.NET の LICENSE と THIRD-PARTY-NOTICES、[three.js r174](https://github.com/mrdoob/three.js/blob/r174/LICENSE)、利用する Node-API .NET、Silk.NET、フォント、FSR、追加素材等の該当分を `assets/notices/` に入れ、オフラインで表示する。既存の `eng/ios/write-notices.sh` の一覧と Windows 製品の目録を突き合わせる。NDK のリンク済みランタイムを含め実依存ごとに不足を検査する。開発用 SDK、JDK、Node 本体、秘密鍵は同梱しない。試験 APK では QuickJS と .NET の 3 文書までを確認した。
+**削減の余地。** strip だけで約 35.1 MB 削減済み。`node/sections.txt` では `.text` 約 46 MB、`.rodata` 約 11 MB。次は `-Os` と公開名の限定、不要コードの除去を別ビルドで比べる。動的シンボル・名前・GNU ハッシュは計約 2.7 MB で全量は削れない。JIT、Node-API、外部メモリ、エラー調査に必要な情報を保ち、同じ APK 試験と実機の起動時間を再確認してから採否を決める。
 
-## 7　以後の段と Windows での判定
+**第三者表示。** 追加 ZIP には版、取得元、ハッシュ、パッチ、著作権表示と許諾全文をまとめる。APK には v8-jsi、Node 本体と V8・OpenSSL など同梱分、NDK のリンク済みランタイム、.NET と Node-API .NET の表示文を `assets/notices/` に入れ、オフラインで表示する。ゲームでは [three.js r174](https://github.com/mrdoob/three.js/blob/r174/LICENSE)、Silk.NET、フォント、FSR、追加素材等も実依存に合わせて足す。開発用 SDK、JDK、Node CLI、秘密鍵は入れない。
 
-1 人の実装と代表試験の概算。機材・許諾待ち、実機最適化、ストア対応は含めない。**今回の作業は段 1 で終了する。**
+## 7　段階と合格条件
 
-| 段 | 成果と見積り | Windows 上の合格条件 |
+1 人の実装と代表試験の概算。機材・許諾待ち、実機最適化、ストア対応は含めない。**今回の作業は段 2 で終了する。**
+
+| 段 | 成果と見積り | 判定 |
 |---|---|---|
-| 1　成立性（今回） | 設計と最小 APK | §1 の静的検査、空キャッシュ再発行、異なる ID での再署名。Windows の JS 単体試験は補助資料 |
-| 2　JS 接続の試作 | 6〜10 日。QuickJS と C# の間を通し、標準の箱だけを対象にする | 同じ束で r174、OrbitControls、prepare、Promise、例外位置、外部メモリ、読戻し、GC 後の寿命を検査。Windows Vulkan で描画命令・箱と床・HTML の初回表示を現行版と比較。成立しなければ JS 方式と見積りを再検討 |
-| 3　Android の実行部 | 8〜14 日。JNI、画面、入力、文字、音、保存、AOT の固定ホスト | 画面の世代交代・休止、2 指とキャンセル、PCM の既知入力、保存再読込・破損復旧を代替入出力で確認。隔離した Windows で候補 NDK と実依存を発行し、全 ELF・DEX と動的依存一覧を検査。Android の実行結果は付けない |
+| 1　成立性 | 設計と最小 APK | 空キャッシュ再発行、異なる ID での再署名、Windows の JS 単体試験 |
+| 2　NativeAOT ＋ V8（今回） | 固定版の ARM64 libnode と接続試験 APK | §1 のビルド、公開名と依存、リンク、動的読込み、署名と配置を照合。Windows、変換実行、実機の結果を分ける |
+| 3　Android の実行部 | 8〜14 日。実機で接続試験後、JNI、画面、入力、文字、音、保存、AOT の固定ホスト | 表示を足す前に下の 1〜3 を試す。次に標準の箱と HTML、画面の世代交代・休止、2 指とキャンセル、PCM の既知入力、保存再読込・破損復旧を確認。描画を含む全 ELF・DEX と動的依存を再検査 |
 | 4　ゲームの梱包 | 4〜7 日。標準ゲーム 1 本をデバッグ APK にする | 新規資材から全経路を収集・再生。シェーダー 1 件欠落、壊れた素材、除外対象、署名後の破損を検出。異なる 2 ゲームで固定バイナリの一致、ID・資材の分離、再署名と旧製品保持を確認 |
 | 5　分割配布と 1 コマンド | 4〜7 日。追加 ZIP、固定・復元、診断と使用手順 | `eng/verify-engine-modules.ps1` を拡張。エンジンソース、Unity、Android Studio、NDK、既存キャッシュのない Windows でコア単体 → 不足 → add → build → 再検査。版違い・中断・壊れた ZIP・古い lock・2 作品を試す。コア増分と Windows／Web の従来結果を照合し、Apple 用の配布入力に混入がないことを確認 |
 
-**実機に残る問い。** Android にインストールできるか、起動時にライブラリが解決されるか、JNI と GC、16 KiB 端末でのメモリ操作、GPU 機能とドライバー、回転・復帰、指と音の遅延、保存の継続、性能・発熱・画質は Windows の静的検査では判定できない。Apple 側の実行回帰も Windows では保証できない。今回の最終到達目標は段 5 の APK と検査記録まで。
+<a id="device-tests"></a>
+### 実機で最初に試す順序
+
+1. ARM64 で API 33 の 4 KiB 端末と 16 KiB 対応の新しい端末を用意し、同じ試験 APK をコールド起動。ページサイズ、2 本のロード、JNI、SHA-256、全必須名の検索、Node-API の版、JIT による最適化結果をログに残す。
+2. タイマーと Promise、C# へのコールバック、共有メモリを更新中の GC、シグナル処理の変化、Java への復帰・スレッド終了・プロセス生存を確認。長時間の負荷と繰返し起動で停止・クラッシュ・解放漏れを探す。
+3. 端末で失敗したら JNI 単体、V8 初期化、JIT、外部メモリの順で切り分ける。JIT を止めないと動かない、GC やシグナル競合で固まる、非公開の OS ライブラリが要る場合は画面の統合を止め、原因側の方式を見直す。
+4. Vulkan 機能を計測してから画面へ進む。回転・復帰、入力と音の遅延、性能・発熱・画質は実機判定とする。
 
 <a id="choices"></a>
-## 8　着手前に決める 3 点
+## 8　採用方針と見直し条件
 
-| 判断 | おすすめ | 別案と負担 |
+| 判断 | 採用方針 | 別案と負担 |
 |---|---|---|
 | 最初のゲーム範囲 | **標準 js-three とビルド済み実行部**。作者の NDK を不要にする | 独自 C# や任意の登録まで許す場合はゲームごとのリンク、配布容量、PC の前提が増える |
-| .NET の実験経路 | **APK 作成の範囲で NativeAOT ＋ QuickJS を続ける**。段 2・3 の失敗を方式再検討の条件とする | Android の公式バインディングを優先するなら Mono ＋ Android workload から再試験 |
+| 実行方式 | **NativeAOT ＋ V8（libnode）**。リスクを分けて実機で判定 | .NET 側の問題なら Mono ＋ Android workload、V8 固有なら QuickJS の費用を再評価。自動切替はしない |
 | 対象端末 | **ARM64、API 33、現行 Vulkan 1.3 と追加機能を維持**。不足時は理由を表示 | 広い端末対応を優先するなら、最初に実機を確保し、同期・深度・記述子の代替実装を別に見積もる |
