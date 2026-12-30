@@ -14,7 +14,8 @@ mkdir -p "$out"; out="$(cd "$out" && pwd)"; cd "$root"
 if [ -n "${PARTS_WORK:-}" ]; then work="$PARTS_WORK"; mkdir -p "$work"; rm -rf "$work/app" "$work/out"
 else work="$(mktemp -d /private/tmp/llmgameengine-ios-XXXXXX)"; trap 'rm -rf "$work"' EXIT; fi
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-flags=(-c Release -v q -nologo -nr:false -p:UseSharedCompilation=false -p:DebugType=none "-p:PathMap=$root/=/_/%2C$work/=/_w/")
+# The engine's analyzers run where the same sources are built for the SDK (eng/mac/verify-core.sh).
+flags=(-c Release -v q -nologo -nr:false -p:UseSharedCompilation=false -p:DebugType=none -p:RunAnalyzers=false "-p:PathMap=$root/=/_/%2C$work/=/_w/")
 if [ ! -d "$work/libs" ]; then
   DOTNET_ROOT="$root/.tools/dotnet" .tools/dotnet/dotnet build eng/ios/js-game-tool/JsGameTool.csproj -o "$work/tool" "${flags[@]}" & tool=$!
   DOTNET_ROOT="$root/.tools/dotnet-ios" .tools/dotnet-ios/dotnet build src/Engine.Js.Ios/Engine.Js.Ios.csproj --artifacts-path "$work/libs" -p:CopyLocalLockFileAssemblies=true "${flags[@]}"
