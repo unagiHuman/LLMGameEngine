@@ -481,6 +481,7 @@ if (-not $WhatIf -and $sdkDir) {
     $null = New-Item -ItemType Directory -Path $bin -Force
     if ($distribution) {
         $catalog = Join-Path (Split-Path -Parent $sdkDir) 'distribution.json'
+        if ($distribution.packs) { $distribution | Add-Member -NotePropertyName sourceFolder -NotePropertyValue (Split-Path -Parent $packagePath) -Force }
         if ($distribution.windowsNative -or -not (Test-Path -LiteralPath $catalog)) { Save-Json $distribution $catalog }
     }
     foreach ($name in 'engine.cmd', 'engine.ps1', 'install.ps1', 'install.bat', 'modules.ps1') {

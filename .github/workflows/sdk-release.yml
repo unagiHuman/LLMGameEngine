@@ -41,7 +41,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Build and verify the SDK
         run: |
-          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Destination C:\s
+          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Browser -Destination C:\s
           exit $LASTEXITCODE
       - name: Check split packages and reject damaged or mismatched components
         run: |
@@ -98,6 +98,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "engine build exit $LASTEXITCODE" }
           $list = & $engine modules list | Out-String
           if ($LASTEXITCODE -ne 0 -or $list -notmatch 'windows-native.*missing') { throw "Expected a split SDK: $list" }
+          if (Test-Path C:\o\coreclr\js\engine\ocean.js) { throw 'Unexpected add-on in core' }
+          & $engine modules add ocean --source C:\d
+          if ($LASTEXITCODE -ne 0) { throw 'Could not select ocean' }
+          Add-Content src\index.js "import { Ocean } from 'engine/ocean'"
           & $engine modules add windows-native --source C:\d
           if ($LASTEXITCODE -ne 0) { throw "engine modules add exit $LASTEXITCODE" }
           & $engine build -Runtime NativeAOT -OutputDirectory C:\o\native
@@ -107,6 +111,10 @@ jobs:
           foreach ($file in 'coreclr\Hello.exe', 'native\Hello.exe', 'native\libnode.dll', 'native\THIRD-PARTY-NOTICES.txt') {
               if (-not (Test-Path -LiteralPath "C:\o\$file")) { throw "Missing in the product: $file" }
           }
+          foreach ($name in 'ocean','distort','haze') {
+              if (!(Test-Path "C:\o\web\js\engine\$name.js") -or !(Test-Path "C:\o\native\js\engine\$name.js")) { throw "Missing $name" }
+          }
+          if (Test-Path C:\o\web\js\engine\cloth.js) { throw 'Unexpected add-on in Web' }
           if (-not (Get-ChildItem C:\o\web -Recurse -Filter index.html)) { throw 'The browser folder has no index.html.' }
       - name: Make a js-three-parts game, build it and break a border
         run: |
@@ -220,6 +228,7 @@ jobs:
           \`\`\`
 
           - Vulkan 1.3 に対応した GPU と、4 GB 以上の空きが必要です。
+          - JS の追加機能は addons、C# 制作は csharp、C# の Web 出力にはさらに csharp-web の ZIP を同じ版から取得します。engine modules list で一覧を確認できます。
           - Windows 製品を作る時は \`windows-native-${SDK_ID}.zip\`（約255 MB）も取得し、ゲームのフォルダーで \`engine modules add windows-native --source <ZIPのパス>\` を実行します。別途 Visual Studio C++ ツールが必要です。
           - 署名をしていないため、Windows が警告を出すことがあります。\`SHA256SUMS.txt\` でファイルを確かめられます。
           - 導入、js-three のゲームの作成とビルド、ブラウザー向けの書き出し、削除は、GitHub の Windows で確認しました。その Windows には GPU がないので、描画は確認していません。
@@ -228,4 +237,4 @@ jobs:
           元のコード：${COMMIT}
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md package/engine-sdk-*-windows-x64.zip package/windows-native-*.zip package/SHA256SUMS.txt
+          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md package/engine-sdk-*-windows-x64.zip package/windows-native-*.zip package/addons-*.zip package/csharp-*.zip package/SHA256SUMS.txt
