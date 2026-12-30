@@ -32,7 +32,4 @@
   <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
     <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
   </ItemGroup>
-  <ItemGroup Condition="'$(EngineAndroidDiagnostics)' == 'true' and '$(EngineAndroid)' == 'true'">
-    <InternalsVisibleTo Include="libengine" />
-  </ItemGroup>
 </Project>

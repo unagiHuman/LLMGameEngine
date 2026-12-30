@@ -14,7 +14,7 @@
     <!-- J27: on Windows the engine's own libnode (same Node 26.15 source as Microsoft.JavaScript.LibNode 26.3.27, with
          V8 pointer compression; eng/libnode/README.md) from the local feed .tools/libnode-feed (NuGet.Config). -->
     <PackageReference Include="Engine.LibNode.win-x64" Version="[26.15.0-pc.1]" Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
-    <PackageReference Include="Microsoft.JavaScript.LibNode.$(RuntimeIdentifier)" Version="[26.3.27]" Condition="'$(RuntimeIdentifier)' != 'win-x64' and '$(EngineAndroid)' != 'true'" />
+    <PackageReference Include="Microsoft.JavaScript.LibNode.$(RuntimeIdentifier)" Version="[26.3.27]" Condition="'$(RuntimeIdentifier)' != 'win-x64'" />
   </ItemGroup>
   <Target Name="EngineLibNodeFeedCheck" BeforeTargets="CollectPackageReferences" Condition="'$(RuntimeIdentifier)' == 'win-x64' and !Exists('$(MSBuildThisFileDirectory)../../.tools/libnode-feed/engine.libnode.win-x64.26.15.0-pc.1.nupkg')">
     <Error Code="ENGINE_LIBNODE_FEED" Text="The engine's libnode package is not in .tools/libnode-feed. Get it: pwsh -NoProfile -File eng/libnode/fetch-libnode.ps1. Or copy engine.libnode.win-x64.26.15.0-pc.1.nupkg there, or build it: pwsh -NoProfile -File eng/libnode/build-libnode.ps1 -Source &lt;v8-jsi checkout&gt; (eng/libnode/README.md)." />
@@ -32,8 +32,5 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
     <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(EngineAndroidDiagnostics)' == 'true' and '$(EngineAndroid)' == 'true'">
-    <InternalsVisibleTo Include="libengine" />
   </ItemGroup>
 </Project>

@@ -23,7 +23,7 @@ flags=()
 if [[ $diagnostics == true ]]; then flags+=(-DENGINE_ANDROID_DIAGNOSTICS); fi
 aarch64-linux-android33-clang "${flags[@]}" -Os -Wall -Werror -fvisibility=hidden -fPIC \
     -fstack-protector-strong -c eng/android/platform/bridge.c -o "$work/bridge.o"
-# Each project restores into its own intermediate directory (Directory.Build.targets).
+# Each project restores into its own intermediate directory (host.targets).
 # Seed it from the reviewed Linux lock set, separate from Windows and Apple targets.
 for file in eng/android/locks/*.lock.json; do
     project=$(basename "$file" .lock.json)
@@ -32,6 +32,7 @@ for file in eng/android/locks/*.lock.json; do
 done
 dotnet publish src/Engine.Js.Android/Engine.Js.Android.csproj -c Release \
     --source https://api.nuget.org/v3/index.json --artifacts-path "$work/obj" -o "$work/public" \
+    -p:CustomAfterDirectoryBuildTargets="$PWD/eng/android/host.targets" \
     -p:RestoreLockedMode=true -p:EngineAndroid=true -p:EngineAndroidDiagnostics="$diagnostics" -p:AndroidBridge="$work/bridge.o" -p:RuntimeIdentifier=linux-bionic-arm64 \
     -p:PublishAotUsingRuntimePack=true \
     -p:PathMap="$PWD=/_/" -p:ContinuousIntegrationBuild=true -p:StripSymbols=true \

@@ -3,7 +3,6 @@
     <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">packages.source-coreclr.lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Engine.Core/Engine.Core.csproj" Condition="'$(EngineAndroid)' == 'true'" />
     <EmbeddedResource Include="GlslLibrary/noise-v1.glsl" LogicalName="llmge/noise-v1.glsl" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/environment-brdf.slang" LogicalName="llmge/environment-brdf.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/environment-multiscatter.slang" LogicalName="llmge/environment-multiscatter.slang" />
@@ -17,8 +16,5 @@
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-local-shadows.slang" LogicalName="llmge/forward-local-shadows.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-selected-cascade.slang" LogicalName="llmge/forward-selected-cascade.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/scene-environment-lights-surface.slang" LogicalName="llmge/scene-environment-lights-surface.slang" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(EngineAndroidDiagnostics)' == 'true' and '$(EngineAndroid)' == 'true'">
-    <InternalsVisibleTo Include="libengine" />
   </ItemGroup>
 </Project>

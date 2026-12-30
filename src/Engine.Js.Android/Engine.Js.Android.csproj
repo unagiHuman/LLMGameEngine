@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- This is the one pre-linked game host. Build the graph with -p:EngineAndroid=true -r linux-bionic-arm64. -->
+  <!-- This is the one pre-linked game host. Build via eng/android/build-host.sh to include host.targets. -->
   <PropertyGroup>
     <AssemblyName>libengine</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -40,6 +40,6 @@
   </Target>
   <Target Name="CheckAndroidBuild" BeforeTargets="CoreCompile">
     <Error Condition="'$(EngineAndroid)' != 'true' or '$(RuntimeIdentifier)' != 'linux-bionic-arm64'"
-           Text="Build this host with -p:EngineAndroid=true -r linux-bionic-arm64." />
+           Text="Build this host with eng/android/build-host.sh." />
   </Target>
 </Project>
