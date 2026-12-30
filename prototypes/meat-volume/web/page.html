@@ -19,6 +19,11 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 #turn{width:90vw}
 #wide{position:fixed;width:44px;height:44px;padding:11px;border:0;background:#1d1713b0;box-sizing:border-box}
 #wide svg{display:block;width:22px;height:22px}
+#album{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.6vh;background:#0b0806f2;padding:1.5vh 2vw;box-sizing:border-box;overflow:auto;touch-action:pan-y}
+#album p{margin:0;font-size:clamp(15px,2.2vh,24px);min-height:1.4em;text-align:center} #album a{color:#ffc861}
+#album>img{max-width:96vw;max-height:calc(100vh - max(150px,17vh));max-height:calc(100dvh - max(150px,17vh));min-height:80px;object-fit:contain;border:4px solid #d8cdb9;box-sizing:border-box;-webkit-touch-callout:default}
+#album .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center} #album .row button{padding:.65em 1.1em;font-size:clamp(15px,2.2vh,24px)}
+#album .sheet{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;max-width:96vw} #album .sheet button{width:min(30vw,56vh);box-sizing:border-box;padding:4px;border:0;font-size:clamp(12px,1.7vh,18px)} #album .sheet img{display:block;width:100%}
 [hidden]{display:none!important}
 </style>
 <body>
@@ -31,6 +36,7 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 <script src="ring.js"></script>
 <script src="sound.js"></script>
 <script src="store.js"></script>
+<script src="album.js"></script>
 <script src="Meat.js"></script>
 <script>
 'use strict';
@@ -50,7 +56,7 @@ addEventListener('resize', fit); document.addEventListener('fullscreenchange', f
 wide.onclick = async () => { try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { note('このブラウザでは全画面にできません'); return; } screen.orientation?.lock?.('landscape').catch(() => {}); };
 
 // A finger moves things in the game, never the page.
-for (const kind of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(kind, e => e.preventDefault(), { passive: false });
+for (const kind of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(kind, e => { if (!e.target.closest?.('#album')) e.preventDefault(); }, { passive: false });
 let shut; const note = text => { $('note').textContent = text; $('note').hidden = false; clearTimeout(shut); shut = setTimeout(() => $('note').hidden = true, 9000); };
 const message = (text, again) => { say.className = 'over'; say.textContent = text; say.hidden = false; if (again) { const b = document.createElement('button'); b.textContent = '読み込み直す'; b.onclick = () => location.reload(); say.append(b); } };
 const stopped = e => { console.error(e); message('動かせませんでした\n' + (e?.message ?? e), true); };
@@ -64,7 +70,7 @@ async function get(name) {
   try {
     const sound = new MeatSounds(), store = new MeatStore(note), bytes = async name => (await get(name)).arrayBuffer(), code = get('Meat.wasm'); code.catch(() => {});
     const [night, room, table] = await Promise.all([bytes('night.bin'), bytes('room.bin'), bytes('table.bin'), store.open()]), page = window.meatPage = new MeatPage(canvas, { night, room, table });
-    page.sound = sound; page.store = store; page.files = (FS, home) => store.files(FS, home); page.stopped = stopped;
+    page.sound = sound; page.store = store; page.album = new MeatAlbum(note); page.files = (FS, home) => store.files(FS, home); page.stopped = stopped;
     page.first = () => { say.hidden = true; page.began = performance.now(); };
     let late; page.lost = () => { sound.sleep(); message('画面を描き直しています'); late = setTimeout(() => message('描画が止まりました。ページを読み込み直してください。\n記録帳に書いた料理は残ります', true), 6000); };
     page.back = () => { clearTimeout(late); say.hidden = true; };

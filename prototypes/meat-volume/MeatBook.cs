@@ -92,10 +92,11 @@ public sealed class MeatBook
 
     // PNG, eight bits RGBA with unfiltered rows: any viewer opens it, and what is written here can be read back here.
     private static readonly byte[] Sign = [137, 80, 78, 71, 13, 10, 26, 10];
-    private static byte[] Encode(Texture2DAsset photo)
+    private static byte[] Encode(Texture2DAsset photo) => Encode(photo.Rgba, photo.Width, photo.Height);
+    internal static byte[] Encode(byte[] rgba, int wide, int high)
     {
-        using var file = new MemoryStream(); file.Write(Sign); var head = new byte[13]; BinaryPrimitives.WriteInt32BigEndian(head, photo.Width); BinaryPrimitives.WriteInt32BigEndian(head.AsSpan(4), photo.Height); head[8] = 8; head[9] = 6; Part("IHDR"u8, head);
-        var rgba = photo.Rgba; using var data = new MemoryStream(); using (var zip = new ZLibStream(data, CompressionLevel.Optimal, true)) for (int y = 0; y < photo.Height; y++) { zip.WriteByte(0); zip.Write(rgba.AsSpan(y * photo.Width * 4, photo.Width * 4)); }
+        using var file = new MemoryStream(); file.Write(Sign); var head = new byte[13]; BinaryPrimitives.WriteInt32BigEndian(head, wide); BinaryPrimitives.WriteInt32BigEndian(head.AsSpan(4), high); head[8] = 8; head[9] = 6; Part("IHDR"u8, head);
+        using var data = new MemoryStream(); using (var zip = new ZLibStream(data, CompressionLevel.Optimal, true)) for (int y = 0; y < high; y++) { zip.WriteByte(0); zip.Write(rgba.AsSpan(y * wide * 4, wide * 4)); }
         Part("IDAT"u8, data.ToArray()); Part("IEND"u8, []); return file.ToArray();
         void Part(ReadOnlySpan<byte> name, byte[] bytes)
         {

@@ -6,13 +6,12 @@ public sealed partial class MeatSoft
 {
     // A serving belongs to the plate even when its centre lies beyond the rim.
     // Cache the top of each occupied column. No contact solver runs on a resting pile.
-    private sealed class Serving(int layer, bool wasSolid, Quaternion unplate)
+    private sealed partial class Serving(int layer, bool wasSolid, Quaternion unplate)
     {
-        internal readonly int Layer = layer;
+        internal int Layer = layer;
         internal readonly bool WasSolid = wasSolid;
-        internal readonly Quaternion Unplate = unplate;
+        internal Quaternion Unplate = unplate;
         internal Vector3 Low = new(9), High = new(-9);
-        internal readonly Dictionary<(int X, int Z), float> Top = [];
     }
     private Dictionary<int, Serving> served = [];
     private bool plateCut;
@@ -69,8 +68,10 @@ public sealed partial class MeatSoft
     }
 
     private static (int X, int Z) Column(Vector3 p) => ((int)MathF.Floor(p.X / .007f), (int)MathF.Floor(p.Z / .007f));
-    private float SupportHeight(Vector3 p, int layer)
+    private float SupportHeight(Vector3 p, int layer) => SupportHeight(p, layer, out _);
+    private float SupportHeight(Vector3 p, int layer, out Serving? below)
     {
+        below = null;
         float y = Math.Abs(p.X) <= BoardHalf.X && Math.Abs(p.Z) <= BoardHalf.Y ? BoardTop : TableTop;
         var d = Dish!;
         if (d.Over(p) && d.Top(p) is { } wood) y = Math.Max(y, wood.High);
@@ -80,23 +81,32 @@ public sealed partial class MeatSoft
             y = Math.Max(y, PlateTop);
         if (served.Count > 0)
         {
-            var key = Column(p);
             foreach (var other in served.Values)
-                if (other.Layer < layer && other.Top.TryGetValue(key, out float high)) y = Math.Max(y, high);
+                if (other.Layer < layer && other.Above(p) is var high && high > y)
+                    (y, below) = (high, other);
         }
         return y;
     }
 
-    private static void Cache(Serving s, List<Vector3> points, Matrix4x4 pose)
+    private static void Cache(Serving s, List<Vector3> points, int flesh, Matrix4x4 pose)
     {
-        s.Low = new(9); s.High = new(-9); s.Top.Clear();
-        foreach (var p in points)
+        s.Low = new(9); s.High = new(-9);
+        Vector3 centre = default;
+        double xx = 0, xz = 0, zz = 0;
+        for (int i = 0; i < points.Count; i++)
         {
-            var q = Vector3.Transform(p, pose);
+            var q = Vector3.Transform(points[i], pose);
             s.Low = Vector3.Min(s.Low, q); s.High = Vector3.Max(s.High, q);
-            var key = Column(q);
-            if (!s.Top.TryGetValue(key, out float h) || h < q.Y) s.Top[key] = q.Y;
+            if (i >= flesh) continue;
+            // The long axis of the meat is independent of the pose of the antlers.
+            var d = q - centre;
+            centre += d / (i + 1);
+            xx += d.X * (q.X - centre.X); xz += d.X * (q.Z - centre.Z); zz += d.Z * (q.Z - centre.Z);
         }
+        s.Centre = centre;
+        s.Heading = .5f * MathF.Atan2((float)(2 * xz), (float)(xx - zz));
+        s.ResetMap();
+        foreach (var p in points) s.Include(Vector3.Transform(p, pose));
     }
 
     // Roll around the bone, favouring low, broad support under the flesh.
@@ -166,10 +176,11 @@ public sealed partial class MeatSoft
         var turn = FlatServing(piece, points, flesh, centre);
         var matrix = Matrix4x4.CreateFromQuaternion(turn);
         var lo = new Vector3(9); var hi = new Vector3(-9);
-        var local = new Vector3[points.Count];
+        // The support search owns this list. Rotate it in place rather than
+        // allocating a second copy of the entire animal.
         for (int n = 0; n < points.Count; n++)
         {
-            var p = local[n] = Vector3.TransformNormal(points[n] - centre, matrix);
+            var p = points[n] = Vector3.TransformNormal(points[n] - centre, matrix);
             lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p);
         }
         var focus = PlateAnchor(piece, centre, matrix, out bool headOnly);
@@ -178,7 +189,7 @@ public sealed partial class MeatSoft
         if (hi.X - pivot > pivot - lo.X && hi.X - pivot > .18f)
         {
             turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) * turn;
-            for (int n = 0; n < local.Length; n++) local[n] *= new Vector3(-1, 1, -1);
+            for (int n = 0; n < points.Count; n++) points[n] *= new Vector3(-1, 1, -1);
             focus *= new Vector3(-1, 1, -1);
             (lo.X, hi.X, lo.Z, hi.Z) = (-hi.X, -lo.X, -hi.Z, -lo.Z);
         }
@@ -210,9 +221,9 @@ public sealed partial class MeatSoft
                 var offset = origin;
                 if (!headOnly) offset.X += focus.X * (1 - c) + focus.Y * s;
                 float rock = -9, plate = -9, highest = -9, edge = -9;
-                for (int n = 0; n < local.Length; n += n < flesh ? stride : 3)
+                for (int n = 0; n < points.Count; n += n < flesh ? stride : 3)
                 {
-                    var v = local[n];
+                    var v = points[n];
                     var p = offset + new Vector3(v.X * c - v.Y * s, v.X * s + v.Y * c, v.Z);
                     float lift = SupportHeight(p, layer) - p.Y;
                     highest = Math.Max(highest, lift);
@@ -235,19 +246,21 @@ public sealed partial class MeatSoft
                 if (rock > plate) right = a; else left = a;
             }
         }
-        turn = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, tilt) * turn);
+        var incline = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, tilt);
+        turn = Quaternion.Normalize(incline * turn);
         var seat = new Serving(layer, Solid(piece), Quaternion.Conjugate(turn));
-        matrix = Matrix4x4.CreateFromQuaternion(turn);
-        matrix.Translation = target - Vector3.TransformNormal(centre, matrix);
+        matrix = Matrix4x4.CreateFromQuaternion(incline);
+        matrix.Translation = target;
         float rise = -9;
         foreach (var p in points)
         {
             var q = Vector3.Transform(p, matrix);
-            rise = Math.Max(rise, SupportHeight(q, seat.Layer) - q.Y);
+            float dy = SupportHeight(q, seat.Layer, out var below) - q.Y;
+            if (dy > rise) (rise, seat.Below) = (dy, below);
         }
         target.Y = rise + Clearance(piece);
         matrix.Translation += Vector3.UnitY * target.Y;
-        Cache(seat, points, matrix);
+        Cache(seat, points, flesh, matrix);
 
         carry = null; Release();
         solid.Add(piece);
@@ -268,20 +281,35 @@ public sealed partial class MeatSoft
     }
     internal void LiftServing(int piece)
     {
-        if (served.Remove(piece, out var old) && served.Count > 0) Restack(old.Layer + 1);
+        if (!served.TryGetValue(piece, out var old)) return;
+        Separate(old);
+        served.Remove(piece);
+        if (served.Count > 0) Restack(old.Layer + 1, old);
     }
-    private void Restack(int from)
+    private void Restack(int from, Serving? removed = null)
     {
         foreach (var (piece, seat) in served.OrderBy(q => q.Value.Layer))
         {
             if (seat.Layer < from) continue;
-            var points = ServingPoints(piece, out _);
+            if (seat.Manual)
+            {
+                // A missing support is the only reason to lower an arrangement.
+                if (seat.Below is { } baseSeat && (baseSeat == removed || baseSeat.Changed))
+                    LowerArrangement(seat);
+                continue;
+            }
+            var points = ServingPoints(piece, out int flesh);
             float rise = -9;
-            foreach (var p in points) rise = Math.Max(rise, SupportHeight(p, seat.Layer) - p.Y);
+            foreach (var p in points)
+            {
+                float dy = SupportHeight(p, seat.Layer, out var below) - p.Y;
+                if (dy > rise) (rise, seat.Below) = (dy, below);
+            }
             var shift = Vector3.UnitY * (rise + Clearance(piece));
-            if (Math.Abs(shift.Y) > .00001f) Slide(piece, shift);
-            Cache(seat, points, Matrix4x4.CreateTranslation(shift));
+            if (Math.Abs(shift.Y) > .00001f) { Slide(piece, shift); seat.Changed = true; }
+            Cache(seat, points, flesh, Matrix4x4.CreateTranslation(shift));
         }
+        foreach (var seat in served.Values) seat.Changed = false;
     }
 
     // Keep cut siblings in the same layer: their cut faces touch one another.
@@ -289,13 +317,21 @@ public sealed partial class MeatSoft
     {
         if (served.Count == 0) return;
         var next = new Dictionary<int, Serving>();
-        foreach (var (id, old) in cameFrom)
-            if (weights[id] >= Crumb && served.TryGetValue(old, out var s))
+        foreach (var (old, s) in served)
+        {
+            int count = 0, one = -1;
+            foreach (var (id, parent) in cameFrom)
+                if (parent == old && weights[id] >= Crumb) { one = id; count++; }
+            if (count == 1)
             {
-                next.Add(id, id == old ? s : new Serving(s.Layer, s.WasSolid, s.Unplate));
-                plateCut |= id != old;
+                next.Add(one, s); // Renumbering a different cut preserves the whole arrangement.
+                continue;
             }
-        plateCut |= next.Count != served.Count;
+            Separate(s, false);
+            s.Changed = plateCut = true;
+            foreach (var (id, parent) in cameFrom)
+                if (parent == old && weights[id] >= Crumb) next.Add(id, new Serving(s.Layer, s.WasSolid, s.Unplate));
+        }
         served = next;
     }
 

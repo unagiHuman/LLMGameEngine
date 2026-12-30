@@ -23,7 +23,7 @@ trap '[ -z "$started" ] || "$lima" stop wasm >> "$WebOut/linux.log" 2>&1' EXIT
 rm -f "$WebOut"/bin/Release/net10.0/browser-wasm/native/Meat.* # the linker does not look whether imports.js changed
 run publish publish Meat.csproj --no-restore -c Release --disable-build-servers -o "$WebOut/site" "${common[@]}"
 fi
-page=$WebOut/page; rm -f "$page"/*.js; cp "$WebOut/site/Meat.js" "$WebOut/site/Meat.wasm" draw.js ring.js sound.js store.js "$WebOut"/light/*.bin "$page/"
+page=$WebOut/page; rm -f "$page"/*.js; cp "$WebOut/site/Meat.js" "$WebOut/site/Meat.wasm" draw.js ring.js sound.js store.js album.js "$WebOut"/light/*.bin "$page/"
 sizes=$(cd "$page" && for f in Meat.wasm night.bin room.bin table.bin; do printf '"%s":%s,' $f $(stat -f %z $f); done)
 sed "s|/\*sizes\*/{}/\*\*/|{${sizes%,}}|" page.html > "$page/index.html"
 rm -f "$WebOut/meat-web.zip"; (cd "$page" && zip -q -9 "$WebOut/meat-web.zip" index.html *.js Meat.wasm *.bin)  # itch.io wants index.html at the top

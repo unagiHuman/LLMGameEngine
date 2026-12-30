@@ -190,8 +190,10 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
   }
   whole(p, from, to, w = this.w, h = this.h) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h); this.ready(p); gl.useProgram(p); this.bind(p, 'u_from', from); if (p.at.u_size) gl.uniform2f(p.at.u_size, w, h); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   // The last picture for the book of the evening, 1920 by 1080, upper row first.
-  read(rgba) {
-    const gl = this.gl; if (!this.printed) { this.printed = this.plain(gl.RGBA8, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR); this.printInto = this.into([this.printed]); } this.whole(this.show, this.final, this.printInto, 1920, 1080); const all = new Uint8Array(1920 * 1080 * 4); gl.readPixels(0, 0, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, all); for (let y = 0; y < 1080; y++) rgba.set(all.subarray((1079 - y) * 7680, (1080 - y) * 7680), y * 7680);
+  read(rgba) { const all = this.pixels(); for (let y = 0; y < 1080; y++) rgba.set(all.subarray((1079 - y) * 7680, (1080 - y) * 7680), y * 7680); }
+  photo(text) { const all = this.pixels(), gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(this.printInto); gl.deleteTexture(this.printed); this.printed = this.printInto = null; this.album?.take(all, text); }
+  pixels() {
+    const gl = this.gl; if (!this.printed) { this.printed = this.plain(gl.RGBA8, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR); this.printInto = this.into([this.printed]); } this.whole(this.show, this.final, this.printInto, 1920, 1080); const all = new Uint8Array(1920 * 1080 * 4); gl.readPixels(0, 0, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, all); return all;
   }
   static turned(m, a) {
     const x = m[a], y = m[a + 1], z = m[a + 2], b = m[a + 4], c = m[a + 5], d = m[a + 6], e = m[a + 8], f = m[a + 9], g = m[a + 10], t = MeatPage.turn;
@@ -208,7 +210,7 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     c.addEventListener('contextmenu', e => e.preventDefault()); c.addEventListener('wheel', e => { e.preventDefault(); wheel(-e.deltaY * (e.deltaMode ? 30 : 1)); }, { passive: false }); addEventListener('blur', () => { held = 0; fingers.clear(); pointer(-1, 4, 0, 0, 0); });
     const names = ['Escape', 'KeyR', 'KeyF', 'KeyM', 'Space', 'Enter', 'KeyT', 'KeyQ', 'KeyE']; for (const [type, down] of [['keydown', 1], ['keyup', 0]]) addEventListener(type, e => { const n = names.indexOf(e.code); if (n >= 0 && !e.repeat && !e.metaKey && !e.ctrlKey) { e.preventDefault(); key(n, down); } });
     this.times = []; let before = 0; const round = this.round = now => {
-      if (this.gone) { this.waiting = true; return; } this.store.picture();
+      if (this.gone) { this.waiting = true; return; } if (this.album?.open) { before = now; requestAnimationFrame(round); return; } this.store.picture();
       const from = performance.now(); let end; try { end = frame(); this.heard = performance.now(); if (end === 2) { (this.making ??= []).push(performance.now() - from); requestAnimationFrame(this.round); return; } if (end >= 0) this.sound.picture(hear); this.heard = performance.now() - this.heard; } catch (e) { this.stopped?.(e); throw e; } const to = performance.now(); if (this.keep) this.times.push([now - before, to - from, this.sent, this.drawn, this.heard]); before = now; this.sent = 0; if (end < 0) { this.stopped?.(Error('ゲームが止まりました')); return; } if (this.pictures === 1) this.first?.(); requestAnimationFrame(round); };
     requestAnimationFrame(round);
   }
