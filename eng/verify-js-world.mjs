@@ -7,6 +7,15 @@ registerHooks({resolve: (s, c, next) => s === 'three' ? {url: three, shortCircui
 const THREE = await import('three'), {World} = await import('../src/Engine.Js.Game/js/world.js'), {NavMesh, Crowd} = await import('../src/Engine.Js.Game/js/navigation.js'), {Occlusion} = await import('../src/Engine.Js.Game/js/occlusion.js');
 const tick = () => new Promise(r => setTimeout(r, 0)), camera = new THREE.PerspectiveCamera(60, 1.5, .1, 500), living = new Set(), watch = r => { living.add(r); r.addEventListener('dispose', () => { assert(living.delete(r), 'given back twice'); }); return r; };
 const settle = async world => { for (let i = 0; i < 400; i++) { world.update(camera); await tick(); if (!world.stats.waiting && !world.trash.length && !world.nav?.pending.size && !world.building) return; } assert.fail('never settles ' + JSON.stringify(world.stats)); };
+{ // A discarded square need not finish for load to finish elsewhere.
+  const world=new World(new THREE.Scene(),{size:64,distance:10});
+  let release;
+  world.build=x=>x===0 ? new Promise(resolve=>release=resolve) : null;
+  camera.position.set(32,0,32); world.update(camera);
+  assert(release);
+  const ok=await Promise.race([world.load(new THREE.Vector3(672,0,32)).then(()=>true),new Promise(r=>setTimeout(r,200,false))]);
+  release(null); world.dispose(); camera.position.set(0,0,0); assert(ok);
+}
 { // A long walk: always the squares around the camera, nothing left behind, shared things kept.
   const scene = new THREE.Scene(), shared = watch(new THREE.BoxGeometry()), paint = watch(new THREE.MeshBasicMaterial()), nav = new NavMesh([]), occlusion = new Occlusion(scene), world = new World(scene, {size: 20, distance: 45, farDistance: 90, nav, occlusion, renderer: {}});
   world.keep(shared, paint); let built = 0, in_ = 0, out = 0;

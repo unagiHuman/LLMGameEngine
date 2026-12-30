@@ -81,7 +81,7 @@ export class World {
   /** Makes everything around a place at once; for a loading screen, or before a jump there. progress: (done, all) => {}. */
   async load(place, progress = null) {
     const at = new THREE.Vector3().copy(place.isObject3D ? place.getWorldPosition(new THREE.Vector3()) : place);
-    for (;;) { if (this.ended) return this; this._step(at, null, 25, 16); let all = 0, done = 0; for (const s of this.squares.values()) for (const p of [s.near, s.far]) if (p && p.wanted) { all++; if (p.state === 'there' || p.state === 'failed') done++; } progress?.(done, all); if (done === all && !this.nav?.pending.size && !this.building) return this; await new Promise(r => setTimeout(r, 0)); }
+    for (;;) { if (this.ended) return this; this._step(at, null, 25, 16); let all = 0, done = 0; for (const s of this.squares.values()) for (const p of [s.near, s.far]) if (p && p.wanted) { all++; if (p.state === 'there' || p.state === 'failed') done++; } progress?.(done, all); if (done === all && !this.nav?.pending.size) return this; await new Promise(r => setTimeout(r, 0)); }
   }
   /** Geometries, materials, textures or objects that squares share and that are never given back. */
   keep(...things) { for (const t of things) for (const r of t.isObject3D ? resourcesOf(t) : [t]) this.uses.set(r, (this.uses.get(r) ?? 0) + 1); return this; }
@@ -144,16 +144,16 @@ export class World {
   _part(square, kind) { return {square, kind, state: 'waiting', group: null, jobs: [], tries: 0, retry: 0, gone: false, shown: false, told: false, wanted: true, order: 0}; }
 
   _start(p) {
-    const {x, z} = p.square, near = p.kind === 'near'; p.state = 'building'; p.tries++; this.building++; const start = performance.now(); let result;
-    const over = () => { this.building--; }, bad = e => { over(); if (p.gone) return; p.state = 'failed'; p.retry = performance.now() + 3000; console.error(`JS_WORLD_BUILD: ${near ? 'build' : 'far'}(${x}, ${z}) failed (${p.tries} of ${TRIES}): ${e?.stack ?? e}`); };
+    const {x, z} = p.square, near = p.kind === 'near'; p.state = 'building'; p.tries++; this.building++; p.counted = true; const start = performance.now(); let result;
+    const over = () => { if (p.counted) { p.counted = false; this.building--; } }, bad = e => { over(); if (p.gone) return; p.state = 'failed'; p.retry = performance.now() + 3000; console.error(`JS_WORLD_BUILD: ${near ? 'build' : 'far'}(${x}, ${z}) failed (${p.tries} of ${TRIES}): ${e?.stack ?? e}`); };
     const made = group => {
-      over(); if (group && !group.isObject3D) return bad(Error('it must return an Object3D or null')), this.building++; if (group?.parent) return bad(Error('the object it returned is in the scene already; leave that to the world')), this.building++;
+      over(); if (group && !group.isObject3D) return bad(Error('it must return an Object3D or null')); if (group?.parent) return bad(Error('the object it returned is in the scene already; leave that to the world'));
       if (p.gone) { if (group) this._free(group, this._hold(group)); if (this.ended) this._empty(); return; } if (!group) { p.state = 'there'; return; }
       p.group = group; p.held = this._hold(group); p.state = 'sending'; p.jobs = this._jobs(p);
     };
     try { result = near ? this.build(x, z, this.saved.get(keyOf(x, z))) : this.far(x, z); } catch (e) { return bad(e); }
     const ms = performance.now() - start; if (this.renderer && ms > 30 && !this.slow) { this.slow = true; console.warn(`JS_WORLD_SLOW_BUILD: ${near ? 'build' : 'far'}(${x}, ${z}) kept the picture waiting for ${ms.toFixed(0)} ms; put awaits between its parts, or use a Worker`); }
-    if (typeof result?.then === 'function') result.then(g => { try { made(g); } catch (e) { bad(e); this.building++; } }, bad); else made(result);
+    if (typeof result?.then === 'function') result.then(g => { try { made(g); } catch (e) { bad(e); } }, bad); else made(result);
   }
   _hold(group) { const r = resourcesOf(group); for (const t of r) this.uses.set(t, (this.uses.get(t) ?? 0) + 1); return r; }
 
@@ -188,7 +188,8 @@ export class World {
 
   _save(s, group) { const data = this.save(group, s.x, s.z); if (data === undefined || data === null) this.saved.delete(keyOf(s.x, s.z)); else this.saved.set(keyOf(s.x, s.z), data); }
   _drop(s, kind) {
-    const p = s[kind]; if (!p) return; s[kind] = null; p.gone = true; p.jobs = []; const near = kind === 'near', {group} = p; if (near && s.far?.group) s.far.group.visible = true; if (!group) return;
+    const p = s[kind]; if (!p) return; if (p.counted) { p.counted = false; this.building--; }
+    s[kind] = null; p.gone = true; p.jobs = []; const near = kind === 'near', {group} = p; if (near && s.far?.group) s.far.group.visible = true; if (!group) return;
     if (p.shown) { if (near && this.save) this._save(s, group); if (p.told) this.left?.(group, s.x, s.z); this.scene.remove(group); for (const h of p.hiders) this.occlusion.remove(h); if (this.nav && near) this.nav.removeLater(group); group.traverse(o => this.lods.delete(o)); }
     // The stand-ins too: a mesh that was never drawn gives nothing back itself.
     for (const i of p.stands ?? []) this.trash.push(() => i.dispose()); this._free(group, p.held);
