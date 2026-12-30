@@ -126,24 +126,26 @@ internal static class DevelopmentConsole
     {
         var client=controller.Client;Check(checks,"actual-separate-process",client.ProcessId!=Environment.ProcessId&&client.Accepted.ProcessId==client.ProcessId,"Observed real child PID and full Build files/host SHA.");
         await Send(controller,"step",checks,reject:true);await Prefix(controller,checks,64);
-        var paused=client.Accepted;Check(checks,"prefix64-pending65",paused.Snapshot.State.Game.State.Tick==64&&paused.Snapshot.State.Game.Pending is [{Tick:65}],"Frozen open-input prefix retains next complete input frame.");
+        var paused=client.Accepted;Check(checks,"prefix64-pending65",paused.Snapshot.State.Game.State is { Tick:64, PhysicsContract:SpherePhysics.Fixed50Contract, Body.Position.XRaw:-44667660 }&&paused.Snapshot.State.Game.Pending is [{Tick:65}],"Frozen open-input prefix retains next complete input frame.");
         await TransportProbe(controller,config,checks);
         for(int i=0;i<3;i++){var observed=await Send(controller,"snapshot",checks);Check(checks,"paused-hold-"+i,DevelopmentFormat.SnapshotJson(observed.Snapshot)==DevelopmentFormat.SnapshotJson(paused.Snapshot),"Diagnostics preserve full State and physical Tick.");}
         using(var peer=await controller.StartPeer(paused.Snapshot))
         {
             Check(checks,"same-source-peer-ready64-exact",peer.ProcessId!=client.ProcessId&&DevelopmentFormat.SnapshotJson(peer.Accepted.Snapshot)==DevelopmentFormat.SnapshotJson(paused.Snapshot),"Actual separate PID restored saved64 including pending65, journal and full tape.");
             var pairs=new List<DevelopmentPairedState>();
-            for(int tick=65;tick<=112;tick++)
+            for(int tick=65;tick<=103;tick++)
             {
                 var old=await Send(controller,"step",checks);var resumed=await peer.Request("step");
                 string first=DevelopmentFormat.SnapshotJson(old.Snapshot),second=DevelopmentFormat.SnapshotJson(resumed.Snapshot);
-                Check(checks,"same-source-whole-suffix-pair-"+tick,first==second&&resumed.Status=="ok","Full persisted State bytes match old/new actual PID under identical fixed command stream.");
+                Check(checks,"same-source-whole-suffix-pair-"+tick,first==second&&resumed.Status=="ok"&&old.Snapshot.State.Game.State.Tick==tick,"Full persisted State bytes match old/new actual PID under identical fixed command stream.");
                 pairs.Add(new(tick,old.ProcessId,resumed.ProcessId,first,second,old.Frame?.Key.ColorSha256,resumed.Frame?.Key.ColorSha256));
             }
             File.WriteAllText(Path.Combine(config.Output,"paired-suffix.json"),JsonSerializer.Serialize(pairs.ToArray(),DevelopmentConsoleJson.Default.DevelopmentPairedStateArray)+"\n",DevelopmentFormat.Utf8);
         }
         var same=await controller.Rebuild(null,"exact");Check(checks,"same-source-actual-new-pid-exact-restore",same.Status=="passed"&&same.OldProcessId!=same.NewProcessId&&same.BeforeSnapshotSha256==same.AfterSnapshotSha256,same.Diagnostic??"Full State restored after paired suffix.");
-        Check(checks,"old-goal112",controller.Client.Accepted.Snapshot.State.Game.State is{Tick:112,Phase:"goal",InputCursor:112,InputSequence:2},"Unchanged compiled goal3 ends at frozen Tick112.");
+        Check(checks,"old-goal103",controller.Client.Accepted.Snapshot.State.Game is
+            {State:{Tick:103,Phase:"goal",InputCursor:103,InputSequence:2,HeldDriveRaw:4294967296,Body.Position.XRaw:12970801235},Pending:[]},
+            "Restored default 50 Hz goal3 stops before release113.");
         await Send(controller,"reset",checks);await Prefix(controller,checks,64);string beforeGame=GameBytes(controller.Client.Accepted);int beforePid=controller.Client.ProcessId;
         if(config.Runtime=="CoreCLR")
         {
@@ -195,14 +197,24 @@ internal static class DevelopmentConsole
         string discardedConnection=Directory.EnumerateDirectories(config.Output,"connection-*").Order(StringComparer.Ordinal).Last();
         var afterDiscard=await Send(controller,"snapshot",checks);
         Check(checks,"actual-ready-different-snapshot-discarded-old-held",postReadyFailure.Status=="failed"&&postReadyFailure.NewProcessId==0&&postReadyFailure.BeforeSnapshotSha256==postReadyFailure.AfterSnapshotSha256&&postReadyFailure.Diagnostic!.Contains("DEV_SWITCH_EXACT_STATE",StringComparison.Ordinal)&&File.Exists(Path.Combine(discardedConnection,"ready-observation.json"))&&afterDiscard.ProcessId==livePid&&DevelopmentFormat.SnapshotJson(afterDiscard.Snapshot)==holdSnapshot&&JsonSerializer.Serialize(afterDiscard.Frame,DevelopmentJson.Default.DevFrameBundle)==holdFrame,"Actual valid candidate reached Ready then failed old-state binding; candidate PID remains in launch/ready/shutdown, while failed switch and real old reply retain the accepted pair.");
-        for(int tick=65;tick<=128;tick++)
-        {var reply=await Send(controller,"step",checks);if(tick is 65 or 112 or 127 or 128){long expected=tick switch{65=>402653184,112=>13019119616,127=>17045651456,_=>17314086912};Check(checks,"goal4-raw-"+tick,reply.Snapshot.State.Game.State.Body.Position.XRaw==expected&&reply.Snapshot.State.Game.State.Phase==(tick==128?"goal":"playing"),"Frozen independent Q32 raw physical position and new real goal rule.");}}
-        Check(checks,"goal4-release-and-cursor128",controller.Client.Accepted.Snapshot.State.Game.State is{InputCursor:128,InputSequence:3,HeldDriveRaw:0},"Release113 is retained and executed after old goal112 boundary.");
+        // The new rule crosses x=3 at 103, coasts after release113 and first reaches x=4 at 116.
+        for(int tick=65;tick<=116;tick++)
+        {
+            var game=(await Send(controller,"step",checks)).Snapshot.State.Game;
+            long? expected=tick switch {65=>202722457,103=>12970801235,112=>16063177687,113=>16406775071,115=>17093969839,116=>17437567223,_=>null};
+            if(expected is not null)
+                Check(checks,"goal4-raw-"+tick,game.State.Tick==tick&&game.State.Body.Position.XRaw==expected&&game.State.Phase==(tick==116?"goal":"playing"),"50 Hz Q32 position with the new compiled goal rule.");
+            if(tick==112)
+                Check(checks,"release-pending113",game.State is {InputSequence:2,HeldDriveRaw:4294967296}&&game.Pending is [{Tick:113,Events.Length:1}],"Release must still be queued.");
+            if(tick==113)
+                Check(checks,"release-consumed113",game.State is {InputSequence:3,HeldDriveRaw:0}&&game.Pending is [{Tick:114}],"Release changes held input without stopping the sphere.");
+        }
+        Check(checks,"goal4-release-and-cursor116",controller.Client.Accepted.Snapshot.State.Game is {State:{InputCursor:116,InputSequence:3,HeldDriveRaw:0},Pending:[]},"No queued input after goal4.");
         string restartSnapshot=DevelopmentFormat.SnapshotJson(controller.Client.Accepted.Snapshot);
         for(int cycle=0;cycle<52;cycle++)
         {
             int retiredPid=controller.Client.ProcessId;var switched=await controller.Rebuild(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold),"exact");
-            Check(checks,"same-state-restart-cycle-"+cycle,switched.Status=="passed"&&switched.NewProcessId!=retiredPid&&DevelopmentFormat.SnapshotJson(controller.Client.Accepted.Snapshot)==restartSnapshot,switched.Diagnostic??"52 actual new-PID exact restores of full goal128 State; first20 warm operations and32 measured restore/switch operations. Actual build/cache timing stays separate.");
+            Check(checks,"same-state-restart-cycle-"+cycle,switched.Status=="passed"&&switched.NewProcessId!=retiredPid&&DevelopmentFormat.SnapshotJson(controller.Client.Accepted.Snapshot)==restartSnapshot,switched.Diagnostic??"52 actual new-PID exact restores of full goal116 State; first20 warm operations and32 measured restore/switch operations. Actual build/cache timing stays separate.");
         }
         if(!config.Cpu)
         {
@@ -253,9 +265,12 @@ internal static class DevelopmentConsole
         foreach(var negative in negatives){var response=await Send(controller,"queueData",checks,transaction:negative,reject:true);Check(checks,"invalid-data-full-hold-"+negative.TxId,response.StateSha256==held,"Wrong target/field/duplicate/revision/transaction/partial batch/overflow/control reason rejects whole candidate.");}
         var stale=await Send(controller,"undo",checks,undo:tx.TxId,reject:true);Check(checks,"stale-inverse-whole-hold",stale.StateSha256==held,"Original revision1 transaction cannot be undone after inverse revision2.");
         var disable=tx with{TxId="66000000-0000-4000-8000-000000000004",ExpectedRevision=2};await Send(controller,"queueData",checks,transaction:disable);var effect=await Send(controller,"step",checks);
-        Check(checks,"data-disabled65-real-physics",effect.Snapshot.State.Game.State.Body.Position.XRaw==-2139095040&&effect.Snapshot.State.Game.State.Body.Velocity.XRaw==536870912,"Historical gate contact retained for candidate validation; disabled gate changes actual physics.");
+        Check(checks,"data-disabled65-real-physics",effect.Snapshot.State.Game.State.Body.Position.XRaw==-2133739753&&effect.Snapshot.State.Game.State.Body.Velocity.XRaw==687194768,"Historical gate contact retained for candidate validation; disabled gate changes actual physics.");
         string disabled=effect.StateSha256;var overlap=await Send(controller,"undo",checks,undo:disable.TxId,reject:true);Check(checks,"overlap-undo-no-partial-state",overlap.StateSha256==disabled,"Re-enabling intersecting collider rejects before whole publication.");
-        for(int tick=66;tick<=136;tick++)await Send(controller,"step",checks);Check(checks,"disabled-goal136",controller.Client.Accepted.Snapshot.State.Game.State is{Tick:136,Phase:"goal"}&&controller.Client.Accepted.Snapshot.State.Game.State.Body.Position.XRaw==13019119616,"Independent disabled-gate physical suffix reaches goal3 at136.");
+        for(int tick=66;tick<=120;tick++)await Send(controller,"step",checks);
+        Check(checks,"disabled-goal120",controller.Client.Accepted.Snapshot.State.Game is
+            {State:{Tick:120,Phase:"goal",InputCursor:120,InputSequence:2,HeldDriveRaw:0,Body.Position.XRaw:12970801232},Pending:[]},
+            "50 Hz acceleration from rest at the disabled gate reaches goal3 at 120.");
         await Send(controller,"reset",checks);Check(checks,"reset-edited-scene-defaults",controller.Client.Accepted.Snapshot.State.Game.State is{Tick:0,InputCursor:0,InputSequence:0,UiSequence:0,Phase:"title",HeldDriveRaw:0}&&controller.Client.Accepted.Snapshot.State.Game.Pending.Length==0&&controller.Client.Accepted.Snapshot.State.PendingData.Length==0&&controller.Client.Accepted.Snapshot.State.RuntimeScene.Boxes.Single().Enabled,"Explicit reset restores saved authoring Scene and default settings, retaining complete journal and tape.");
         for(int cycle=0;cycle<52;cycle++)
         {

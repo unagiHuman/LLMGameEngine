@@ -1159,7 +1159,12 @@ unsafe sealed partial class Executor : IDisposable {
         foreach (var t in rbs.Values) Destroy(t);
         Destroy(nothingBound); if (partColor != null) Destroy(partColor); if (partDepth != null) Destroy(partDepth); if (noBuffer.Buf.Handle != 0) g.DestroyBuffer(noBuffer.Buf, noBuffer.Mem);
         foreach (var t in dummies) if (t != null) Destroy(t);
-        foreach (var b in buffers.Values) { if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem); if (b.Host.Handle != 0) { Packed?.TryRemove(b.HostSerial, out _); g.DestroyBuffer(b.Host, b.HostMem); } }
+        foreach (var b in buffers.Values) { ForgetMotion(b, idle: true); if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem); if (b.Host.Handle != 0) { Packed?.TryRemove(b.HostSerial, out _); g.DestroyBuffer(b.Host, b.HostMem); } }
+        if (Environment.GetEnvironmentVariable("ENGINE_JS_CHECK_MOTION") == "1")
+        {
+            int kept = buffers.Values.Count(b => b.Kept.Handle != 0);
+            Console.Error.WriteLine($"JS_MOTION_DISPOSE copies={MotionCopies} kept={kept}");
+        }
         if (readback.Handle != 0) g.DestroyBuffer(readback, readbackMem);
         DisposeMaskedClear(); DisposeUpscale(); shared?.Dispose(); transient?.Dispose();
     }

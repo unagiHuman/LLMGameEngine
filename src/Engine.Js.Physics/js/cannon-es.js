@@ -1770,7 +1770,7 @@ export class World extends EventTarget {
   removeBody(body) {
     const i = this.bodies.indexOf(body);
     if (i === -1) return;
-    if (body._slot >= 0 && this._n) { this._n.remove(body._slot); this._slots[body._slot] = undefined; }
+    if (body._slot >= 0 && this._n) { this._n.remove(body._slot, true); this._departed?.add(body._slot); this._slots[body._slot] = undefined; }
     if (this.constraints.length) this._dropJoints(body);   // J24d: the engine drops the body's joints with it
     body._slot = -1; body._sent = null;
     body.world = null;
@@ -1834,14 +1834,21 @@ export class World extends EventTarget {
   _variableOk(dt) { return dt > 0 && dt < 1; }
 
   // The native world: made once, with the tick rate of the first step's time step.
-  _ensure(dt) {
-    if (this._n) return;
+  _ensure(dt, query = false) {
+    if (this._n && (query || !this._provisional)) return;
     if (!(dt > 0)) throw new Error(`world.step: the time step must be positive (got ${dt})`);
     let rate = Math.round(1 / dt);
     if (rate < 1 || rate > 1024) unsupported('TIME_STEP', `world.step(${dt}): SoftStep ticks at 1..1024 Hz`);
     if (Math.abs(1 / rate - dt) > 0.02 * dt) {
       if (this._variableOk(dt)) { note('JS_PHYSICS_VARIABLE_STEP', `world.step(${dt}): the first step sets the tick to 1/60 s`); rate = 60; }
       else unsupported('TIME_STEP', `world.step(${dt}): the time step must be 1/n s (n = 1..1024)`);
+    }
+    // A ray may need a native world before the game chooses its tick rate.
+    this._provisional = query;
+    if (this._n) {
+      if (this._tickDt === 1 / rate) return;
+      this._n.discard(); this._slots.length = 0; this._commands = 0; this._matDirty = true;
+      for (const b of this.bodies) { b._slot = -1; b._sent = null; }
     }
     // sleep: SoftStep sleeps islands with one speed and time per world; the first bodies' limits (cannon-es defaults 0.1 m/s, 1 s)
     const first = this.bodies.find(b => b.type === Body.DYNAMIC);
@@ -1960,12 +1967,13 @@ export class World extends EventTarget {
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
     shapeSize(s, io, 3);
     io[26] = s instanceof Cylinder ? s.numSegments : 0;
-    io[27] = parts || (s._hull ? s._hull.id : mesh ? meshShape(s).id : 0);
+    io[27] = parts;
+    const shapes = parts ? b.shapes : mesh ? meshShape(s).shape : s._hull?.shape;
     const so = b.shapeOffsets[0], sq = b.shapeOrientations[0];
     setV(io, 28, so); setV(io, 31, sq); io[34] = sq.w;   // where a plane or a mesh is in its body
     for (let i = 0; i < parts; i++) {
       const o = PARTS_AT + i * PART_STRIDE, p = b.shapes[i], q = b.shapeOrientations[i];
-      io[o] = shapeKind(p); shapeSize(p, io, o + 1); io[o + 4] = p instanceof Cylinder ? p.numSegments : 0; io[o + 5] = p._hull ? p._hull.id : 0;
+      io[o] = shapeKind(p); shapeSize(p, io, o + 1); io[o + 4] = p instanceof Cylinder ? p.numSegments : 0; io[o + 5] = 0;
       setV(io, o + 6, b.shapeOffsets[i]); setV(io, o + 9, q); io[o + 12] = q.w;
       io[o + 13] = this._classes.get(p.material || b.material) ?? 0; io[o + 14] = p.collisionResponse === false ? 1 : 0;
     }
@@ -1978,7 +1986,7 @@ export class World extends EventTarget {
     io[21] = f[0]; io[22] = f[1];
     const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = this._sensor(b);
     io[23] = fg; io[24] = fm; io[25] = sensor ? 1 : 0;
-    const a0 = this._jsMs ? now() : 0, slot = this._n.add();
+    const a0 = this._jsMs ? now() : 0, slot = this._n.add(shapes);
     if (this._jsMs) this._jsMs[4] += now() - a0;
     b._slot = slot; this._slots[slot] = b;
     b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], parts: parts || placed(so, sq) ? partsOf(b) : null, ld: b.linearDamping, ad: b.angularDamping,
@@ -1988,7 +1996,7 @@ export class World extends EventTarget {
   }
   _reAdd(b) {
     if (!this._n || b._slot < 0) return;
-    this._n.remove(b._slot); this._slots[b._slot] = undefined; b._slot = -1;
+    this._n.remove(b._slot, false); this._slots[b._slot] = undefined; b._slot = -1;
     if (this.constraints.length) this._dropJoints(b);   // J24d: sent again by _joints before the tick
     this._native(b);
   }
@@ -2078,9 +2086,10 @@ export class World extends EventTarget {
       if (sleep && b.allowSleep === false && st[o + 13] !== 0) this._command(5, b._slot);
     }
   }
-  _read(b, st, o) {
+  _read(b, st, o, poseOnly = false) {
     b.position.x = st[o]; b.position.y = st[o + 1]; b.position.z = st[o + 2];
     b.quaternion.x = st[o + 3]; b.quaternion.y = st[o + 4]; b.quaternion.z = st[o + 5]; b.quaternion.w = st[o + 6];
+    if (poseOnly) return;
     b.velocity.x = st[o + 7]; b.velocity.y = st[o + 8]; b.velocity.z = st[o + 9];
     b.angularVelocity.x = st[o + 10]; b.angularVelocity.y = st[o + 11]; b.angularVelocity.z = st[o + 12];
   }
@@ -2095,6 +2104,7 @@ export class World extends EventTarget {
     this._joints();
     const t1 = ms ? now() : 0;
     const events = this._n.tick(this._commands);
+    if (events) this._departed = new Set();
     const t2 = ms ? now() : 0;
     this._commands = 0;
     const B = this._buffers(), st = B.state, pv = B.prev;
@@ -2119,7 +2129,7 @@ export class World extends EventTarget {
     }
     this.hasActiveBodies = active;
     const t3 = ms ? now() : 0;
-    if (events) this._events(events);
+    if (events) { try { this._events(events); } finally { this._departed = null; } }
     this.stepnumber++;
     this.clearForces();
     this.dispatchEvent(World_postStep);
@@ -2134,9 +2144,10 @@ export class World extends EventTarget {
     const we = this.hasAnyEventListener('endContact'), wes = this.hasAnyEventListener('endShapeContact');
     for (let e = 0; e < count; e++) {
       const o = e * EVENT_STRIDE;
-      const bi = this._slots[ev[o + 1]], bj = this._slots[ev[o + 2]];
-      if (!bi || !bj || bi.world !== this || bj.world !== this) continue;   // removed by an earlier handler
+      const a = ev[o + 1], b = ev[o + 2];
+      const bi = this._departed.has(a) ? undefined : this._slots[a], bj = this._departed.has(b) ? undefined : this._slots[b];
       if (ev[o] === 1) {
+        if (!bi || !bj || bi.world !== this || bj.world !== this) continue;
         const ci = bi.hasAnyEventListener('collide'), cj = bj.hasAnyEventListener('collide');
         if (ci || cj) {
           const c = new ContactEquation(bi, bj, ev[o + 10], ev[o + 11]);
@@ -2151,14 +2162,14 @@ export class World extends EventTarget {
         if (wbs) this.dispatchEvent({type: 'beginShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[ev[o + 10]], shapeB: bj.shapes[ev[o + 11]]});
       } else {
         if (we) this.dispatchEvent({type: 'endContact', bodyA: bi, bodyB: bj});
-        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[ev[o + 10]], shapeB: bj.shapes[ev[o + 11]]});
+        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi ?? null, bodyB: bj ?? null, shapeA: bi?.shapes[ev[o + 10]] ?? null, shapeB: bj?.shapes[ev[o + 11]] ?? null});
       }
     }
   }
 
   // Rays: SoftStep tests every body and plane; the page's filters and modes are applied here.
   _raycast(from, to, ray, mode, result, callback) {
-    this._ensure(this._tickDt || 1 / 60);
+    this._ensure(this._tickDt || 1 / 60, true);
     this._flushPoses();
     const n = this._n.raycast(from.x, from.y, from.z, to.x, to.y, to.z);
     const io = this._buffers().io;
@@ -2186,7 +2197,7 @@ export class World extends EventTarget {
   // The rays of a vehicle's wheels (vehicle._rays, answered in vehicle._hits). The first vehicle of a step has those of all
   // vehicles cast in one call; a vehicle that moved since, or asks again, has its own cast now.
   _wheelHits(vehicle) {
-    this._ensure(this._tickDt || 1 / 60);
+    this._ensure(this._tickDt || 1 / 60, true);
     let list = null;
     if (this._wheelTick !== this._tick && this._vehicles.includes(vehicle)) {
       this._wheelTick = this._tick;
@@ -2223,7 +2234,7 @@ export class World extends EventTarget {
         this._command(b.type === Body.STATIC ? 7 : 1, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
         this._n.apply(1);
         this._commands = 0;
-        this._read(b, this._buffers().state, o);
+        this._read(b, this._buffers().state, o, true);
       }
     }
   }

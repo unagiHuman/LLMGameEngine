@@ -1,3 +1,4 @@
+import {displayUrl, displayError} from './network.js';
 // Engine.Js (J4): a page's DOM without rendering it. The page's HTML is parsed into a tree of elements (tags,
 // attributes, text); <script> and <style> are kept as text and never run. Nothing is laid out or drawn except the
 // canvases, which are WebGL2 (the engine) or the Canvas 2D subset. Events from C# (GameWindow values) go through
@@ -678,7 +679,7 @@ class ImageElement extends Element {
       } catch (e) { error = e; }
       if (gen !== this._gen) return;
       this._done = true; tree.version++;
-      if (error) console.error('JS_IMAGE_LOAD_FAILED: ' + this._src + ': ' + (error.message || error));
+      if (error) console.error('JS_IMAGE_LOAD_FAILED: ' + displayUrl(this._src) + ': ' + displayError(error.message || error));
       this.dispatchEvent(d => d.makeEvent(error ? 'error' : 'load', {}));
     };
     queueMicrotask(load);
@@ -703,7 +704,7 @@ class ImageElement extends Element {
       const r = decodeImage(this._encoded);
       this._data = r.data; this._encoded = null; this._again = true; // used again: kept from now on
     }
-    if (!this._data) throw Error('texImage2D from an <img> that has not loaded (' + this._src + ')');
+    if (!this._data) throw Error('texImage2D from an <img> that has not loaded (' + displayUrl(this._src) + ')');
     return this._data;
   }
   // The GPU has the pixels now, and a page seldom needs them again: a large image goes back to its encoded bytes, as browsers do.
@@ -1266,6 +1267,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   function setFocus(on) {
     on = !!on;
     if (on === focused) return;
+    if (!on) mods.clear();
     focused = on; ui?.windowFocus?.(on);
     const el = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     if (!on && el) { document._leave?.(el, true); document._dispatch(document.makeEvent('blur', {cancelable: false}), el); }
@@ -1294,8 +1296,10 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     runAnimationFrame(t) {
       mediaFrame(t); ui?.scrolls?.(t);
       for (const f of soon.splice(0)) { if (!globalThis.__pageError) f(); else try { f(); } catch (e) { globalThis.__pageError(e); } }
-      const list = [...rafs.values()]; rafs = new Map();
-      for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
+      for (const id of [...rafs.keys()]) {
+        if (!rafs.has(id)) continue;
+        const fn = rafs.get(id); rafs.delete(id);
+        if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
       seen.run(t);
     },
   };

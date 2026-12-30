@@ -158,10 +158,12 @@ unsafe sealed partial class Executor {
         t.MotionFrame = motionFrame;
         return motionKnown && t.Kept != null && t.KeptFrame == motionFrame - 1 ? t.Kept.View : t.View;
     }
-    void ForgetMotion(GlBuffer b) {
+    void ForgetMotion(GlBuffer b, bool idle = false) {
         b.Serial++; b.MotionFrame = b.KeptFrame = -1;
         if (b.Kept.Handle == 0) return;
-        var (kb, km) = (b.Kept, b.KeptMem); b.Kept = default; g.Later(() => g.DestroyBuffer(kb, km));
+        var (kb, km) = (b.Kept, b.KeptMem); b.Kept = default; b.KeptMem = default;
+        if (idle) g.DestroyBuffer(kb, km);
+        else g.Later(() => g.DestroyBuffer(kb, km));
     }
     // A new motion frame for the framebuffer: its motion starts empty at its next pass.
     void MotionFrame(int fbo, int texture) {

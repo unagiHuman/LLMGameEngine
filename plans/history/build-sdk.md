@@ -1,3 +1,7 @@
+2026-12-30：[Mac 用 js-three 段 1](../engine-mac-module-stage1-progress.md)。コアの生成、検証付き導入、作成と保存更新の試験入口を追加。Windows で 17 lock と模擬配布、旧 Windows の依存解決を確認。実機確認待ち。
+
+2026-12-30：[レビュー修正](../engine-review-fixes-progress.md)。JS の保存、物理、画像転送、監視、通信、製品の選別と退避、Web 部品、実入力の再開など22件を修正。見本1本で NativeAOT の目録と Web の読込を確認。統合と SDK 公開は別途。
+
 2026-12-30：[Mac 用 js-three 段 0](../engine-mac-module-stage0-progress.md)。隔離した復元、開発窓の保存・復帰、NativeAOT と ad hoc 署名を一度で調べる入口を追加。Windows で 19 取得物と 18 lock、CoreCLR ビルドを確認。Mac 実行は未確認。
 
 2026-12-30：[Windows 配布 ZIP の点検](../engine-package-hosted-progress.md)。Surface SDK の端末照会を固定宣言に変更し、配布 workflow で C# Web を再び作成。コア単体での JS 作成・Build・Web、4 ZIP の追加、破損拒否を隔離先で確認。修正版の hosted 実行は未確認。

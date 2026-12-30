@@ -1,3 +1,4 @@
+import {displayUrl, displayError} from './network.js';
 // Engine.Js: the page's own fonts. @font-face of its <style> sheets, FontFace and document.fonts, for the visible HTML
 // (Engine.Js.Game ui.js) and Canvas 2D text (canvas2d.js). C# reads the files (WebFonts, DirectWrite): TTF, OTF, WOFF, WOFF2.
 // A font is read when a character first needs it, and at once, where a browser shows another font until the file is there.
@@ -46,7 +47,7 @@ function sources(v, base) {
 }
 
 let base = 'file:///';
-const say = (code, text) => console.error(code + ': ' + text);
+const say = (code, text) => console.error(code + ': ' + displayError(text));
 const invalid = (name, v) => new DOMException(`Failed to set '${name}' on 'FontFace': '${v}' is not a valid value`, 'SyntaxError');
 
 export class FontFace {
@@ -81,11 +82,11 @@ export class FontFace {
     const error = () => this._fail(new DOMException('A network error occurred.', 'NetworkError'));
     const next = k => {
       for (; k < this._sources.length; k++) {
-        const s = this._sources[k], name = s.url?.protocol === 'data:' ? 'a data: URL' : s.url?.href; if (!s.usable) continue;
+        const s = this._sources[k], name = s.url?.protocol === 'data:' ? 'a data: URL' : displayUrl(s.url?.href); if (!s.usable) continue;
         if (/^(blob|https?):$/.test(s.url.protocol)) { resource(s.url).then(r => { if (!this._take(r.bytes, name)) next(k + 1); }, () => next(k + 1)); return; }
         const bytes = read(s.url); if (bytes && this._take(bytes, name)) return;
       }
-      const passed = this._sources.filter(s => !s.usable).map(s => s.text.slice(0, 80));
+      const passed = this._sources.filter(s => !s.usable).map(s => displayUrl(s.url?.href ?? s.text).slice(0, 80));
       if (passed.length) say('JS_FONT_SOURCE_UNSUPPORTED', passed.join(', ') + ' for the font "' + this._family + '" (url() of a TTF, OTF, WOFF or WOFF2 file is read)');
       error();
     };
@@ -102,10 +103,10 @@ function read(url) {
     const raw = m[3].replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
     return m[2] ? Uint8Array.from(atob(raw), c => c.charCodeAt(0)) : Uint8Array.from(raw, c => c.charCodeAt(0));
   }
-  if (url.protocol !== 'file:' || url.host) { say('JS_FETCH_NETWORK', url.href + ' (a font; file:, data:, blob:, http: and https: are read)'); return null; }
+  if (url.protocol !== 'file:' || url.host) { say('JS_FETCH_NETWORK', displayUrl(url) + ' (a font; file:, data:, blob:, http: and https: are read)'); return null; }
   const file = new URL(url); file.search = file.hash = '';
   try { return process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:url').fileURLToPath(file)); }
-  catch { say('JS_FETCH_NOT_FOUND', url.href + ' (a font)'); return null; }
+  catch { say('JS_FETCH_NOT_FOUND', displayUrl(url) + ' (a font)'); return null; }
 }
 
 // The fonts of one family list, weight and slant, in the order a character tries them.

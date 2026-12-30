@@ -1,6 +1,8 @@
 # Mac で three.js のゲームを作り、配るためのモジュール v1
 
-2026-12-30 ｜ 設計案・未実装 ｜ Apple Silicon、まず macOS 15 の実機を基準にする。Intel、Mac App Store、iPhone 製品は別工程。
+2026-12-30 ｜ 承認済み・段1の Mac 実行待ち ｜ Apple Silicon、まず macOS 15 の実機を基準にする。Intel、Mac App Store、iPhone 製品は別工程。
+
+**段1の現在地。** [実行手順](../eng/mac/CORE.md)と[進捗](../plans/engine-mac-module-stage1-progress.md)。段0は Mac 担当から M3 で成功の報告あり。段1の実装は開発用 js-three のみ。以下の製品・追加部品・容量は引き続き計画値。開発は UseAppHost=false の CoreCLR で、.NET runtime pack は作成機の復元だけに使う。コアにはゲームの lock が参照する9件のうち8件を入れ、shaderc Native は導入時に別途照合する。生成・照合は既存の部品解決を使う Mac 専用 PowerShell から行う。Mac 用の固定素材は作成時に渡す。
 
 **最初に取るエンジンの ZIP は一つ。** 約 **103 MB** の Mac 用コアで、回転する箱を開き、色を変えて保存すると、同じ窓に新しい絵が出る。エンジンのソース、Homebrew、別の Node.js は標準ゲームには不要とする。開発用の .NET と PowerShell、初回の shaderc は別途必要。何もない Mac ならここまでの通信は **約426 MB** を見込む。
 

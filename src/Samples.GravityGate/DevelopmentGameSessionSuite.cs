@@ -37,6 +37,18 @@ public static class DevelopmentGameSessionSuite
             Frames = value.Frames.Select(frame => frame with { Events = [..frame.Events] }).ToArray()
         };
         var supplied = InputRouter.Read(input); var recorded = GravityGateModule.Tape("open");
+        foreach (bool reset in new[] { true, false })
+        {
+            var restart = new GameSession(module, recorded with { RawPackets = [], Frames = [] }, true);
+            var one = recorded with { Frames = [recorded.Frames[0]], RawPackets = [recorded.RawPackets[0]] };
+            restart.Handle(new(restart.NextUiSequence, "start"));
+            Check("restart-setup-" + reset, restart.StepLive(one).Applied && restart.StepLive(one with { Frames = recorded.Frames[..2] }).Applied);
+            var result = reset ? restart.Handle(new(restart.NextUiSequence, "reset")) : restart.Transition(restart.Scene);
+            var restored = restart.Restore(restart.Snapshot());
+            Check("restart-live-" + reset + restored.Code, result.Applied && restored.Applied);
+            if (reset) restart.Handle(new(restart.NextUiSequence, "start"));
+            Check("restart-input-" + reset, restart.StepLive(one).Applied && restart.Restore(restart.Snapshot()).Applied);
+        }
         var sourceTape = Clone(recorded); var originalScene = module.CreateScene(); var originalBox = originalScene.Boxes[0];
         var game = new GameSession(module, originalScene, sourceTape); string originalHash = InputRouter.TapeHash(recorded);
         Check("constructor-owned-hash", game.State.InputTapeSha256 == originalHash);
@@ -74,7 +86,30 @@ public static class DevelopmentGameSessionSuite
             if (!next.Applied || !old.Applied || next != old) throw new GameException("DEV_GAME_SESSION_SUFFIX_DIVERGED");
             fork.QueueNextRecordedForDevelopment(); classic.QueueNextRecordedForDevelopment();
         }
-        Check("fork-recorded-goal112-complete-equivalence", fork.State is { Tick: 112, Phase: "goal" } && Save(fork) == Save(classic) && !fork.QueueNextRecordedForDevelopment());
+        Check("fork-recorded-goal103-complete-equivalence", fork.FixedTicksPerSecond == 50 &&
+            fork.State is { Tick: 103, Phase: "goal", InputCursor: 103, Body.Position.XRaw: 12970801235 } &&
+            Save(fork) == Save(classic) && fork.PendingCountForDevelopment == 0 && !fork.QueueNextRecordedForDevelopment());
+
+        var legacy = new GameSession(module, module.CreateScene(), recorded, liveInput: false, fixedTicksPerSecond: 64);
+        Check("64hz-start", legacy.Handle(new(legacy.NextUiSequence, "start")).Applied);
+        legacy.QueueNextRecordedForDevelopment();
+        for (int tick = 1; tick <= 64; tick++)
+        {
+            if (!legacy.Advance().Applied || !legacy.QueueNextRecordedForDevelopment()) throw new GameException("DEV_GAME_SESSION_64HZ_PREFIX");
+        }
+        var legacyFork = legacy.ForkForDevelopment();
+        var resumed = new GameSession(module, recorded);
+        Check("64hz-restore-pending65", resumed.Restore(legacy.Snapshot()).Applied && resumed.FixedTicksPerSecond == 64 &&
+            resumed.Pending is [{ Tick: 65 }] && Save(resumed) == Save(legacyFork));
+        for (int tick = 65; tick <= 112; tick++)
+        {
+            var next = legacyFork.Advance();
+            if (!next.Applied || next != resumed.Advance()) throw new GameException("DEV_GAME_SESSION_64HZ_SUFFIX");
+            legacyFork.QueueNextRecordedForDevelopment(); resumed.QueueNextRecordedForDevelopment();
+            Check("64hz-fork-restore-" + tick, resumed.State.Tick == tick && Save(legacyFork) == Save(resumed));
+        }
+        Check("64hz-fork-recorded-goal112", resumed.State is { Tick: 112, Phase: "goal", InputCursor: 112, InputSequence: 2, Body.Position.XRaw: 13019119616 } &&
+            resumed.Pending.Length == 0 && !legacyFork.QueueNextRecordedForDevelopment());
         var shortTape = supplied with { RawPackets = [], Frames = [new(1, [])] }; InputRouter.ValidateTape(shortTape);
         var end = new GameSession(module, shortTape); end.Handle(new(end.NextUiSequence, "start")); end.QueueNextRecordedForDevelopment();
         Check("queue-once-and-finite-end", !end.QueueNextRecordedForDevelopment() && end.Advance().Applied && !end.QueueNextRecordedForDevelopment() && end.Advance().Code == "INPUT_EMPTY");
