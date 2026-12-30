@@ -153,3 +153,4 @@ HTML の画面を多く持つ three.js のゲームを Mac の窓へ移したと
 - CSS の `env(safe-area-inset-*)` は 0、ほかの `env()` は予備の値にする。`font:` の大きさに `clamp()`・`min()`・`max()`・`calc()` を書ける。
 - 確認：`verify-js-html`（項目を足した）、`errors`、`language`、`parts`、`bounce`、`clouds`、`film`、`particles`、`sky` は合格。
 - 未確認：Windows、iPhone（切り欠きの幅は 0 のまま）、書き出したブラウザ版。キャンバスの `toDataURL()` と、WebGL のキャンバスを写す `drawImage()` は、今も無い。
+- 続き（同日）：灯りが 1 つもともっていない場面で `lamps.js` が止まる不具合と、`engine_light` を使う材質が `lampAt` など `lamps.js` と同じ名前を持つと組み立てに失敗する不具合を直した。`lights` の `?check=1`（41 件、Chrome）と `shaderlight` の `?check=1`（Mac の窓と Chrome）は合格。`verify-js-errors` は、この変更の前の e689cc7a でも `SDK_MODULE_*` など 9 件の説明が無く不合格。
