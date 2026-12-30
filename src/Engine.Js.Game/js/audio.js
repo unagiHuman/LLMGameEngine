@@ -612,6 +612,8 @@ export function installAudio(win, A) {
       else ch = [L, R];
       const buffer = new AudioBuffer({numberOfChannels: ch.length, length: n, sampleRate: this.sampleRate, _channels: ch});
       await new Promise(r => setTimeout(r, 0));
+      contexts.delete(this); this._playing.clear();
+      A.state(this._id, 'close');
       this._setState('closed');
       const e = new Event('complete'); e.renderedBuffer = buffer;
       this.dispatchEvent(e);

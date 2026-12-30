@@ -174,8 +174,19 @@ foreach ($wrapper in 'sdk-path.ps1','game-product.ps1','publish-js-web.ps1') {
 @{gameName='Lake';templateId='js-three-v1'} | ConvertTo-Json | Set-Content "$game/game-sdk-manifest.json"
 $product=Join-Path $out 'product'
 Copy-GameModules $game $sdk $product $index $selected
+$null=New-Item -ItemType Directory "$product/src","$product/node_modules"
+Set-Content "$product/src/index.html" '<script type="module">import "engine/ocean"</script>'
+Copy-Item "$PSScriptRoot/modules/js.json" "$sdk/web-js.json"
 @{gameName='Lake';sdkManifestSha256=$index.manifest;sourceFingerprint=(Get-GameSourceFingerprint $game)} |
     ConvertTo-Json | Set-Content "$product/game-product.json"
+& "$sdk/publish-js-web.ps1" -Project $game -Product $product -OutputDirectory "$out/site"
+if (!(Test-Path "$out/site/js/engine/ocean.js")) { throw 'Missing selected Web module' }
+$subset=Get-Content "$sdk/web-js.json" -Raw | ConvertFrom-Json -AsHashtable
+$subset.Remove('addons/ocean')
+$subset | ConvertTo-Json -Depth 5 | Set-Content "$sdk/web-js.json"
+Assert-Rejected 'JS_WEB_MODULE: ocean' {
+    & "$sdk/publish-js-web.ps1" -Project $game -Product $product -OutputDirectory "$out/unsupported"
+}
 Set-Content "$product/js/engine/ocean.js" 'changed'
 Assert-Rejected 'SDK_MODULE_HASH: ocean.js' {
     & "$sdk/publish-js-web.ps1" -Project $game -Product $product -OutputDirectory "$out/web"

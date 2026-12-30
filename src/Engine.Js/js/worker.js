@@ -1,3 +1,4 @@
+import {displayUrl, displayError} from './network.js';
 // Engine.Js (J23): the page's Worker, as in a browser, each on its own thread (Node's worker_threads). Classic and module
 // workers from file:, data: and blob: URLs (three's DRACOLoader and KTX2Loader build theirs from a Blob); postMessage with
 // a transfer list (an array or {transfer}), onmessage / addEventListener, onerror / onmessageerror, terminate(). In the
@@ -28,6 +29,8 @@ const counts = {started: 0, terminated: 0, scriptErrors: 0, uncaught: 0};
 
 // The worker thread's first script (CommonJS, eval). d = {port, source, url, type, name}.
 const BOOT = String.raw`
+${displayUrl.toString()}
+const displayError = ${displayError.toString()};
 const {workerData: d, parentPort, MessageChannel: Channel, receiveMessageOnPort} = require('node:worker_threads');
 const vm = require('node:vm'), fs = require('node:fs'), util = require('node:util'), {fileURLToPath} = require('node:url'), {registerHooks} = require('node:module');
 const {resolveObjectURL} = require('node:buffer'); const Buf = Buffer, proc = process;
@@ -80,24 +83,24 @@ function readSync(url) {
   if (url.protocol === 'file:') return fs.readFileSync(fileURLToPath(url), 'utf8');
   if (url.protocol === 'data:') { const [, , b64, body] = /^data:([^,]*?)(;base64)?,(.*)$/is.exec(url.href); return b64 ? Buf.from(body, 'base64').toString('utf8') : decodeURIComponent(body); }
   if (url.protocol === 'blob:') { const b = pageBlob(url, true); if (b) return new TextDecoder().decode(b.bytes); }
-  console.error('JS_FETCH_NETWORK ' + url.href + ' (Engine.Js reads file:, data: and blob: URLs only)');
-  throw new DOMException("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '" + url.href + "' failed to load.", 'NetworkError');
+  console.error('JS_FETCH_NETWORK ' + displayUrl(url) + ' (Engine.Js reads file:, data: and blob: URLs only)');
+  throw new DOMException("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '" + displayUrl(url) + "' failed to load.", 'NetworkError');
 }
 g.importScripts = (...urls) => { for (const s of urls) { const url = new URL(String(s), u); vm.runInThisContext(readSync(url), {filename: url.href}); } };
 const nodeFetch = g.fetch, tls = process.getBuiltinModule('node:tls'); let trusted = false;
 const trust = () => { if (trusted) return; trusted = true; try { tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]); } catch { } };
 g.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), u); url.hash = '';
-  if (/^https?:$/.test(url.protocol)) { trust(); try { return await nodeFetch(input instanceof Request ? input : url, init); } catch (e) { if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw e; console.error('JS_FETCH_NETWORK ' + url.origin + url.pathname + ' (' + (e.cause?.code ?? e.cause?.message ?? e.message) + ')'); throw TypeError('Failed to fetch', {cause: e}); } }
+  if (/^https?:$/.test(url.protocol)) { trust(); try { return await nodeFetch(input instanceof Request ? input : url, init); } catch (e) { if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw e; console.error('JS_FETCH_NETWORK ' + url.origin + url.pathname + ' (' + displayError(e.cause?.code ?? e.cause?.message ?? e.message) + ')'); throw TypeError('Failed to fetch', {cause: e}); } }
   let bytes, type = 'application/octet-stream';
   if (url.protocol === 'blob:') {
     const own = resolveObjectURL(url.href), b = own ? {bytes: new Uint8Array(await own.arrayBuffer()), type: own.type} : await pageBlob(url, false);
-    if (!b) { console.error('JS_FETCH_NOT_FOUND ' + url.href + ' (unknown or revoked object URL)'); throw TypeError('Failed to fetch'); }
+    if (!b) { console.error('JS_FETCH_NOT_FOUND ' + displayUrl(url) + ' (unknown or revoked object URL)'); throw TypeError('Failed to fetch'); }
     bytes = b.bytes; type = b.type;
   }
   else if (url.protocol === 'data:') { const [, t, b64, body] = /^data:([^,]*?)(;base64)?,(.*)$/is.exec(url.href); bytes = b64 ? Buf.from(body, 'base64') : Buf.from(decodeURIComponent(body)); type = t || 'text/plain'; }
-  else if (url.protocol === 'file:' && !url.host) { try { bytes = await fs.promises.readFile(url); } catch (e) { console.error('JS_FETCH_NOT_FOUND ' + url.href); throw TypeError('Failed to fetch', {cause: e}); } if (/\.wasm$/i.test(url.pathname)) type = 'application/wasm'; }
-  else { console.error('JS_FETCH_NETWORK ' + url.href + ' (Engine.Js reads file:, data: and blob: URLs only)'); throw TypeError('Failed to fetch'); }
+  else if (url.protocol === 'file:' && !url.host) { try { bytes = await fs.promises.readFile(url); } catch (e) { console.error('JS_FETCH_NOT_FOUND ' + displayUrl(url)); throw TypeError('Failed to fetch', {cause: e}); } if (/\.wasm$/i.test(url.pathname)) type = 'application/wasm'; }
+  else { console.error('JS_FETCH_NETWORK ' + displayUrl(url) + ' (Engine.Js reads file:, data: and blob: URLs only)'); throw TypeError('Failed to fetch'); }
   const r = new Response(bytes, {status: 200, statusText: 'OK', headers: {'content-type': type}}); Object.defineProperty(r, 'url', {value: url.href}); return r;
 };
 // Buffer stays: Node's own fetch / Response use it.
@@ -143,7 +146,7 @@ export class Worker extends EventTarget {
     if (arguments.length === 0) throw TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
     let url;
     try { url = new URL(String(scriptURL), globalThis.location?.href); }
-    catch { throw new DOMException(`Failed to construct 'Worker': The URL '${scriptURL}' is invalid.`, 'SyntaxError'); }
+    catch { throw new DOMException(`Failed to construct 'Worker': The URL '${displayUrl(scriptURL)}' is invalid.`, 'SyntaxError'); }
     const type = options?.type ?? 'classic';
     if (type !== 'classic' && type !== 'module') throw TypeError(`Failed to construct 'Worker': The provided value '${type}' is not a valid enum value of type WorkerType.`);
     const name = String(options?.name ?? '');

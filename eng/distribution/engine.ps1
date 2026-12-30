@@ -71,6 +71,62 @@ for ($i = 0; $i -lt $rest.Count; $i++) {
         else { $named[$name] = $true }
     } else { $positional += $word }
 }
+# Stage on the destination volume. Older releases have both receipts but no transaction metadata.
+function Publish-JsDelivery([string]$Destination,[string]$Stage,[string]$Measurements,[string]$Name,[string]$Pass) {
+    $null=[IO.Directory]::CreateDirectory($Destination)
+    $names='product','stats.json','summary.txt','delivery.json'
+    $ticket=Join-Path $Destination ('.release-'+[Guid]::NewGuid().ToString('N'))
+    $lock=[IO.FileStream]::new((Join-Path $Destination '.release.lock'),'CreateNew','Write','None',1,[IO.FileOptions]::DeleteOnClose)
+    try {
+        $product=Join-Path $Destination 'product'
+        $statsPath=Join-Path $Destination 'stats.json'
+        $existing=@(foreach($item in $names){
+            $path=Join-Path $Destination $item
+            if(Test-Path -LiteralPath $path){
+                $entry=Get-Item -Force -LiteralPath $path
+                if(($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $entry.PSIsContainer -ne ($item -eq 'product')){throw "ENGINE_RELEASE_UNKNOWN: $path"}
+                $item
+            }
+        })
+        if($existing.Count){
+            $receipt=Get-Content -Raw -LiteralPath (Join-Path $Destination 'delivery.json') | ConvertFrom-Json
+            if($receipt.receiptKind -cne 'sdk-delivery-v1' -or $receipt.game -cne $Name -or $receipt.status -cne 'passed' -or $receipt.kind -cne 'js-nativeaot'){throw "ENGINE_RELEASE_UNKNOWN: $Destination"}
+        }
+        foreach($dir in @($Stage,$product)){
+            if($dir -eq $product -and 'product' -notin $existing){continue}
+            $build=Get-Content -Raw -LiteralPath (Join-Path $dir 'game-product.json') | ConvertFrom-Json
+            if($build.receiptKind -cne 'build-product' -or $build.gameName -cne $Name -or $build.runtime -cne 'NativeAOT' -or $build.profile -cnotlike 'js-*' -or ![IO.File]::Exists((Join-Path $dir "$Name.exe"))){throw "ENGINE_RELEASE_UNKNOWN: $dir"}
+        }
+        $null=[IO.Directory]::CreateDirectory($ticket)
+        Copy-Item -LiteralPath $Measurements -Destination "$ticket/stats.json" -ErrorAction Stop
+        $stats=Get-Content -Raw -LiteralPath "$ticket/stats.json" | ConvertFrom-Json
+        if(!($stats.frames -gt 0 -and $stats.runtime -and $stats.output -and $stats.presentPath)){throw 'ENGINE_RELEASE_STATS_FAILED: incomplete statistics'}
+        Copy-Item -LiteralPath $Stage -Destination "$ticket/product" -Recurse -Force -ErrorAction Stop
+        $summary=@($Pass.Trim(), "stats: $($stats.frames) frames in 10 s ($($stats.runtime), $($stats.output), $($stats.presentPath)): $statsPath", "product: $product")
+        Set-Content -LiteralPath "$ticket/summary.txt" -Value $summary
+        [ordered]@{receiptKind='sdk-delivery-v1';status='passed';game=$Name;kind='js-nativeaot';createdUtc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath "$ticket/delivery.json"
+        $backup=$ticket+'.previous'
+        $null=[IO.Directory]::CreateDirectory($backup)
+        function Move-DeliveryItem($from,$to,$item){
+            if($item -eq 'product'){[IO.Directory]::Move("$from/$item","$to/$item")}
+            else{[IO.File]::Move("$from/$item","$to/$item")}
+        }
+        $installed=@()
+        try {
+            foreach($item in $existing){Move-DeliveryItem $Destination $backup $item}
+            foreach($item in $names){Move-DeliveryItem $ticket $Destination $item;$installed+=$item}
+        } catch {
+            foreach($item in $installed){Move-DeliveryItem $Destination $ticket $item}
+            foreach($item in $existing){if(Test-Path -LiteralPath "$backup/$item"){Move-DeliveryItem $backup $Destination $item}}
+            throw
+        }
+        Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Continue
+        $summary
+    } finally {
+        $lock.Dispose()
+        if(Test-Path -LiteralPath $ticket){Remove-Item -LiteralPath $ticket -Recurse -Force -ErrorAction SilentlyContinue}
+    }
+}
 function Set-Default([string]$Name, $Value) { if (-not $named.ContainsKey($Name)) { $named[$Name] = $Value } }
 function Invoke-Sdk([string]$Script) {
     if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) { Set-Default 'Dotnet' $record.dotnet }
@@ -217,33 +273,28 @@ switch ($verb) {
             # with --self-test and a short --stats run; deliverables\product is replaced only when both pass.
             $deliver = [IO.Path]::GetFullPath($(if ($named.ContainsKey('Deliver')) { [string]$named['Deliver'] } else { 'deliverables' }), $project)
             # Products may not sit inside the game folder: build beside it (.build\<folder>\release-*), check, then copy.
-            $stage = Join-Path (Split-Path -Parent $project) ('.build\' + (Split-Path -Leaf $project) + '\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
+            $stage = Join-Path (Split-Path -Parent $project) ('.build\' + (Split-Path -Leaf $project) + '\release-' + [Guid]::NewGuid().ToString('N'))
             # The build hashes the game folder: the log stays beside the product, outside it.
             $log = $stage + '.log'
             $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stage)
             $buildArgs = @{ Project = $project; Runtime = 'NativeAOT'; OutputDirectory = $stage }
+            if ($named.ContainsKey('Include')) { $buildArgs.Include = $named.Include }
             if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) { $buildArgs.Dotnet = $record.dotnet }
             Write-Host "Building the native product (NativeAOT). Compiling and linking can take several minutes. Log: $log"
             & (Join-Path $sdk 'build-game.ps1') @buildArgs *> $log
             if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $log -Tail 6 | Write-Host; Write-Host "ENGINE_RELEASE_BUILD_FAILED: see $log. A missing 'Platform linker' means the Visual Studio C++ tools: install.bat -NativeAot." -ForegroundColor Red; exit 1 }
+            Get-Content -LiteralPath $log | Where-Object { $_.StartsWith('JS_PRODUCT_LEFT_OUT ') } | ForEach-Object { Write-Host $_ }
             $exe = Join-Path $stage ($gameManifest.gameName + '.exe')
             Write-Host 'Checking it (--self-test, then 10 seconds of --stats; a window opens)...'
             $test = & $exe --self-test 2>&1 | Out-String
             if ($LASTEXITCODE -ne 0 -or $test -notmatch 'JS_GAME_SELF_TEST PASS') { Write-Host $test; Write-Host "ENGINE_RELEASE_SELF_TEST_FAILED: the product in $stage did not pass --self-test; deliverables\product is unchanged." -ForegroundColor Red; exit 1 }
-            $null = New-Item -ItemType Directory -Force -Path $deliver
-            $statsPath = Join-Path $deliver 'stats.json'
+            $statsPath = $stage + '.stats.json'
             $statsText = & $exe --stats $statsPath --seconds 10 2>&1 | Out-String
             if ($LASTEXITCODE -ne 0) { Write-Host $statsText; Write-Host "ENGINE_RELEASE_STATS_FAILED: the product in $stage stopped during --stats; deliverables\product is unchanged." -ForegroundColor Red; exit 1 }
-            $product = Join-Path $deliver 'product'
-            if (Test-Path -LiteralPath $product) { Remove-Item -LiteralPath $product -Recurse -Force }
-            Copy-Item -LiteralPath $stage -Destination $product -Recurse
-            Remove-Item -LiteralPath $stage -Recurse -Force
             $pass = @($test -split '\r?\n' | Where-Object { $_ -match 'JS_GAME_SELF_TEST PASS' })[0]
-            $stats = Get-Content -LiteralPath $statsPath -Raw | ConvertFrom-Json
-            $summary = @($pass.Trim(), "stats: $($stats.frames) frames in 10 s ($($stats.runtime), $($stats.output), $($stats.presentPath)): $statsPath", "product: $product")
-            Set-Content -LiteralPath (Join-Path $deliver 'summary.txt') -Value $summary
-            # The SDK's delivery receipt: builds then leave deliverables\ out of the game's sources.
-            [ordered]@{ receiptKind = 'sdk-delivery-v1'; status = 'passed'; game = $gameManifest.gameName; kind = 'js-nativeaot'; createdUtc = [DateTime]::UtcNow.ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $deliver 'delivery.json')
+            $summary = Publish-JsDelivery $deliver $stage $statsPath $gameManifest.gameName $pass
+            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $statsPath -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
             $summary | Write-Host
             Write-Host "Share the whole product folder; THIRD-PARTY-NOTICES.txt in it lists the parts and their licenses."

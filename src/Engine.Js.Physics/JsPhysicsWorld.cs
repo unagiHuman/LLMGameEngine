@@ -37,8 +37,6 @@ internal sealed class JsPhysicsWorld
     // Vehicles: what a wheel's ray skips without asking the page (filter group and mask, sensors).
     private uint[] slotGroup = [], slotMask = [];
     private bool[] slotSensor = [];
-    private readonly Func<int, SoftConvexShape>? hull;
-    private readonly Func<int, SoftMeshShape>? meshShape;
     private int[] denseSlot = new int[16];   // slot of each dense index (SoftWorld insertion order, compacted on removal)
     private int denseCount;
     private float[] denseLinear = new float[16], denseAngular = new float[16];
@@ -49,6 +47,9 @@ internal sealed class JsPhysicsWorld
     private readonly int[] meta = new int[4];
     private SoftTouchingPair[] touching = new SoftTouchingPair[64], before = new SoftTouchingPair[64];
     private int touchingCount, beforeCount;
+    // Slot IDs stay stable for SoftStep. Only the notification layer distinguishes
+    // an actual departure from rebuilding the same body's native shape.
+    private readonly HashSet<uint> departed = [];
     private SoftRayHit[] hits = new SoftRayHit[64];
     private float[] pairFriction = [], pairRestitution = [];
     private readonly Stack<int> free = new();
@@ -85,10 +86,8 @@ internal sealed class JsPhysicsWorld
     public int Generation { get; init; }
     public int MaxBodies;
 
-    public JsPhysicsWorld(SoftWorldSettings settings, JobScheduler? scheduler, Func<int, SoftConvexShape>? hull = null, Func<int, SoftMeshShape>? meshShape = null)
+    public JsPhysicsWorld(SoftWorldSettings settings, JobScheduler? scheduler)
     {
-        this.hull = hull;
-        this.meshShape = meshShape;
         world = new SoftWorld(settings) { Scheduler = scheduler };
         Grow(64);
     }
@@ -150,7 +149,7 @@ internal sealed class JsPhysicsWorld
     /// A convex body's position in io and in the state is its vertex frame's origin (its velocity the centre of mass').
     /// </summary>
     public const int PartsAt = 40, PartStride = 16;
-    public int Add()
+    public int Add(JSValue shapes)
     {
         int shape = (int)io[0];
         bool isStatic = io[1] == 1, kinematic = io[1] == 2;
@@ -181,7 +180,7 @@ internal sealed class JsPhysicsWorld
             else if (shape == 5)
             {
                 // J24d: a static triangle mesh or height field (the page stops dynamic ones and triggers first)
-                var ms = (meshShape ?? throw new InvalidOperationException("JS_PHYSICS_MESH_UNKNOWN: no meshes"))((int)io[27]);
+                var ms = shapes.GetValueExternal() as SoftMeshShape ?? throw new InvalidOperationException("JS_PHYSICS_MESH_UNKNOWN: missing mesh");
                 if (!isStatic) throw new InvalidOperationException("JS_PHYSICS_UNSUPPORTED_DYNAMIC_MESH: SoftStep meshes are static");
                 if (sensor) throw new InvalidOperationException("JS_PHYSICS_UNSUPPORTED_MESH_TRIGGER: SoftStep meshes always push");
                 world.AddMesh(new SoftMesh(id, ms, sp, sq, SoftMaterial.Default) { MaterialClass = material, FilterGroup = group, FilterMask = mask });
@@ -189,8 +188,8 @@ internal sealed class JsPhysicsWorld
             }
             else
             {
-                SoftConvexShape? convex = shape == 4 ? (hull ?? throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: no shapes"))((int)io[27]) : null;
-                var d = shape == 6 ? SoftBodyDefinition.Shapes(id, Compound(), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default) with
+                SoftConvexShape? convex = shape == 4 ? Convex(shapes) : null;
+                var d = shape == 6 ? SoftBodyDefinition.Shapes(id, Compound(shapes), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default) with
                 {
                     IsStatic = isStatic, FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor,
                 }
@@ -226,7 +225,10 @@ internal sealed class JsPhysicsWorld
 
     // The shapes of a compound body from io (see Add). The body's position is its centre of mass, as in cannon-es: a part is
     // placed by its own centre of mass, so a convex polyhedron's part moves from its vertices' origin to there.
-    private SoftCompoundShape Compound()
+    private static SoftConvexShape Convex(JSValue handle) => handle.GetValueExternal() as SoftConvexShape ??
+        throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: missing convex shape");
+
+    private SoftCompoundShape Compound(JSValue shapes)
     {
         var parts = new SoftCompoundPart[(int)io[27]];
         for (int i = 0; i < parts.Length; i++)
@@ -234,7 +236,7 @@ internal sealed class JsPhysicsWorld
             int o = PartsAt + i * PartStride, kind = (int)io[o];
             SoftVector3 offset = V(io, o + 6);
             SoftQuaternion turn = Q(io, o + 9).Normalize();
-            SoftConvexShape? convex = kind == 4 ? (hull ?? throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: no shapes"))((int)io[o + 5]) : null;
+            SoftConvexShape? convex = kind == 4 ? Convex(shapes[i]["_hull"]["shape"]) : null;
             if (convex is not null) offset = offset + turn.Rotate(convex.CenterOfMass);
             parts[i] = new SoftCompoundPart(kind == 1 ? SoftShapeKind.Sphere : kind == 3 ? SoftShapeKind.Cylinder : kind == 4 ? SoftShapeKind.Convex : SoftShapeKind.Box,
                 kind == 1 ? new((float)io[o + 1], 0f, 0f) : convex is not null ? convex.HalfExtents : V(io, o + 1), offset, turn)
@@ -272,7 +274,7 @@ internal sealed class JsPhysicsWorld
         Array.Resize(ref denseAsleep, c);
     }
 
-    public void Remove(int slot)
+    public void Remove(int slot, bool leaving)
     {
         if ((uint)slot >= (uint)capacity || slotKind[slot] == 0) throw new InvalidOperationException("JS_PHYSICS_BODY_UNKNOWN: slot " + slot);
         uint id = (uint)slot + 1;
@@ -286,7 +288,9 @@ internal sealed class JsPhysicsWorld
             denseCount--;
             factorsDirty = true;
         }
+        if (leaving && touchingCount != 0) departed.Add(id);
         slotKind[slot] = 0;
+        definitions[slot] = default;
         slotOffset[slot] = 0;
         free.Push(slot);
     }
@@ -509,10 +513,19 @@ internal sealed class JsPhysicsWorld
         while (i < touchingCount || j < beforeCount)
         {
             ulong ki = i < touchingCount ? touching[i].Key : ulong.MaxValue, kj = j < beforeCount ? before[j].Key : ulong.MaxValue;
-            if (ki == kj) { i++; j++; continue; }
+            if (ki == kj)
+            {
+                if (departed.Contains(before[j].IdA) || departed.Contains(before[j].IdB))
+                {
+                    Event(ref e, 1, touching[i]);
+                    Event(ref e, 2, before[j]);
+                }
+                i++; j++; continue;
+            }
             if (ki < kj) { Event(ref e, 1, touching[i]); i++; }
             else { Event(ref e, 2, before[j]); j++; }
         }
+        departed.Clear();
         return e;
     }
 
@@ -522,6 +535,11 @@ internal sealed class JsPhysicsWorld
         var ev = events;
         int o = e * EventStride;
         int sa = (int)p.IdA - 1, sb = (int)p.IdB - 1;
+        if (type == 2)
+        {
+            if (departed.Contains(p.IdA)) sa = -1;
+            if (departed.Contains(p.IdB)) sb = -1;
+        }
         ev[o] = type; ev[o + 1] = sa; ev[o + 2] = sb;
         ev[o + 3] = p.Normal.X; ev[o + 4] = p.Normal.Y; ev[o + 5] = p.Normal.Z;
         ev[o + 6] = p.Point.X; ev[o + 7] = p.Point.Y; ev[o + 8] = p.Point.Z;

@@ -1,3 +1,4 @@
+import {displayUrl} from './network.js';
 // Engine.Js (J9b): the page's resources. fetch (GET) of file:, data: and blob: URLs, relative to the page; a missing file
 // rejects with TypeError 'Failed to fetch' (Chrome's file read) and JS_FETCH_NOT_FOUND on the console; http(s) goes to
 // network.js. Node's Blob, URL.createObjectURL and streaming Response are used as they are
@@ -23,7 +24,7 @@ export async function resource(url) {
 async function read(url) {
   if (url.protocol === 'blob:') {
     const blob = process.getBuiltinModule('node:buffer').resolveObjectURL(url.href);
-    if (!blob) { console.error('JS_FETCH_NOT_FOUND ' + url.href + ' (unknown or revoked object URL)'); throw TypeError('Failed to fetch'); }
+    if (!blob) { console.error('JS_FETCH_NOT_FOUND ' + displayUrl(url) + ' (unknown or revoked object URL)'); throw TypeError('Failed to fetch'); }
     return {bytes: Buffer.from(await blob.arrayBuffer()), type: blob.type};
   }
   if (url.protocol === 'data:') {
@@ -32,15 +33,15 @@ async function read(url) {
     return {bytes: Buffer.from(raw, base64 ? 'base64' : 'latin1'), type: type || 'text/plain'};
   }
   if (url.protocol !== 'file:' || url.host) {
-    console.error('JS_FETCH_NETWORK ' + url.href + ' (Engine.Js reads http:, https:, file:, data: and blob: URLs)');
-    throw TypeError('Failed to fetch', {cause: Error('JS_FETCH_NETWORK: ' + url.href)});
+    console.error('JS_FETCH_NETWORK ' + displayUrl(url) + ' (Engine.Js reads http:, https:, file:, data: and blob: URLs)');
+    throw TypeError('Failed to fetch', {cause: Error('JS_FETCH_NETWORK: ' + displayUrl(url))});
   }
   const ext = url.pathname.split('.').pop().toLowerCase();
   let bytes;
   try { bytes = await process.getBuiltinModule('node:fs').promises.readFile(url); }
   catch (e) {
     if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
-    console.error('JS_FETCH_NOT_FOUND ' + url.href);
+    console.error('JS_FETCH_NOT_FOUND ' + displayUrl(url));
     throw TypeError('Failed to fetch', {cause: e});
   }
   return {bytes, type: types.get(ext) || 'application/octet-stream'};

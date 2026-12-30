@@ -1,3 +1,4 @@
+import {displayUrl} from './network.js';
 // The style sheets of a page in the order of the document: <style> and <link rel="stylesheet"> (files beside the page), with their
 // @import. The visible UI (Engine.Js.Game ui.js) and the page's fonts (fonts.js) read them here.
 const texts = new Map(); // url -> the text with its @import and url() worked out, null: it could not be read
@@ -12,7 +13,7 @@ const PARTS = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\//g, IMP
 function load(href, base, doc, above = []) {
   let url; try { url = new URL(href, base); } catch { return null; }
   if (texts.has(url.href)) return texts.get(url.href); if (above.includes(url.href)) return '';
-  let t = read(url); if (t == null) { doc._notes?.add('JS_UI_CSS_LOAD_FAILED: ' + href + (/^https?:/.test(url.protocol) ? ' (only files beside the page are read)' : ' (no such file)')); texts.set(url.href, null); return null; }
+  let t = read(url); if (t == null) { doc._notes?.add('JS_UI_CSS_LOAD_FAILED: ' + displayUrl(href) + (/^https?:/.test(url.protocol) ? ' (only files beside the page are read)' : ' (no such file)')); texts.set(url.href, null); return null; }
   t = t.replace(/^\ufeff/, '').replace(PARTS, (m, string) => string ?? '');
   // A url() counts from the sheet, not from the page.
   t = t.replace(/(@import\s+)?url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']*))\s*\)/gi, (m, at, a, b, c) => { const v = a ?? b ?? c ?? ''; if (at || !v || /^(data:|#)/i.test(v)) return m; try { return `url("${new URL(v, url).href}")`; } catch { return m; } });

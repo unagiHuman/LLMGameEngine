@@ -303,7 +303,7 @@ class ReadableStream {
     if (options?.mode) throw TypeError('ReadableStream: byte readers are not supported');
     if (this.locked) throw TypeError('ReadableStream is locked');
     this.locked = true; const st = this;
-    return {read: () => st._read(), releaseLock() { st.locked = false; }, cancel: async r => { st._s.queue.length = 0; st._s.closed = true; await st._s.source.cancel?.(r); }};
+    return {read: () => st._read(), releaseLock() { st.locked = false; }, cancel: async r => { if (st._s.closed) return; st._s.queue.length = 0; st._c.close(); await st._s.source.cancel?.(r); }};
   }
   async cancel(reason) { if (this.locked) throw TypeError('ReadableStream is locked'); await this.getReader().cancel(reason); }
   /** Two streams of the same pieces; each is read at its own pace. */

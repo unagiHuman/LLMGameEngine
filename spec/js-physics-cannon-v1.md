@@ -26,6 +26,9 @@
 
 ## 使える物
 
+removeBody の次の step で、[cannon-es の通知処理](https://github.com/pmndrs/cannon-es/blob/master/src/world/World.ts)に合わせて endContact の退場側は undefined になる。同じ格納位置に入った別の体には終了を送らない。
+初回の ray では刻みを固定しない。姿勢を問い合わせても、次の step に送る速度と角速度を保つ。
+
 - `World`：`gravity`（step の間に変えてよい）、`allowSleep`、`step(dt, timeSinceLastCalled, maxSubSteps)`（積算と補間 `interpolatedPosition`／`interpolatedQuaternion`）、`fixedStep(dt, maxSubSteps)`、`addBody`／`removeBody`（step の event の中でもよい）、`getBodyById`、`addContactMaterial`／`removeContactMaterial`／`getContactMaterial`、`defaultContactMaterial`、`raycastClosest`／`raycastAny`／`raycastAll`／`rayTest`、`clearForces`、`time`・`stepnumber`・`hasActiveBodies`、event `preStep`・`postStep`・`addBody`・`removeBody`・`beginContact`・`endContact`・`beginShapeContact`・`endShapeContact`。
 - `Body`：`mass`（0 で STATIC）、`type`（DYNAMIC・STATIC・KINEMATIC）、`position`・`quaternion`・`velocity`・`angularVelocity` の読み書き、`material`、`linearDamping`・`angularDamping`、`fixedRotation`（`angularFactor` (0,0,0) も同じ）、`allowSleep`・`sleepSpeedLimit`・`sleepTimeLimit`・`sleepState`・`wakeUp()`、`applyForce`・`applyLocalForce`・`applyTorque`・`applyImpulse`・`applyLocalImpulse`、`pointToWorldFrame` など座標の変換、`getVelocityAtWorldPoint`、`updateMassProperties`、`aabb`／`updateAABB`、`preStep`／`postStep`、event `collide`（`{body, contact}`、`contact.getImpactVelocityAlongNormal()`・`ni`・`ri`・`rj`）・`sleep`・`wakeup`。
 - 衝突の filter と trigger（J24b）：`collisionFilterGroup`・`collisionFilterMask`（int32、両方向の bit の AND、平面の体にも）、`isTrigger`・`collisionResponse = false`・形の `collisionResponse = false`（重なりで `collide`・`beginContact`・`endContact` が出て、押し返さない）。後から変えた値は次の step から効く。ray の `checkCollisionResponse`（既定 true）は反応の無い体を飛ばす。

@@ -44,14 +44,8 @@ public static class JsPhysics
 
     private sealed class Extension : IJsPageExtension
     {
-        private readonly List<JsPhysicsWorld> worlds = [];
-        private int generation;
-        // J24c: the convex shapes the pages made (native.convex), by id; those of pages older than the last are dropped.
-        private readonly Dictionary<int, (int Generation, SoftConvexShape Shape)> hulls = [];
-        private int nextHull = 1;
-        // J24d: the triangle meshes and height fields the pages made (native.mesh), kept the same way.
-        private readonly Dictionary<int, (int Generation, SoftMeshShape Shape)> meshShapes = [];
-        private int nextMesh = 1;
+        // JS callbacks own their worlds. Statistics must not keep discarded pages alive.
+        private readonly List<WeakReference<JsPhysicsWorld>> worlds = [];
 
         public void Setup(JsPageExtensionContext context)
         {
@@ -60,19 +54,12 @@ public static class JsPhysics
                 if (!int.TryParse(th, NumberStyles.Integer, CultureInfo.InvariantCulture, out threads) || threads is < 1 or > 64)
                     throw new ArgumentException("JS_PHYSICS_ARGUMENT: --physics-threads 1..64 (got " + th + ")");
             }
-            // The worlds of an older page stay until a newer page loads (a failed reload keeps the old page running).
-            if (context.Generation != generation)
-            {
-                worlds.RemoveAll(w => w.Generation < context.Generation - 1);
-                foreach (var id in hulls.Where(h => h.Value.Generation < context.Generation - 1).Select(h => h.Key).ToList()) hulls.Remove(id);
-                foreach (var id in meshShapes.Where(h => h.Value.Generation < context.Generation - 1).Select(h => h.Key).ToList()) meshShapes.Remove(id);
-                generation = context.Generation;
-            }
+            worlds.RemoveAll(r => !r.TryGetTarget(out _));
             var api = JSValue.CreateObject();
             int gen = context.Generation;
             api["createWorld"] = JSValue.CreateFunction("createWorld", a => CreateWorld(a[0], gen));
-            api["convex"] = JSValue.CreateFunction("convex", a => Convex(a[0], gen));
-            api["mesh"] = JSValue.CreateFunction("mesh", a => Mesh(a[0], gen));
+            api["convex"] = JSValue.CreateFunction("convex", a => Convex(a[0]));
+            api["mesh"] = JSValue.CreateFunction("mesh", a => Mesh(a[0]));
             api["threads"] = Threads;
             api["deterministic"] = context.Deterministic;
             var global = context.Global;
@@ -90,13 +77,15 @@ public static class JsPhysics
                 Gravity = new(gx, gy, gz), TickRate = rate, SleepEnabled = options["allowSleep"].GetValueBool(),
                 SleepSpeed = (float)options["sleepSpeed"].GetValueDouble(), SleepTime = (float)options["sleepTime"].GetValueDouble(),
             };
-            var w = new JsPhysicsWorld(settings, Scheduler, Hull, MeshShape) { Generation = gen };
-            worlds.Add(w);
+            var w = new JsPhysicsWorld(settings, Scheduler) { Generation = gen };
+            var reference = new WeakReference<JsPhysicsWorld>(w);
+            worlds.Add(reference);
             var h = JSValue.CreateObject();
+            h["discard"] = JSValue.CreateFunction("discard", _ => { worlds.Remove(reference); return JSValue.Undefined; });
             h["buffers"] = JSValue.CreateFunction("buffers", _ => w.Buffers());
             h["reserve"] = JSValue.CreateFunction("reserve", a => { w.Reserve(a[0].GetValueInt32()); return JSValue.Undefined; });
-            h["add"] = JSValue.CreateFunction("add", _ => Guard(w.Add));
-            h["remove"] = JSValue.CreateFunction("remove", a => { int slot = a[0].GetValueInt32(); Guard(() => { w.Remove(slot); return 0; }); return JSValue.Undefined; });
+            h["add"] = JSValue.CreateFunction("add", a => { var shapes = a[0]; return Guard(() => w.Add(shapes)); });
+            h["remove"] = JSValue.CreateFunction("remove", a => { int slot = a[0].GetValueInt32(); bool leaving = a[1].GetValueBool(); Guard(() => { w.Remove(slot, leaving); return 0; }); return JSValue.Undefined; });
             h["tick"] = JSValue.CreateFunction("tick", a => { int n = a[0].GetValueInt32(); return Guard(() => w.Tick(n)); });
             h["apply"] = JSValue.CreateFunction("apply", a => { int n = a[0].GetValueInt32(); Guard(() => { w.Apply(n); return 0; }); return JSValue.Undefined; });
             h["joint"] = JSValue.CreateFunction("joint", a => { int o = a[0].GetValueInt32(); Guard(() => { w.Joint(o); return 0; }); return JSValue.Undefined; });   // J24d
@@ -122,8 +111,8 @@ public static class JsPhysics
         }
 
         // J24c: a ConvexPolyhedron's vertices and faces (Float64Array: vertex count, face count, x y z per vertex, then each
-        // face as its length and indices) checked and built once; the page keeps the id and the mass properties.
-        private JSValue Convex(JSValue packed, int gen)
+        // face as its length and indices) checked and built once; the JS object holds the shape and the mass properties.
+        private static JSValue Convex(JSValue packed)
         {
             var d = packed.GetTypedArrayData<double>();
             if (d.Length < 2) throw new JSException("JS_PHYSICS_CONVEX_DATA: empty");
@@ -144,11 +133,9 @@ public static class JsPhysics
             SoftConvexShape s;
             try { s = SoftConvexShape.Create(v, faces); }
             catch (SoftPhysicsException e) { throw new JSException(e.Message); }
-            int id = nextHull++;
-            hulls[id] = (gen, s);
             var r = JSValue.CreateObject();
             var i3 = s.UnitInertia;
-            r["id"] = id; r["volume"] = s.Volume;
+            r["shape"] = JSValue.CreateExternal(s); r["volume"] = s.Volume;
             r["cx"] = s.CenterOfMass.X; r["cy"] = s.CenterOfMass.Y; r["cz"] = s.CenterOfMass.Z;
             r["ixx"] = i3.M00; r["iyy"] = i3.M11; r["izz"] = i3.M22; r["ixy"] = i3.M01; r["ixz"] = i3.M02; r["iyz"] = i3.M12;
             r["hullVertices"] = s.HullVertexCount; r["hullFaces"] = s.HullFaceCount;
@@ -156,8 +143,8 @@ public static class JsPhysics
         }
 
         // J24d: a Trimesh (Float64Array: 0, vertex count, index count, x y z per vertex, the indices) or a Heightfield (1,
-        // points along x, along y, element size, the heights x-major) checked and built once; the page keeps the id.
-        private JSValue Mesh(JSValue packed, int gen)
+        // points along x, along y, element size, the heights x-major) checked and built once; the JS object holds the shape.
+        private static JSValue Mesh(JSValue packed)
         {
             var d = packed.GetTypedArrayData<double>();
             if (d.Length < 4) throw new JSException("JS_PHYSICS_MESH_DATA: empty");
@@ -196,18 +183,11 @@ public static class JsPhysics
                 }
             }
             catch (SoftPhysicsException e) { throw new JSException(e.Message); }
-            int id = nextMesh++;
-            meshShapes[id] = (gen, s);
+            // Shared by JS shapes and native bodies, with no permanent page-wide registry.
             var r = JSValue.CreateObject();
-            r["id"] = id; r["triangles"] = s.TriangleCount; r["inputTriangles"] = s.InputTriangleCount;
+            r["shape"] = JSValue.CreateExternal(s); r["triangles"] = s.TriangleCount; r["inputTriangles"] = s.InputTriangleCount;
             return r;
         }
-
-        private SoftMeshShape MeshShape(int id) =>
-            meshShapes.TryGetValue(id, out var h) ? h.Shape : throw new InvalidOperationException("JS_PHYSICS_MESH_UNKNOWN: mesh shape " + id + " (made by an older page)");
-
-        private SoftConvexShape Hull(int id) =>
-            hulls.TryGetValue(id, out var h) ? h.Shape : throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: convex shape " + id + " (made by an older page)");
 
         // SoftStep's author errors reach the page as JS errors with their code first (SOFT_SHAPE_RANGE: ...).
         private static int Guard(Func<int> f)
@@ -219,7 +199,9 @@ public static class JsPhysics
 
         public bool Finish(JsPageExtensionContext context, Dictionary<string, object> summary)
         {
-            var live = worlds.Where(w => w.Generation == context.Generation).ToList();
+            var live = new List<JsPhysicsWorld>();
+            foreach (var r in worlds)
+                if (r.TryGetTarget(out var world) && world.Generation == context.Generation) live.Add(world);
             if (live.Count == 0) return true;
             var list = new JsonArray();
             foreach (var w in live)

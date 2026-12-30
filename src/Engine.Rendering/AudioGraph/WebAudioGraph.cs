@@ -82,6 +82,7 @@ internal sealed class WebAudioGraph
     private float peakEver;
 
     internal void Add(AudioNodeBase n) { Nodes.Add(n); byId[n.Id] = n; orderDirty = true; }
+    internal IReadOnlyDictionary<int, AudioNodeBase> ById => byId;
     internal AudioNodeBase Find(int id) => byId.TryGetValue(id, out var n) ? n : null;
     internal void GraphChanged() => orderDirty = true;
     internal void Ended(AudioNodeBase n)

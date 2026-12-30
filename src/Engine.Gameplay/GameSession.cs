@@ -84,7 +84,9 @@ public sealed class GameSession
                 case "save" when state.Phase is "playing" or "paused" or "goal": break;
                 default: throw new GameException("UI_ACTION_PHASE");
             }
-            Validate(candidate); state = candidate; if (action.Action == "reset") pending.Clear(); return Result(true, null);
+            if (action.Action == "reset") Restart(candidate, scene);
+            else { Validate(candidate); state = candidate; }
+            return Result(true, null);
         }
         catch (GameException error) { state = old; return Result(false, error.Code); }
     }
@@ -192,10 +194,21 @@ public sealed class GameSession
         }
         catch (GameException error) { return Result(false, error.Code); }
     }
+    // The live recording is a prefix of this scene's ticks. A recorded replay
+    // keeps its entire tape and starts reading it again.
+    private void Restart(GameState candidate, GameScene nextScene)
+    {
+        var input = liveInput ? tape with { Frames = [], RawPackets = [] } : tape;
+        var hash = liveInput ? InputRouter.TapeHash(input) : tapeSha256;
+        candidate = candidate with { InputTapeSha256 = hash };
+        Validate(candidate, nextScene);
+        tape = input; tapeSha256 = hash; scene = nextScene; state = candidate; pending.Clear();
+    }
+
     public GameResult Transition(GameScene target)
     {
         Owner();
-        try { var candidateScene = ScenePrefab.ValidateAndClone(target); var candidate = state with { SceneId = candidateScene.Id, SceneSha256 = candidateScene.SceneSha256, AssetManifestSha256 = candidateScene.AssetManifestSha256, Body = candidateScene.InitialBody, Tick = 0, InputCursor = 0, InputSequence = 0, HeldDriveRaw = 0, GateOpen = false, Phase = "playing", ReturnPhase = "playing" }; var emptyPending = new Queue<InputFrame>(); Validate(candidate, candidateScene); scene = candidateScene; state = candidate; pending = emptyPending; return Result(true, null); }
+        try { var candidateScene = ScenePrefab.ValidateAndClone(target); var candidate = state with { SceneId = candidateScene.Id, SceneSha256 = candidateScene.SceneSha256, AssetManifestSha256 = candidateScene.AssetManifestSha256, Body = candidateScene.InitialBody, Tick = 0, InputCursor = 0, InputSequence = 0, HeldDriveRaw = 0, GateOpen = false, Phase = "playing", ReturnPhase = "playing" }; Restart(candidate, candidateScene); return Result(true, null); }
         catch (GameException error) { return Result(false, error.Code); }
     }
     private GameResult Result(bool applied, string? code) { string canonical = GameFormat.Canonical(state); return new(applied, code, canonical, GameFormat.Hash(canonical)); }

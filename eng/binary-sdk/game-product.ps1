@@ -302,11 +302,13 @@ function Assert-SkeletonFixedBuildInputs([string]$Game) {
 function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='', [switch]$Skeleton) {
     $root=[IO.Path]::GetFullPath($Game)
     $hasDelivery=Test-GameDelivery $root
+    $manifestPath=Join-Path $root 'game-sdk-manifest.json'
+    $js=[IO.File]::Exists($manifestPath) -and (Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json).templateId -like 'js-*'
     $lines=foreach($file in Get-ChildItem -LiteralPath $root -File -Recurse -Force){
         $relative=[IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/')
         if($hasDelivery -and $relative -match '^deliverables/'){continue}
         if($Skeleton -and $relative -match '^(work|reference)/'){continue}
-        if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if(!($js -and $relative -like 'src/*') -and $relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if(($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_PRODUCT_SOURCE_LINK'}
         if($IgnoreRelativePath -and $relative -ceq $IgnoreRelativePath){continue}
         $relative+':'+(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -317,14 +319,49 @@ function Get-GameSourceDigest([string[]]$Lines) {
     $bytes=[Text.Encoding]::UTF8.GetBytes((($Lines | Sort-Object -CaseSensitive) -join "`n"))
     [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
 }
-function Get-GameProductFiles([string]$Product) {
+function Get-GameProductFiles([string]$Product,[switch]$Js) {
+    $folders=@('assets','shaders/author')
+    if($Js){$folders+='src'}
     @(Get-ChildItem -LiteralPath $Product -File | Sort-Object Name -CaseSensitive | ForEach-Object {
         [ordered]@{path=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
-    }) + @(foreach($relative in 'assets','shaders/author'){
+    }) + @(foreach($relative in $folders){
         if(Test-Path -LiteralPath (Join-Path $Product $relative)){
-            Get-ChildItem -LiteralPath (Join-Path $Product $relative) -File -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {
+            Get-ChildItem -LiteralPath (Join-Path $Product $relative) -File -Recurse -Force:$Js | Sort-Object FullName -CaseSensitive | ForEach-Object {
                 [ordered]@{path=[IO.Path]::GetRelativePath($Product,$_.FullName).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
             }
         }
     })
+}
+# The same src policy for native delivery and for a Web export from a development build.
+function Test-JsPublicFile([string]$Relative,[string[]]$Include) {
+    $private='(?i)(^|/)\.|\.(map|tsx?|mts|cts|tsbuildinfo|pem|key|pfx|p12|psd|blend1?|kra|xcf|aseprite|bak|orig|log)$|(^|/)(tsconfig[^/]*\.json|thumbs\.db|desktop\.ini)$'
+    $notes='(?i)\.md$'
+    $licence='(?i)(licen[cs]e|notice|copying|credits|copyright|attribution)[^/]*$'
+    foreach($pattern in $Include){if($Relative -like $pattern.Replace('\','/')){return $true}}
+    $Relative -notmatch $private -and ($Relative -notmatch $notes -or $Relative -match $licence)
+}
+function Copy-JsProductSource([string]$From,[string]$To,[string[]]$Include,[switch]$Web) {
+    $files=Get-ChildItem -LiteralPath (Join-Path $From 'src') -File -Recurse -Force
+    # Node can execute .ts directly. Keep the whole TS module tree when an entry script loads TS.
+    $runtimeTs=$false
+    foreach($f in $files){
+        if($f.Extension -in '.html','.js','.mjs','.cjs' -and [IO.File]::ReadAllText($f.FullName) -match '["''\x60][^"''\x60\r\n]+\.ts(?:[?#][^"''\x60]*)?["''\x60]'){
+            $runtimeTs=$true
+            if($Web){Write-Warning "JS_WEB_TYPESCRIPT: $($f.Name) refers to TypeScript. Browsers need JavaScript."}
+            break
+        }
+    }
+    $left=[Collections.Generic.List[string]]::new()
+    foreach($file in $files){
+        $relative=[IO.Path]::GetRelativePath($From,$file.FullName).Replace('\','/')
+        $code=$runtimeTs -and $relative -match '\.ts$' -and $relative -notmatch '(^|/)\.|\.(d|compute)\.ts$'
+        if(!$code -and !(Test-JsPublicFile $relative $Include)){$left.Add($relative);continue}
+        $target=Join-Path $To $relative
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        [IO.File]::Copy($file.FullName,$target)
+    }
+    if($left.Count){
+        $tag=if($Web){'JS_WEB_LEFT_OUT'}else{'JS_PRODUCT_LEFT_OUT'}
+        Write-Output ("$tag $($left.Count) file(s) excluded. Use -Include 'src/path' for runtime files. "+($left -join ', '))
+    }
 }

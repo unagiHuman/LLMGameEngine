@@ -2,6 +2,7 @@
 // realTime}. The HTML becomes the DOM tree of page.js; its <script type="module" src> is imported with Node's resolver,
 // so a bare 'three' comes from the game's node_modules (the SDK's r174 copy when the game has none).
 import {page} from './page.js';
+import {displayError} from './network.js';
 import {environment} from './gl.js';
 import {png} from './png.js';
 import {installUi} from './ui.js';
@@ -36,10 +37,10 @@ const describe = globalThis.__engineDescribe ?? (e => (e && e.stack) || String(e
 const text = a => a.map(v => typeof v === 'string' ? v : describe(v)).join(' ');
 for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
   // C# prints these (dev: with the game's source paths), after load and after each frame.
-  console[level] = (...a) => { if (level === 'error') errors++; logs.push({level, text: text(a)}); };
+  console[level] = (...a) => { if (level === 'error') errors++; logs.push({level, text: level === 'error' || level === 'warn' ? displayError(text(a)) : text(a)}); };
 }
 // Like a browser, an exception in one animation frame callback or event listener is reported and the others still run.
-globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + describe(e)}); };
+globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + displayError(describe(e))}); };
 globalThis.reportError = globalThis.__pageError;
 process.on?.('unhandledRejection', e => globalThis.__pageError(e));
 
