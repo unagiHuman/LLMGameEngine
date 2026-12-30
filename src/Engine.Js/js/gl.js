@@ -600,6 +600,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   let asked = false;
   const context = attributes => {
     if (!asked) { // the first call makes the context: the canvas as it is now
+      for (const name of ['depth', 'premultipliedAlpha']) if (attributes?.[name] === false)
+        console.warn('JS_GL_CONTEXT_ATTRIBUTE: ' + name + ' is always true on this backend');
       asked = true; canvasStencil = !!attributes?.stencil;
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.scissor(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       if (canvasStencil) wN(OP.STENCIL, 3, 0, 1, 0, 0);
