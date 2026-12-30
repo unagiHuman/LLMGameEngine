@@ -1294,8 +1294,10 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     runAnimationFrame(t) {
       mediaFrame(t); ui?.scrolls?.(t);
       for (const f of soon.splice(0)) { if (!globalThis.__pageError) f(); else try { f(); } catch (e) { globalThis.__pageError(e); } }
-      const list = [...rafs.values()]; rafs = new Map();
-      for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
+      for (const id of [...rafs.keys()]) {
+        if (!rafs.has(id)) continue;
+        const fn = rafs.get(id); rafs.delete(id);
+        if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
       seen.run(t);
     },
   };
