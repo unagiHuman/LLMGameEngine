@@ -16,19 +16,17 @@ cp LICENSE "$dist/LICENSE.v8-jsi.txt"
 cd deps/nodejs
 cp LICENSE "$dist/LICENSE.node.txt"
 
-# Only use a preinstalled NDK. Prefer r28c.
-ndk="$ANDROID_HOME/ndk/28.2.13676358"
-if [[ ! -d $ndk ]]; then
-  ndk=$(find "$ANDROID_HOME/ndk" -maxdepth 1 -type d -regextype posix-extended \
-    -regex '.*/(28|29|30)\.[0-9.]*' | sort -V | tail -1)
-fi
-test -n "$ndk"
+# Preinstalled r30 only. The runner's default clang 18 cannot compile V8's
+# consteval regexp code. Use the same clang 21 for x64 generator tools.
+ndk="$ANDROID_HOME/ndk/30.0.16248370"
+test -d "$ndk"
 llvm=$ndk/toolchains/llvm/prebuilt/linux-x86_64
 bin=$llvm/bin
 cat "$ndk/source.properties" | tee "$dist/toolchain.txt"
 "$bin/clang" --version | tee -a "$dist/toolchain.txt"
 cat "$ndk/NOTICE" > "$dist/NOTICE.ndk.txt"
 if [[ -f $llvm/NOTICE ]]; then cat "$llvm/NOTICE" >> "$dist/NOTICE.ndk.txt"; fi
+if [[ -f $ndk/NOTICE.toolchain ]]; then cat "$ndk/NOTICE.toolchain" >> "$dist/NOTICE.ndk.txt"; fi
 for lib in libc.so libdl.so liblog.so libm.so libz.so libandroid.so; do
   "$bin/llvm-nm" -D --defined-only -j "$llvm/sysroot/usr/lib/aarch64-linux-android/33/$lib" \
     | sed "s/^/$lib /" >> "$dist/system-api33.txt"
@@ -36,12 +34,28 @@ done
 
 export CC="$bin/aarch64-linux-android33-clang" CXX="$bin/aarch64-linux-android33-clang++"
 export AR="$bin/llvm-ar" RANLIB="$bin/llvm-ranlib" NM="$bin/llvm-nm" READELF="$bin/llvm-readelf"
-export CC_host=clang CXX_host=clang++ AR_host=ar NM_host=nm READELF_host=readelf
+hostflags="--target=x86_64-linux-gnu --sysroot=/ --gcc-toolchain=/usr"
+export CC_host="$bin/clang $hostflags" CXX_host="$bin/clang++ $hostflags -stdlib=libstdc++"
+export AR_host=ar NM_host=nm READELF_host=readelf
 export GYP_CROSSCOMPILE=1 GYP_DEFINES="OS=android host_os=linux android_ndk_path=$ndk"
 export CCACHE_BASEDIR=$work
 export CCACHE_NOHASHDIR=1
 export CCACHE_SLOPPINESS=include_file_ctime,include_file_mtime
-"$CC_host" --version | tee -a "$dist/toolchain.txt"
+$CC_host --version | tee -a "$dist/toolchain.txt"
+printf '#include <string>\nint main(){return std::string("ok").size()!=2;}\n' \
+  | $CXX_host -std=c++20 -x c++ - -o "$work/check"
+"$work/check"
+
+# Match openssl_no_asm.gypi's Android arm64 choice. The header dispatchers
+# otherwise fall through to linux-elf (32-bit; headers absent in this pin).
+sed -i 's/defined(__linux) && !defined(__ANDROID__)/defined(__linux)/g' deps/openssl/config/*_no-asm.h
+# Bionic exposes getauxval on API 33. Avoid an undeclared dependency on
+# the legacy NDK cpufeatures helper in Node's bundled zlib.
+sed -i 's/ARMV8_OS_ANDROID/ARMV8_OS_LINUX/g' deps/zlib/zlib.gyp
+# The gyp Android target omits the POSIX wasm trap handlers. Keep the
+# x64 snapshot simulator in sync with the arm64 target (explicit bounds checks).
+sed -i '/^#if V8_HOST_ARCH_X64 && V8_TARGET_ARCH_X64 /s/^#if /#if defined(V8_TARGET_OS_ANDROID)\n#define V8_TRAP_HANDLER_SUPPORTED false\n#elif /' deps/v8/src/trap-handler/trap-handler.h
+grep -q '^#if defined(V8_TARGET_OS_ANDROID)' deps/v8/src/trap-handler/trap-handler.h
 python3 configure.py --dest-cpu=arm64 --dest-os=android --cross-compiling --shared --ninja \
   --without-node-snapshot --without-node-code-cache --without-npm --without-amaro \
   --without-ffi --without-sqlite --without-lief --without-inspector --without-intl \
@@ -65,7 +79,7 @@ cp build.ninja "$logs/"
 head -25 build.ninja
 ninja -t targets all | grep libnode | tail -15
 trap 'ccache -s; df -h .' EXIT
-ninja -j4 -k 6 libnode
+ninja -j4 -k 12 libnode
 so=$(find . -name libnode.so -type f -print -quit)
 test -s "$so"
 "$bin/llvm-strip" --strip-unneeded "$so" -o "$dist/libnode.so"

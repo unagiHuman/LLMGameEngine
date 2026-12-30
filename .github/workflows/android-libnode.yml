@@ -35,9 +35,14 @@ jobs:
           key: ${{ env.CACHE_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ env.CACHE_PREFIX }}
       - name: Cross-compile and inspect
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir diagnostics
           timeout 320m bash eng/libnode/android/build.sh "$RUNNER_TEMP/libnode" "$PWD/dist" "$PWD/diagnostics" 2>&1 | tee diagnostics/build.log
+          cd dist
+          test -s libnode.so
+          sha256sum -c SHA256SUMS
       - name: Upload library and notices
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
