@@ -77,22 +77,38 @@ function Invoke-PlayerCheck($App,$Work,$Stats) {
     } finally { $p.Dispose() }
 }
 
+$deliveryFiles = @('product','stats.json','summary.txt','delivery.json')
+# What an earlier release left here. Its app may have been moved to another
+# folder or deleted since: that is ordinary use, and nothing is lost then.
+# A changed app or files of another origin are never replaced.
+function Get-PreviousDelivery($Dest,$GameName) {
+    $existing = @($deliveryFiles | Where-Object { Test-Path -LiteralPath "$Dest/$_" })
+    if (!$existing.Count) { return }
+    $unknown = "ENGINE_RELEASE_UNKNOWN: $Dest has a changed app or files from elsewhere. Move them away or choose another -Deliver folder."
+    foreach ($item in $existing) { Assert-Plain "$Dest/$item" }
+    if ('delivery.json' -cnotin $existing) { throw $unknown }
+    $old = Read-Record "$Dest/delivery.json"
+    if ($old.receiptKind -cne 'sdk-delivery-v1' -or $old.game -cne $GameName -or $old.kind -cne 'js-nativeaot' -or
+        $old.target -cne 'macos-arm64' -or $old.status -cne 'passed' -or $old.app -cnotlike '*.app') { throw $unknown }
+    foreach ($pair in @('stats.json',$old.statsSha256),@('summary.txt',$old.summarySha256)) {
+        if ($pair[0] -cin $existing -and (Get-Sha "$Dest/$($pair[0])") -cne $pair[1]) { throw $unknown }
+    }
+    if ('product' -cin $existing) {
+        $children = @([IO.Directory]::GetFileSystemEntries("$Dest/product") | Where-Object { [IO.Path]::GetFileName($_) -cne '.DS_Store' })
+        if ($children.Count) {
+            if ($children.Count -ne 1 -or [IO.Path]::GetFileName($children[0]) -cne $old.app -or
+                $old.appSha256 -cne (Get-AppHash $children[0])) { throw $unknown }
+            Assert-AppSignature $children[0]
+        }
+    }
+    return $existing
+}
+
 # A receipt never substitutes for running the candidate. Only replace our four
 # entries and keep the rollback copy outside the candidate cleanup boundary.
 function Publish-AppDelivery($Dest,$Stage,$GameName) {
-    $entries = 'product','stats.json','summary.txt','delivery.json'
-    $existing = @($entries | Where-Object { Test-Path -LiteralPath "$Dest/$_" })
-    if ($existing.Count) {
-        foreach ($item in $entries) { Assert-Plain "$Dest/$item" }
-        $old = Read-Record "$Dest/delivery.json"
-        $children = @([IO.Directory]::GetFileSystemEntries("$Dest/product") | Where-Object { [IO.Path]::GetFileName($_) -cne '.DS_Store' })
-        if ($old.receiptKind -cne 'sdk-delivery-v1' -or $old.game -cne $GameName -or $old.kind -cne 'js-nativeaot' -or
-            $old.target -cne 'macos-arm64' -or $old.status -cne 'passed' -or $children.Count -ne 1 -or
-            [IO.Path]::GetFileName($children[0]) -cne $old.app -or $old.app -cnotlike '*.app' -or
-            $old.appSha256 -cne (Get-AppHash $children[0]) -or $old.statsSha256 -cne (Get-Sha "$Dest/stats.json") -or
-            $old.summarySha256 -cne (Get-Sha "$Dest/summary.txt")) { throw "ENGINE_RELEASE_UNKNOWN: $Dest" }
-        Assert-AppSignature $children[0]
-    }
+    $entries = $deliveryFiles
+    $existing = @(Get-PreviousDelivery $Dest $GameName)
     $backup = "$Stage.previous"
     [void][IO.Directory]::CreateDirectory($backup)
     function Move-Entry($From,$To,$Item) {
@@ -126,8 +142,10 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
     if ($dest -eq "$Game/src" -or $dest.StartsWith("$Game/src/",[StringComparison]::OrdinalIgnoreCase)) { throw 'SDK_RELEASE_DESTINATION: outside src required' }
     [void][IO.Directory]::CreateDirectory($dest)
     Assert-Plain $dest
-    $guard = [IO.FileStream]::new("$dest/.release.lock",'CreateNew','Write','None',1,[IO.FileOptions]::DeleteOnClose)
+    $guard = [IO.FileStream]::new("$dest/.release.lock",'OpenOrCreate','Write','None',1,[IO.FileOptions]::DeleteOnClose)
     try {
+        # Say so before the long build, not after it.
+        $null = Get-PreviousDelivery $dest $Manifest.gameName
         $include = $Options.Include + @($modules.include)
         New-AppResources $app $Game $Sdk $Tools $settings $catalog $modules $include
         Write-Host 'Building a local NativeAOT .app. Compiling and linking can take several minutes.'

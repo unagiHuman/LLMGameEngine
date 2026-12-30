@@ -126,7 +126,8 @@ function Assert-AppDependencies($App) {
     $null = Invoke-Apple plutil @('-lint',"$contents/Info.plist")
     foreach ($name in $nativeFiles + 'Player') {
         $path = if ($name -ceq 'Player') { "$contents/MacOS/Player" } else { "$contents/Frameworks/$name" }
-        if ((Invoke-Apple file @($path)) -notmatch 'arm64') { throw "SDK_APP_ARCH: $name" }
+        # A universal library prints one line for each architecture.
+        if (!((Invoke-Apple file @($path)) -match 'arm64')) { throw "SDK_APP_ARCH: $name" }
         $deps = @(foreach ($line in Invoke-Apple otool @('-arch','arm64','-L',$path)) {
             if ($line -match '^\s+(.+) \(compatibility version') { $Matches[1] }
         })
