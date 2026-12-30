@@ -49,7 +49,11 @@ internal sealed unsafe partial class WasapiOutput
     /// <summary>Apple systems: stops or restarts the device queue. Any thread. Returns the system's status (0: done).</summary>
     public int Hold(bool on)
     {
+#if ENGINE_ANDROID
+        return HoldAndroid(on);
+#else
         lock (queueLock) { held = on; return liveQueue == 0 ? 0 : on ? AudioQueuePause(liveQueue) : AudioQueueStart(liveQueue, 0); }
+#endif
     }
 
     private void RunMac()

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
@@ -874,7 +875,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 
         static bool HasLocation(ShaderSourceSpan span) => span.Line > 0 && span.Column > 0;
     }
-    private static string HashFile(string path) {using var stream=File.OpenRead(path);return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));}
+    private static string HashFile(string path) {using var stream=File.OpenRead(path);return Convert.ToHexStringLower(SHA256.HashData(stream));}
     public static string VerifyCompiler(string root)
     {
         root = Path.GetFullPath(root); using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "eng", "shader-toolchain.json"))); var t = doc.RootElement;
@@ -888,7 +889,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         if (HashFile(archive) != "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33") throw new RenderContractException("SHADER_COMPILER_ARCHIVE");
         using var zip = ZipFile.OpenRead(archive); int checkedFiles = 0;
         foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("bin/", StringComparison.Ordinal) && e.FullName.Count(c => c == '/') == 1 && (e.FullName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || e.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))))
-        { using var stream = e.Open(); string expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream)); if (HashFile(Path.Combine(install, e.FullName)) != expected) throw new RenderContractException("SHADER_COMPILER_BYTES"); checkedFiles++; }
+        { using var stream = e.Open(); string expected = Convert.ToHexStringLower(SHA256.HashData(stream)); if (HashFile(Path.Combine(install, e.FullName)) != expected) throw new RenderContractException("SHADER_COMPILER_BYTES"); checkedFiles++; }
         if (checkedFiles == 0) throw new RenderContractException("SHADER_COMPILER_BYTES"); return Path.Combine(install, "bin/slangc.exe");
     }
 }

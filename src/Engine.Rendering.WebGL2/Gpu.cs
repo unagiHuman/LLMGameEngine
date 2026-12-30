@@ -14,7 +14,15 @@ unsafe sealed class Gpu {
     public Instance Instance; public PhysicalDevice Phys; public Device Device;
     public PhysicalDeviceProperties Props; PhysicalDeviceMemoryProperties mem;
     public bool ClipControl = true, Core14; /// <summary>Vertex attribute divisors above 1 and 8-bit indices.</summary>
-    public bool Divisors, Uint8Indices; KhrPushDescriptor pushKhr;
+    public bool Divisors, Uint8Indices;
+#if ENGINE_ANDROID_DIAGNOSTICS
+    public const DescriptorSetLayoutCreateFlags DescriptorFlags = 0;
+    internal bool CommandUploads;
+    readonly AndroidDiagnosticDescriptors[] descriptors = [new(), new(), new()];
+#else
+    public const DescriptorSetLayoutCreateFlags DescriptorFlags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr;
+    KhrPushDescriptor pushKhr;
+#endif
     public string DeviceName, Driver;
     public CommandBuffer Cmd;
     // WebGl2BackendOptions.WholePasses: the draws of a render pass go into a secondary command buffer (Cmd while the pass is
@@ -75,21 +83,50 @@ unsafe sealed class Gpu {
         DeviceName = Silk.NET.Core.Native.SilkMarshal.PtrToString((nint)p.DeviceName);
         Driver = $"{p.DriverVersion >> 22}.{(p.DriverVersion >> 14) & 0xFF} api {p.ApiVersion >> 22}.{(p.ApiVersion >> 12) & 0x3FF}.{p.ApiVersion & 0xFFF}";
         Core14 = renderer.RecorderPushDescriptorCore; Divisors = renderer.RecorderDivisors; Uint8Indices = renderer.RecorderUint8Indices; PipelineLibraries = renderer.RecorderPipelineLibraries;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        ClipControl = false;
+#else
         if (!Core14 && !vk.TryGetDeviceExtension(Instance, Device, out pushKhr)) throw new Exception("VK_KHR_push_descriptor entry points");
+#endif
     }
-    public static void Check(Result r) { if (r != Result.Success) throw new Exception("Vulkan " + r); }
+    public static void Check(Result r) {
+#if ENGINE_ANDROID
+        if (r == Result.ErrorDeviceLost) throw new AndroidVulkan.DeviceLostException("WebGL2");
+#endif
+        if (r != Result.Success) throw new Exception("Vulkan " + r);
+    }
 
     // Called at the start of recording into an engine slot (the slot's previous submission has completed).
     public void BeginSlot(int slot, CommandBuffer cmd) {
         Slot = slot; Cmd = Frame = cmd; passesUsed = 0; recording[slot] = true;
         if (passPools[slot].Handle != 0) Check(vk.ResetCommandPool(Device, passPools[slot], 0));
+#if ENGINE_ANDROID_DIAGNOSTICS
+        descriptors[slot].Reset(this);
+#endif
         if (staging[slot] == null) {
-            staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
-            uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
-            var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = QueryCount };
-            QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
+#if ENGINE_ANDROID
+            // These rings grow on demand. Keep first allocations small on mobile,
+            // especially for a page that draws only a few objects.
+            const ulong initialStaging = 256 << 10, initialUniforms = 128 << 10;
+#else
+            const ulong initialStaging = 8 << 20, initialUniforms = 4 << 20;
+#endif
+            staging[slot] = new HostRing(this, initialStaging, BufferUsageFlags.TransferSrcBit, 16);
+            uniforms[slot] = new HostRing(this, initialUniforms, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
+            // Timestamps are optional on mobile queues. The frame fence still
+            // retires every resource when the queue cannot measure GPU time.
+#if ENGINE_ANDROID
+            if (Renderer.RecorderTimestamps)
+#endif
+            {
+                var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = QueryCount };
+                QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
+            }
         }
         Generation++;
+#if ENGINE_ANDROID
+        if (queries[slot].Handle == 0) return;
+#endif
         vk.CmdResetQueryPool(cmd, queries[slot], 0, QueryCount);
         vk.CmdWriteTimestamp(cmd, PipelineStageFlags.TopOfPipeBit, queries[slot], 0);
         marks[slot].Clear();
@@ -97,6 +134,9 @@ unsafe sealed class Gpu {
     public void Mark(string label) {
         if (Labels != null && Slot >= 0) Labels.Section(Cmd, label);
         if (!Timing || Slot < 0) return;
+#if ENGINE_ANDROID
+        if (queries[Slot].Handle == 0) return;
+#endif
         var m = marks[Slot];
         if (m.Count >= MaxMarks) return;
         vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], (uint)(2 + m.Count));
@@ -104,8 +144,13 @@ unsafe sealed class Gpu {
     }
     public void EndSlot() {
         Labels?.EndFrame(Cmd);
-        vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
-        queried[Slot] = true;
+#if ENGINE_ANDROID
+        if (queries[Slot].Handle != 0)
+#endif
+        {
+            vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
+            queried[Slot] = true;
+        }
         Slot = -1; Cmd = Frame = default;
     }
     // The engine fence of this slot's frame completed: read its GPU time, release retired objects, rewind its rings.
@@ -155,6 +200,26 @@ unsafe sealed class Gpu {
         Check(Renderer.AllocateRecorderMemory(in mai, Owner, out var m));
         return m;
     }
+#if ENGINE_ANDROID_DIAGNOSTICS
+    // Only report whether this process's upload span fits in its writable mapping.
+    internal static string CheckMapping(void* start, ulong bytes)
+    {
+        try
+        {
+            ulong address = (ulong)start;
+            foreach (var line in File.ReadLines("/proc/self/maps"))
+            {
+                int end = line.IndexOf(' '), dash = line.IndexOf('-');
+                if (dash < 0 || dash >= end) continue;
+                ulong low = Convert.ToUInt64(line[..dash], 16), high = Convert.ToUInt64(line[(dash + 1)..end], 16);
+                if (address < low || address >= high) continue;
+                return line[end + 2] == 'w' && bytes <= high - address ? "yes" : "no";
+            }
+            return "absent";
+        }
+        catch (Exception) { return "unavailable"; }
+    }
+#endif
     public (VkBuffer, DeviceMemory, nint) CreateBuffer(ulong size, BufferUsageFlags usage, bool host) {
         var bci = new BufferCreateInfo { SType = StructureType.BufferCreateInfo, Size = Math.Max(size, 4), Usage = usage, SharingMode = SharingMode.Exclusive };
         VkBuffer b; Check(vk.CreateBuffer(Device, &bci, null, &b));
@@ -169,7 +234,20 @@ unsafe sealed class Gpu {
             m = Allocate(req, host ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit);
             Check(vk.BindBufferMemory(Device, b, m, 0));
             void* ptr = null;
+#if ENGINE_ANDROID
+            // Match the explicit byte ranges used by Forward's Android upload
+            // buffers, including for the persistently mapped WebGL rings.
+            if (host)
+            {
+                Check(vk.MapMemory(Device, m, 0, req.Size, 0, &ptr));
+                if (ptr == null) throw new InvalidOperationException("ANDROID_VULKAN_MAP_NULL");
+#if ENGINE_ANDROID_DIAGNOSTICS
+                Console.WriteLine($"ANDROID_MAP size={req.Size} usage={usage} slot={Slot} writable={CheckMapping(ptr, req.Size)}");
+#endif
+            }
+#else
             if (host) Check(vk.MapMemory(Device, m, 0, Vk.WholeSize, 0, &ptr));
+#endif
             return (b, m, (nint)ptr);
         } catch { DestroyBuffer(b, m); throw; }
     }
@@ -208,9 +286,14 @@ unsafe sealed class Gpu {
     }
     // Released while recording slot k: freed when slot k's engine fence completes. Outside a frame: immediately (device idle).
     public void Later(Action a) { if (Slot >= 0) garbage[Slot].Add(a); else a(); }
-    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
+    public void PushDescriptors(PipelineLayout layout, DescriptorSetLayout set, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (point == PipelineBindPoint.Compute) Uniforms.UploadPending();
+        descriptors[Slot].Bind(this, layout, set, count, writes, point);
+#else
         if (Core14) vk.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
         else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
+#endif
     }
     public double PipelineMs; public bool UsesDriverCache;
     /// <summary>Pipelines can be made in parts (ProgramParts).</summary>
@@ -279,6 +362,9 @@ unsafe sealed class Gpu {
             staging[s]?.Dispose(); uniforms[s]?.Dispose();
             if (passPools[s].Handle != 0) vk.DestroyCommandPool(Device, passPools[s], null);
             if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);
+#if ENGINE_ANDROID_DIAGNOSTICS
+            descriptors[s].Destroy(this);
+#endif
         }
         blocks.Dispose();
     }
@@ -291,7 +377,42 @@ unsafe sealed class HostRing : IDisposable {
     readonly Gpu gpu; public VkBuffer Buffer; DeviceMemory mem; public byte* Ptr; public ulong Size, Used; readonly ulong align;
     readonly BufferUsageFlags usage; readonly ulong first; ulong recent; int quiet; const int QuietFrames = 120;
     public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; first = size; Alloc(size); }
-    void Alloc(ulong size) { (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0; }
+    void Alloc(ulong size) {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (gpu.CommandUploads) {
+            ulong bytes = checked((size + 3) & ~3UL);
+            byte[] scratch = GC.AllocateArray<byte>(checked((int)bytes), pinned: true);
+            (Buffer, mem, _) = gpu.CreateBuffer(bytes, usage | BufferUsageFlags.TransferDstBit, false);
+            shadow = scratch;
+            fixed (byte* cpu = shadow) Ptr = cpu;
+            Size = bytes; Used = uploaded = 0;
+            return;
+        }
+#endif
+        (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0;
+    }
+#if ENGINE_ANDROID_DIAGNOSTICS
+    // Emulator only. vkCmdUpdateBuffer copies the bytes at record time, so the
+    // shadow can be released on growth. The GPU buffer lives until the slot fence.
+    byte[] shadow;
+    ulong uploaded;
+    internal void UploadPending() {
+        if (shadow == null || uploaded >= Used) return;
+        ulong end = (Used + 3) & ~3UL;
+        while (uploaded < end) {
+            ulong part = Math.Min(end - uploaded, 65536UL);
+            gpu.vk.CmdUpdateBuffer(gpu.Frame, Buffer, uploaded, part, Ptr + uploaded);
+            uploaded += part;
+        }
+        GC.KeepAlive(shadow);
+        var barrier = new MemoryBarrier {
+            SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.MemoryReadBit
+        };
+        gpu.vk.CmdPipelineBarrier(gpu.Frame, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
+            0, 1, &barrier, 0, null, 0, null);
+    }
+#endif
     // The buffer has another owner now. Until Alloc succeeds the ring has none, so that a failed one frees nothing twice.
     (VkBuffer, DeviceMemory) Leave() { var old = (Buffer, mem); Buffer = default; mem = default; Ptr = null; Size = Used = 0; return old; }
     // Makes room for n bytes in one buffer (switching buffers if needed). Returns true if the buffer changed.
@@ -304,6 +425,9 @@ unsafe sealed class HostRing : IDisposable {
     // J21: apart from Reserve, which runs at every draw: a lambda's captured locals are allocated at the start of the
     // method that declares them (about 40 bytes per call, even when the buffer is not replaced).
     void Grow(ulong n) {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        UploadPending(); // draws recorded earlier in this pass still refer to this buffer
+#endif
         var (ob, om) = (Buffer, mem);
         Alloc(Math.Max(Size * 2, (n + align) * 2)); // first: without memory for it the old one stays
         gpu.Later(() => gpu.DestroyBuffer(ob, om));
@@ -316,6 +440,9 @@ unsafe sealed class HostRing : IDisposable {
     }
     // The slot's fence has completed: nothing on the GPU reads this buffer.
     public void Reset() {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        uploaded = 0;
+#endif
         if (Size > first) {
             if (Used > Size / 4) { quiet = 0; recent = 0; }
             else {

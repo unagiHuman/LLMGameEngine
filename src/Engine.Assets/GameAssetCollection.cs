@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Engine.Gameplay;
 using Engine.Rendering;
 
@@ -132,7 +133,7 @@ public sealed class GameAssetCollection
                 stream.ReadExactly(bytes);
             }
             string actual = bytes is null
-                ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream))
+                ? Convert.ToHexStringLower(SHA256.HashData(stream))
                 : AssetInput.Hash(bytes);
             if (hash is not null && !string.Equals(actual, hash, StringComparison.OrdinalIgnoreCase))
                 throw new AssetImportException("GAME_DEV_ASSET_INPUT_CHANGED", relative);

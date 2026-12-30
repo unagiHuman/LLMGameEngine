@@ -19,7 +19,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         uint loaderVersion = 0;
         Check(_vk.EnumerateInstanceVersion(ref loaderVersion), "EnumerateInstanceVersion");
-        uint required = Vk.MakeVersion(1, Msaa == RenderMsaaSamples.Disabled ? 1u : 2u, 0);
+        uint required = Vk.MakeVersion(1, AndroidHost.IsCurrent ? 3u : Msaa == RenderMsaaSamples.Disabled ? 1u : 2u, 0);
+        if (AndroidHost.IsCurrent && loaderVersion < required)
+            throw new NotSupportedException($"ANDROID_VULKAN_UNSUPPORTED: Vulkan 1.3 loader required, found {VersionText(loaderVersion)}.");
         if (loaderVersion < required && Msaa != RenderMsaaSamples.Disabled)
             throw new RenderContractException("FORWARD_MSAA_VULKAN_VERSION", "MSAA requires Vulkan 1.2 render passes.");
         if (loaderVersion < required) throw new NotSupportedException("Vulkan loader API 1.1 is required.");
@@ -87,9 +89,9 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
         _wireframeSupported = selectedFeatures.FillModeNonSolid;
-        bool textureAnisotropy = (OperatingSystem.IsWindows() || AppleHost.IsCurrent) && selectedFeatures.SamplerAnisotropy;
-        _blockCompressionEnabled = (OperatingSystem.IsWindows() || AppleHost.IsCurrent) && selectedFeatures.TextureCompressionBC;
-        _astcEnabled = AppleHost.IsCurrent && selectedFeatures.TextureCompressionAstcLdr;
+        bool textureAnisotropy = (OperatingSystem.IsWindows() || AppleHost.IsCurrent || AndroidHost.IsCurrent) && selectedFeatures.SamplerAnisotropy;
+        _blockCompressionEnabled = (OperatingSystem.IsWindows() || AppleHost.IsCurrent || AndroidHost.IsCurrent) && selectedFeatures.TextureCompressionBC;
+        _astcEnabled = (AppleHost.IsCurrent || AndroidHost.IsCurrent) && selectedFeatures.TextureCompressionAstcLdr;
         _gpuProfilePreciseCoverage = _gpuProfileDrawsEnabled && _gpuProfileCoverageRequested && selectedFeatures.OcclusionQueryPrecise;
         var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled,TextureCompressionAstcLdr=_astcEnabled};
         enabledFeatures.FragmentStoresAndAtomics = selectedFeatures.FragmentStoresAndAtomics;

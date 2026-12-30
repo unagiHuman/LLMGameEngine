@@ -88,7 +88,8 @@ function checkSources() {
     }
     // Check the wrapper inputs before the expensive compiler and cache lookup.
     for (const name of files(path.join(root, 'eng/binary-sdk'))) {
-        if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
+        if (name.startsWith('android/')) ownerOf('platforms/android-arm64/' + name.slice('android/'.length));
+        else if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
         else if (name.startsWith('dev-skeleton-')) ownerOf('tools/skeleton-development/' + name);
         else if (/^verify-browser-(game|scene|surface)\.cjs$/.test(name)) {
             const target = name.slice('verify-browser-'.length, -4);
@@ -117,7 +118,7 @@ function checkSdk(sdk) {
 }
 
 try {
-    if (process.argv[2] === '--catalog') catalog(process.argv[3]);
+    if (process.argv[2] === '--catalog') catalog(process.argv[3], process.argv[4]);
     else if (process.argv[2] === '--mac-lock') macLock();
     else if (process.argv[2]) checkSdk(path.resolve(process.argv[2]));
     else checkSources();
@@ -165,13 +166,63 @@ function dependencies(file, text, modules, deps) {
         if (target !== owner && !deps.includes(dep)) deps.push(dep);
     });
 }
-function catalog(sdk) {
+// Only the split packager can introduce these files. An ordinary SDK export
+// never carries device binaries or scripts for authoring an APK.
+function androidInputs(sdk, manifest, runtime) {
+    const platform = 'platforms/android-arm64', tools = path.join(root, 'eng/binary-sdk');
+    const digest = data => require('node:crypto').createHash('sha256').update(data).digest('hex');
+    const rebuild = 'PACKAGE_ANDROID_SDK: export a new SDK from this checkout before adding android-arm64';
+    if (manifest.schemaVersion !== 1 || manifest.contract !== 'engine-binary-sdk-v1' ||
+        !manifest.profiles.some(p => p.templateId === 'js-three-v1')) throw Error(rebuild);
+    const read = name => {
+        if (!manifest.files.some(f => f.path === name)) throw Error(rebuild + ' (' + name + ')');
+        return fs.readFileSync(path.join(sdk, name));
+    };
+    for (const name of ['game-modules.ps1', 'build-game.ps1']) {
+        const data = read(name);
+        if (!data.includes('android-arm64') || !data.equals(fs.readFileSync(path.join(tools, name)))) throw Error(rebuild + ' (' + name + ')');
+    }
+    // AssemblyMetadataAttribute serializes each short ASCII string as a
+    // compressed length byte and its contents. Do not run the exported DLL.
+    const marker = ['Engine.Sdk.Pack', 'android-arm64'].map(s => String.fromCharCode(s.length) + s).join('');
+    if (!read('tools/generator/Engine.Gameplay.SdkGenerator.dll').includes(marker)) throw Error(rebuild + ' (generator)');
+
+    const scripts = path.join(tools, 'android');
+    for (const dir of [runtime, scripts]) {
+        if (!fs.lstatSync(dir).isDirectory()) throw Error('PACKAGE_ANDROID_DIRECTORY: ' + dir);
+    }
+    const pinned = fs.readFileSync(path.join(__dirname, 'android-runtime.json'));
+    const meta = JSON.parse(pinned);
+    const inventory = [...meta.files, {path: 'runtime.json', bytes: pinned.length, sha256: digest(pinned)}];
+    const actual = new Set(files(runtime));
+    for (const entry of inventory) {
+        if (!actual.delete(entry.path) || fs.statSync(path.join(runtime, entry.path)).size !== entry.bytes)
+            throw Error('PACKAGE_ANDROID_RUNTIME: missing or wrong length: ' + entry.path);
+    }
+    if (actual.size) throw Error('PACKAGE_ANDROID_RUNTIME: unexpected ' + [...actual][0]);
+    // The package scanner hashes each source against this inventory before writing any ZIP.
+    const androidFiles = inventory.map(f => ({path: platform + '/runtime/' + f.path, bytes: f.bytes, sha256: f.sha256}));
+    const approved = owners[platform].filter(name => !name.endsWith('/**'));
+    const available = new Set(files(scripts));
+    for (const file of approved) {
+        const name = file.slice(platform.length + 1);
+        if (!available.delete(name)) throw Error('PACKAGE_ANDROID_SCRIPT: missing ' + name);
+        const data = fs.readFileSync(path.join(scripts, name));
+        androidFiles.push({path: file, bytes: data.length, sha256: digest(data)});
+    }
+    if (available.size) throw Error('PACKAGE_ANDROID_SCRIPT: unexpected ' + [...available][0]);
+    return {android: {node: meta.node, registration: meta.registration}, androidFiles};
+}
+
+function catalog(sdk, runtime) {
     const manifest = JSON.parse(fs.readFileSync(path.join(sdk, 'binary-sdk.json'), 'utf8'));
+    const extra = runtime ? androidInputs(sdk, manifest, runtime) : {};
     const files = {}, modules = new Map(), addons = {};
-    for (const {path: file} of manifest.files) {
+    for (const {path: file} of manifest.files.concat(extra.androidFiles || [])) {
         const owner = ownerOf(file);
         let pack = 'core';
-        if (owner.startsWith('addons/') || ['authoring/js','authoring/effect-preview'].includes(owner)) pack = 'addons';
+        if (owner === 'platforms/android-arm64') pack = 'android-arm64';
+        else if (owner.startsWith('addons/') || ['authoring/js','authoring/effect-preview'].includes(owner)) pack = 'addons';
         else if (manifest.browser && (['platforms/web','platforms/web-wasm','authoring/web-check'].includes(owner) ||
             /^(templates\/browser-|build\/(profiles\/)?browser-|shaders\/browser-|publish-browser-|webgpu-)/.test(file))) pack = 'csharp-web';
         else if (owner.startsWith('authoring/') || owner === 'platforms/web-wasm') pack = 'csharp';
@@ -195,5 +246,5 @@ function catalog(sdk) {
         for (const dep of addons[id].requires) visit(dep, [...stack,id]);
     }
     for (const id of Object.keys(addons)) visit(id, []);
-    console.log(JSON.stringify({files, addons}));
+    console.log(JSON.stringify({files, addons, ...extra}));
 }

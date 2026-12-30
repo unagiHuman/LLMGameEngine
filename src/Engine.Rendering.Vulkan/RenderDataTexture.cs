@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
@@ -41,7 +42,7 @@ internal sealed class RenderDataTextureDefinition
             Encoded = NumericTextureStorage.Encode(width,height,format,mipFilter,values,manualMips);
         else
             initial = (float[])values.Clone();
-        ContentSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Payload)).ToLowerInvariant();
+        ContentSha256 = Convert.ToHexString(SHA256.HashData(Payload)).ToLowerInvariant();
     }
 
     internal void RequireSampler(TextureFilter filter, TextureAddress address)

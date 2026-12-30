@@ -2,7 +2,13 @@
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
-      [switch]$DetailedOutput,[switch]$DeliveryBuild,[switch]$SkipShaderPackage,[string[]]$Include=@())
+      [switch]$DetailedOutput,[switch]$DeliveryBuild,[switch]$SkipShaderPackage,[string[]]$Include=@(),[string]$Target)
+if($PSBoundParameters.ContainsKey('Target')){
+    $other=@($PSBoundParameters.Keys | Where-Object {$_ -notin 'Target','Project','Dotnet' -and $_ -notin [Management.Automation.PSCmdlet]::CommonParameters})
+    if($Target -cne 'android-arm64' -or $other.Count){
+        throw 'ANDROID_UNSUPPORTED: use -Target android-arm64 with -Project and optional -Dotnet only. Omit -Runtime and other Windows build options.'
+    }
+}
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($EmsdkRoot){$EmsdkRoot=Resolve-SdkPath $EmsdkRoot}
 if($CookedDirectory){$CookedDirectory=Resolve-SdkPath $CookedDirectory}
@@ -66,6 +72,29 @@ $reserved='abstract as base bool break byte case catch char checked class const 
 if($gameName -isnot [string] -or $gameName -cnotmatch '\A[A-Za-z][A-Za-z0-9_]{0,63}\z' -or $reserved -ccontains $gameName -or $gameName -imatch '\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z'){throw 'Game manifest gameName must be a safe C# name used by the SDK generator.'}
 if($isGameDirectory){$projectPath=Join-Path $gameRoot ($gameName+'.csproj')}
 if(-not [IO.File]::Exists($projectPath) -or [IO.Path]::GetExtension($projectPath) -ine '.csproj'){throw 'Select a generated game directory or an existing .csproj file.'}
+if($Target -ceq 'android-arm64'){
+    # Dispatch only after checking both the game's immutable SDK binding and its explicit
+    # target selection. The pack runs this script again with CoreCLR for the Windows cook.
+    if(!$IsWindows -or $manifest.templateId -cne 'js-three-v1' -or $manifest.binarySdk.profileId -cne 'js-three-v1' -or
+        [IO.Path]::GetFileName($projectPath) -ine ($gameName+'.csproj')){
+        throw 'ANDROID_UNSUPPORTED: android-arm64 requires a standard Windows js-three game.'
+    }
+    . (Join-Path $sdk 'game-modules.ps1')
+    $catalog=Get-ModuleCatalog $sdk
+    if(!$catalog -or !$catalog.PSObject.Properties['android']){throw 'SDK_MODULE_UNAVAILABLE: this SDK has no android-arm64 pack.'}
+    $selection=Get-GameModules $gameRoot $catalog
+    if(!$selection){throw 'SDK_MODULE_GAME: android-arm64 requires a modular js-three game.'}
+    if(!$selection.targets.Contains($Target)){
+        throw 'SDK_MODULE_NOT_SELECTED: run engine modules add android-arm64 --source <folder-or-zip> in this game.'
+    }
+    Assert-AndroidModulePack $gameRoot $catalog
+    . (Join-Path $sdk 'dotnet-host.ps1')
+    $Dotnet=if($Dotnet){Resolve-BinarySdkDotnet -SdkRoot $sdk -ExplicitPath $Dotnet}else{Resolve-BinarySdkDotnet -SdkRoot $sdk}
+    & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile js-three-v1 --manifest-sha256 $catalog.manifest
+    if($LASTEXITCODE){throw 'SDK_MODULE_VERSION: Android SDK verification failed (see above).'}
+    & (Join-Path $sdk 'platforms/android-arm64/build.ps1') -Project $gameRoot -Sdk $sdk -Dotnet $Dotnet
+    return
+}
 if(-not $OutputDirectory){
     $productName=$Runtime+'-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
     $OutputDirectory=Join-Path ([IO.Path]::GetDirectoryName($gameRoot)) ('.build/'+$gameName+'/'+$productName)

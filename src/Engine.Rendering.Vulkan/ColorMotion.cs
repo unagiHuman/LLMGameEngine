@@ -20,8 +20,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         private int[] _scratch = [];
         private object? _assignments;
+#if !ENGINE_ANDROID
         private byte[]? _prefix;
         private IncrementalHash? _throughRows;
+#endif
 
         // The prefix includes light, projection, accepted material values and the row count.
         // A digest of the rows alone cannot be substituted in this SHA-256 byte stream.
@@ -42,6 +44,7 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 _assignments = assignments;
             }
+#if !ENGINE_ANDROID
             // For short streams a direct append is cheaper than cloning two hash states.
             bool remember = assignments is not null && rows.Length >= 1024;
             Span<byte> prefix = stackalloc byte[SHA256.HashSizeInBytes];
@@ -50,7 +53,9 @@ public sealed unsafe partial class ForwardRenderer
                 hash.GetCurrentHash(prefix);
                 if (_throughRows is not null && prefix.SequenceEqual(_prefix)) return _throughRows.Clone();
             }
+#endif
             hash.AppendData(MemoryMarshal.AsBytes(_scratch.AsSpan(0, count)));
+#if !ENGINE_ANDROID // Java digest providers need not support cloning.
             if (remember)
             {
                 var snapshot = hash.Clone();
@@ -58,13 +63,16 @@ public sealed unsafe partial class ForwardRenderer
                 _throughRows = snapshot;
                 prefix.CopyTo(_prefix ??= new byte[SHA256.HashSizeInBytes]);
             }
+#endif
             return null;
         }
 
         private void Reset()
         {
+#if !ENGINE_ANDROID
             _throughRows?.Dispose();
             _throughRows = null;
+#endif
             _assignments = null;
         }
 

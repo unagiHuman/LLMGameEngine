@@ -13,7 +13,7 @@ public enum WindowPresentPath
     /// (external memory and semaphores, NT handles), copies the finished frame and presents it.</summary>
     SeparateDevice = 0,
     /// <summary>The renderer's own device and queue create the swapchain, copy each finished frame and present it:
-    /// one GPU context, no second device and no NT handles. Default on macOS, the only path there. Needs VK_KHR_surface, VK_KHR_win32_surface,
+    /// one GPU context, no second device and no NT handles. The only path on macOS, iOS and Android. Needs VK_KHR_surface, the host surface extension,
     /// VK_KHR_get_surface_capabilities2, surface_maintenance1, VK_KHR_swapchain and swapchain_maintenance1 on the
     /// selected device, and a graphics queue that can present to the window. Window renderers only (GPU1, owner thread);
     /// a renderer replacement (ReplaceRenderer / ReplaceWindowResolution) is rejected.</summary>
@@ -30,9 +30,9 @@ public sealed unsafe partial class ForwardRenderer
 {
     private WindowPresentPath _windowPresentPath;
 
-    /// <summary>The path of a window renderer created without naming one: RendererDevice on macOS and iOS, which have no
+    /// <summary>The path of a window renderer created without naming one: RendererDevice on macOS, iOS and Android, which have no
     /// cross-device sharing, and SeparateDevice elsewhere.</summary>
-    public static WindowPresentPath DefaultWindowPresentPath => AppleHost.IsCurrent ? WindowPresentPath.RendererDevice : WindowPresentPath.SeparateDevice;
+    public static WindowPresentPath DefaultWindowPresentPath => AppleHost.IsCurrent || AndroidHost.IsCurrent ? WindowPresentPath.RendererDevice : WindowPresentPath.SeparateDevice;
     private long _deviceLuid;
     private string _rendererPresentMaintenance = "";
 
@@ -41,25 +41,42 @@ public sealed unsafe partial class ForwardRenderer
 
     private string[] RendererPresentInstanceExtensions()
     {
-        if (!OperatingSystem.IsWindows() && !AppleHost.IsCurrent) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows, macOS and iOS only.");
+        if (!OperatingSystem.IsWindows() && !AppleHost.IsCurrent && !AndroidHost.IsCurrent) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows, macOS, iOS and Android only.");
         if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice needs a window renderer (gpuPresentation).");
         var available = SharedGpuNative.InstanceExtensions(_vk);
-        string[] required = ["VK_KHR_surface", AppleHost.IsCurrent ? "VK_EXT_metal_surface" : "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
+        string[] required = ["VK_KHR_surface", AndroidHost.IsCurrent ? "VK_KHR_android_surface" : AppleHost.IsCurrent ? "VK_EXT_metal_surface" : "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
         var missing = required.Where(n => !available.Contains(n)).ToList();
         string? maintenance = available.Contains("VK_KHR_surface_maintenance1") ? "VK_KHR_surface_maintenance1"
             : available.Contains("VK_EXT_surface_maintenance1") ? "VK_EXT_surface_maintenance1" : null;
         if (maintenance is null) missing.Add("VK_KHR_surface_maintenance1|VK_EXT_surface_maintenance1");
         if (missing.Count != 0)
-            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"The Vulkan loader lacks instance extensions: {string.Join(", ", missing)}. Use WindowPresentPath.SeparateDevice.");
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"The Vulkan loader lacks instance extensions: {string.Join(", ", missing)}." + (AndroidHost.IsCurrent ? "" : " Use WindowPresentPath.SeparateDevice."));
         _rendererPresentMaintenance = maintenance!;
+#if ENGINE_ANDROID
+        // An updated Android loader may offer KHR even though the vendor driver
+        // still offers only EXT. Enable both complete pairs when available.
+        if (maintenance == "VK_KHR_surface_maintenance1" && available.Contains("VK_EXT_surface_maintenance1"))
+        {
+            _androidExtMaintenanceEnabled = true;
+            return [.. required, maintenance, "VK_EXT_surface_maintenance1"];
+        }
+#endif
         return [.. required, maintenance!];
     }
+
+#if ENGINE_ANDROID
+    private bool _androidExtMaintenanceEnabled;
+#endif
 
     private string[] RendererPresentDeviceExtensions(IReadOnlyCollection<string> extensions,
         PhysicalDeviceSwapchainMaintenance1FeaturesKHR* maintenance, ref DeviceCreateInfo create)
     {
         string swapchainMaintenance = _rendererPresentMaintenance == "VK_KHR_surface_maintenance1"
             ? "VK_KHR_swapchain_maintenance1" : "VK_EXT_swapchain_maintenance1";
+#if ENGINE_ANDROID
+        if (_androidExtMaintenanceEnabled && !extensions.Contains(swapchainMaintenance))
+            swapchainMaintenance = "VK_EXT_swapchain_maintenance1";
+#endif
         var missing = new[] { "VK_KHR_swapchain", swapchainMaintenance }.Where(n => !extensions.Contains(n)).ToList();
         if (missing.Count == 0)
         {
@@ -68,7 +85,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!maintenance->SwapchainMaintenance1) missing.Add("swapchainMaintenance1 feature");
         }
         if (missing.Count != 0)
-            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"The selected device lacks {string.Join(", ", missing)}. Use WindowPresentPath.SeparateDevice.");
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"The selected device lacks {string.Join(", ", missing)}." + (AndroidHost.IsCurrent ? "" : " Use WindowPresentPath.SeparateDevice."));
         maintenance->PNext = create.PNext;
         create.PNext = maintenance;
         _rendererPresentMaintenance = swapchainMaintenance;

@@ -10,7 +10,18 @@ internal static class AppleHost
     internal static bool IsCurrent => OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
 }
 
-/// <summary>Windows prototype loader; bypasses Silk's assembly-file resolver for NativeAOT.</summary>
+// The NativeAOT host targets linux-bionic-arm64. OperatingSystem.IsAndroid()
+// is not a reliable test for that build.
+internal static class AndroidHost
+{
+#if ENGINE_ANDROID
+    internal static bool IsCurrent => true;
+#else
+    internal static bool IsCurrent => false;
+#endif
+}
+
+/// <summary>System loader; bypasses Silk's assembly-file resolver for NativeAOT.</summary>
 internal sealed class SystemVulkanContext : INativeContext
 {
     private nint _library;
@@ -19,11 +30,18 @@ internal sealed class SystemVulkanContext : INativeContext
 
     internal SystemVulkanContext()
     {
+#if ENGINE_ANDROID
+        // Android owns the loader and selects the driver in the app's linker namespace.
+        // Do not resolve a private filesystem path or report a digest of an unrelated file.
+        LibraryPath = "libvulkan.so";
+        LibrarySha256 = string.Empty;
+#else
         if (OperatingSystem.IsMacOS()) LibraryPath = MoltenVkPath();
         else if (OperatingSystem.IsIOS()) LibraryPath = BundledMoltenVkPath();
         else if (OperatingSystem.IsWindows()) LibraryPath = Path.Combine(Environment.SystemDirectory, "vulkan-1.dll");
         else throw new NotSupportedException("W3/W4 system-loader adapter currently supports Windows, macOS and iOS only; other platforms are unverified.");
         LibrarySha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(LibraryPath)));
+#endif
         _library = NativeLibrary.Load(LibraryPath);
     }
 
