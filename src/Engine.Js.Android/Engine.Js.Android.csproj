@@ -10,12 +10,16 @@
     <DisableUnsupportedError>true</DisableUnsupportedError>
     <OptimizationPreference>Size</OptimizationPreference>
     <StripSymbols>true</StripSymbols>
+    <!-- Same single-file warnings as Samples.ThreeJs. SystemVulkanContext opens
+         libvulkan.so by name and this target never runs the shaderc resolver. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Js.Game/Engine.Js.Game.csproj" />
     <DirectPInvoke Include="__Internal" />
     <NativeLibrary Include="$(AndroidBridge)" />
+    <LinkerArg Include="-Wl,--build-id=sha1" />
     <LinkerArg Include="-landroid" />
     <LinkerArg Include="-llog" />
     <LinkerArg Include="-laaudio" />
