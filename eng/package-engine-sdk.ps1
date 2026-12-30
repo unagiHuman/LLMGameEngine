@@ -1,5 +1,6 @@
 # Makes the external distribution package from a published engine SDK (J26, spec/engine-distribution-v1.md).
-#   pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>]
+#   pwsh -NoProfile -File eng/package-engine-sdk.ps1 [-Sdk <EngineSdk>] [-OutputDirectory <dir>] [-AllInOne]
+# Default: windows-native-<id>.zip next to the SDK ZIP. -AllInOne embeds it as before.
 # Input: the SDK named by artifacts/engine-sdk/current.json (or -Sdk) and the components it pins.
 # Output (nothing is uploaded): <out>/engine-sdk-<id>-windows-x64.zip, which holds install.bat, install.ps1, engine.cmd,
 # engine.ps1, README.txt, distribution.json and engine-sdk-<id>.zip (the SDK; files the SDK keeps twice are stored once
@@ -9,6 +10,7 @@
 param(
     [string]$Sdk,
     [string]$OutputDirectory,
+    [switch]$AllInOne,
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -60,9 +62,10 @@ foreach ($entry in $files) {
     $items.Add([pscustomobject]@{ Zip = 'EngineSdk/' + $entry.path; Source = Join-Path $Sdk $entry.path; Sha = [string]$entry.sha256; Bytes = [long]$entry.bytes })
 }
 $componentBytes = 0L
+. (Join-Path $PSScriptRoot 'binary-sdk/sdk-components.ps1')
+if (@($manifest.components).Count -ne 1 -or $manifest.components[0].name -cne 'windows-native') { throw 'PACKAGE_COMPONENT_PIN: expected windows-native.' }
 foreach ($pin in @($manifest.components)) {
-    $dir = Join-Path $store ($pin.name + '-' + $pin.sha256.Substring(0, 16))
-    if (-not [IO.Directory]::Exists($dir)) { throw "PACKAGE_COMPONENT_MISSING: $dir" }
+    $dir = Confirm-SdkComponent $store $pin
     foreach ($file in [IO.Directory]::EnumerateFiles($dir, '*', [IO.SearchOption]::AllDirectories)) {
         $relative = [IO.Path]::GetRelativePath($store, $file).Replace('\', '/')
         $bytes = (Get-Item -LiteralPath $file).Length
@@ -157,18 +160,51 @@ foreach ($item in $items) {
     }
 }
 $problems = @($problems | Select-Object -Unique)
-$check = [ordered]@{
+$scanReport = [ordered]@{
     sdk = $buildId; files = $items.Count; scannedBytes = $scanned; excluded = @($excluded); excludedProfiles = $excludedProfiles
     problems = $problems
 }
 [IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
-[IO.File]::WriteAllText((Join-Path $OutputDirectory 'package-check.json'), ($check | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $OutputDirectory 'package-check.json'), ($scanReport | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 if ($problems.Count) {
     $problems | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
     throw "PACKAGE_CHECK_FAILED: $($problems.Count) problem(s); the list is in $(Join-Path $OutputDirectory 'package-check.json'). Nothing was packaged."
 }
 Write-Host "Check: $($items.Count) files, $([Math]::Round($scanned / 1MB)) MB scanned in $([Math]::Round($clock.Elapsed.TotalSeconds)) s, nothing unwanted; $($excluded.Count) sample files left out."
 if ($CheckOnly) { return }
+
+# The optional archive has no links or dependencies on entries in the SDK archive.
+$native = $null
+$nativePath = $null
+if (-not $AllInOne) {
+    $nativePath = Join-Path $OutputDirectory "windows-native-$buildId.zip"
+    $pending = $nativePath + '.' + [guid]::NewGuid().ToString('N')
+    try {
+        $zip = [IO.Compression.ZipFile]::Open($pending, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $binding = $zip.CreateEntry('module.json')
+            $binding.LastWriteTime = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
+            $s = $binding.Open()
+            try { $s.Write([Text.Encoding]::UTF8.GetBytes((@{ id=$buildId; binarySdkJsonSha256=$manifestSha } | ConvertTo-Json))) }
+            finally { $s.Dispose() }
+            foreach ($item in $items | Where-Object Zip -Like 'components/*' | Sort-Object Zip) {
+                $entry = $zip.CreateEntry($item.Zip, [IO.Compression.CompressionLevel]::NoCompression)
+                $entry.LastWriteTime = $binding.LastWriteTime
+                $source = [IO.File]::OpenRead($item.Source)
+                try { $s = $entry.Open(); try { $source.CopyTo($s) } finally { $s.Dispose() } }
+                finally { $source.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+        [IO.File]::Move($pending, $nativePath, $true)
+    } finally { [IO.File]::Delete($pending) }
+    $native = [ordered]@{
+        package = [IO.Path]::GetFileName($nativePath)
+        packageSha256 = (Get-FileHash -LiteralPath $nativePath).Hash.ToLowerInvariant()
+        packageBytes = (Get-Item -LiteralPath $nativePath).Length
+        unpackedBytes = $componentBytes
+    }
+    $items = @($items | Where-Object Zip -NotLike 'components/*')
+}
 
 # ------------------------------------------------------------------ the SDK zip (identical files stored once)
 $name = "engine-sdk-$buildId"
@@ -207,13 +243,15 @@ $innerSha = (Get-FileHash -LiteralPath $inner -Algorithm SHA256).Hash.ToLowerInv
 $innerBytes = (Get-Item -LiteralPath $inner).Length
 
 # ------------------------------------------------------------------ installer files and the outer zip
-foreach ($file in 'install.bat', 'install.ps1', 'engine.cmd', 'engine.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "distribution/$file") -Destination (Join-Path $stage $file) }
+$scripts = 'install.bat', 'install.ps1', 'engine.cmd', 'engine.ps1', 'modules.ps1'
+foreach ($file in $scripts) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "distribution/$file") -Destination (Join-Path $stage $file) }
 $distribution = [ordered]@{
     schemaVersion = 1; id = $buildId; sourceRevision = $manifest.sourceRevision; dotnetSdk = $manifest.sdkVersion
     binarySdkJsonSha256 = $manifestSha; package = "$name.zip"; packageSha256 = $innerSha; packageBytes = $innerBytes
     unpackedBytes = $unpacked; files = $items.Count; storedOnce = $links.Count; longestInstalledPath = $longest
     excluded = @($excluded | ForEach-Object { $_.path }); excludedProfiles = $excludedProfiles
 }
+if ($native) { $distribution.windowsNative = $native }
 [IO.File]::WriteAllText((Join-Path $stage 'distribution.json'), ($distribution | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
 $readme = @"
 Engine SDK $buildId for Windows x64
@@ -224,6 +262,8 @@ Engine SDK $buildId for Windows x64
    unpacks the SDK to C:\EngineSdk, adds the 'engine' command and builds a small test game.
    install.bat -WhatIf only checks and lists what it would install. install.bat -Uninstall removes the SDK.
 3. In a new terminal:  engine new js-three MyGame C:\games\MyGame   then   cd C:\games\MyGame   and   engine dev
+4. For engine release, check engine modules list. If missing, get windows-native-$buildId.zip (about 255 MB)
+   and run engine modules add windows-native --source D:\Downloads. Or put it beside install.bat before -NativeAot.
 
 The files are not signed: Windows may warn before running install.bat (More info > Run anyway).
 Licenses: EngineSdk\THIRD-PARTY-NOTICES.md inside $name.zip; games get THIRD-PARTY-NOTICES.txt beside the exe.
@@ -240,12 +280,14 @@ try {
 } finally { $zip.Dispose() }
 $outerSha = (Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant()
 $sums = @("$outerSha  $([IO.Path]::GetFileName($outer))", "$innerSha  $name/$name.zip")
-foreach ($file in 'install.bat', 'install.ps1', 'engine.cmd', 'engine.ps1', 'distribution.json') { $sums += "$((Get-FileHash -LiteralPath (Join-Path $stage $file) -Algorithm SHA256).Hash.ToLowerInvariant())  $name/$file" }
+if ($native) { $sums += "$($native.packageSha256)  $($native.package)" }
+foreach ($file in ($scripts + 'distribution.json')) { $sums += "$((Get-FileHash -LiteralPath (Join-Path $stage $file) -Algorithm SHA256).Hash.ToLowerInvariant())  $name/$file" }
 [IO.File]::WriteAllLines((Join-Path $OutputDirectory 'SHA256SUMS.txt'), $sums)
 $summary = [ordered]@{
     package = $outer; packageBytes = (Get-Item -LiteralPath $outer).Length; sha256 = $outerSha
     sdkZipBytes = $innerBytes; unpackedBytes = $unpacked; files = $items.Count; storedOnce = $links.Count
     sdkApparentBytes = ($items | Where-Object { $_.Zip.StartsWith('EngineSdk/') } | Measure-Object Bytes -Sum).Sum; componentBytes = $componentBytes
     longestInstalledPath = $longest; folder = $stage
+    windowsNative = $native
 }
 $summary | ConvertTo-Json | Write-Output

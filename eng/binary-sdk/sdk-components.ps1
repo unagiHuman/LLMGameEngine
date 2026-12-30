@@ -40,6 +40,9 @@ function Confirm-SdkComponent([string]$Store,$Pin) {
     if ($Pin.name -cnotin 'web','browser-wasm','windows-native' -or $Pin.sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'SDK_COMPONENT_PIN' }
     $directory=Join-Path $Store ($Pin.name+'-'+$Pin.sha256.Substring(0,16))
     if (![IO.Directory]::Exists($directory)) {
+        if ($Pin.name -ceq 'windows-native') {
+            throw "SDK_COMPONENT_MISSING: windows-native ($([math]::Ceiling($Pin.bytes / 1e6)) MB). Installed SDK: engine modules add windows-native --source <folder-or-zip>. Local SDK: copy the matching component to $directory"
+        }
         throw "SDK_COMPONENT_MISSING: copy the $($Pin.name) component (SHA-256 $($Pin.sha256)) to $directory"
     }
     if ([IO.File]::GetAttributes($Store) -band [IO.FileAttributes]::ReparsePoint) { throw "SDK_COMPONENT_LINK: $Store" }
