@@ -5,14 +5,17 @@ namespace Engine.Js.Game;
 internal sealed class JsBounceSolve
 {
     public const int TRI = 18, NODE = 8, COUNT = 7;                                                    // T: corner, two edges, three uv, colour. B, J: least corner, greatest corner, first (or the left of two children), COUNT (0: has children)
-    public const int ROOT = 12, SIDE = 13, COLOR = 14, GLOW = 17, MAP = 20, GLOWMAP = 21, UV = 22, CUT = 28, CAST = 29, LOW = 30, TINTED = 36, THING = 37; // M, at 0: from the world to the shape. SIDE: 0 front 1 back 2 both. LOW: the box in the world
+    public const int ROOT = 12, SIDE = 13, COLOR = 14, GLOW = 17, MAP = 20, GLOWMAP = 21, UV = 22, CUT = 28, CAST = 29, LOW = 30, TINTED = 36, PLANES = 37, THING = 43; // M, at 0: from the world to the shape. SIDE: 0 front 1 back 2 both. LOW: the box in the world
     public const int KIND = 0, PLACE = 1, TOWARDS = 4, POWER = 7, REACH = 10, DECAY = 11, CONE = 12, INNER = 13, SHADE = 14, LIGHT = 15;                    // KIND: 0 from far away, 1 all around, 2 a cone
-    public const int SETS = 16, RAYS = 100, EDGE = 8, FACES = 64, WIDE = 12, SPOTS = 144, NEAR = 9, POINT = 5, STATE = 3, AGE = 4, FOUND = 485;                                     // O: how far moved (cells), STATE: 1 good, 0 not looked at, -1 inside something. FOUND: 64 x 3, 144 x 2, POINT
-    public const int NX = 0, NY = 1, NZ = 2, STEP = 3, CX = 4, CY = 5, CZ = 6, MIX = 7, SHIFTED = 8, WHOLE = 9, SIDEP = 32;                                              // S: points each way, metres between, the cell at the corner, how much of the new
+    public const int SETS = 16, RAY_EDGE = 8, RAYS = RAY_EDGE * RAY_EDGE, EDGE = 8, FACES = 64, WIDE = 12, SPOTS = 144, NEAR = 9, POINT = 5, STATE = 3, AGE = 4, BASE = FACES * 3 + SPOTS * 2 + POINT, SLOTS = 8, FOUND = BASE + SLOTS * 4;                                     // O: how far moved (cells), STATE: 1 good, 0 not looked at, -1 inside something. FOUND: 64 x 3, 144 x 2, POINT
+    public const int NX = 0, NY = 1, NZ = 2, STEP = 3, CX = 4, CY = 5, CZ = 6, MIX = 7, SHIFTED = 8, CHARTS = 9, PATCHES = 10, PASS = 11, SCATTER = 12, WHOLE = 13, SIDEP = 32;                                              // S: points each way, metres between, the cell at the corner, how much of the new
+    // C: rectangular faces. Each has a corner, two steps, a normal, first sample, width, height, inverse squared steps.
+    // F: irradiance and proximity on those faces. A batch distributes adjacent samples across different points.
+    public const int STRIDE = 17, MAXCHARTS = 128, ANGLES = STRIDE * MAXCHARTS, PANELS = ANGLES + 512, TABLE = PANELS + 4;
 
-    public readonly double[] S = new double[WHOLE], D = new double[SETS * RAYS * 3], Y = new double[SETS * RAYS * 3], W = new double[SETS * FACES * RAYS], G = new double[SETS * SPOTS * NEAR];
+    public readonly double[] C = new double[TABLE], S = new double[WHOLE], D = new double[SETS * RAYS * 3], Y = new double[SETS * RAYS * 3], W = new double[SETS * FACES * RAYS], G = new double[SETS * SPOTS * NEAR];
     public readonly int[] K = new int[SETS * SPOTS * NEAR];
-    public double[] T = [], B = [], M = [], J = [], P = [], L = [], O = [], R = [], V = [], Z = [];
+    public double[] T = [], B = [], M = [], J = [], P = [], L = [], O = [], R = [], V = [], F = [], Z = [];
     public int[] batch = [];
     private double[] boxes = [], A = new double[RAYS * 3], Q = new double[RAYS];
     private int[] I = [], U = [], stack = new int[128], low = new int[128];
@@ -24,7 +27,7 @@ internal sealed class JsBounceSolve
     public void scenery(int things, int lights) { this.things = things; this.lights = lights; M = new double[things * THING]; U = new int[things]; J = new double[Math.Max(1, 2 * things) * NODE]; L = new double[lights * LIGHT]; }
     public void lamps(int lights) { this.lights = lights; L = new double[lights * LIGHT]; }
     public void pictures(int count) { P = new double[count * SIDEP * SIDEP * 4]; }
-    public void grid(int points) { O = new double[points * POINT]; R = new double[points * FACES * 3]; V = new double[points * SPOTS * 2]; Z = new double[points * FOUND]; batch = new int[points]; }
+    public void grid(int points) { F = new double[points * SLOTS * 4]; O = new double[points * POINT]; R = new double[points * FACES * 3]; V = new double[points * SPOTS * 2]; Z = new double[points * FOUND]; batch = new int[points]; }
     /// <summary>One more that looks at points of the same scene, for another thread.</summary>
     public JsBounceSolve another() { var o = (JsBounceSolve)MemberwiseClone(); (o.A, o.Q, o.stack, o.low) = (new double[RAYS * 3], new double[RAYS], new int[128], new int[128]); return o; }
 
@@ -108,8 +111,115 @@ internal sealed class JsBounceSolve
         double cos = nx * wx + ny * wy + nz * wz; if (cos <= 0.0) continue; power *= cos; if (power * (L[l + POWER] + L[l + POWER + 1] + L[l + POWER + 2]) < 1e-5) continue; if (L[l + SHADE] > 0.0 && this.trace(px, py, pz, wx, wy, wz, away - off, true)) continue;
         er += power * L[l + POWER]; eg += power * L[l + POWER + 1]; eb += power * L[l + POWER + 2];
       }
-      this.around(px, py, pz, nx, ny, nz); double k = 0.3183098861837907; this.r = gr + cr * k * (er + this.r); this.g = gg + cg * k * (eg + this.g); this.z = gb + cb * k * (eb + this.z);
+      // Use the previous sweep at the actual reflecting face, including in the thin space between two walls.
+      int axis = lx != 0.0 ? 0 : ly != 0.0 ? 1 : 2;
+      int chart = (int)(M[m + PLANES + axis * 2 + ((axis == 0 ? lx : axis == 1 ? ly : lz) * s > 0.0 ? 1 : 0)]) - 1;
+      if (chart < 0 || !this.reflected(chart * STRIDE, px - nx * off, py - ny * off, pz - nz * off)) this.around(px, py, pz, nx, ny, nz);
+      double k = 0.3183098861837907; this.r = gr + cr * k * (er + this.r); this.g = gg + cg * k * (eg + this.g); this.z = gb + cb * k * (eb + this.z);
     }
+    // The nearest sample on this plane. Covered samples are invalid, even if a ray hits right beside them.
+    public bool reflected(int c, double px, double py, double pz) {
+      double[] C = this.C; double[] F = this.F;
+      double x = px - C[c], y = py - C[c + 1], z = pz - C[c + 2];
+      if (Math.Abs(x * C[c + 9] + y * C[c + 10] + z * C[c + 11]) > 0.00001) return false;
+      int w = (int)(C[c + 13]); int h = (int)(C[c + 14]);
+      double fx = (x * C[c + 3] + y * C[c + 4] + z * C[c + 5]) * C[c + 15];
+      double fy = (x * C[c + 6] + y * C[c + 7] + z * C[c + 8]) * C[c + 16];
+      if (fx < -0.00001 || fy < -0.00001 || fx > w + 0.00001 || fy > h + 0.00001) return false;
+      int u = Math.Max(0, Math.Min(w - 1, (int)(fx))); int v = Math.Max(0, Math.Min(h - 1, (int)(fy)));
+      int first = (int)(C[c + 12]);
+      int at = (first + v * w + u) * 4;
+      if (F[at + 3] < 0.0) {
+        // At a junction the nearest texel may be inside the other wall. Prefer the
+        // nearest exposed neighbour on this face over a probe on the far side.
+        double best = 2.25;
+        for (int j = Math.Max(0, v - 1); j <= Math.Min(h - 1, v + 1); j++) {
+          for (int i = Math.Max(0, u - 1); i <= Math.Min(w - 1, u + 1); i++) {
+            int q = (first + j * w + i) * 4;
+            double dx = i + 0.5 - fx, dy = j + 0.5 - fy, d2 = dx * dx + dy * dy;
+            if (d2 < best && F[q + 3] >= 0.0) { best = d2; at = q; }
+          }
+        }
+        if (F[at + 3] < 0.0) return false;
+      }
+      this.r = F[at]; this.g = F[at + 1]; this.z = F[at + 2]; return true;
+    }
+    /** Combine one uniform area sample with the cosine samples (balance heuristic).
+     * The panel may be tiny. Its contribution no longer depends on a lucky hit in the first few sweeps. */
+    public double panel(int c, double ox, double oy, double oz, double nx, double ny, double nz, int seed, int pass, int count) {
+      double[] C = this.C;
+      double u = (((seed + pass * 49473) & 65535) + 0.5) * C[c + 13] / 65536.0;
+      double v = ((((seed * 179 + pass * 37321) & 65535) + 0.5) * C[c + 14]) / 65536.0;
+      double x = C[c] + u * C[c + 3] + v * C[c + 6] - ox;
+      double y = C[c + 1] + u * C[c + 4] + v * C[c + 7] - oy;
+      double z = C[c + 2] + u * C[c + 5] + v * C[c + 8] - oz;
+      double a = nx * x + ny * y + nz * z, b = -(x * C[c + 9] + y * C[c + 10] + z * C[c + 11]);
+      if (a <= 0.0 || b <= 0.0) return 0.0;
+      double d2 = x * x + y * y + z * z, d = Math.Sqrt(d2);
+      if (this.trace(ox, oy, oz, x / d, y / d, z / d, d - 1e-6, false)) return 0.0;
+      double area = C[c + 13] * C[c + 14] / Math.Sqrt(C[c + 15] * C[c + 16]);
+      double power = count * a * b * area;
+      return power / (3.141592653589793 * d2 * d2 + power);
+    }
+    // Final gather at a fixed place on the surface. Cosine-weighted hemisphere, independently shifted strata.
+    public void surface(int j, int dest) {
+      double[] C = this.C; double[] F = this.F; double[] Z = this.Z;
+      int lo = 0; int hi = (int)(this.S[CHARTS]);
+      while (lo + 1 < hi) { int mid = (lo + hi) >> 1; if (C[mid * STRIDE + 12] > j) hi = mid; else lo = mid; }
+      int c = lo * STRIDE; int w = (int)(C[c + 13]); int m = j - (int)(C[c + 12]);
+      // Put the two end samples close to the edges, where two faces can meet. Inverse mapping: bouncePlane.
+      int column = m % w; int row = (int)(m / w); int rows = (int)(C[c + 14]);
+      double u = column + (w < 3 ? 0.5 : column == 0 ? 0.08 : column == w - 1 ? 0.92 : 0.5);
+      double v = row + (rows < 3 ? 0.5 : row == 0 ? 0.08 : row == rows - 1 ? 0.92 : 0.5);
+      double nx = C[c + 9], ny = C[c + 10], nz = C[c + 11];
+      double ox = C[c] + u * C[c + 3] + v * C[c + 6] + nx * 0.0001;
+      double oy = C[c + 1] + u * C[c + 4] + v * C[c + 7] + ny * 0.0001;
+      double oz = C[c + 2] + u * C[c + 5] + v * C[c + 8] + nz * 0.0001;
+      double sx = Math.Sqrt(C[c + 15]), sy = Math.Sqrt(C[c + 16]);
+      int pass = (int)(this.S[PASS]) & 32767; int at = j * 4;
+      int count = 8;
+      double r = 0.0, g = 0.0, b = 0.0, open = 0.0; int backs = 0;
+      int seed = ((j * 40503) ^ (j * 11549 >> 6)) & 65535;
+      double shift = ((seed + pass * 25033) & 65535) / 65536.0;
+      for (int h = PANELS; h < TABLE && C[h] > 0.0; h += 2) {
+        int light = (int)(C[h + 1]) + GLOW;
+        double e = this.panel((int)(C[h] - 1.0) * STRIDE, ox, oy, oz, nx, ny, nz, seed, pass, count);
+        r += this.M[light] * e; g += this.M[light + 1] * e; b += this.M[light + 2] * e;
+      }
+      for (int i = 0; i < count; i++) {
+        double radius = (i + shift) / count, side = Math.Sqrt(radius), height = Math.Sqrt(1.0 - radius);
+        int a = ANGLES + 2 * (((seed >> 8) + 97 * i + 71 * pass) & 255);
+        double x = C[a] * side * sx, y = C[a + 1] * side * sy;
+        double dx = x * C[c + 3] + y * C[c + 6] + height * nx, dy = x * C[c + 4] + y * C[c + 7] + height * ny, dz = x * C[c + 5] + y * C[c + 8] + height * nz;
+        if (this.trace(ox, oy, oz, dx, dy, dz, 1e5, false)) {
+          if (this.inside()) { backs++; continue; }
+          open += Math.Min(1.0, this.t * 2.0);
+          for (int h = PANELS; h < TABLE && C[h] > 0.0; h += 2) {
+            if (C[h + 1] != this.hit * THING) continue;
+            int l = (int)(C[h] - 1.0) * STRIDE;
+            double cosine = -(dx * C[l + 9] + dy * C[l + 10] + dz * C[l + 11]);
+            double plane = (ox - C[l]) * C[l + 9] + (oy - C[l + 1]) * C[l + 10] + (oz - C[l + 2]) * C[l + 11];
+            if (cosine <= 0.0 || Math.Abs(plane - this.t * cosine) > 1e-6) continue;
+            double area = C[l + 13] * C[l + 14] / Math.Sqrt(C[l + 15] * C[l + 16]);
+            double a1 = 3.141592653589793 * this.t * this.t, weight = a1 / (a1 + count * height * cosine * area);
+            int light = this.hit * THING + GLOW;
+            r -= weight * this.M[light]; g -= weight * this.M[light + 1]; b -= weight * this.M[light + 2]; break;
+          }
+          this.shade(ox, oy, oz, dx, dy, dz); r += this.r; g += this.g; b += this.z;
+        } else {
+          open += 1.0;
+          this.octa(dx, dy, dz);
+          int ix = Math.Min(RAY_EDGE * 4 - 1, (int)(this.a * (RAY_EDGE * 4))); int iz = Math.Min(RAY_EDGE * 4 - 1, (int)(this.b * (RAY_EDGE * 4)));
+          int set = ((ix & 2) >> 1) + ((ix ^ iz) & 2) + ((ix & 1) << 2) + (((ix ^ iz) & 1) << 3);
+          int e = (set * RAYS + (iz >> 2) * RAY_EDGE + (ix >> 2)) * 3;
+          r += this.Y[e]; g += this.Y[e + 1]; b += this.Y[e + 2];
+        }
+      }
+      double k = 3.141592653589793 / count, blend = pass == 0 || F[at + 3] < 0.0 ? 1.0 : this.S[MIX];
+      Z[dest] = F[at] + (r * k - F[at]) * blend; Z[dest + 1] = F[at + 1] + (g * k - F[at + 1]) * blend; Z[dest + 2] = F[at + 2] + (b * k - F[at + 2]) * blend;
+      Z[dest + 3] = backs > count >> 1 ? -1.0 : F[at + 3] + (open / count - F[at + 3]) * blend;
+    }
+
     // Which point of the grid a cell has. The grid goes round: a point keeps its number while the grid moves with the camera.
     public int number(int x, int y, int z) { int a = (int)(this.S[NX]); int b = (int)(this.S[NY]); int c = (int)(this.S[NZ]); return (x % a + a) % a + a * ((z % c + c) % c + c * ((y % b + b) % b)); }
     // The irradiance at a place, from the points around it, as the shader has it: r, g, z.
@@ -121,12 +231,13 @@ internal sealed class JsBounceSolve
       for (int k = 0; k < 8; k++) {
         int kx = k & 1; int ky = k >> 1 & 1; int kz = k >> 2; int p = this.number(cx + ix + kx, cy + iy + ky, cz + iz + kz); int o = p * POINT; if (O[o + STATE] < 0.5) continue;
         double dx = ix + kx + O[o] - gx, dy = iy + ky + O[o + 1] - gy, dz = iz + kz + O[o + 2] - gz, d = Math.Sqrt(dx * dx + dy * dy + dz * dz), turned = d > 1e-6 ? (dx * nx + dy * ny + dz * nz) / d * 0.5 + 0.5 : 1.0;
-        double w = (kx == 1 ? fx : 1.0 - fx) * (ky == 1 ? fy : 1.0 - fy) * (kz == 1 ? fz : 1.0 - fz) * (turned * turned + 0.2);
+        double w = turned * turned + 0.2;
         double qx = hx - gx - dx, qy = hy - gy - dy, qz = hz - gz - dz, q = Math.Sqrt(qx * qx + qy * qy + qz * qz); if (q > 1e-6) {
           this.octa(qx / q, qy / q, qz / q); double s = this.a * 10.0 + 0.5, t = this.b * 10.0 + 0.5; int si = (int)(s); int ti = (int)(t); double sf = s - si, tf = t - ti; int e = p * SPOTS * 2 + (ti * WIDE + si) * 2;
           double mean = (V[e] * (1.0 - sf) + V[e + 2] * sf) * (1.0 - tf) + (V[e + WIDE * 2] * (1.0 - sf) + V[e + WIDE * 2 + 2] * sf) * tf; if (q > mean) { double square = (V[e + 1] * (1.0 - sf) + V[e + 3] * sf) * (1.0 - tf) + (V[e + WIDE * 2 + 1] * (1.0 - sf) + V[e + WIDE * 2 + 3] * sf) * tf, spread = Math.Abs(square - mean * mean), seen = spread / (spread + (q - mean) * (q - mean)); w *= Math.Max(seen * seen * seen, 0.02); }
         }
-        w = Math.Max(w, 1e-6); if (w < 0.2) w *= w * w * 25.0; all += w; int c = p * FACES * 3 + (vi * EDGE + ui) * 3; double w0 = w * (1.0 - uf) * (1.0 - vf), w1 = w * uf * (1.0 - vf), w2 = w * (1.0 - uf) * vf, w3 = w * uf * vf; int n = EDGE * 3;
+        if (w < 0.5) w *= w * w * 4.0;
+        w *= (kx == 1 ? fx : 1.0 - fx) * (ky == 1 ? fy : 1.0 - fy) * (kz == 1 ? fz : 1.0 - fz); all += w; int c = p * FACES * 3 + (vi * EDGE + ui) * 3; double w0 = w * (1.0 - uf) * (1.0 - vf), w1 = w * uf * (1.0 - vf), w2 = w * (1.0 - uf) * vf, w3 = w * uf * vf; int n = EDGE * 3;
         r += R[c] * w0 + R[c + 3] * w1 + R[c + n] * w2 + R[c + n + 3] * w3; g += R[c + 1] * w0 + R[c + 4] * w1 + R[c + n + 1] * w2 + R[c + n + 4] * w3; b += R[c + 2] * w0 + R[c + 5] * w1 + R[c + n + 2] * w2 + R[c + n + 5] * w3;
       }
       double k1 = all > 0.0 ? 1.0 / all : 0.0; this.r = r * k1; this.g = g * k1; this.z = b * k1;
@@ -137,9 +248,25 @@ internal sealed class JsBounceSolve
     public bool inside() { double side = this.M[this.hit * THING + SIDE]; return side == 0.0 ? this.back : side == 1.0 ? !this.back : false; }
     // Point batch[k]: moved out of what it is in, then its rays. What they find goes to Z.
     public void look(int k) {
+      int p = this.batch[k];
+      if (this.S[PASS] >= 0.0) {
+        int points = (int)(this.S[NX] * this.S[NY] * this.S[NZ]);
+        for (int i = 0; i < SLOTS; i++) {
+          int j = (p * (int)(this.S[SCATTER])) % points + i * points;
+          if (j >= (int)(this.S[PATCHES])) break;
+          this.surface(j, k * FOUND + BASE + i * 4);
+        }
+      }
+      this.probe(k);
+    }
+    public void probe(int k) {
       double[] S = this.S; double[] D = this.D; double[] Z = this.Z; double[] A = this.A; double[] Q = this.Q; int p = this.batch[k]; int o = p * POINT; int z = k * FOUND; int nx = (int)(S[NX]); int nz = (int)(S[NZ]); int ny = (int)(S[NY]); double step = S[STEP];
       int mx = p % nx; int mz = (int)(p / nx) % nz; int my = (int)(p / (nx * nz)); int cx = (int)(S[CX]); int cy = (int)(S[CY]); int cz = (int)(S[CZ]);
-      double x = cx + S[SHIFTED] + ((mx - cx) % nx + nx) % nx, y = cy + S[SHIFTED] + ((my - cy) % ny + ny) % ny, h = cz + S[SHIFTED] + ((mz - cz) % nz + nz) % nz; double ox = this.O[o], oy = this.O[o + 1], oz = this.O[o + 2], state = this.O[o + STATE]; bool fresh = state == 0.0; double age = this.O[o + AGE]; int set = (int)(age) % SETS; double limit = state > 0.0 ? 35 : 25; double far = 1e5; int turns = fresh ? 4 : 1;
+      double x = cx + S[SHIFTED] + ((mx - cx) % nx + nx) % nx, y = cy + S[SHIFTED] + ((my - cy) % ny + ny) % ny, h = cz + S[SHIFTED] + ((mz - cz) % nz + nz) % nz; double ox = this.O[o], oy = this.O[o + 1], oz = this.O[o + 2], state = this.O[o + STATE]; bool fresh = state == 0.0; double age = this.O[o + AGE]; int set = (int)(age) % SETS; double limit = state > 0.0 ? RAYS * 0.35 : RAYS * 0.25; double far = 1e5; int turns = fresh ? 4 : 1;
+      if (state < 0.0) {
+        for (int j = 0; j < BASE; j++) Z[z + j] = 0.0;
+        Z[z + BASE - POINT + STATE] = -1.0; return;
+      }
       for (int turn = 0; turn < turns; turn++) {
         int backs = 0; double gate = 1e30, close = 1e30; int door = -1; int wall = -1; double wx = (x + ox) * step, wy = (y + oy) * step, wz = (h + oz) * step; bool last = turn == turns - 1;
         for (int i = 0; i < RAYS; i++) {
@@ -148,6 +275,7 @@ internal sealed class JsBounceSolve
           if (last) { this.shade(wx, wy, wz, dx, dy, dz); A[d] = this.r; A[d + 1] = this.g; A[d + 2] = this.z; }
         }
         state = backs > limit ? -1.0 : 1.0; if (last) break;
+        if (state > 0.0 && close >= 0.15) turn = turns - 2;
         if (state < 0.0) { double s = gate + 0.12; ox += D[door] * s; oy += D[door + 1] * s; oz += D[door + 2] * s; } else if (close < 0.15) { double s = 0.15 - close; ox -= D[wall] * s; oy -= D[wall + 1] * s; oz -= D[wall + 2] * s; }
         if (Math.Abs(ox) > 0.45 || Math.Abs(oy) > 0.45 || Math.Abs(oz) > 0.45) { if (state < 0.0) { ox = 0.0; oy = 0.0; oz = 0.0; turn = turns - 2; } else { ox = Math.Max(-0.45, Math.Min(0.45, ox)); oy = Math.Max(-0.45, Math.Min(0.45, oy)); oz = Math.Max(-0.45, Math.Min(0.45, oz)); } }
       }
@@ -155,6 +283,14 @@ internal sealed class JsBounceSolve
       int v = z + FACES * 3; for (int f = 0; f < SPOTS; f++) { double a = 0.0, b = 0.0; for (int i = 0; i < NEAR; i++) { int n = (set * SPOTS + f) * NEAR + i; double d = Q[this.K[n]], e = this.G[n]; a += d * e; b += d * d * e; } int q = (p * SPOTS + f) * 2; Z[v + f * 2] = this.V[q] + (a - this.V[q]) * drop; Z[v + f * 2 + 1] = this.V[q + 1] + (b - this.V[q + 1]) * drop; }
       int e1 = v + SPOTS * 2; Z[e1] = ox; Z[e1 + 1] = oy; Z[e1 + 2] = oz; Z[e1 + STATE] = state; Z[e1 + AGE] = age + 1.0;
     }
-    public void put(int count) { double[] Z = this.Z; for (int k = 0; k < count; k++) { int p = this.batch[k]; int z = k * FOUND; for (int i = 0; i < FACES * 3; i++) this.R[p * FACES * 3 + i] = Z[z + i]; for (int i = 0; i < SPOTS * 2; i++) this.V[p * SPOTS * 2 + i] = Z[z + FACES * 3 + i]; for (int i = 0; i < POINT; i++) this.O[p * POINT + i] = Z[z + FACES * 3 + SPOTS * 2 + i]; } }
+    public void put(int count) {
+      double[] Z = this.Z; int points = (int)(this.S[NX] * this.S[NY] * this.S[NZ]);
+      for (int k = 0; k < count; k++) { int p = this.batch[k]; int z = k * FOUND;
+        if (this.S[PASS] >= 0.0) for (int i = 0; i < SLOTS; i++) {
+          int j = (p * (int)(this.S[SCATTER])) % points + i * points;
+          if (j >= (int)(this.S[PATCHES])) break;
+          for (int c = 0; c < 4; c++) this.F[j * 4 + c] = Z[z + BASE + i * 4 + c];
+        }
+        for (int i = 0; i < FACES * 3; i++) this.R[p * FACES * 3 + i] = Z[z + i]; for (int i = 0; i < SPOTS * 2; i++) this.V[p * SPOTS * 2 + i] = Z[z + FACES * 3 + i]; for (int i = 0; i < POINT; i++) this.O[p * POINT + i] = Z[z + FACES * 3 + SPOTS * 2 + i]; } }
     public double[] world() { return new double[this.things * 6]; }
 }

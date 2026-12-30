@@ -38,6 +38,58 @@ const tests = {
     try { globalThis.__engineBounce = native(true); const now = new Bounce(fake(), world(), {points: 600}); now.update(camera); assert.equal(now._opening, -1); const want = sum(now); globalThis.__engineBounce = native(false); late = 5; const b = new Bounce(fake(), world(), {points: 600}); b.update(camera); assert.equal(b._opening, 1); assert.equal(b._shown, 0); await b.prepare(camera); assert.equal(sum(b), want); assert.ok(asked > 15); assert.equal(b._shown, 1);
       const c = new Bounce(fake(), world(), {points: 600}), eye = new T.PerspectiveCamera(); for (let i = 0; i < 12; i++) { eye.position.x = i; c.update(eye); } late = 0; for (let i = 0; i < 3000 && c.busy; i++) c.update(eye); assert.ok(!c.busy); for (let i = 0; i < c.points; i++) assert.notEqual(c._O[i * 5 + 3], 0, 'a point is forgotten');
       const d = new Bounce(fake(), world(), {points: 600, workers: 0}); d.update(camera); assert.equal(sum(d), want); } finally { delete globalThis.__engineBounce; } },
+  'a small luminous square over a black floor: projected solid angle, counted once'() {
+    const s = new T.Scene(), a = .5, d = 2;
+    put(s, box(4, .1, 4), grey(0), 0, -.05, 0);
+    put(s, box(2 * a, .04, 2 * a), M(0, {emissive: 0xffffff}), 0, d + .02, 0);
+    const b = rest(new Bounce(fake(), s).update(camera));
+    const floor = b._charts.find(c => c.facing.y === 1 && c.width === 4);
+    const q = a / Math.hypot(d, a), target = 4 * q * Math.atan(q);
+    const {x, y, w, h} = floor; let total = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const p = (y + (h >> 1) + j) * 192 + x + (w >> 1) + i;
+      total += T.DataUtils.fromHalfFloat(b._atlas[p * 4]) ** 2;
+    }
+    near(total / 9, target, .06);
+  },
+  'the contact shadow stays on the floor when the camera scrolls'() {
+    const s = new T.Scene(), eye = new T.PerspectiveCamera();
+    s.add(new T.AmbientLight(0xffffff, 1));
+    put(s, box(200, .2, 200), grey(0), 0, -.2, 0);
+    put(s, box(4, .1, 4), grey(0), 0, -.05, 0);
+    put(s, box(1, 2, 1), grey(0), 0, 1, 0);
+    const b = rest(new Bounce(fake(), s, {points: 600, spacing: .5}).update(eye));
+    const {first, w, h} = b._charts.find(c => c.facing.y === 1 && c.width === 4);
+    const row = Math.floor(h / 2), sample = i => (first + row * w + i) * 4;
+    assert.equal(b._F[sample(w >> 1) + 3], -1);
+    assert.ok(b._F[sample(Math.ceil(.64 * w))] < b._F[sample(w - 2)] * .8);
+    const before = b._atlas.slice(), start = b._corner;
+    eye.position.x = 2;
+    on(b, 30, eye);
+    assert.notDeepEqual(start, b._corner);
+    assert.deepEqual(before, b._atlas);
+  },
+  'a continuously changing light reaches the end of the grid'() {
+    const s = new T.Scene(), light = new T.AmbientLight(0xffffff, 1);
+    s.add(light); put(s, box(3, .2, 3), grey(0), 0, -.1, 0);
+    const b = new Bounce(fake(), s, {budget: 8}).update(camera);
+    const start = b._sweep;
+    for (let i = 0; i < b.points; i += 8) { light.intensity += .01; b.update(camera); }
+    assert.ok(b._sweep > start);
+  },
+  async 'a covered sample takes the nearest exposed neighbour on the same plane'() {
+    const s = new T.Scene();
+    put(s, box(4, .1, 4), grey(0), 0, -.05, 0);
+    const b = new Bounce(fake(), s).update(camera);
+    const {STRIDE} = await import('../src/Engine.Js.Game/js/bounce-solve.js');
+    const i = b._charts.findIndex(c => c.facing.y > 0), a = b._charts[i];
+    const x = a.w >> 1, y = a.h >> 1, p = 4 * (a.first + x + y * a.w);
+    b._F[p + 3] = -1; b._F[p + 4] = .75;
+    const pos = a.origin.clone().addScaledVector(a.u, (x + .95) / a.w).addScaledVector(a.v, (y + .5) / a.h);
+    assert.ok(b._solve.reflected(i * STRIDE, ...pos)); assert.equal(b._solve.r, .75);
+    pos.y -= .2;
+    assert.ok(!b._solve.reflected(i * STRIDE, ...pos));
+  },
   'an empty scene is no mistake'() { on(new Bounce(fake(), new T.Scene()), 3); },
   'mistakes are named'() { const s = new T.Scene(); code('BOUNCE_RENDERER', () => new Bounce({}, s)); code('BOUNCE_SCENE', () => new Bounce(fake(), camera)); code('BOUNCE_SETTING', () => new Bounce(fake(), s, {rays: 3})); code('BOUNCE_SETTING', () => new Bounce(fake(), s, {spacing: 0})); const a = new Bounce(fake(), s); code('BOUNCE_CAMERA', () => a.update()); new Bounce(fake(), s); code('BOUNCE_DISPOSED', () => a.update(camera)); },
 };

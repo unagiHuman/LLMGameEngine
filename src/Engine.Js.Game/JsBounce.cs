@@ -45,13 +45,13 @@ internal sealed class JsBounce : IJsPageExtension
         void Finish() { if (task is null) return; var t = task; task = null; running.Remove(t); t.GetAwaiter().GetResult(); solve.put(count); Texels(solve, texels, count); }
         void Method(string name, Func<JSCallbackArgs, JSValue> call) => o[name] = JSValue.CreateFunction(name, a => { Finish(); return call(a); });
         static JSValue Of(params (string Name, double[] Values)[] arrays) { var r = JSValue.CreateObject(); foreach (var (name, values) in arrays) r[name] = new JSTypedArray<double>(values); return r; }
-        o["S"] = new JSTypedArray<double>(solve.S); o["D"] = new JSTypedArray<double>(solve.D); o["Y"] = new JSTypedArray<double>(solve.Y); o["W"] = new JSTypedArray<double>(solve.W); o["G"] = new JSTypedArray<double>(solve.G); o["K"] = new JSTypedArray<int>(solve.K);
+        o["C"] = new JSTypedArray<double>(solve.C); o["S"] = new JSTypedArray<double>(solve.S); o["D"] = new JSTypedArray<double>(solve.D); o["Y"] = new JSTypedArray<double>(solve.Y); o["W"] = new JSTypedArray<double>(solve.W); o["G"] = new JSTypedArray<double>(solve.G); o["K"] = new JSTypedArray<int>(solve.K);
         Method("shapes", a => { solve.shapes(Count(a[0], 1 << 24)); return Of(("T", solve.T)); });
         Method("shape", a => solve.shape(a[0].GetValueInt32(), a[1].GetValueInt32()));
         Method("scenery", a => { solve.scenery(Count(a[0], 1 << 20), Count(a[1], 1024)); return Of(("M", solve.M), ("L", solve.L)); });
         Method("lamps", a => { solve.lamps(Count(a[0], 1024)); return Of(("L", solve.L)); });
         Method("pictures", a => { solve.pictures(Count(a[0], 4096)); return Of(("P", solve.P)); });
-        Method("grid", a => { solve.grid(Count(a[0], 1 << 15)); var r = Of(("O", solve.O), ("R", solve.R), ("V", solve.V)); r["batch"] = new JSTypedArray<int>(solve.batch); texels = new ushort[(solve.batch.Length + 255) / 256 * 192 * 320 * 4]; r["texels"] = new JSTypedArray<ushort>(texels); return r; });
+        Method("grid", a => { solve.grid(Count(a[0], 1 << 15)); var r = Of(("O", solve.O), ("R", solve.R), ("V", solve.V), ("F", solve.F)); r["batch"] = new JSTypedArray<int>(solve.batch); texels = new ushort[((solve.batch.Length + 255) / 256 + 2) * 192 * 320 * 4]; r["texels"] = new JSTypedArray<ushort>(texels); return r; });
         Method("over_", _ => { solve.over_(); return default; });
         Method("finish", _ => default);
         o["ready"] = JSValue.CreateFunction("ready", _ => task is null || task.IsCompleted); // waits for nothing
