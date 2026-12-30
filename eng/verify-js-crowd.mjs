@@ -298,12 +298,17 @@ execFileSync(process.execPath, [fileURLToPath(new URL('make-pose-cs.mjs', import
 const {PoseSolve} = await import(J + 'pose-solve.js');
 const {Animator} = await import(J + 'animator.js'), {Ragdoll} = await import(J + 'ragdoll.js');
 const {Cloth, Sway} = await import(J + 'cloth.js');
+class CountedPose extends PoseSolve {
+  calls = 0;
+  body() { this.calls++; super.body(); }
+  animal() { this.calls++; super.animal(); }
+}
 function paired(type, options = {}, make = model) {
   const level = floor();
   const ref = new type(make(type), {level, ...options});
   const host = globalThis.__enginePoses;
   try {
-    globalThis.__enginePoses = {create: n => new PoseSolve(n)};
+    globalThis.__enginePoses = {create: n => new CountedPose(n)};
     const fast = new type(make(type), {level, ...options});
     assert.ok(fast._solver && !ref._solver);
     return [fast, ref];
@@ -320,7 +325,8 @@ function retained(a) {
   });
   return () => [
     ...feet.flatMap(f => [...f.foot, ...f.n, f.yaw, f.air, f.s, f.u]),
-    ...Object.values(values ?? {}), ...bones.flatMap(read => read())
+    ...Object.values(values ?? {}), ...bones.flatMap(read => read()),
+    ...(a.order ?? []).flatMap(r => r.part.by.toArray())
   ];
 }
 function equalNumbers(x, y, label) {
@@ -351,7 +357,7 @@ for (const type of [Body, Animal]) {
     equalNumbers(read[0](), read[1](), type.name + ' world ' + i);
   }
   // A callback in the second update sees the first update's pose. Both
-  // walkers switch to the general path without losing the preceding step.
+  // walkers must resolve targets immediately, including on the native path.
   const order = [];
   let firstPose;
   for (const [i, a] of pair.entries()) {
@@ -363,7 +369,7 @@ for (const type of [Body, Animal]) {
     a.update(dt);
     if (!i) firstPose = read[0]();
     assert.deepEqual(order, i ? [0, 1] : [0]);
-    assert.ok(!a._solver);
+    if (!i) assert.equal(a._solver.solve.calls, 101);
   }
   equalNumbers(read[0](), read[1](), type.name + ' look');
   pair[0].look(() => null);
@@ -428,9 +434,10 @@ for (const kind of ['limbs', 'animator', 'cloth', 'sway', 'ragdoll']) {
 // transfer of the spring, eye and foot histories in both directions of travel.
 for (const mode of ['pose', 'act', 'hit', 'jump', 'eat', 'sit', 'flight']) {
   const type = ['eat', 'sit', 'flight'].includes(mode) ? Animal : Body;
-  const pair = paired(type);
+  const pair = paired(type), solver = pair[0]._solver.solve;
   const calls = [0, 0];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 220; i++) {
+    const before = solver.calls;
     for (const [k, a] of pair.entries()) {
       a.object.position.z = Math.min(i, 40) * .021;
       if (i === 40) {
@@ -440,14 +447,157 @@ for (const mode of ['pose', 'act', 'hit', 'jump', 'eat', 'sit', 'flight']) {
         if (mode === 'eat') a.eat(() => { calls[k]++; return new T.Vector3(0, .2, 2); });
         if (mode === 'sit') a.rest('sit');
       }
+      if (i === 70) {
+        if (mode === 'eat') a.eat(false);
+        if (mode === 'pose') a.pose.chest = {};
+        if (mode === 'sit') a.rest('lie');
+      }
+      if (i >= 84) {
+        if (mode === 'sit') a.rest(null);
+        a.object.position.z += (i - 83) * .025;
+      }
       const jump = mode === 'jump' || mode === 'flight';
       a.update(dt, {grounded: !jump || i < 40 || i >= 58, up: (49 - i) * .2});
     }
-    assert.equal(!!pair[0]._solver, i < 40, mode + ' switch');
+    const used = solver.calls - before;
+    if (i < 40 || i >= 200 || !['act', 'eat'].includes(mode)) assert.equal(used, 1, mode + ' frame ' + i);
+    if (i === 52 && ['act', 'eat'].includes(mode)) assert.equal(used, 0, mode + ' in JS');
     assert.deepEqual(pose(pair[0]), pose(pair[1]), mode + ' frame ' + i);
     assert.equal(calls[0], calls[1]);
   }
   if (mode === 'act' || mode === 'eat') assert.ok(calls[0] > 0);
+}
+
+// Repeated interruptions with a live target, even when an action starts
+// inside look(), must not lose a step or change which pose a callback sees.
+for (const type of [Body, Animal]) {
+  const person = type === Body;
+  const pair = paired(type), read = pair.map(retained), events = [[], []];
+  const target = new T.Group(), solver = pair[0]._solver.solve;
+  for (let i = 0; i < 260; i++) {
+    target.position.set(Math.cos(i * .06), .85, 1.5 + Math.sin(i * .025));
+    const before = solver.calls;
+    for (const [k, a] of pair.entries()) {
+      a.object.position.set(0, i < 30 ? .6 : 0, .01 * i);
+      if (!i) a.look(target, {strength: .74});
+      if (i === 18) a.look(() => {
+        events[k].push(a.own[1].bone.quaternion.toArray());
+        if (events[k].length === 3 && person) {
+          a.hit(new T.Vector3(1, -.2, 0));
+          a.act([[.2, {leftUpperArm: {forward: 1.1}}], [.2]], {end() {
+            events[k].push('end');
+            a.pose.leftFoot = {turn: .1, raise: .13, keep: .75};
+          }});
+        }
+        return a.own[2].bone;
+      });
+      if (i === 65) a.look(null);
+      if (i === 74 && person) {
+        a.pose.hips = {down: .14, bend: .15, lean: .1, turn: -.15, keep: .7};
+        a.pose.rightUpperLeg = {forward: .2, twist: -.25, raise: .31};
+        a.pose.leftShoulder.forward = .4;
+        a.pose.leftLowerArm.twist = .28;
+      }
+      if (i === 90) a.look(target.position);
+      if (i === 185 && person) for (const name of Object.keys(a.pose)) a.pose[name] = {};
+      const swimming = person && i >= 84 && i < 103;
+      a.update([dt, 0, .012, .073, .11][i % 5], {grounded: i >= 30 && !(i >= 160 && i < 190), up: (14 - i % 40) * .21, swimming, under: swimming && i > 95});
+    }
+    if (i < 20 || i >= 156 || !person) assert.equal(solver.calls, before + 1);
+    if (person && (i === 20 || i === 99)) assert.equal(solver.calls, before);
+    assert.deepEqual(events[0], events[1]);
+    equalNumbers(read[0](), read[1](), type.name + ' combined ' + i);
+    assert.deepEqual(pose(pair[0]), pose(pair[1]));
+  }
+  if (person) assert.ok(events[0].includes('end'));
+}
+
+// An external look target can be picked up and put down between steps.
+for (const type of [Body, Animal]) {
+  const pair = paired(type), read = pair.map(retained);
+  const targets = pair.map(a => {
+    const t = new T.Group();
+    t.position.set(.3, .5, 2);
+    a.look(t);
+    return t;
+  });
+  for (let i = 0; i < 36; i++) {
+    for (const [k, a] of pair.entries()) {
+      if (i === 8) a.own[2].bone.add(targets[k]);
+      if (i === 24) targets[k].removeFromParent();
+      a.object.position.z += .022;
+      a.update(dt);
+    }
+    equalNumbers(read[0](), read[1](), type.name + ' reparented target ' + i);
+    assert.deepEqual(pose(pair[0]), pose(pair[1]));
+  }
+}
+
+// A function feeding a stationary animal is sampled for both the gaze
+// and the height. Then the native solver takes over the same mouth search.
+{
+  const pair = paired(Animal), solver = pair[0]._solver.solve;
+  const trough = new T.Group(), samples = [[], []];
+  for (let i = 0; i < 320; i++) {
+    trough.position.set(.1, .14 + .08 * Math.sin(i / 8), 1.3);
+    const before = solver.calls, count = samples[0].length;
+    for (const [k, a] of pair.entries()) {
+      if (i === 0) a.eat(true);
+      if (i === 30) a.eat(() => { samples[k].push(a.time); return trough; });
+      if (i === 61) a.eat(trough);
+      if (i === 89) a.eat(true);
+      if (i === 115) a.eat(false);
+      if (i === 164) a.eat(() => { samples[k].push(a.time); return trough; });
+      if (i >= 169) a.object.position.z += .05;
+      a.update(dt);
+    }
+    if (i < 30 || (i >= 61 && i < 164) || i >= 310) assert.equal(solver.calls, before + 1);
+    if (i === 38) assert.equal(samples[0].length - count, 2);
+    assert.deepEqual(samples[0], samples[1]);
+    assert.deepEqual(pose(pair[0]), pose(pair[1]), 'mouth ' + i);
+  }
+}
+
+// Same pose adapter with a controller, including a real jump and landing.
+for (const type of [Body, Animal]) {
+  const pair = paired(type, {}, t => new Character(model(t), {level: floor()}));
+  const solver = pair[0]._solver.solve, target = new T.Vector3(.7, 1.6, 8);
+  let flew = false;
+  for (let i = 0; i < 130; i++) {
+    for (const a of pair) {
+      if (i === 15) a.character.jump();
+      a.character.update(dt, {z: .6, crouch: i >= 94});
+      a.look(target);
+      a.update(dt);
+    }
+    if (!pair[0].character.grounded) flew = true;
+    assert.equal(solver.calls, i + 1);
+    assert.deepEqual(pose(pair[0]), pose(pair[1]), type.name + ' controller ' + i);
+  }
+  assert.ok(flew && pair[0].character.grounded);
+}
+
+// Clip overlays read the animation afresh. Read back the result before
+// any scene update, through references acquired before the first frame.
+for (const type of [Body, Animal]) {
+  const pair = paired(type, {walk: false}), solver = pair[0]._solver.solve, read = pair.map(retained);
+  const target = new T.Vector3(-1, .7, 2);
+  for (let i = 0; i < 115; i++) {
+    const before = solver.calls;
+    for (const a of pair) {
+      a.own[1].bone.rotation.x = .1 * Math.sin(i / 7);
+      a.own[0].bone.position.x = .015 * Math.sin(i / 5);
+      if (!i) a.look(target);
+      if (type === Body) {
+        a.pose.rightUpperArm = {raise: .3, forward: -.12, twist: .5, keep: .6};
+        a.pose.hips.down = i >= 7 && i < 28 ? .17 : 0;
+      } else if (i === 24) a.rest('lie');
+      a.update(dt);
+    }
+    if (type === Animal || i < 7 || i >= 28) assert.equal(solver.calls, before + 1);
+    equalNumbers(read[0](), read[1](), type.name + ' over clip ' + i);
+    assert.deepEqual(pose(pair[0]), pose(pair[1]));
+  }
 }
 
 // Another walker can stand on a mesh attached to a just-posed bone.

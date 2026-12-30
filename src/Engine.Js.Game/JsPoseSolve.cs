@@ -81,6 +81,21 @@ internal sealed class JsPoseSolve(int count)
         var k = 1 / n;
         return new Q(q.x * k, q.y * k, q.z * k, q.w * k);
     }
+    // Same endpoint, sign and small-angle rules as Quaternion.slerp in r174.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Q blend(Q a, Q b, double t) {
+        if (t == 0) return a;
+        if (t == 1) return b;
+        var c = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+        if (c < 0) { c = -c; b = new Q(-b.x, -b.y, -b.z, -b.w); }
+        if (c >= 1) return a;
+        var d = 1 - c * c;
+        double s = Math.Sqrt(d), h = Math.Atan2(s, c);
+        var small = d <= 2.220446049250313e-16;
+        double u = small ? 1 - t : Math.Sin((1 - t) * h) / s, v = small ? t : Math.Sin(t * h) / s;
+        var q = new Q(a.x * u + b.x * v, a.y * u + b.y * v, a.z * u + b.z * v, a.w * u + b.w * v);
+        return small ? normal(q) : q;
+    }
     private static Q between(V a, V b) {
         var w = dot(a, b) + 1;
         if (w < 2.220446049250313e-16) return normal(Math.Abs(a.x) > Math.Abs(a.z) ? new Q(-a.y, a.x, 0, 0) : new Q(0, -a.z, a.y, 0));
@@ -121,10 +136,12 @@ internal sealed class JsPoseSolve(int count)
     // Body: chest, head and arms counter the motion of the legs.
     public void body() {
         var A = this.A;
+        if (A[58] != 0) { this.clip(); return; }
         double dt = A[0], size = A[2], yaw = A[3], t = A[4], go = A[5], phase = A[6], duty = A[7], speed = A[8], spin = A[9];
         double vx = A[10], vz = A[11], y = A[13], leg = A[68], L = leg * size, lively = A[18], bounce = A[19], armSwing = A[20], leaning = A[21], crouch = A[22];
         var first = A[1] != 0;
-        double run = this.ease(32, A[16], .09), sin = Math.Sin(yaw), cos = Math.Cos(yaw), forward = vx * sin + vz * cos;
+        var stands = A[12] != 0;
+        double run = this.ease(32, stands ? A[16] : A[32], .09), sin = Math.Sin(yaw), cos = Math.Cos(yaw), forward = vx * sin + vz * cos;
         double froude = speed / Math.Sqrt(9.81 * L), fast = clamp(froude, 0, 2.2);
         if (dt > 0) {
             double x = (vx - A[35]) * (1 / dt), z = (vz - A[36]) * (1 / dt);
@@ -132,58 +149,137 @@ internal sealed class JsPoseSolve(int count)
             A[33] = mix(A[33], x, near(dt, .16)); A[34] = mix(A[34], z, near(dt, .16)); A[35] = vx; A[36] = vz;
         }
         double ax = clamp((A[33] * cos - A[34] * sin) / 9.81, -.5, .5), az = clamp((A[33] * sin + A[34] * cos) / 9.81, -.5, .5);
-        var to = clamp((A[FEET + 11] - A[FEET + FOOT + 11]) / 2, -.75, .75);
+        var to = stands ? clamp((A[FEET + 11] - A[FEET + FOOT + 11]) / 2, -.75, .75) : A[37] * Math.Exp(-dt / .25);
         var swing = A[37] = first ? to : A[37] + clamp(to - A[37], -8 * dt, 8 * dt);
-        if (Math.Abs(swing) > .08) A[38] = Math.Sign(swing);
+        if (stands && Math.Abs(swing) > .08) A[38] = Math.Sign(swing);
         double air = Math.Sin(t * 2 * Math.PI * (.24 + .25 * Math.Min(1, fast))), still = (1 - go) * lively, shift = Math.Sin(t * .55) * .6 + Math.Sin(t * .23 + 1) * .4;
         var lean = leaning * (.035 * Math.Min(1, fast * 2) * go + run * (.07 + .07 * fast)) * (forward < 0 ? -.5 : 1);
         var roll = go * (1 - .3 * run) * wave(phase - duty / 2) * .055;
         double hb = lean * .55 + clamp(az * .55, -.18, .28) * leaning + crouch * .24, cb = lean * .35 + crouch * .3, sb = lean * .25 + crouch * .22;
         double hl = clamp(ax * .5, -.3, .3) * leaning + roll - still * shift * .03, sl = -roll * .9 + still * shift * .022;
         double ht = -swing * mix(.28, .4, run), st = swing * mix(.2, .3, run), ct = swing * mix(.34, .5, run) * armSwing, nt = -(ht + st + ct) * .45, nb = -(hb + sb + cb) * .42;
-        var hips = product(product(ry(ht), rx(hb)), rz(-hl));
-        var head = product(product(ry(nt * 1.1 + (clamp(spin * .06, -.3, .3) + still * Math.Sin(t * .37) * .06)), rx(nb * .95)), rz((hl + sl) * .8));
+        var headTurn = nt * 1.1 + (clamp(spin * .06, -.3, .3) + still * Math.Sin(t * .37) * .06);
+        double fly = 1 - A[14], sail = 1 - A[23], deep = clamp(A[57], 0, 1);
+        var jumping = fly > .001 || sail > .001;
+        var down = jumping ? clamp(-A[53] / (.9 * Math.Sqrt(9.81 * L)), 0, 1) : 0;
+        var flail = jumping ? Math.Sin(t * 9) * smooth((A[54] - .7) * 2) : 0;
+        var arms = jumping ? sail * (1 - A[55]) * (1 - A[56]) : 0;
+        var hipBend = jumping ? mix(hb, mix(.05, .16, down), arms) : hb;
+        double chest = cb - .014 * lively * air, chestBend = jumping ? mix(chest, .1, arms) : chest;
+
+        // Take out the gait before distributing the gaze, then add the pose.
+        var gaze = A[46] > .001 ? A[46] : 0;
+        double turn = A[47] - ht - st - ct - nt - headTurn, bend = A[48] - hipBend * .8 - sb * .8 - chestBend * .8 - nb * .8 - nb * .95 * .8;
+        var most = .3 + .2 * smooth((Math.Abs(A[47]) - .6) / .6);
         for (var i = 0; i < this.count; i++) {
             var j = BONES + i * BONE;
             var role = (int)(A[j + 1]);
             if (role == 0 || (role >= 10 && role <= 13)) continue;
-            double side = A[j + 16], share = A[j + 17], f = -side * swing * armSwing;
-            var q = hips;
-            if (role == 2) q = product(product(ry(st * share), rx(sb * share)), rz(-sl * share));
-            if (role == 3) q = product(ry(ct), rx(cb - .014 * lively * air));
-            if (role == 4) q = product(ry(nt * share), rx(nb * share));
-            if (role == 5) q = head;
-            if (role == 6) q = product(rz(side * (.012 * lively * air + .03 * run)), ry(-side * (f * .12)));
+            double side = A[j + 16], f = -side * swing * armSwing;
+            double keep = A[j + 19], x = A[j + 20], y0 = A[j + 21], z = A[j + 22];
+            var q = new Q(0, 0, 0, 1);
+            if (role <= 5) {
+                var a = role == 1 ? ht : role == 2 ? st : role == 3 ? ct : role == 4 ? nt : headTurn;
+                var b = role == 1 ? hipBend + deep * .55 : role == 2 ? sb : role == 3 ? chestBend + deep * .25 : role == 4 ? nb : nb * .95 - deep * .5;
+                var c = role == 1 ? hl : role == 2 ? sl : role == 5 ? -(hl + sl) * .8 : 0;
+                q = this.trunk(j, a, b, c, turn, bend, most, gaze);
+            }
+            if (role == 6) q = product(rz(side * ((.012 * lively * air + .03 * run) * keep + x)), ry(-side * (f * .12 * keep + y0)));
             if (role == 7) {
                 var a = f * mix(1.05, 1.5, run) + mix(.02, -.12, run) * go + crouch * .35 - hb * .5;
                 var b = .1 + .07 * run + .03 * crouch + clamp(-side * ax, 0, .4) * .5;
-                q = product(product(rx(-a), rz(side * (b - Math.PI / 2))), rx(side * (-.15 * run)));
+                if (jumping) {
+                    a = mix(a, mix(side * A[38] > 0 ? -.4 : .8, .35, down), arms);
+                    b = mix(b, mix(.45, .95, down) + flail * side * .3, arms);
+                }
+                q = product(product(rx(-((a + deep * .7) * keep + x)), rz(side * (b * keep + y0 - Math.PI / 2))), rx(side * (-.15 * run * keep + z)));
             }
-            if (role == 8) q = ry(-side * (.2 + go * .12 + run * 1.2 + Math.Max(0, f) * mix(.5, .7, run) + crouch * .7));
-            if (role == 9) q = rz(-side * .06);
-            if (role == 14) q = rz(-side * 1.35 * mix(.22, .6, run));
-            if (role == 15) q = ry(-side * .45 * mix(.22, .6, run));
+            if (role == 8) {
+                var b = .2 + go * .12 + run * 1.2 + Math.Max(0, f) * mix(.5, .7, run) + crouch * .7;
+                if (jumping) b = mix(b, mix(.9, .6, down), arms);
+                q = product(ry(-side * (b * keep + x)), rx(side * y0));
+            }
+            if (role == 9) q = product(rz(-side * (.06 * keep + x)), ry(-side * y0));
+            if (role == 14) q = rz(-side * 1.35 * clamp(mix(.22, .6, run) + z, -.2, 1.15));
+            if (role == 15) q = ry(-side * .45 * clamp(mix(.22, .6, run) + z, -.2, 1.15));
             var above = (int)(A[j + 18]);
             this.by[i] = above < 0 ? q : product(this.by[above], q);
         }
+        var hips = this.by[(int)(A[78])];
 
         // Vertical spring and the small sideways shift above the supporting foot.
         double low = Math.Min(A[FEET + 10] - y, A[FEET + FOOT + 10] - y), mean = (A[FEET + 12] - y + (A[FEET + FOOT + 12] - y)) / 2;
-        var want = y + clamp(mix(low, mean, .35 + .4 * run), -.45 * L, .3 * L);
-        if (first || Math.Abs(want - A[39]) > 1.3 * L) {
-            A[39] = first ? want : mix(A[39] + (y - A[41]), want, near(dt, .05)); A[40] = 0;
+        double on = A[14], want = y + (stands ? clamp(mix(low, mean, .35 + .4 * run), -.45 * L, .3 * L) : 0);
+        if (first || Math.Abs(want - A[39]) > 1.3 * L || on < .3) {
+            A[39] = first || on < .02 ? want : mix(A[39] + (y - A[41]), want, near(dt, .05)); A[40] = 0;
         } else {
             double part = near(dt, .075), next = A[39] + A[17] + A[40] * dt, miss = want - next;
             A[39] = next + miss * part * (2 - part); if (dt > 0) A[40] += miss * part * part / dt;
         }
         A[41] = y;
         double w = wave(2 * (phase - duty / 2)), bob = go * bounce * mix(.012 * w, -.04 * (.7 + .3 * fast) * w, run);
-        var xh = A[69] + leg * (go * (1 - run * .7) * .028 * wave(phase - duty / 2) + still * shift * .03);
-        var yh = A[70] + (A[39] - y) / size + leg * (-.012 - .012 * go - .035 * run - .4 * crouch + bob);
-        var zh = A[71] - leg * (crouch * .1 + run * .03) + leg * .06 * clamp(az, -.4, .4);
+        var xh = A[69] + leg * (go * (1 - run * .7) * .028 * wave(phase - duty / 2) + still * shift * .03) * on;
+        var yh = A[70] + (A[39] - y) / size * on + leg * (-.012 - .012 * go - .035 * run - .4 * crouch - 1.15 * A[52] + bob) * on - leg * A[57];
+        var zh = A[71] - leg * (crouch * .1 + run * .03) * on + leg * .06 * clamp(az, -.4, .4) * on - leg * deep * .34;
         var middle = new V(xh, yh, zh);
         this.putV(43, plus(rotate(this.v(72), hips), middle));
-        this.humanLegs(hips, middle, Math.Min(1, froude * 2.2) * go * (forward < -.1 * L ? .35 : 1), run);
+        this.humanLegs(hips, middle, Math.Min(1, froude * 2.2) * go * (forward < -.1 * L ? .35 : 1), run, jumping ? fly * (1 - A[55]) * (1 - A[56]) : 0, down, flail);
+    }
+
+    // Shock and gaze add to the same channels on a clip and on a walk.
+    private Q trunk(int j, double twist, double bow, double lean, double turn, double bend, double most, double gaze) {
+        var A = this.A;
+        double role = A[j + 1], keep = A[j + 19], share = A[j + 17];
+        var response = role == 1 ? .15 : role == 2 ? .3 : role == 3 ? .45 : role == 5 ? -.35 : 0;
+        double x = A[j + 20] + A[49] * response, y = A[j + 21] + A[50] * response, z = A[j + 22] + A[51] * response;
+        if (gaze > 0) {
+            if (role == 2) x += turn * most * .4 * gaze;
+            if (role == 3) { x += turn * most * .6 * gaze; y += bend * .12 * gaze; }
+            if (role == 4) { x += turn * (1 - most) * .4 * gaze; y += bend * .35 * gaze; }
+            if (role == 5) { x += turn * (1 - most) * .6 * gaze; y += bend * .5 * gaze; }
+        }
+        return product(product(ry((twist * keep + x) * share), rx((bow * keep + y) * share)), rz(-(lean * keep + z) * share));
+    }
+
+    // Clip overlays keep the animation's local turns. Convert through
+    // the same reference frame as Body._read, then add the author's edits.
+    private void clip() {
+        var A = this.A;
+        var back = inverse(this.q(64));
+        double gaze = A[46] > .001 ? A[46] : 0, turn = A[47], bend = A[48], most = .3 + .2 * smooth((Math.Abs(turn) - .6) / .6);
+        for (var i = 0; i < this.count; i++) {
+            var j = BONES + i * BONE;
+            var parent = (int)(A[j]);
+            var role = (int)(A[j + 1]);
+            this.Rot[i] = parent < 0 ? this.q(j + 5) : product(this.Rot[parent], this.q(j + 5));
+            if (role == 0) continue;
+            this.Q0[i] = product(product(back, this.Rot[i]), inverse(this.q(j + 12)));
+            var above = (int)(A[j + 18]);
+            var q = above < 0 ? this.Q0[i] : product(inverse(this.Q0[above]), this.Q0[i]);
+            double side = A[j + 16], keep = A[j + 19];
+            double x = A[j + 20], y = A[j + 21], z = A[j + 22];
+            if (role < 13 && keep < 1) q = blend(q, role == 7 ? rz(side * (-Math.PI / 2)) : new Q(0, 0, 0, 1), 1 - keep);
+            if (role <= 5) q = product(q, this.trunk(j, 0, 0, 0, turn, bend, most, gaze));
+            if (role == 6) q = product(q, product(rz(side * x), ry(-side * y)));
+            if (role == 7 || role == 10) q = product(product(rx(-x), product(rz(side * y), q)), role == 7 ? rx(side * z) : ry(side * z));
+            if (role == 8) q = product(q, product(ry(-side * x), rx(side * y)));
+            if (role == 9) q = product(q, product(rz(-side * x), ry(-side * y)));
+            if (role == 11) q = product(q, rx(x));
+            if (role == 12) q = product(q, product(ry(side * y), rx(-x)));
+            if (role == 14) q = product(q, rz(-side * 1.35 * clamp(z, -.2, 1.15)));
+            if (role == 15) q = product(q, ry(-side * .45 * clamp(z, -.2, 1.15)));
+            this.by[i] = above < 0 ? q : product(this.by[above], q);
+        }
+        var hips = (int)(A[78]);
+        var p = this.v(BONES + hips * BONE + 2);
+        for (var k = (int)(A[BONES + hips * BONE]); k >= 0; k = (int)(A[BONES + k * BONE])) {
+            var j = BONES + k * BONE;
+            p = plus(rotate(mul(p, this.v(j + 9)), this.q(j + 5)), this.v(j + 2));
+        }
+        p = rotate(p, back);
+        p = new V(p.x, p.y - A[68] * (.5 * A[52]), p.z);
+        this.putV(43, plus(rotate(this.v(72), this.by[hips]), p));
+        this.writeBody(p);
     }
 
     private V ankle(double p, Q foot, V toe) {
@@ -192,9 +288,8 @@ internal sealed class JsPoseSolve(int count)
         return plus(rotate(new V(v.x, v.y, v.z - z), foot), toe);
     }
 
-    private void humanLegs(Q hips, V middle, double amp, double run) {
+    private void humanLegs(Q hips, V middle, double amp, double run, double flight, double down, double flail) {
         var A = this.A;
-        var frame = this.q(64);
         var back = inverse(this.q(24));
         var front = new V(0, 0, 1);
         var drop = 0.0;
@@ -237,7 +332,9 @@ internal sealed class JsPoseSolve(int count)
         }
         drop = clamp(drop, 0, .3 * A[68]);
         A[42] = mix(A[42], drop, drop > A[42] ? .5 : .12);
-        var center = new V(middle.x, middle.y - A[42], middle.z);
+        var on = A[14];
+        var center = new V(middle.x, middle.y - A[42] * on, middle.z);
+        var lift = 0.0;
         for (var i = 0; i < 2; i++) {
             var j = FEET + FOOT * i;
             var hip = plus(rotate(this.v(j + 15), hips), center);
@@ -251,12 +348,53 @@ internal sealed class JsPoseSolve(int count)
             var thigh = plus(scale(d, x), scale(pole, Math.Sqrt(1 - x * x)));
             var shin = unitV(plus(scale(d, far), scale(thigh, -upper)));
             var side = unitV(cross(pole, d));
-            this.by[(int)(A[j + 20])] = basis(side, thigh);
-            this.by[(int)(A[j + 21])] = basis(side, shin);
+            var thighId = (int)(A[j + 20]);
+            var shinId = (int)(A[j + 21]);
+            var footId = (int)(A[j + 22]);
+            var u = basis(side, thigh);
+            var w = basis(side, shin);
             var foot = product(this.paw[i], rx(this.pitch[i]));
-            if (A[j + 22] >= 0) this.by[(int)(A[j + 22])] = foot;
-            if (A[j + 23] >= 0) this.by[(int)(A[j + 23])] = product(foot, rx(-Math.Max(0, this.pitch[i])));
+            if (on < 1 || A[BONES + BONE * thighId + 23] != 0) {
+                // Relative rotations, as in Body._legs. The air pose is blended
+                // first. The caller's leg pose is relative to that result.
+                var k = i == 0 ? 1.0 : -1.0;
+                var lead = k * A[38] > 0;
+                var forward = (mix(lead ? .95 : .15, lead ? .45 : .2, down) + flail * k * .25) * flight;
+                var knee = (mix(lead ? 1.15 : .8, .4, down) - flail * k * .2) * flight;
+                var a = product(rx(-forward), rz(k * (.07 * flight)));
+                this.by[thighId] = product(hips, this.legPose(thighId, product(inverse(hips), u), a));
+                this.by[shinId] = product(this.by[thighId], this.legPose(shinId, product(inverse(u), w), rx(knee)));
+                if (footId >= 0) this.by[footId] = product(this.by[shinId], this.legPose(footId, product(inverse(w), foot), rx(-(mix(-.45, .05, down) * flight))));
+            } else {
+                this.by[thighId] = u; this.by[shinId] = w;
+                if (footId >= 0) this.by[footId] = foot;
+            }
+            if (A[j + 23] >= 0) this.by[(int)(A[j + 23])] = product(this.by[footId], rx(-Math.Max(0, this.pitch[i]) * on));
+            if (A[12] != 0 && on < .995) {
+                var ankle = plus(plus(hip, rotate(new V(0, -upper, 0), this.by[thighId])), rotate(new V(0, -lower, 0), this.by[shinId]));
+                var orientation = this.by[footId >= 0 ? footId : shinId];
+                var height = A[59 + i] - ankle.y;
+                lift = Math.Max(lift, height - rotate(new V(0, -A[75], -A[77]), orientation).y);
+                lift = Math.Max(lift, height - rotate(new V(0, -A[75], A[76]), orientation).y);
+            }
         }
+        this.writeBody(new V(center.x, center.y + lift, center.z));
+    }
+
+    private Q legPose(int i, Q ground, Q air) {
+        var A = this.A;
+        var j = BONES + i * BONE;
+        double role = A[j + 1], side = A[j + 16], keep = A[j + 19], x = A[j + 20], y = A[j + 21], z = A[j + 22];
+        var q = blend(ground, air, 1 - A[14]);
+        if (keep < 1) q = blend(q, new Q(0, 0, 0, 1), 1 - keep);
+        if (role == 10) return product(product(rx(-x), product(rz(side * y), q)), ry(side * z));
+        if (role == 11) return product(q, rx(x));
+        return product(q, product(ry(side * y), rx(-x)));
+    }
+
+    private void writeBody(V center) {
+        var A = this.A;
+        var frame = this.q(64);
         // Back to bone space. Only the pelvis moves relative to its parent.
         for (var i = 0; i < this.count; i++) {
             var j = BONES + BONE * i;
@@ -265,6 +403,9 @@ internal sealed class JsPoseSolve(int count)
             var local = this.q(j + 5);
             if (A[j + 1] != 0) {
                 local = normal(product(inverse(q), product(product(frame, this.by[i]), this.q(j + 12))));
+                // Owned local inputs are no longer needed. Return the reference
+                // frame orientation as well (e.g. parts.head[0].part.by).
+                this.putQ(j + 5, this.by[i]);
                 this.putQ(j + 24, local);
                 if (A[j + 1] == 1) {
                     var p = parent >= 0 ? this.P[parent] : new V(0, 0, 0);
@@ -326,6 +467,9 @@ internal sealed class JsPoseSolve(int count)
         var A = this.A;
         double dt = A[0], size = A[2], yaw = A[3], t = A[4], go = A[5], phase = A[6], duty = A[7], speed = A[8], spin = A[9];
         var first = A[1] != 0;
+        var walk = A[58] == 0;
+        var grounded = A[12] != 0;
+        double fly = walk ? 1 - A[14] : 0, sit = A[51], lie = A[52];
         double y = A[13], R = A[68], floor = A[69], F = A[20], trot = A[21], fast = A[22], ran = Math.Max(trot, fast);
         this.rest();
         var front = this.roots(FEET);
@@ -337,6 +481,12 @@ internal sealed class JsPoseSolve(int count)
         for (var i = 0; i < 4; i++) {
             var j = FEET + i * FOOT;
             this.goal[i] = this.v(j);
+            if (!walk) {
+                this.paw[i] = this.q(80 + 4 * i);
+                this.pitch[i] = A[j + 11] = 0;
+                mean += A[j + 10] / 4;
+                continue;
+            }
             A[j + 10] = (A[j + 10] - y) / size;
             mean += A[j + 10] / 4;
             double deltaYaw = A[j + 6] - yaw, s = A[j + 8], u = A[j + 9];
@@ -361,24 +511,31 @@ internal sealed class JsPoseSolve(int count)
             double x = A[j + 15], z = A[j + 17] - zmid, h = A[j + 10] - mean;
             sx += x * h; sz += z * h; xx += x * x; zz += z * z;
         }
-        if (!first && dt > 0) A[32] += clamp((A[33] - y) / size, -.3 * R, .3 * R);
+        if (fly > .5) { mean = 0; sx = sz = 0; }
+        if (!first && dt > 0 && grounded) A[32] += clamp((A[33] - y) / size, -.3 * R, .3 * R);
         A[33] = y;
-        double high = this.ease(32, mean, .09), pitch = this.ease(34, -Math.Atan(clamp(sz / zz, -.9, .9)), .11);
+        double high = this.ease(32, mean, .09), pitch = this.ease(34, fly > .5 ? clamp(-Math.Atan(A[49] / Math.Max(speed, .8 * A[55])) * .6, -.6, .6) : -Math.Atan(clamp(sz / zz, -.9, .9)), fly > .5 ? .12 : .11);
         var roll = this.ease(35, Math.Atan(clamp(sx / xx, -.5, .5)) * .7 + clamp(-Math.Atan(speed * spin / 9.81), -.4, .4) * .45, .13);
-        var gather = this.ease(36, clamp((this.ahead(2) + this.ahead(3) - this.ahead(0) - this.ahead(1)) / 2, -1, 1), .03);
-        double load = this.ease(37, clamp(pull, -1, 1) * fast, .07), hop = this.ease(38, (bare == 4 ? 1 : bare == 3 ? .1 : -.35) * ran, .055), turn = this.ease(39, clamp(spin * .22, -.55, .55), .14);
-        double life = (1 - go) * A[18], sway = (Math.Sin(t * .47) * .6 + Math.Sin(t * .21 + 1) * .4) * life;
-        double crouch = R * (.02 * go + .05 * ran), lift = high + hop * .055 * R * A[19];
-        front = new V(front.x + sway * .035 * R, front.y + (lift - crouch), front.z);
-        back = new V(back.x - sway * .02 * R, back.y + (lift - crouch), back.z);
+        var gather = this.ease(36, walk ? clamp((this.ahead(2) + this.ahead(3) - this.ahead(0) - this.ahead(1)) / 2, -1, 1) * (1 - .6 * (sit + lie)) * (1 - fly) : 0, .03);
+        double load = this.ease(37, clamp(pull, -1, 1) * fast, .07), hop = this.ease(38, walk ? (bare == 4 ? 1 : bare == 3 ? .1 : -.35) * ran : 0, .055), turn = this.ease(39, clamp(spin * .22, -.55, .55), .14);
+        double life = (1 - go) * A[18] * (1 - lie), sway = (Math.Sin(t * .47) * .6 + Math.Sin(t * .21 + 1) * .4) * life;
+        double crouch = R * (.02 * go + .05 * ran + A[50] * .5), lift = high + hop * .055 * R * A[19];
+        front = new V(front.x + sway * .035 * R, front.y + (lift - (crouch + lie * .74 * R + A[53])), front.z);
+        back = new V(back.x - sway * .02 * R, back.y + (lift - (crouch + lie * .76 * R + sit * .7 * R)), back.z);
         var middle = mid(front, back);
         var tilt = product(rz(roll), rx(pitch + load * .075 * A[19]));
         front = plus(rotate(sub(front, middle), tilt), middle);
         back = plus(rotate(sub(back, middle), tilt), middle);
 
+        if (sit > .001) {
+            double d = front.y - back.y, flat = Math.Sqrt(Math.Max(.04, A[75] * A[75] - d * d));
+            back = new V(back.x, back.y, mix(back.z, front.z - flat, sit));
+        }
+
         // Height over the front and back pairs. Lower the trunk where a leg cannot reach.
         var half = Math.Min(.8 * R, speed * duty / (A[16] != 0 ? A[16] : 1) / 2 / size);
-        for (var k = 0; k < 2; k++) {
+        if (!walk || !grounded) A[42] = A[43] = 0;
+        else for (var k = 0; k < 2; k++) {
             var f = FEET + 2 * k * FOOT;
             var span = Math.Max(R, .985 * Math.Min(A[f + 18], A[f + FOOT + 18]));
             var hold = this.ease(40 + k, go * .8 * clamp(R - Math.Sqrt(Math.Max(.2 * R * R, span * span - half * half)), 0, .25 * R), .15);
@@ -400,7 +557,7 @@ internal sealed class JsPoseSolve(int count)
         }
         this.spine(front, back, zero, tilt, gather * mix(.14, .52, fast), turn, sway);
         this.faceAndTail(life);
-        for (var i = 0; i < 4; i++) this.animalLeg(i, tilt);
+        for (var i = 0; i < 4; i++) this.animalLeg(i, tilt, middle, fly);
         var frame = this.q(64);
         for (var i = 0; i < this.count; i++) {
             var j = BONES + i * BONE;
@@ -458,6 +615,47 @@ internal sealed class JsPoseSolve(int count)
         }
     }
 
+    // Search in neck order. Each probe rebuilds the neck from the same
+    // solved chest; the final pose is written by faceAndTail.
+    private double mouth(double yaw, double all, double lean, double angle) {
+        var A = this.A;
+        var count = (int)(A[73]);
+        var dip = A[54];
+        var bone = 0;
+        for (var k = 0; k < count; k++) {
+            bone = (int)(A[BONES + k * BONE + 19]);
+            this.setBone(bone);
+            var last = k == count - 1;
+            var x = last ? all * .35 * (1 - dip) + (1.12 - .75 * angle - lean) * .9 : (all * .65 * (1 - dip) + angle) / (count - 1);
+            this.Rot[bone] = product(product(ry(yaw * (last ? .3 : .7 / (count - 1))), rx(x)), this.Rot[bone]);
+        }
+        return rotate(this.v(107), product(this.Rot[bone], inverse(this.Q0[bone]))).y + this.P[bone].y;
+    }
+    private double graze(double yaw, double all, double lean) {
+        var A = this.A;
+        double R = A[68], dip = A[54];
+        if (A[60] == 0) { A[59] = A[69] + (A[FEET + 10] + A[FEET + FOOT + 10]) / 2; A[60] = 1; }
+        double bite = R * .02 * Math.Abs(Math.Sin(A[4] * 5.2)) * A[56], to = A[59] + R * .02 + bite;
+        var first = (int)(A[BONES + 19]);
+        var last = (int)(A[BONES + ((int)(A[73]) - 1) * BONE + 19]);
+        var delta = sub(this.P0[last], this.P0[first]);
+        var most = clamp(Math.Atan2(delta.y, delta.z) + 1.15 - lean, .2, 2.4);
+        double lo = 0.0, hi = 0.0, low = this.mouth(yaw, all, lean, 0);
+        while (low > to && hi < most - 1e-6) {
+            lo = hi; hi = Math.Min(most, hi + most / 6);
+            low = this.mouth(yaw, all, lean, hi);
+        }
+        if (low < to) {
+            for (var i = 0; i < 10; i++) {
+                var m = (lo + hi) / 2;
+                if (this.mouth(yaw, all, lean, m) > to) lo = m; else hi = m;
+            }
+        } else lo = hi;
+        double a = (lo + hi) / 2, miss = low > to ? low - to : -(1 - a / most) * .4 * R;
+        A[53] += (clamp(A[53] + miss * dip, 0, .55 * R) * (A[56] != 0 ? 1 : dip) - A[53]) * near(A[0], .3);
+        return a;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void faceAndTail(double life) {
         var A = this.A;
@@ -466,14 +664,22 @@ internal sealed class JsPoseSolve(int count)
         var q = product(this.Rot[chest], inverse(this.Q0[chest]));
         var lean = Math.Atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
         var idle = Math.Sin(t * .53) * Math.Sin(t * .19 + 2);
-        var yaw = life * .38 * smooth((Math.Abs(idle) - .35) * 3) * Math.Sign(idle) + clamp(spin * .2, -.4, .4);
-        var nod = go * (1 - trot) * .07 * Math.Cos(4 * Math.PI * (phase + .1));
-        var all = -lean * .85 + nod + fast * (.16 - .12 * A[36]) - .02 * Math.Sin(t * 1.5) * life;
+        var glance = life * (1 - A[46]) * .38 * smooth((Math.Abs(idle) - .35) * 3) * Math.Sign(idle);
+        double dip = A[54], yaw = mix(glance + clamp(spin * .2, -.4, .4), A[47], A[46]) * (1 - .9 * dip * A[57]);
+        var nod = A[58] == 0 ? go * (1 - trot) * .07 * Math.Cos(4 * Math.PI * (phase + .1)) : 0;
+        var all = -lean * .85 + nod + fast * (.16 - .12 * A[36]) + mix(0, A[48], A[46]) * .9 * (1 - A[54]) - .02 * Math.Sin(t * 1.5) * life;
         double neck = A[73], tail = A[74];
+        double neckBend = all * .65, headBend = all * .35 + (neck < 2 ? dip * .9 : 0);
+        if (dip >= .002 && neck >= 2) {
+            var a = this.graze(yaw, all, lean);
+            neckBend = all * .65 * (1 - dip) + a * dip;
+            headBend = all * .35 * (1 - dip) + (1.12 - .75 * a - lean) * .9 * dip;
+        }
+        if (dip < .002) A[53] *= 1 - near(dt, .2);
         if (tail > 0) A[44] += dt * mix(9, 17, wag);
         double flick = life * .22 * Math.Sin(t * 2.6) * smooth(Math.Sin(t * .41) * 2 - .4), step = go * (1 - fast) * .09 * Math.Sin(2 * Math.PI * phase);
         var aside = clamp(spin * .3, -.8, .8) + flick + step + wag * .55 * Math.Sin(A[44]);
-        var up = fast * (.42 + .25 * A[36]) + trot * (1 - fast) * .2 + wag * .25;
+        var up = fast * (.42 + .25 * A[36]) + trot * (1 - fast) * .2 + wag * .25 - A[52] * .1;
         var first = true;
         for (var i = 0; i < this.count; i++) {
             var j = BONES + BONE * i;
@@ -487,11 +693,11 @@ internal sealed class JsPoseSolve(int count)
                 this.Rot[i] = product(product(ry(-aside * 1.5 / Math.Sqrt(tail) / (tail > 2 ? 1.3 : 1)), rx(up * 1.6 / tail)), this.Rot[i]);
             } else {
                 var share = neck == 1 ? 1 : role == 5 ? .3 : .7 / (neck - 1);
-                var x = role == 5 ? all * .35 : all * .65 / Math.Max(1, neck - 1);
+                var x = role == 5 ? headBend : neckBend / Math.Max(1, neck - 1);
                 this.Rot[i] = product(product(ry(yaw * share), rx(x)), this.Rot[i]);
                 if (role == 5) {
                     // Looking and eating use the mouth in head space.
-                    this.putV(45, this.P[i]); this.putQ(96, this.Rot[i]);
+                    this.putV(110, this.P[i]); this.putQ(96, this.Rot[i]);
                     this.putQ(100, this.Q0[i]); this.putV(104, this.P0[i]);
                 }
             }
@@ -500,7 +706,7 @@ internal sealed class JsPoseSolve(int count)
 
     // Fold the chain around the tilted axis, then aim the whole leg at its goal.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void animalLeg(int i, Q tilt) {
+    private void animalLeg(int i, Q tilt, V middle, double fly) {
         var A = this.A;
         var f = FEET + FOOT * i;
         var start = (int)(A[f + 21]);
@@ -511,9 +717,18 @@ internal sealed class JsPoseSolve(int count)
             this.point[j] = this.P[bone];
         }
         var end = this.joint(start + n);
-        double h = this.P0[end].y - A[69], toe = .8 * h, pitch = this.pitch[i];
+        double h = this.P0[end].y - A[69], toe = A[58] == 0 ? .8 * h : 0;
+        var pitch = this.pitch[i];
         var v = rotate(new V(0, h, -toe), rx(pitch));
         var goal = plus(rotate(new V(v.x, v.y, v.z + toe), this.paw[i]), this.goal[i]);
+        if (fly > .001) {
+            double k = (clamp(A[49] / A[55], -1, 1) + 1) / 2, R = A[68];
+            double a = i < 2 ? mix(.42, .3, k) : mix(.1, -.62, k), y = i < 2 ? mix(.02, .42, k) : mix(.34, .1, k);
+            var home = new V(A[f + 15], A[f + 16] + y * R, A[f + 17] + a * R);
+            var to = plus(rotate(sub(home, this.v(76)), tilt), middle);
+            goal = plus(goal, scale(sub(to, goal), fly));
+            A[f + 12] = pitch = mix(pitch, i < 2 ? mix(.1, 1.1, k) : mix(.4, .9, k), fly);
+        }
         var ax = rotate(new V(1, 0, 0), tilt);
         var hip = this.point[0];
         this.angle[0] = 0;
@@ -530,6 +745,7 @@ internal sealed class JsPoseSolve(int count)
             this.Rot[bone] = product(q, this.Rot[bone]);
         }
         this.Rot[end] = product(this.paw[i], pitch != 0 ? product(rx(pitch), this.Q0[end]) : this.Q0[end]);
+        if (fly > .001) this.Rot[end] = blend(this.Rot[end], product(product(tilt, rx(pitch)), this.Q0[end]), fly);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]

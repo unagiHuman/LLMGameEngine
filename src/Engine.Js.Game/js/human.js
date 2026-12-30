@@ -172,11 +172,22 @@ export function mirror(clip, model, name = clip?.name) {
 // A mixer writes a bone only when its clip's value changes. So before the next frame's changes everybody gets back what was there before their own.
 // entry: {bone, turn, place, madeTurn, madePlace}, one for each who changes a bone.
 const changes = new WeakMap(), writers = Symbol();
+// A function, a custom world update, or a target attached to this actor
+// may inspect rotations between undo and the next pose. Check every step
+// because a held object can move from one model to another.
+export function independentTarget(model, target) {
+  if (!target || target.isVector3) return true;
+  if (typeof target === 'function') return false;
+  for (let n = target; n; n = n.parent) {
+    if (n === model || n.updateWorldMatrix !== Object3D.prototype.updateWorldMatrix || n.updateMatrix !== Object3D.prototype.updateMatrix) return false;
+  }
+  return true;
+}
 /** Unwind this writer and those after it, preserving external edits. */
 export function undo(entry, replaceTurn = false) {
   const {bone} = entry, list = entry[writers] ?? changes.get(bone);
   if (replaceTurn && list?.length === 1 && list[0] === entry) {
-    // A grounded walker takes its input directly from entry.turn, then
+    // The pose solver takes its input directly from entry.turn, then
     // replaces the rotation before returning. No intermediate Euler update.
     list.pop();
     if (!entry.madeTurn || !bone.quaternion.equals(entry.madeTurn)) entry.turn.copy(bone.quaternion);
