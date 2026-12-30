@@ -10,7 +10,7 @@ function Get-ModuleCatalog([string]$Sdk,[switch]$MacCore) {
     $index=Get-Content -LiteralPath $binary -Raw | ConvertFrom-Json -AsHashtable
     if($index.schemaVersion -ne 2){return}
     if($MacCore -and ($index.runtimeIdentifier -cne 'osx-arm64' -or $index.browser -ne $false -or
-        ($index.components -join ',') -cne 'macos-arm64')){throw 'SDK_MODULE_HOST'}
+        $index.components.Count -ne 1 -or $index.components[0].name -cne 'macos-arm64')){throw 'SDK_MODULE_HOST'}
     $files=@{}
     foreach($f in $index.files){$files[$f.path]=$f}
     $path=Join-Path $Sdk 'modules.json'

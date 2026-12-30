@@ -97,6 +97,9 @@ if (args is ["--validate-material"]) {
         if ($info.status -ne 'passed') { throw $file }
         [ordered]@{name=$file;url=$info.url;bytes=$info.bytes;sha256=$info.digest}
     })
+    $component = 'build/macos-arm64.json'
+    Save-Json "$Sdk/$component" ([ordered]@{name='macos-arm64';id=$Id;runtimeIdentifier='osx-arm64'
+        developmentTarget='osx-arm64-dev';javascript='libnode';shaderPolicy='shaderc';profile='js-three-v1'})
     Save-Json "$Sdk/build/framework-downloads.json" (@{rid='osx-arm64';version='10.0.14';factory=$packs;game=@()})
     $files = @(Get-Payload $Sdk | Sort-Object path)
     $table = [ordered]@{}
@@ -110,8 +113,12 @@ if (args is ["--validate-material"]) {
     }
     Save-Json "$Sdk/modules.json" ([ordered]@{schemaVersion=1;id=$Id;files=$table;addons=@{}})
     $files += @(Get-Payload $Sdk | Where-Object path -CEQ modules.json)
-    Save-Json "$Sdk/binary-sdk.json" ([ordered]@{schemaVersion=2;id=$Id;runtimeIdentifier='osx-arm64';browser=$false
-        profiles=@('js-three-v1');components=@('macos-arm64');developmentTarget='osx-arm64-dev'
+    $pin = $files | Where-Object path -CEQ $component
+    Save-Json "$Sdk/binary-sdk.json" ([ordered]@{schemaVersion=2;contract='engine-binary-sdk-v2';id=$Id
+        sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='osx-arm64';browser=$false
+        profiles=@([ordered]@{templateId='js-three-v1';projectPath='template/Game.csproj';publicAssemblies=$js;binariesPathCoreClr='lib'})
+        components=@([ordered]@{name='macos-arm64';path=$component;sha256=$pin.sha256;bytes=$pin.bytes})
+        developmentTarget='osx-arm64-dev'
         javascript='libnode';shaderPolicy='shaderc';files=$files})
 }
 function Write-Archive($Root,$Files,$Path) {

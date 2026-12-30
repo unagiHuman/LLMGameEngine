@@ -66,12 +66,18 @@ function Assert-Core($Sdk,$D) {
     Assert-Plain $Sdk
     if ((Get-Sha "$Sdk/binary-sdk.json") -cne $D.binarySdkJsonSha256) { throw 'SDK_BINARY_HASH' }
     $index = Read-Record "$Sdk/binary-sdk.json"
-    if ($index.schemaVersion -ne 2 -or $index.id -cne $D.id -or $index.runtimeIdentifier -cne 'osx-arm64' -or
+    if ($index.schemaVersion -ne 2 -or $index.contract -cne 'engine-binary-sdk-v2' -or
+        $index.sdkVersion -cne '10.0.403' -or $index.targetFramework -cne 'net10.0' -or $index.id -cne $D.id -or $index.runtimeIdentifier -cne 'osx-arm64' -or
         $index.browser -isnot [bool] -or $index.browser -or $index.components -isnot [array] -or
-        ($index.components -join ',') -cne 'macos-arm64' -or ($index.profiles -join ',') -cne 'js-three-v1' -or
+        $index.components.Count -ne 1 -or $index.components[0].name -cne 'macos-arm64' -or
+        $index.profiles.Count -ne 1 -or $index.profiles[0].templateId -cne 'js-three-v1' -or
         $index.developmentTarget -cne 'osx-arm64-dev' -or $index.javascript -cne 'libnode' -or
         $index.shaderPolicy -cne 'shaderc') { throw 'SDK_PROFILE: expected macos-arm64 js-three-v1' }
     Assert-Inventory $index.files @(Get-Payload $Sdk | Where-Object path -CNE 'binary-sdk.json')
+    $pin = $index.components[0]
+    $component = "$Sdk/build/macos-arm64.json"
+    if ($pin.path -cne 'build/macos-arm64.json' -or $pin.sha256 -cne (Get-Sha $component) -or
+        $pin.bytes -ne [IO.FileInfo]::new($component).Length -or (Read-Record $component).id -cne $D.id) { throw 'SDK_COMPONENT' }
     $catalog = Read-Record "$Sdk/modules.json"
     $template = Read-Record "$Sdk/template/sdk-template.json"
     $lock = Read-Record "$Sdk/template/packages.binary-coreclr.osx-arm64.lock.json"
