@@ -59,4 +59,4 @@ Node、shaderc、Mac 用 MoltenVK、three.js、固定シェーダーは Mac 版 
 
 - 物理（`engine/physics`、`cannon-es`）は別の DLL が要るため止める。compute、offload、ECS は Mac 版と同じく対象外。
 - npm の依存は Mac 製品と同じく対象外。
-- Xcode 26.3 以外、iPhone の実機での各追加機能、無料アカウント、別の Mac。
+- Xcode 26.3 以外、iPhone の実機での各追加機能（基本のゲームの起動と描画は確認済み）、無料アカウント、別の Mac。

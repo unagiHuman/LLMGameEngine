@@ -309,18 +309,22 @@ function Invoke-IosPhone($App,$Settings,$Phone) {
         $answer = ''
         $seen = [Text.StringBuilder]::new()
         try {
-            $errors = $p.StandardError.ReadToEndAsync()
-            $next = $p.StandardOutput.ReadLineAsync()
-            while ([DateTime]::UtcNow -lt $deadline) {
-                if (!$next.Wait(500)) { continue }
-                if ($null -eq $next.Result) { break }
-                [void]$seen.AppendLine($next.Result)
-                if ($next.Result -match "PLAYER_(OK|FAILED) $ticket .*") { $answer = $Matches[0].Replace(" $ticket",''); break }
-                $next = $p.StandardOutput.ReadLineAsync()
+            # The app's own lines come through the error stream, devicectl's through the other.
+            $streams = @($p.StandardOutput,$p.StandardError)
+            $next = [Threading.Tasks.Task[]]@($streams | ForEach-Object { $_.ReadLineAsync() })
+            $open = 2
+            while ($open -and !$answer -and [DateTime]::UtcNow -lt $deadline) {
+                $i = [Threading.Tasks.Task]::WaitAny($next,500)
+                if ($i -lt 0) { continue }
+                $line = $next[$i].Result
+                if ($null -eq $line) { $open--; $next[$i] = [Threading.Tasks.Task]::Delay(-1); continue }
+                [void]$seen.AppendLine($line)
+                if ($line -match "PLAYER_(OK|FAILED) $ticket .*") { $answer = $Matches[0].Replace(" $ticket",'') }
+                $next[$i] = $streams[$i].ReadLineAsync()
             }
             if (!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
             if ($answer) { break }
-            $text = $seen.ToString() + $errors.Result
+            $text = $seen.ToString()
         } finally { $p.Dispose() }
         if ([DateTime]::UtcNow -ge $deadline) { throw 'IOS_NO_ANSWER: the app is on the iPhone, but its page did not draw within the time. State unknown: look at the iPhone.' }
         if ($text -match 'not been explicitly trusted|invalid code signature|Untrusted') { throw 'IOS_TRUST: the app is on the iPhone. Allow it once in Settings > General > VPN & Device Management, then run this again.' }
