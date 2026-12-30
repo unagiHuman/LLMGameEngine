@@ -93,6 +93,7 @@ public static class JsPhysics
             var w = new JsPhysicsWorld(settings, Scheduler, Hull, MeshShape) { Generation = gen };
             worlds.Add(w);
             var h = JSValue.CreateObject();
+            h["discard"] = JSValue.CreateFunction("discard", _ => { worlds.Remove(w); return JSValue.Undefined; });
             h["buffers"] = JSValue.CreateFunction("buffers", _ => w.Buffers());
             h["reserve"] = JSValue.CreateFunction("reserve", a => { w.Reserve(a[0].GetValueInt32()); return JSValue.Undefined; });
             h["add"] = JSValue.CreateFunction("add", _ => Guard(w.Add));

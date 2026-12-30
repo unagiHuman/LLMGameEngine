@@ -1834,14 +1834,21 @@ export class World extends EventTarget {
   _variableOk(dt) { return dt > 0 && dt < 1; }
 
   // The native world: made once, with the tick rate of the first step's time step.
-  _ensure(dt) {
-    if (this._n) return;
+  _ensure(dt, query = false) {
+    if (this._n && (query || !this._provisional)) return;
     if (!(dt > 0)) throw new Error(`world.step: the time step must be positive (got ${dt})`);
     let rate = Math.round(1 / dt);
     if (rate < 1 || rate > 1024) unsupported('TIME_STEP', `world.step(${dt}): SoftStep ticks at 1..1024 Hz`);
     if (Math.abs(1 / rate - dt) > 0.02 * dt) {
       if (this._variableOk(dt)) { note('JS_PHYSICS_VARIABLE_STEP', `world.step(${dt}): the first step sets the tick to 1/60 s`); rate = 60; }
       else unsupported('TIME_STEP', `world.step(${dt}): the time step must be 1/n s (n = 1..1024)`);
+    }
+    // A ray may need a native world before the game chooses its tick rate.
+    this._provisional = query;
+    if (this._n) {
+      if (this._tickDt === 1 / rate) return;
+      this._n.discard(); this._slots.length = 0; this._commands = 0; this._matDirty = true;
+      for (const b of this.bodies) { b._slot = -1; b._sent = null; }
     }
     // sleep: SoftStep sleeps islands with one speed and time per world; the first bodies' limits (cannon-es defaults 0.1 m/s, 1 s)
     const first = this.bodies.find(b => b.type === Body.DYNAMIC);
@@ -2161,7 +2168,7 @@ export class World extends EventTarget {
 
   // Rays: SoftStep tests every body and plane; the page's filters and modes are applied here.
   _raycast(from, to, ray, mode, result, callback) {
-    this._ensure(this._tickDt || 1 / 60);
+    this._ensure(this._tickDt || 1 / 60, true);
     this._flushPoses();
     const n = this._n.raycast(from.x, from.y, from.z, to.x, to.y, to.z);
     const io = this._buffers().io;
@@ -2189,7 +2196,7 @@ export class World extends EventTarget {
   // The rays of a vehicle's wheels (vehicle._rays, answered in vehicle._hits). The first vehicle of a step has those of all
   // vehicles cast in one call; a vehicle that moved since, or asks again, has its own cast now.
   _wheelHits(vehicle) {
-    this._ensure(this._tickDt || 1 / 60);
+    this._ensure(this._tickDt || 1 / 60, true);
     let list = null;
     if (this._wheelTick !== this._tick && this._vehicles.includes(vehicle)) {
       this._wheelTick = this._tick;
