@@ -1,3 +1,5 @@
+2026-12-30：[Windows 配布 ZIP の点検](plans/engine-package-hosted-progress.md)。GPU なしの見本 Cook と分割導入を手元で確認。修正版の GitHub 実行と公開は依頼側。
+
 2026-12-30：[モミとアドオン解除](plans/engine-modules-stage2c-progress.md)。Windows・Chrome の近景から林まで、従来3画像の一致、解除と拒否を確認。画質は未受理。
 
 2026-12-30：[コアと追加 ZIP の分割配布](plans/engine-modules-stage2b-progress.md)。ゲーム別の選択・版固定と海の開発、Web、NativeAOT を確認。統合・公開は依頼側。
