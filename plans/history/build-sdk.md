@@ -1,3 +1,5 @@
+2026-12-30：[Mac 用 js-three 段 0](../engine-mac-module-stage0-progress.md)。隔離した復元、開発窓の保存・復帰、NativeAOT と ad hoc 署名を一度で調べる入口を追加。Windows で 19 取得物と 18 lock、CoreCLR ビルドを確認。Mac 実行は未確認。
+
 2026-12-30：[Windows 配布 ZIP の点検](../engine-package-hosted-progress.md)。Surface SDK の端末照会を固定宣言に変更し、配布 workflow で C# Web を再び作成。コア単体での JS 作成・Build・Web、4 ZIP の追加、破損拒否を隔離先で確認。修正版の hosted 実行は未確認。
 
 2026-12-30：[SDK モジュール 第2段階 c](../engine-modules-stage2c-progress.md)。fir と modules remove を追加。配布用ランチャーの成功・拒否、Windows・Chrome 各12場面と既存画像の一致を確認。
