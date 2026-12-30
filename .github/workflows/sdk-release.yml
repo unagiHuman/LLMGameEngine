@@ -40,9 +40,9 @@ jobs:
           pwsh -NoProfile -File C:\e\eng\engine.ps1 sdk setup
           exit $LASTEXITCODE
       - name: Build and verify the SDK
-        # Without -Browser: the C# Web parts (csharp-web) are cooked on a GPU, which these machines do not have.
+        # Surface SDK cooking declares the Windows target offline. No GPU is needed here.
         run: |
-          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Destination C:\s
+          pwsh -NoProfile -File C:\e\eng\publish-engine-sdk.ps1 -Destination C:\s -Browser
           exit $LASTEXITCODE
       - name: Check split packages and reject damaged or mismatched components
         run: |
@@ -157,6 +157,18 @@ jobs:
           $out = & $engine parts enemies -Base main | Out-String
           if ($LASTEXITCODE -eq 0 -or $out -notmatch 'PARTS_OUTSIDE: src/look.js') { throw "A change outside the part was not found: $out" }
           exit 0
+      - name: Install the C# and Web packs after the JS-only checks
+        run: |
+          $engine = 'C:\EngineSdk\bin\engine.cmd'
+          foreach ($pack in 'csharp','csharp-web') {
+              & $engine modules add $pack --source C:\d
+              if ($LASTEXITCODE -ne 0) { throw "Could not install $pack" }
+          }
+          $sdk = & $engine sdk
+          if ($LASTEXITCODE -ne 0) { throw 'Could not locate SDK' }
+          foreach ($file in 'shaders\browser-surface\surface.dpv','tools\surface-cook\Engine.Rendering.WebGpu.Tool.dll','templates\browser-surface\sdk-template.json') {
+              if (!(Test-Path -LiteralPath (Join-Path $sdk $file) -PathType Leaf)) { throw "Missing $file" }
+          }
       - name: Look up error codes
         run: |
           $engine = 'C:\EngineSdk\bin\engine.cmd'
@@ -229,7 +241,7 @@ jobs:
           \`\`\`
 
           - Vulkan 1.3 に対応した GPU と、4 GB 以上の空きが必要です。
-          - JS の追加機能は addons、C# 制作は csharp の ZIP を同じ版から取得します。C# のゲームを Web に出す部品（csharp-web）は、この Release にはありません（js-three の Web 出力には要りません）。engine modules list で一覧を確認できます。
+          - JS の追加機能には \`addons-${SDK_ID}.zip\` を使います。C# は \`csharp-${SDK_ID}.zip\`、C# の Web 用ひな型はさらに \`csharp-web-${SDK_ID}.zip\` が必要です。ZIP は展開せず、同じ版のものを install.bat の横に置き、\`engine modules add csharp\`、\`engine modules add csharp-web\` の順で追加します。Wasm ビルドには別途 Emscripten 3.1.56 が必要です。js-three の Web 出力はコアだけで使えます。
           - Windows 製品を作る時は \`windows-native-${SDK_ID}.zip\`（約255 MB）も取得し、ゲームのフォルダーで \`engine modules add windows-native --source <ZIPのパス>\` を実行します。別途 Visual Studio C++ ツールが必要です。
           - 署名をしていないため、Windows が警告を出すことがあります。\`SHA256SUMS.txt\` でファイルを確かめられます。
           - 導入、js-three のゲームの作成とビルド、ブラウザー向けの書き出し、削除は、GitHub の Windows で確認しました。その Windows には GPU がないので、描画は確認していません。
@@ -238,4 +250,6 @@ jobs:
           元のコード：${COMMIT}
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md package/engine-sdk-*-windows-x64.zip package/windows-native-*.zip package/addons-*.zip package/csharp-*.zip package/SHA256SUMS.txt
+          gh release create "sdk-${SDK_ID}" --draft --prerelease --target "${COMMIT}" --title "Engine SDK ${SDK_ID}（Windows x64）" --notes-file notes.md \
+            "package/engine-sdk-${SDK_ID}-windows-x64.zip" "package/windows-native-${SDK_ID}.zip" \
+            "package/addons-${SDK_ID}.zip" "package/csharp-${SDK_ID}.zip" "package/csharp-web-${SDK_ID}.zip" package/SHA256SUMS.txt

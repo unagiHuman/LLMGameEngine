@@ -51,11 +51,17 @@ static async Task<int> Run(string[] args)
             {
                 string S(string p)=>Path.Combine(sdkShaders,p);
                 var paths=new Engine.Rendering.Vulkan.ForwardShaderPaths(S("forward.vert.spv"),S("forward.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json"));
-                using var capabilityProbe=new Engine.Rendering.Vulkan.ForwardRenderer(paths with{MaterialPackage=Engine.Rendering.Vulkan.MaterialShaderPackage.Load(S("material-default/package.json"))});
                 var defaultMaterial=cook.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package;
                 var graph=new Engine.Rendering.Vulkan.RenderTargetCompositionBuilder();
-                var caps=capabilityProbe.Capabilities;
                 var layout=RenderGBufferLayout.StandardHalf;
+                // Offline Windows target for the packaged sample. Execution still queries the player's device.
+                // RenderTargetCatalog minima, plus the three StandardHalf planes and object identity.
+                var caps=new Engine.Rendering.Vulkan.RenderDeviceCapabilities(
+                    "SDK Windows Deferred","1.3",graphicsQueue:true,computeQueue:true,
+                    hdrColorAttachmentSampled:true,depthAttachmentSampled:true,colorTransferOutput:true,
+                    maxColorAttachments:4,maxStorageBufferRange:64u*1024*1024,maxComputeWorkGroupInvocations:64,
+                    maxPushConstantsSize:80,depthFormat:"D32_SFLOAT",externalGpuSharing:false,
+                    implementations:["deferred-surface-v1","tone-v1"],surfaceDataSupported:false,motionSamplingSupported:false);
                 var geometry=cook.CookGBuffer(Samples.BrowserSurface.SurfaceRecipe.Fragment(),layout).Package;
                 var defaultGeometry=cook.CookGBuffer(defaultMaterial.Fragment,layout,defaultMaterial.Vertex).Package;
                 var definition=new Engine.Rendering.Vulkan.RenderDeferredPipelineDefinition("scene",Samples.BrowserSurface.SurfaceRecipe.SceneId,"main",defaultGeometry,
