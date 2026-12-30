@@ -215,8 +215,41 @@ unsafe sealed class Gpu {
     public double PipelineMs; public bool UsesDriverCache;
     /// <summary>Pipelines can be made in parts (ProgramParts).</summary>
     public bool PipelineLibraries; public int PartsMade, PartsLinked, PartsWaited, PartsOptimized; public double PartsWaitedMs;
+    // NVIDIA's driver (610.78), for some programs (it goes by the name of the exe): the first shader it really compiles starts nvrtum64.dll,
+    // and this is marked as done only at the end. A second compile on another thread before that clears the table the first one is about to
+    // read, and the process ends without a message, about 1 start in 70. So one shader is compiled alone before all others. It has to be one
+    // that no cache knows: a pipeline that comes from a cache starts nothing. (A compute shader that stores a number, a new one each time.)
+    private readonly object starting = new(); private volatile bool started;
+    private void StartCompiler() {
+        lock (starting) {
+            if (started) return;
+            if (Props.VendorID == 0x10DE) {
+                uint once = (uint)(System.Diagnostics.Stopwatch.GetTimestamp() ^ Environment.ProcessId << 20);
+                ReadOnlySpan<uint> words = [0x07230203, 0x10000, 0, 9, 0,
+                    2 << 16 | 17, 1, 3 << 16 | 14, 0, 1, 5 << 16 | 15, 5, 1, 0x6E69616D, 0, 6 << 16 | 16, 1, 17, 1, 1, 1,           // Shader; Logical GLSL450; main, 1 x 1 x 1
+                    2 << 16 | 19, 2, 3 << 16 | 33, 3, 2, 4 << 16 | 21, 4, 32, 0, 4 << 16 | 32, 5, 4, 4,                             // void, void(), uint, shared uint*
+                    4 << 16 | 43, 4, 6, once, 4 << 16 | 59, 5, 7, 4,                                                                // const uint a = once; shared uint b;
+                    5 << 16 | 54, 2, 1, 0, 3, 2 << 16 | 248, 8, 3 << 16 | 62, 7, 6, 1 << 16 | 253, 1 << 16 | 56];                   // void main() { b = a; }
+                fixed (uint* code = words) fixed (byte* main = "main"u8) {
+                    var mi = new ShaderModuleCreateInfo { SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)words.Length * 4, PCode = code };
+                    var li = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo };
+                    ShaderModule module = default; PipelineLayout layout = default; Pipeline pipe = default;
+                    try {
+                        Check(vk.CreateShaderModule(Device, &mi, null, &module)); Check(vk.CreatePipelineLayout(Device, &li, null, &layout));
+                        var ci = new ComputePipelineCreateInfo { SType = StructureType.ComputePipelineCreateInfo, Layout = layout,
+                            Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = module, PName = main } };
+                        Check(vk.CreateComputePipelines(Device, default, 1, &ci, null, &pipe));
+                    }
+                    finally { vk.DestroyPipeline(Device, pipe, null); vk.DestroyPipelineLayout(Device, layout, null); vk.DestroyShaderModule(Device, module, null); }
+                }
+            }
+            started = true;
+        }
+    }
     /// <summary>counted: the render thread. Others may call it at the same time; their time is not part of a frame.</summary>
-    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci, bool counted = true) {
+    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci, bool counted = true) { if (!started) StartCompiler(); return CreateNow(ci, counted); }
+    public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci, bool counted = true) { if (!started) StartCompiler(); return CreateNow(ci, counted); }
+    private Pipeline CreateNow(GraphicsPipelineCreateInfo* ci, bool counted) {
         Pipeline pipe;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var cache = Renderer.RecorderPipelineCache;
@@ -229,7 +262,7 @@ unsafe sealed class Gpu {
         if (counted) PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
-    public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci, bool counted = true) {
+    private Pipeline CreateNow(ComputePipelineCreateInfo* ci, bool counted) {
         Pipeline pipe;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var cache = Renderer.RecorderPipelineCache;
