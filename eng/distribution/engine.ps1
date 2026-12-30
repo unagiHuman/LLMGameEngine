@@ -1,5 +1,5 @@
 # The `engine` command of an installed SDK (J26). engine.cmd beside it runs this in PowerShell 7.
-# It finds the SDK through ..\current.json (written by install.ps1) and forwards to the SDK's scripts:
+# New games use current.json. Existing games pin a build in this installation.
 #   engine new <template> <Name> [folder]   new-game.ps1 (template js-three, js-ecs-fast, game-three, ...)
 #   engine dev [start|iterate|stop|...] ...  dev-game.ps1 in the current game folder
 #   engine build [...]                       build-game.ps1
@@ -15,6 +15,7 @@
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
 $ErrorActionPreference = 'Stop'
+trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 $root = Split-Path -Parent $PSScriptRoot
 $recordPath = Join-Path $root 'current.json'
 function Write-Usage {
@@ -34,7 +35,9 @@ engine release                          native product in deliverables\ (needs t
 engine dev -Part enemies                one part of a js-three-parts game alone in the window (also: engine dev update -Part hud)
 engine parts [enemies -Base main]       js-three-parts: the borders between the parts; with a part, that only it was changed
 engine explain JS_FORM_INVALID          what an error code means and what to do (or the whole message in quotes)
-engine sdk                              print the SDK folder
+engine sdk                              print the game's SDK folder (otherwise the current SDK)
+engine modules list                     show the main SDK and windows-native status
+engine modules add windows-native --source <folder-or-zip>
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
 engine uninstall                        remove the SDK
 Run these in the game folder. Guide: <sdk>\QUICKSTART.md
@@ -43,7 +46,6 @@ Run these in the game folder. Guide: <sdk>\QUICKSTART.md
 if (-not (Test-Path -LiteralPath $recordPath)) { Write-Host "ENGINE_NOT_INSTALLED: $recordPath is missing. Next: run install.bat from the downloaded package." -ForegroundColor Red; exit 1 }
 $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
 $sdk = $record.sdk
-if (-not (Test-Path -LiteralPath (Join-Path $sdk 'binary-sdk.json'))) { Write-Host "ENGINE_SDK_MISSING: $sdk is gone. Next: run install.bat again." -ForegroundColor Red; exit 1 }
 if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) {
     $env:DOTNET_ROOT = Split-Path -Parent $record.dotnet
     if (-not (($env:PATH -split ';') -contains $env:DOTNET_ROOT)) { $env:PATH = $env:DOTNET_ROOT + ';' + $env:PATH }
@@ -58,6 +60,7 @@ $named = @{}
 $positional = @()
 for ($i = 0; $i -lt $rest.Count; $i++) {
     $word = [string]$rest[$i]
+    if ($verb -eq 'modules' -and $word -eq '--source') { $word = '-Source' }
     if ($word -match '^-([A-Za-z]\w*)(:(.*))?$') {
         $name = $Matches[1]
         if ($Matches[2]) { $named[$name] = $Matches[3] }
@@ -77,7 +80,68 @@ function Invoke-Sdk([string]$Script) {
     exit $LASTEXITCODE
 }
 
+# Never run a script from an arbitrary game-controlled path. Older all-in-one
+# installations have no per-build distribution.json or module lock.
+$gameManifest = $null
+if ($verb -in 'dev','build','release','web','check','parts','effect','languages','sdk','modules','explain') {
+    $location = if ($verb -in 'effect','languages') { $named.Game } else { $named.Project }
+    $project = if ($location) { [IO.Path]::GetFullPath($location) } else { (Get-Location).Path }
+    $manifestPath = Join-Path $project 'game-sdk-manifest.json'
+    if (Test-Path -LiteralPath $manifestPath) {
+        $gameManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $binding = $gameManifest.binarySdk
+        if (!$binding.sdkRoot -or [IO.Path]::IsPathRooted($binding.sdkRoot)) { throw "ENGINE_SDK_BINDING: expected a relative SDK path in $manifestPath" }
+        $sdk = [IO.Path]::GetFullPath($binding.sdkRoot, $project)
+        $build = Split-Path -Parent $sdk
+        $builds = Join-Path $root 'builds'
+        if ((Split-Path -Parent $build) -ine $builds -or (Split-Path -Leaf $sdk) -ine 'EngineSdk' -or
+            (Split-Path -Leaf $build) -cnotmatch '^(?:local-\d{8}-\d{6}|\d{8}-\d{6}-[0-9a-f]{7})$') {
+            throw "ENGINE_SDK_UNTRUSTED: $sdk is outside this installation. Use the launcher that installed this game SDK."
+        }
+        foreach ($dir in $builds,$build,$sdk) {
+            if (![IO.Directory]::Exists($dir)) { throw "ENGINE_SDK_MISSING: reinstall the pinned SDK at $sdk." }
+            if ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) { throw "ENGINE_SDK_UNTRUSTED: $dir" }
+        }
+    } elseif ($location -and $verb -in 'sdk','modules') { throw "ENGINE_SDK_BINDING: missing $manifestPath" }
+}
+$binary = Join-Path $sdk 'binary-sdk.json'
+if (![IO.File]::Exists($binary)) { throw "ENGINE_SDK_MISSING: reinstall the pinned SDK at $sdk." }
+$catalog = Join-Path (Split-Path -Parent $sdk) 'distribution.json'
+$hash = (Get-FileHash -LiteralPath $binary).Hash.ToLowerInvariant()
+if (($sdk -ieq $record.sdk -and $hash -cne $record.binarySdkJsonSha256) -or
+    ((Test-Path -LiteralPath $catalog) -and $hash -cne (Get-Content -LiteralPath $catalog -Raw | ConvertFrom-Json).binarySdkJsonSha256)) {
+    throw "ENGINE_SDK_HASH: reinstall the original SDK at $sdk."
+}
+if ($gameManifest) {
+    $locator = Join-Path $project 'sdk-path.txt'
+    if ($hash -cne $binding.manifestSha256 -or
+        ((Test-Path -LiteralPath $locator) -and [IO.File]::ReadAllText($locator).Trim() -cne $binding.sdkRoot)) {
+        throw "ENGINE_SDK_BINDING: restore the matching SDK and sdk-path.txt for $manifestPath"
+    }
+    $profile = @((Get-Content -LiteralPath $binary -Raw | ConvertFrom-Json).profiles | Where-Object templateId -CEQ $binding.profileId)
+    $csproj = Join-Path $project ($gameManifest.gameName + '.csproj')
+    [xml]$xml = [IO.File]::ReadAllText($csproj)
+    $props = $xml.SelectNodes('/Project/PropertyGroup[EngineBinarySdkRoot]')
+    if ($profile.Count -ne 1 -or $profile[0].propsPath -cne $binding.propsPath -or $gameManifest.templateId -cne $binding.profileId -or
+        $props.Count -ne 1 -or $props[0].EngineBinarySdkManifestSha256 -cne $hash -or $props[0].EngineBinarySdkProfile -cne $binding.profileId -or
+        $props[0].EngineBinarySdkRoot -cne ('$(MSBuildProjectDirectory)/' + $binding.sdkRoot + '/') -or
+        $xml.Project.Import.Project -cnotcontains ($binding.sdkRoot + '/' + $binding.propsPath)) {
+        throw "ENGINE_SDK_BINDING: restore the matching profile and SDK references in $csproj"
+    }
+}
+$moduleArgs = @{ Sdk=$sdk; Store=(Join-Path $root 'components'); DistributionPath=$catalog }
+if ($verb -eq 'release' -or ($verb -eq 'build' -and $named.Runtime -eq 'NativeAOT')) {
+    & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Require
+}
 switch ($verb) {
+    'modules' {
+        if ($positional.Count -eq 1 -and $positional[0] -eq 'list') {
+            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action List
+        } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'add' -and $positional[1] -eq 'windows-native' -and $named.Source -is [string]) {
+            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Add -Source ([IO.Path]::GetFullPath($named.Source))
+        } else { throw 'Usage: engine modules list | engine modules add windows-native --source <folder-or-zip>' }
+        exit 0
+    }
     'new' {
         if ($positional.Count -ge 1 -and $positional[0] -eq 'list') {
             $templates = Get-ChildItem -LiteralPath (Join-Path $sdk 'templates') -Directory | ForEach-Object { $_.Name } | Sort-Object
@@ -116,9 +180,6 @@ switch ($verb) {
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'
-        $project = [IO.Path]::GetFullPath([string]$named['Project'])
-        $manifestPath = Join-Path $project 'game-sdk-manifest.json'
-        $gameManifest = if (Test-Path -LiteralPath $manifestPath) { Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json } else { $null }
         if ($gameManifest -and $gameManifest.templateId -like 'js-*' -and -not $named.ContainsKey('OutputDirectory')) {
             # release-game.ps1 delivers C# products (--view, --stats). A JS game's product is its NativeAOT build, checked
             # with --self-test and a short --stats run; deliverables\product is replaced only when both pass.

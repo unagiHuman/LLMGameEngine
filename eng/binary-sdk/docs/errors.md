@@ -211,13 +211,13 @@ A path is not on a disk (for example a registry path).
 
 A shared part of the SDK (native build libraries) is not in `components`.
 
-**Fix:** Run install.bat again.
+**Fix:** For Windows products, get the matching windows-native ZIP (about 255 MB) and run `engine modules add windows-native --source D:\Downloads` in the game folder.
 
 ### SDK_COMPONENT_HASH
 
 A shared part of the SDK was changed or damaged.
 
-**Fix:** Delete the folder named and run install.bat again.
+**Fix:** Keep the damaged folder aside. Restore the matching part from its original ZIP with `engine modules add windows-native --source D:\Downloads` or reinstall the matching all-in-one package.
 
 ### SDK_COMPONENT_LINK
 
@@ -2214,6 +2214,30 @@ A setting of `Bounce` is unknown, or its number is out of range.
 The C# half of `js/engine/bounce.js` was asked for more things, lamps, pictures or points than it takes: 1,048,576 copies of things, 1,024 lamps, 4,096 pictures, 32,768 points.
 
 **Fix:** Leave small things out with `userData.bounce = false`.
+
+### LIGHT_TWICE
+
+A `ShaderMaterial` has `#include <engine_light>` and one of three.js's own light chunks (`lights_pars_begin`, `shadowmap_pars_fragment`, `lights_..._pars_fragment`). Both declare the same uniforms.
+
+**Fix:** Take three.js's chunk out; `engineLight(place, facing)` has all of its lights and shadows.
+
+### LIGHT_IN_VERTEX_SHADER
+
+`#include <engine_light>` is in a `vertexShader`. The light is worked out for each pixel.
+
+**Fix:** Move it into the `fragmentShader`; hand the place and the normal in the world over as varyings.
+
+### LIGHT_RAW_SHADER
+
+`#include <engine_light>` is in a `RawShaderMaterial`, which gets no `viewMatrix` and no light settings from three.js.
+
+**Fix:** Use a `ShaderMaterial` and take out the lines it adds itself (`precision`, `position`, `projectionMatrix`, ...).
+
+### LIGHT_THREE_VERSION
+
+`#include <engine_light>` is built from the shaders of three.js r174, and the page uses another version.
+
+**Fix:** Use the three.js of the engine.
 
 ### VOLUMETRIC_SETTING
 

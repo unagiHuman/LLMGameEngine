@@ -3,6 +3,10 @@
 param([string]$OutputDirectory,[switch]$Browser)
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+$moduleCheck=Join-Path $PSScriptRoot 'modules/check.cjs'
+if (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { throw 'SDK_MODULE_CHECK: install Node.js 22+ on the SDK build machine.' }
+& node $moduleCheck
+if ($LASTEXITCODE) { throw 'SDK_MODULE_CHECK: fix the source inventory or dependency above before building.' }
 . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
 . (Join-Path $PSScriptRoot 'private/development-engine-bundle.ps1')
 . (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
@@ -598,6 +602,8 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;browser=[bool]$Browser;profiles=$taskProfiles;files=$files;components=$components}
     $bytes=Join-SdkPayloadFiles $script:SdkOutput $files $script:SdkLinked
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
+    & node $moduleCheck $script:SdkOutput
+    if ($LASTEXITCODE) { throw 'SDK_MODULE_CHECK: assign the generated paths above before publishing.' }
     Assert-SdkSize $script:SdkOutput $bytes $components
     if($automatic){$generationDigest=Get-SdkGenerationDigest $script:SdkOutput}
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $script:SdkOutput

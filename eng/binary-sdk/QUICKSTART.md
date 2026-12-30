@@ -65,7 +65,8 @@ only then replaces `deliverables/product`: `MyGame.exe` with `libnode.dll`, the 
 `THIRD-PARTY-NOTICES.txt` beside it. `deliverables/summary.txt` and `stats.json` hold the check. Copy the whole
 `product` folder to share the game. For C# games (`game-three` and the others) `engine release` runs
 `release-game.ps1 -Deliver deliverables` ([below](#product-1)). A native product needs the Visual Studio C++ tools
-(`install.bat -NativeAot`). Without them, `engine build` makes a CoreCLR product, which needs the .NET 10 runtime on the
+and [windows-native](docs/distribution.md) (about 255 MB). Check `engine modules list` and add the matching ZIP with
+`engine modules add windows-native --source D:\Downloads`. Without them, `engine build` makes a CoreCLR product, which needs the .NET 10 runtime on the
 player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 
 ## Common parts

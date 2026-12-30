@@ -1,0 +1,160 @@
+{
+  "core": [
+    "game.js",
+    "page.js",
+    "dom.js",
+    "events.js",
+    "elements.js",
+    "scripts.js",
+    "resources.js",
+    "sheets.js",
+    "fonts.js",
+    "canvas2d.js",
+    "canvaspaint.js",
+    "gl.js",
+    "glconst.json",
+    "ops.js",
+    "import.cjs",
+    "media.js",
+    "network.js",
+    "worker.js",
+    "xml.js",
+    "mutations.js",
+    "observers.js",
+    "ui.js",
+    "edit.js",
+    "linebreak.js",
+    "grid.js",
+    "scroll.js",
+    "table.js",
+    "clip.js",
+    "animate.js",
+    "svg.js",
+    "audio.js",
+    "storage.js",
+    "gamepad.js",
+    "png.js",
+    "collect.js",
+    "prepare.js",
+    "lamps.js",
+    "lamp-shadows.js",
+    "light.js"
+  ],
+  "platforms/apple-jsc": [
+    "jsc/web.js"
+  ],
+  "addons/compute": [
+    "compute.js"
+  ],
+  "addons/motion": [
+    "motion.js"
+  ],
+  "addons/ecs": [
+    "ecs.js"
+  ],
+  "addons/save": [
+    "save.js"
+  ],
+  "addons/room": [
+    "room.js"
+  ],
+  "addons/language": [
+    "language.js"
+  ],
+  "addons/parts": [
+    "parts.js"
+  ],
+  "addons/cutscene": [
+    "cutscene.js"
+  ],
+  "addons/character": [
+    "character.js",
+    "follow.js"
+  ],
+  "addons/animation": [
+    "human.js",
+    "animator.js"
+  ],
+  "addons/pose": [
+    "legs.js",
+    "limbs.js",
+    "body.js",
+    "animal.js",
+    "pose-solve.js"
+  ],
+  "addons/navigation": [
+    "navigation.js"
+  ],
+  "addons/brain": [
+    "brain.js",
+    "cover.js"
+  ],
+  "addons/cloth": [
+    "cloth.js",
+    "cloth-solve.js"
+  ],
+  "addons/ragdoll": [
+    "ragdoll.js",
+    "ragdoll-solve.js"
+  ],
+  "addons/fracture": [
+    "fracture.js",
+    "fracture-cut.js",
+    "fracture-solve.js"
+  ],
+  "addons/bounce": [
+    "bounce.js",
+    "bounce-solve.js",
+    "bounce-worker.js"
+  ],
+  "addons/instances": [
+    "instances.js"
+  ],
+  "addons/outdoor": [
+    "outdoor.js",
+    "lying.js"
+  ],
+  "addons/terrain": [
+    "terrain.js",
+    "plants.js"
+  ],
+  "addons/sky": [
+    "sky.js",
+    "clouds.js"
+  ],
+  "addons/river": [
+    "river.js"
+  ],
+  "addons/ocean": [
+    "ocean.js"
+  ],
+  "addons/world": [
+    "world.js"
+  ],
+  "addons/haze": [
+    "haze.js"
+  ],
+  "addons/distort": [
+    "distort.js"
+  ],
+  "addons/particles": [
+    "film.js",
+    "particles.js",
+    "impact.js"
+  ],
+  "authoring/effect-preview": [
+    "effect.js"
+  ],
+  "addons/volumetric": [
+    "volumetric.js"
+  ],
+  "addons/targets": [
+    "targets.js"
+  ],
+  "addons/occlusion": [
+    "occlusion.js"
+  ],
+  "addons/matrices": [
+    "matrices.js"
+  ]
+}

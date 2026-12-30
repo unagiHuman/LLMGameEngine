@@ -36,6 +36,7 @@ C# の場面をブラウザーの WebGPU で動かす雛形もありますが、
 
 - Windows x64 と、Vulkan に対応した GPU
 - [PowerShell 7](https://learn.microsoft.com/powershell/) 以降
+- SDK をソースから作るときは Node.js 22 以降（[所属と依存の検査](eng/modules/README.md)）
 - Visual Studio の C++ x64 ツール（NativeAOT の製品を作る場合）
 - インターネット接続（最初の準備で、.NET SDK 10.0.403 やシェーダーコンパイラーなどを取得します）
 

@@ -15,6 +15,7 @@
 // scene.userData.lamps = false: this scene as three.js does it. Docs: spec/js-lamps-v1.md.
 import {DataTexture, Light, Material, NearestFilter, REVISION, RGBAIntegerFormat, ShaderChunk, ShaderLib, UniformsLib, UnsignedIntType, Vector3, Vector4, VSMShadowMap, WebGLRenderer} from 'three';
 import {LampShadows, RECORD, shade, shadowText} from './lamp-shadows.js';
+import {prepare} from './light.js';
 
 const FEW = 8, SHADES = 4, LEFT = 8, CELLS = 32768, WIDE = 1024, LAMP = 16, MOST = 1023, HOLDS = 32767, WIDER = 8, MANY = 64;
 const same = v => { v.clone = () => v; return v; }; // three.js copies the uniforms of a material; these are one for all
@@ -156,7 +157,7 @@ Object.defineProperty(Light.prototype, 'isLight', {configurable: true, enumerabl
 }});
 const lit = m => m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial || m.isShaderMaterial && m.lights === true, base = Material.prototype.customProgramCacheKey, KEY = Symbol('engine.lamps');
 Object.defineProperty(Material.prototype, 'customProgramCacheKey', {configurable: true, enumerable: false, set(f) { this[KEY] = f; }, get() {
-  const own = this[KEY] ?? base; return function () { const key = own.call(this), s = stack.at(-1); asked = null; if (s?.shade && this.isShadowMaterial) unshade(s, this); if (!s?.on || !lit(this)) return key; if (!s.refused && alone(this)) refuse(s, this); if (s.shade && masks(this)) unshade(s, this); return key + ' lamps' + (added.normal_pars_fragment ? ' shadows ' + s.kind : ''); };
+  const own = this[KEY] ?? base; return function () { const key = own.call(this), s = stack.at(-1); asked = null; prepare(this); if (s?.shade && this.isShadowMaterial) unshade(s, this); if (!s?.on || !lit(this)) return key; if (!s.refused && alone(this)) refuse(s, this); if (s.shade && masks(this)) unshade(s, this); return key + ' lamps' + (added.normal_pars_fragment ? ' shadows ' + s.kind : ''); };
 }});
 // A material keeps its shader while three.js counts the same lights; when a scene is taken over it must ask again (its shaders are kept: nothing is made twice).
 const first = Material.prototype.onBeforeRender, TAKEN = Symbol('engine.lamps.taken');

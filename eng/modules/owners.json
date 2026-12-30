@@ -1,0 +1,48 @@
+{
+  "core": [
+    "binary-sdk.json", "global.json", "NuGet.Config", "NuGet.js.Config", "LICENSE", "THIRD-PARTY-NOTICES.md", "QUICKSTART.md", "README.md",
+    "new-game.ps1", "dev-game.ps1", "dev-js.ps1", "build-game.ps1", "build-failure-hints.ps1", "check.ps1", "check-game.ps1", "run-game.ps1",
+    "window-script.ps1", "command-output.ps1", "dev-session-notice.ps1", "dotnet-host.ps1", "game-product.ps1", "sdk-components.ps1", "sdk-path.ps1", "explain-error.ps1",
+    "templates/js-three/**", "build/profiles/js-three-v1.props", "build/Engine.BinarySdk.props", "build/components.props", "build/scene-window.props", "build/js.props", "build/framework-downloads.json",
+    "docs/js-backend.md", "docs/errors.md", "docs/distribution.md", "docs/sdk-location.md",
+    "js/three/r174/**", "tools/packages/**", "tools/generator/**", "packages/*.nupkg",
+    "notices/amd-*/**", "notices/dotnet/**", "notices/engine.libnode.*/**", "notices/lato/**", "notices/microsoft.dotnet.platformabstractions-*/**",
+    "notices/microsoft.extensions.*/**", "notices/microsoft.javascript.*/**", "notices/microsoft.net.illink.*/**", "notices/microsoft.netcore.app.runtime.win-*/**",
+    "notices/nvidia-*/**", "notices/product/**", "notices/silk.net*/**", "notices/three-*/**",
+    "lib/scene-window/coreclr/*.dll", "lib/js/coreclr/Engine.Rendering.WebGL2.dll", "lib/js/coreclr/Engine.Js.dll", "lib/js/coreclr/Engine.Js.Ecs.dll", "lib/js/coreclr/Engine.Js.Game.dll",
+    "shaders/forward.*", "shaders/shadow.*", "shaders/ui.*", "shaders/ui-overlay.*", "shaders/material-default/**",
+    "shaders/geometry-validate.comp.spv", "shaders/resource-pack.comp.spv", "shaders/finite-validation.comp.spv", "shaders/hdr.frag.spv*", "shaders/neural.comp.spv*", "shaders/forward-fxaa.comp.spv*"
+  ],
+  "platforms/windows-native": [
+    "components/windows-native/packages/*.nupkg", "nativeaot-repro.targets", "nativeaot-toolchain.ps1",
+    "notices/microsoft.windows.sdk.cpp*/**", "notices/*ilcompiler-*/**", "notices/microsoft.netcore.app.runtime.nativeaot.*/**",
+    "lib/scene-window/nativeaot/*.dll", "lib/js/nativeaot/Engine.Rendering.WebGL2.dll", "lib/js/nativeaot/Engine.Js.dll", "lib/js/nativeaot/Engine.Js.Ecs.dll", "lib/js/nativeaot/Engine.Js.Game.dll"
+  ],
+  "platforms/web-js": ["publish-js-web.ps1"],
+  "platforms/web": ["components/web/**", "templates/browser-host/**", "templates/browser-scene/**", "build/browser-host.props", "build/browser-scene.props", "build/profiles/browser-host-*.props", "build/profiles/browser-scene-*.props"],
+  "platforms/web-wasm": ["components/browser-wasm/**", "publish-browser-game.ps1", "webgpu-*", "notices/*ilcompiler.llvm-*/**"],
+  "authoring/web-check": ["tools/browser-*/**"],
+  "authoring/surface": ["tools/surface-cook/**", "cook-game.ps1", "templates/browser-surface/**", "build/browser-surface.props", "build/profiles/browser-surface-*.props", "shaders/browser-surface/**"],
+  "authoring/shaders": ["glsl/**", "notices/slang/**", "tools/author-shader-cook/**", "tools/shader-dev*/**"],
+  "authoring/examples": ["examples/**", "tools/nature-*/**", "tools/ssgi*/**", "new-ssgi*-game.ps1", "new-nature-*-game.ps1"],
+  "authoring/csharp": [
+    "templates/game-*/**", "templates/gravity-*/**", "templates/physics-*/**", "templates/scene-*/**",
+    "build/profiles/game-*.props", "build/profiles/gravity-*.props", "build/profiles/physics-*.props", "build/profiles/scene-*.props",
+    "build/gravity.props", "build/physics.props", "build/scene.props", "lib/gravity/**", "lib/physics/**", "lib/scene/**",
+    "shaders/material-alpha/**", "shaders/development-*", "shaders/effects.*", "shaders/forward-facing*", "shaders/forward-lights.*", "shaders/forward-local-*", "shaders/forward-msaa-*",
+    "shaders/fsr*", "shaders/fused-*", "shaders/gpu-*", "shaders/hdr-*", "shaders/nis-*", "shaders/render-*", "shaders/scene-*", "shaders/standard-*",
+    "capture-*", "dev-host-cache.ps1", "dev-managed-packages.ps1", "dev-prepared-host.ps1", "dev-restore-proof.ps1", "dev-session.ps1", "dev-skeleton.ps1",
+    "distribution-product.ps1", "invoke-verified-sdk.ps1", "package-game.ps1", "release-game.ps1", "verify-game.ps1", "standard-*.ps1",
+    "tools/skeleton-*/**", "tools/development-readytorun/**"
+  ],
+  "authoring/reference": [
+    "docs/api-*", "docs/api-search/**", "docs/distribution-checklist.md", "docs/ecs-fast.md", "docs/evaluation-workspace.md", "docs/examples-by-purpose.md", "docs/fast-edit-and-delivery.md", "docs/getting-started.md", "docs/glsl-*.md", "docs/gpu*.md", "docs/js-parts.md", "docs/physics-*.md", "docs/profiles.json", "docs/render-*.md", "docs/retained-scene.md", "docs/run-receipts.md", "docs/softstep.md", "docs/template-paths.md", "docs/text-input-preflight.md", "docs/threejs-*.md", "docs/visual-building-blocks.md", "docs/window-input.md", "find-api*.ps1", "read-api-index.ps1", "verify-api-search.ps1", "lib/scene-window/*/*.xml",
+    "lib/js/*/Engine.Rendering.WebGL2.xml", "lib/js/*/Engine.Js.xml", "lib/js/*/Engine.Js.Ecs.xml", "lib/js/*/Engine.Js.Game.xml"
+  ],
+  "addons/ecs": ["templates/js-ecs/**", "build/profiles/js-ecs-v1.props"],
+  "addons/ecs-fast": ["templates/js-ecs-fast/**", "build/profiles/js-ecs-fast-v1.props", "build/ecs-fast.props", "build/SoftNumericRules.targets", "lib/js/*/Engine.Js.Ecs.Fast.*", "lib/js/*/Engine.Simulation.Fast.*", "lib/js/*/Engine.Physics.SoftStep.Fast.*", "lib/js/*/Engine.Physics.SoftStep.Session.*"],
+  "addons/physics": ["build/JsPhysics.g.cs", "lib/js/*/Engine.Js.Physics.*", "lib/js/*/Engine.Physics.SoftStep.dll", "lib/js/*/Engine.Physics.SoftStep.xml", "lib/js/*/Engine.Numerics.Deterministic.*"],
+  "addons/offload": ["lib/js/*/Engine.Js.Offload.*"],
+  "addons/parts": ["templates/js-three-parts/**", "build/profiles/js-three-parts-v1.props"],
+  "authoring/js": ["tools/effect/**", "tools/offload/**", "tools/world/**", "tools/parts/**", "tools/compute/**", "notices/typescript-*/**", "bake-effect.ps1", "view-effect.ps1", "view-languages.ps1", "js-tool-product.ps1", "check-parts.ps1", "split-world.ps1", "dev-offload.ps1"]
+}
