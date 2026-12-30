@@ -1,3 +1,4 @@
+import {displayUrl, displayError} from './network.js';
 // <video> and <audio> as in a browser: the page's view of each element. The file is read in C# (globalThis.__media: Engine.Js.Game's MediaHost, one reading
 // thread per element; Windows Media Foundation). Once a frame, before the frame's requestAnimationFrame callbacks, each element that loads, plays or seeks
 // is asked for its time and its picture, and its events and requestVideoFrameCallback callbacks run. A <video> is a texImage2D / drawImage /
@@ -78,7 +79,7 @@ export function mediaElements(Element) {
           if (!v) throw Error('the address is empty');
           const url = new URL(v, this.ownerDocument._baseUrl); this._src = url.href; await this._open(url, gen); if (gen !== this._gen) return;
           return;
-        } catch (e) { if (gen !== this._gen) return; why = e.message || String(e); console.error('JS_MEDIA_LOAD_FAILED: ' + (this._src || v) + ': ' + why); if (el) el.dispatchEvent(d => d.makeEvent('error', {bubbles: false, cancelable: false})); }
+        } catch (e) { if (gen !== this._gen) return; why = displayError(e.message || e); console.error('JS_MEDIA_LOAD_FAILED: ' + displayUrl(this._src || v) + ': ' + why); if (el) el.dispatchEvent(d => d.makeEvent('error', {bubbles: false, cancelable: false})); }
       }
       this._network = 3; this._error = own != null ? new MediaError(4, why) : null; if (own != null) this._say('error'); this._fail('NotSupportedError', 'Failed to load because no supported source was found.');
     }
@@ -169,9 +170,9 @@ export function mediaElements(Element) {
         __media.tick(this._id, now, o);
         if (this._opened && o[E.stage]) {
           const [ok, no] = this._opened; this._opened = null; const m = __media.message(this._id);
-          if (o[E.stage] === 2) no(Error(m)); else { if (m) say('JS_MEDIA_PARTLY', this._src + ': ' + m); ok(); this._loaded(); }
+          if (o[E.stage] === 2) no(Error(m)); else { if (m) say('JS_MEDIA_PARTLY', displayUrl(this._src) + ': ' + displayError(m)); ok(); this._loaded(); }
         } else if (o[E.stage] === 2 && !this._error) {
-          this._error = new MediaError(3, __media.message(this._id)); this._network = 1; this._ready = 0; console.error('JS_MEDIA_DECODE_FAILED: ' + this._src + ': ' + this._error.message); this._say('error'); this._fail('AbortError', 'The media could not be decoded.');
+          this._error = new MediaError(3, __media.message(this._id)); this._network = 1; this._ready = 0; console.error('JS_MEDIA_DECODE_FAILED: ' + displayUrl(this._src) + ': ' + displayError(this._error.message)); this._say('error'); this._fail('AbortError', 'The media could not be decoded.');
         }
         if (o[E.stage] === 1 && this._ready) this._follow(now);
       }
@@ -224,7 +225,7 @@ export function mediaElements(Element) {
     _setPoster(v) { if (this.ownerDocument._inert) return; this._poster = v ? this.ownerDocument.createElement('img') : null; if (v) this._poster.src = v; }
     // The picture shown now, RGBA8, top row first (null before the first one).
     get _shown() { return this._out && this._out[E.stage] === 1 && this._out[E.buffer] >= 0 && this._pw ? this._out[E.buffer] : -1; }
-    __pixels() { const b = this._shown; if (b < 0) throw new DOMException('the <video> has no picture yet (' + (this._src || 'no source') + ')', 'InvalidStateError'); return this._view(b); }
+    __pixels() { const b = this._shown; if (b < 0) throw new DOMException('the <video> has no picture yet (' + displayUrl(this._src || 'no source') + ')', 'InvalidStateError'); return this._view(b); }
     // For ui.js: what the box shows (an <img>-like: the poster until it plays, then the picture) and the size it has of itself.
     _face() {
       const p = this._poster; if (p && this._posting && p.complete && p.naturalWidth) return p; if (this._shown < 0) return null;

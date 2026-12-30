@@ -17,6 +17,13 @@ function trust(url) {
   try { const t = process.getBuiltinModule('node:tls'); t.setDefaultCACertificates([...new Set([...t.getCACertificates('default'), ...t.getCACertificates('system')])]); } catch (e) { console.warn('JS_NETWORK_CERTIFICATES: the certificates of the system could not be read (' + e.message + ')'); }
 }
 const local = url => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname) || url.hostname.endsWith('.localhost');
+// Display only. Requests and DOM properties retain their original addresses.
+export function displayUrl(value) {
+  const s = String(value);
+  if (/^data:/i.test(s)) return 'data:';
+  return s.split(/[?#]/, 1)[0].replace(/^(.*?\/\/)[^/]*@/, '$1');
+}
+export const displayError = value => String(value).replace(/(?:[a-z][\w+.-]*:\/\/|\/\/)[^\s"'<>]+/gi, displayUrl);
 const short = url => url.origin === 'null' ? url.protocol + '//' + url.host + url.pathname : url.origin + url.pathname;
 const reason = e => { for (let c = e; c; c = c.cause) if (c.code) return c.code + (c.message && !c.message.includes(c.code) ? ': ' + c.message : ''); return e?.cause?.message || e?.message || String(e); };
 function tell(url, text) { if (told.has(url.origin + text)) return; told.add(url.origin + text); console.warn('JS_NETWORK_BROWSER: ' + url.origin + ' ' + text); }
@@ -28,7 +35,7 @@ export async function networkFetch(request) {
   let r; try { r = await nativeFetch(request, {signal: AbortSignal.any([request.signal, page.signal])}); }
   catch (e) {
     if (page.signal.aborted) return new Promise(() => { }); if (request.signal.aborted) throw request.signal.reason;
-    counts.failed++; console.error('JS_FETCH_NETWORK ' + request.method + ' ' + short(url) + ' (' + reason(e) + ')'); throw TypeError('Failed to fetch', {cause: e});
+    counts.failed++; console.error('JS_FETCH_NETWORK ' + request.method + ' ' + short(url) + ' (' + displayError(reason(e)) + ')'); throw TypeError('Failed to fetch', {cause: e});
   }
   if (page.signal.aborted) return new Promise(() => { });
   if (request.mode !== 'no-cors') {
@@ -48,7 +55,7 @@ export function installNetwork(base) {
       if (!/^wss?:$/.test(url.protocol)) throw new DOMException(`Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${url.protocol.slice(0, -1)}' is not allowed.`, 'SyntaxError');
       trust(url); super(url.href, protocols === undefined ? [] : protocols); sockets.add(this); counts.sockets++; if (url.protocol === 'ws:' && !local(url)) tell(url, 'is asked with ws: a browser build on an https page is refused; use wss');
       let opened = false; super.addEventListener('open', () => { opened = true; });
-      super.addEventListener('close', e => { sockets.delete(this); if (!opened && !life.signal.aborted) { counts.failed++; console.error('JS_FETCH_NETWORK WebSocket ' + short(url) + ' (' + (why ?? e.reason ?? '') + (e.code ? ' ' + e.code : '') + ')'); } });
+      super.addEventListener('close', e => { sockets.delete(this); if (!opened && !life.signal.aborted) { counts.failed++; console.error('JS_FETCH_NETWORK WebSocket ' + short(url) + ' (' + displayError(why ?? e.reason ?? '') + (e.code ? ' ' + e.code : '') + ')'); } });
       let why = null; super.addEventListener('error', e => { why ??= reason(e.error ?? e); });
     }
   };

@@ -34,7 +34,9 @@
     "storage.js",
     "gamepad.js",
     "png.js",
-    "collect.js",
+    "collect.js"
+  ],
+  "core/web": [
     "prepare.js",
     "lamps.js",
     "lamp-shadows.js",

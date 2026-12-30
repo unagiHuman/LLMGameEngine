@@ -35,7 +35,12 @@ internal sealed partial class JsDevWatcher : IDisposable
     private readonly FileSystemWatcher watcher;
     private readonly object gate = new();
     private long lastEvent;
-    private bool dirty;
+    private bool dirty, overflow, retry;
+    private long lastScan;
+    private Task scan;
+    private readonly string entry;
+    private readonly HashSet<string> hints = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, (long Size, long Modified)> stamps = new(StringComparer.OrdinalIgnoreCase);
     private readonly JsDevStatus status = new() { ProcessId = Environment.ProcessId };
     private DateTime pendingSaveUtc;
     private bool pendingFrame;
@@ -56,11 +61,15 @@ internal sealed partial class JsDevWatcher : IDisposable
         control = Path.Combine(gameDir, ".cache", "js-dev");
         Directory.CreateDirectory(control);
         foreach (var f in Directory.EnumerateFiles(control)) File.Delete(f);
-        Mirror(); // the product's copy is the build-time one; start from the current sources
+        entry = Path.GetRelativePath(mirror, Path.GetFullPath(Path.Combine(productDir, html)));
         watcher = new FileSystemWatcher(source) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
-        FileSystemEventHandler on = (_, _) => { lock (gate) { dirty = true; lastEvent = Stopwatch.GetTimestamp(); } };
-        watcher.Changed += on; watcher.Created += on; watcher.Deleted += on; watcher.Renamed += (s, e) => on(s, e);
+        FileSystemEventHandler on = (_, e) => Mark(e.Name);
+        watcher.Changed += on; watcher.Created += on; watcher.Deleted += on;
+        watcher.Renamed += (_, e) => { Mark(e.OldName); Mark(e.Name); };
+        watcher.Error += (_, _) => Mark(null);
         watcher.EnableRaisingEvents = true;
+        try { Mirror([], true); lastScan = Stopwatch.GetTimestamp(); }
+        catch { watcher.Dispose(); throw; }
     }
 
     /// <summary>The first page loaded: dev-game.ps1 start waits for this status.</summary>
@@ -69,50 +78,119 @@ internal sealed partial class JsDevWatcher : IDisposable
     /// <summary>A saved change not yet reloaded (captures wait for it).</summary>
     public bool Pending { get { lock (gate) return dirty; } }
 
+    public void RetryRead() { SourceError = "JS_GAME_DEV_READ"; retry = true; }
+
+    private void Mark(string name)
+    {
+        lock (gate)
+        {
+            if (name == null) overflow = true;
+            else hints.Add(name);
+            dirty = true; lastEvent = Stopwatch.GetTimestamp();
+        }
+    }
+
+    // What the last mirror pass did not see. The dictionary is never changed after that pass, so another thread may read it.
+    private void Reconcile(Dictionary<string, (long Size, long Modified)> known)
+    {
+        try
+        {
+            var gone = new HashSet<string>(known.Keys, known.Comparer);
+            foreach (var file in new DirectoryInfo(source).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(source, file.FullName);
+                gone.Remove(rel);
+                bool compute = rel.EndsWith(JsCompute.Extension, StringComparison.OrdinalIgnoreCase); // one that does not convert has no file in the mirror
+                if (known.GetValueOrDefault(rel) != (file.Length, file.LastWriteTimeUtc.Ticks) || !compute && !File.Exists(Path.Combine(mirror, rel))) Mark(rel);
+            }
+            foreach (string rel in gone) Mark(rel);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a file in the middle of a save: the next look sees it
+    }
+
     /// <summary>A settled change (no new event for 100 ms): mirror it and return the changed files.</summary>
     public bool Changed(out IReadOnlyList<string> changed)
     {
         changed = [];
+        HashSet<string> paths;
+        bool full;
         lock (gate)
         {
-            if (!dirty || Stopwatch.GetElapsedTime(lastEvent).TotalMilliseconds < 100) return false;
-            dirty = false;
+            if (dirty ? Stopwatch.GetElapsedTime(lastEvent).TotalMilliseconds < 100 :
+                Stopwatch.GetElapsedTime(lastScan).TotalMilliseconds < (retry ? 400 : 1500)) return false;
+            // Even without a notification, reconcile sizes, times and missing files: away from the frame, which a large src would hold up.
+            if (!dirty && !retry)
+            {
+                if (scan is { IsCompleted: false }) return false;
+                lastScan = Stopwatch.GetTimestamp();
+                var known = stamps;
+                scan = Task.Run(() => Reconcile(known));
+                return false;
+            }
+            paths = new(hints, hints.Comparer); hints.Clear();
+            full = overflow; overflow = dirty = false;
+            lastScan = Stopwatch.GetTimestamp();
         }
         string before = SourceError;
-        var list = Mirror();
+        List<string> list;
+        try { list = Mirror(paths, full); retry = false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            lock (gate) { hints.UnionWith(paths); overflow |= full; }
+            retry = true;
+            SourceError = "JS_GAME_DEV_READ: " + e.Message;
+            list = [];
+        }
         // Kernels that convert again, or a new message, are a change although no loaded file differs.
-        if (list.Count == 0 && before != SourceError) list.Add("(" + JsCompute.Extension + ")");
+        if (list.Count == 0 && before != SourceError) list.Add("(source)");
         if (list.Count == 0) return false;
         changed = list;
-        pendingSaveUtc = list.Select(p => File.Exists(Path.Combine(source, p)) ? File.GetLastWriteTimeUtc(Path.Combine(source, p)) : DateTime.UtcNow).Max();
+        long modified = list.Select(p => stamps.GetValueOrDefault(p.Replace('/', Path.DirectorySeparatorChar)).Modified).Max();
+        pendingSaveUtc = modified == 0 ? DateTime.UtcNow : new DateTime(modified, DateTimeKind.Utc);
         return true;
     }
 
     // Copy new or different files, delete files gone from the source. Returns the changed relative paths.
-    private List<string> Mirror()
+    private List<string> Mirror(HashSet<string> paths, bool full)
     {
         var changed = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int attempt = 0; ; attempt++)
+        var next = new Dictionary<string, (long, long)>(stamps.Comparer);
+        var seen = new HashSet<string>(stamps.Comparer);
+        var updates = new List<(string Name, byte[] Data)>();
+        foreach (var file in new DirectoryInfo(source).EnumerateFiles("*", SearchOption.AllDirectories))
         {
-            try
+            string rel = Path.GetRelativePath(source, file.FullName);
+            var stamp = (file.Length, file.LastWriteTimeUtc.Ticks);
+            next[rel] = stamp;
+            if (rel.EndsWith(JsCompute.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-                {
-                    if (file.EndsWith(JsCompute.Extension, StringComparison.OrdinalIgnoreCase)) { seen.Add(Path.GetRelativePath(source, file)[..^3] + ".js"); continue; } // the generated file
-                    string rel = Path.GetRelativePath(source, file);
-                    seen.Add(rel);
-                    string target = Path.Combine(mirror, rel);
-                    byte[] bytes = File.ReadAllBytes(file);
-                    if (File.Exists(target) && SHA256.HashData(bytes).AsSpan().SequenceEqual(SHA256.HashData(File.ReadAllBytes(target)))) continue;
-                    Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    File.WriteAllBytes(target, bytes);
-                    changed.Add(rel.Replace('\\', '/'));
-                }
-                break;
+                string generated = rel[..^3] + ".js";
+                seen.Add(generated);
+                continue;
             }
-            catch (IOException) when (attempt < 5) { Thread.Sleep(30); changed.Clear(); seen.Clear(); } // the editor is still writing
+            seen.Add(rel);
+            string target = Path.Combine(mirror, rel);
+            // Windows may defer reporting a writer's new size and time until close.
+            // Always validate the small page entry when preparing a reload.
+            bool checkEntry = (paths.Count > 0 || retry) && stamps.Comparer.Equals(rel, entry);
+            if (!full && !checkEntry && !paths.Contains(rel) && stamps.TryGetValue(rel, out var old) && old == stamp && File.Exists(target)) continue;
+            var bytes = File.ReadAllBytes(file.FullName);
+            file.Refresh();
+            if (stamp != (file.Length, file.LastWriteTimeUtc.Ticks)) throw new IOException("Changed while reading " + rel);
+            if (File.Exists(target) && bytes.AsSpan().SequenceEqual(File.ReadAllBytes(target))) continue;
+            updates.Add((rel, bytes));
         }
+        if (!seen.Contains(entry)) throw new FileNotFoundException("Missing page " + entry);
+        // Finish reading every changed source before touching the running page's mirror.
+        foreach (var (name, data) in updates)
+        {
+            string target = Path.Combine(mirror, name), temp = target + "." + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            try { File.WriteAllBytes(temp, data); File.Move(temp, target, true); }
+            finally { File.Delete(temp); }
+            changed.Add(name.Replace('\\', '/'));
+        }
+        stamps = next;
         if (Directory.Exists(mirror))
             foreach (var file in Directory.EnumerateFiles(mirror, "*", SearchOption.AllDirectories))
             {
