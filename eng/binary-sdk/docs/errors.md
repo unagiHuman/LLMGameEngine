@@ -3099,6 +3099,12 @@ A check inside the engine or one of its tools did not hold. It is not a mistake 
 
 **Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
 
+### JS_POSE_ARGUMENTS
+
+A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.
+
+**Fix:** Fix other errors printed before it first. If it remains, report it with the whole message and the smallest page that shows it.
+
 ### JS_RAGDOLL_ARGUMENTS
 
 A check inside the engine or one of its tools did not hold. It is not a mistake in the game's code as such.

@@ -1267,7 +1267,7 @@ public sealed class JsPageExtensionContext(JSValue global, string root, string h
 /// <summary>The registered page extensions (in registration order).</summary>
 public static class JsPageExtensions
 {
-    private static readonly List<IJsPageExtension> list = [new JsInstances(), new JsRagdolls(), new JsCloths(), new JsFractures(), new JsBounce()]; // every page has js/engine/instances.js, ragdoll.js, cloth.js, bounce.js and fracture.js
+    private static readonly List<IJsPageExtension> list = [new JsInstances(), new JsPoses(), new JsRagdolls(), new JsCloths(), new JsFractures(), new JsBounce()];
     internal static IReadOnlyList<IJsPageExtension> All => list;
     public static void Add(IJsPageExtension extension)
     {

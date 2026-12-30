@@ -350,7 +350,7 @@ function meet({start, end, radius}, {feet, settings}) {
 
 // Where an upright capsule touches a triangle: the nearest point, the direction from it, how deep, and how level the triangle
 // is (face, 0..1). null: apart. (Octree.triangleCapsuleIntersect gives a point on the axis, and the first edge it finds.)
-const _line = new Box3(), _a = new Vector3(), _d = new Vector3(), _e1 = new Vector3(), _e2 = new Vector3(), _n = new Vector3(), _s = new Vector3();
+const _line = new Box3(), _a = new Vector3(), _d = new Vector3();
 const face = new Vector3(), on = new Vector3(), at = new Vector3(), side = new Vector3(), toEdge = new Vector3();
 function touch({start, end, radius}, triangle) {
   const mover = triangle.mover ?? null;
@@ -407,8 +407,16 @@ class Shape {
   }
 }
 function shapeOf(geometry) {
-  const p = geometry.attributes.position, i = geometry.index, d = geometry.drawRange, stamp = `${p.version ?? p.data?.version},${i?.version},${d.start},${d.count},${p.count}`; let s = shapes.get(geometry);
-  if (!s || s.stamp !== stamp || s.of !== p || s.by !== i) { s = new Shape(p, i, d.start, d.count); s.stamp = stamp; s.of = p; s.by = i; shapes.set(geometry, s); } return s;
+  const p = geometry.attributes.position, i = geometry.index, d = geometry.drawRange, version = p.version ?? p.data?.version;
+  let s = shapes.get(geometry);
+  if (!s || s.of !== p || s.by !== i || s.version !== version || s.indexVersion !== i?.version ||
+      s.from !== d.start || s.drawCount !== d.count || s.positions !== p.count) {
+    s = new Shape(p, i, d.start, d.count);
+    s.of = p; s.by = i; s.version = version; s.indexVersion = i?.version;
+    s.from = d.start; s.drawCount = d.count; s.positions = p.count;
+    shapes.set(geometry, s);
+  }
+  return s;
 }
 /** A list of triangles [[a, b, c], ...] of [x, y, z] as a Shape. */
 const listed = triangles => { const a = triangles.flat(2); return new Shape({count: a.length / 3, getX: i => a[i * 3], getY: i => a[i * 3 + 1], getZ: i => a[i * 3 + 2]}, null); };
@@ -435,29 +443,221 @@ function solidOf(body) {
 class Thing {
   constructor(shape, matrix, body = null) { this.shape = shape; this.matrix = matrix.clone(); this.inverse = new Matrix4(); this.box = new Box3(); this.body = body; this.before = null; this.moves = false; this.small = false; this.triangles = none; this._set(); }
   _set() { this.inverse.copy(this.matrix).invert(); this.flip = this.matrix.determinant() < 0; this.box.copy(this.shape.box).applyMatrix4(this.matrix); }
-  /** True the first time it moves. */
-  to(matrix) { if (this.matrix.equals(matrix)) { this.before = null; return false; } const first = !this.moves; this.before = first ? this.matrix.clone() : null; this.matrix.copy(matrix); this._set(); this.moves = true; return first; }
+  /** True whenever the cached box has moved. */
+  to(matrix) {
+    if (this.matrix.equals(matrix)) { this.before = null; return false; }
+    this.before = this.moves ? null : this.matrix.clone();
+    this.matrix.copy(matrix); this._set(); this.moves = true;
+    return true;
+  }
   refresh() { }
 }
 
+// Index by the roots themselves, in order (including lists made anew by each caller).
+// Weak keys at every depth: a permanent first root must not keep temporary levels alive.
+function sharedGround(level, physics = null) {
+  if (!level.length && !physics) return new Ground(level, null);
+  let index = grounds, entry;
+  for (const root of level) {
+    entry = index.get(root);
+    if (!entry) index.set(root, entry = {next: new WeakMap()});
+    index = entry.next;
+  }
+  if (!physics) return entry.ground ??= new Ground(level, null);
+  const worlds = entry ? (entry.worlds ??= new WeakMap()) : physicsOnly;
+  if (!worlds.has(physics)) worlds.set(physics, new Ground(level, physics));
+  return worlds.get(physics);
+}
+const physicsOnly = new WeakMap();
+
+// A reader excludes just its own meshes. Never borrow Ground.who: a Character
+// or its camera may still be using that cache.
+class Footing {
+  constructor(level, model) {
+    this.world = sharedGround(level);
+    this.model = model;
+    (this.world._models ??= new WeakSet()).add(model);
+    // If a mesh already in the scene becomes a model during a step, identify
+    // its parts before its first ray (including a BatchedMesh of its own).
+    for (let o = model; o; o = o.parent) if (level.includes(o)) {
+      this.world.turn.clear();
+      this.world._plain?.turn.clear();
+      break;
+    }
+  }
+  look(actor) {
+    // Character.ignore used to apply only to Characters sharing their world.
+    const w = this.world;
+    if (w.ignored.size) {
+      this.world = w._plain ??= new Ground(w.level, null);
+      this.world._models = w._models;
+    }
+    this.world.look(this);
+    if (this._contacts && actor?.steps) for (const f of actor.steps.feet) {
+      this._follow(f.thing);
+      this._follow(f.toThing);
+    }
+  }
+  // A box on a peer may move again later in this step. If it disappears
+  // before our next update, a planted foot must keep the last pose it saw.
+  _follow(contact) {
+    const t = contact?.part;
+    if (t && this.world.things.get(t.source)?.list[t.slot] === t && !this._self?.has(t.source)) {
+      contact.matrix.copy(t.matrix);
+      contact.inverse.copy(t.inverse);
+    }
+  }
+  ray(from, to, skip, bodies) {
+    const hit = this.world.ray(from, to, skip, bodies, this);
+    if (hit && this.world._attached?.has(hit.thing.source)) {
+      const t = hit.thing, contacts = this._contacts ??= new WeakMap();
+      let contact = contacts.get(t);
+      if (!contact) {
+        contact = {part: t, source: t.source, matrix: new Matrix4(), inverse: new Matrix4()};
+        contacts.set(t, contact);
+      }
+      this._follow(contact);
+      hit.thing = contact;
+    }
+    return hit;
+  }
+}
+Footing.prototype[Symbol.for('engine.part')] = true;
+
+// Small horizontal cells for short vertical foot rays. Centres set the
+// resolution so that a broad floor under many objects doesn't dominate.
+// Insert in list order for equal-height hits. Reuse until something moves.
+class FootCells {
+  constructor(list) {
+    _box.makeEmpty();
+    for (const t of list) _box.expandByPoint(t.box.getCenter(_p));
+    const span = _box.getSize(_p);
+    this.x0 = _box.min.x; this.z0 = _box.min.z;
+    this.nx = span.x > 4 * span.z ? 32 : span.z > 4 * span.x ? 1 : 16;
+    this.nz = this.nx === 1 ? 32 : this.nx === 32 ? 1 : 16;
+    this.sx = this.nx / Math.max(1e-6, span.x);
+    this.sz = this.nz / Math.max(1e-6, span.z);
+    this.cells = [];
+    // Overlapping large slabs are cheaper to scan. Bound the index size.
+    let left = 16 * list.length;
+    for (const t of list) {
+      // Overlap the cell edges by more than the ray box width. A foot
+      // exactly on a boundary can still use one cell.
+      const {min, max} = t.box, x0 = this.x(min.x - .001), x1 = this.x(max.x), z0 = this.z(min.z - .001), z1 = this.z(max.z);
+      left -= (x1 - x0 + 1) * (z1 - z0 + 1);
+      if (left < 0) { this.cells = null; return; }
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) (this.cells[z * this.nx + x] ??= []).push(t);
+    }
+  }
+  x(v) { return Math.min(this.nx - 1, Math.max(0, Math.floor((v - this.x0) * this.sx))); }
+  z(v) { return Math.min(this.nz - 1, Math.max(0, Math.floor((v - this.z0) * this.sz))); }
+  find(box, list) {
+    if (!this.cells) return list;
+    const x = this.x(box.min.x), z = this.z(box.min.z);
+    if (box.max.x - box.min.x > .0005 || box.max.z - box.min.z > .0005) return list;
+    return this.cells[z * this.nx + x] ?? none;
+  }
+}
+
 export class Ground {
+  static forFeet(level, model) { return new Footing(level, model); }
   constructor(level, physics) { this.level = level; this.physics = physics; this.things = new Map(); this.movers = []; this.turn = new Set(); this.list = []; this.ignored = new Set(); this.round = 0; this.climbs = 0; this.waters = []; this.sea = null; this.streams = []; }
-  /** Once a frame, with the first character that comes a second time: what is there, and what has moved. */
+  /** A repeat starts the next simulation step, even for many steps in one animation callback.
+   * Also end the round between callbacks: next frame may have entirely different participants. */
   look(who) {
-    if (this.turn.size && !this.turn.has(who)) { this.turn.add(who); return; } this.turn.clear(); this.turn.add(who); this.round++; this.climbs = 0; this.waters.length = 0; let changed = false, climb = null;
+    if (!this.turn.size || this.turn.has(who)) {
+      if (!this._queued) {
+        this._queued = true;
+        queueMicrotask(() => { this.turn.clear(); this._queued = false; });
+      }
+      this.turn.clear();
+      this._scan();
+    } else if (this._posed) this._refreshModel(this._posed);
+    this.turn.add(who);
+    this._posed = null;
+    if (who instanceof Footing) this._posed = who._self = this._parts?.get(who.model);
+    if (this._batches) for (const o of this._batches) if (!this._posed?.has(o)) {
+      fail('CHARACTER_LEVEL', `'${o.name}': a BatchedMesh cannot be walked on. Give plain meshes or an InstancedMesh, or set userData.solid = false`);
+    }
+  }
+  _move(t, matrix) {
+    const first = !t.moves;
+    if (!t.to(matrix)) return;
+    this._footCells = null;
+    if (first) this.movers.push(t);
+  }
+  // A model made of boxes can carry somebody else. Its owner just wrote the pose.
+  // Only refresh those meshes, never the whole level or a skinned skeleton.
+  _refreshModel(parts) {
+    for (const o of parts) {
+      const of = this.things.get(o);
+      if (!of) continue;
+      o.updateWorldMatrix(true, false);
+      for (let i = 0; i < of.list.length; i++) {
+        const t = of.list[i];
+        if (o.isInstancedMesh) o.getMatrixAt(i, _m);
+        this._move(t, o.isInstancedMesh ? _m.premultiply(o.matrixWorld) : o.matrixWorld);
+      }
+      if (o.isInstancedMesh) of.at.copy(o.matrixWorld);
+    }
+  }
+  _scan() {
+    this.round++; this.climbs = 0; this.waters.length = 0; let changed = false, climb = null;
+    this._parts = this._attached = this._batches = null;
+    const owners = [];
+    const remember = o => {
+      (this._attached ??= new Set()).add(o);
+      for (const model of owners) {
+        const all = this._parts ??= new WeakMap();
+        if (!all.has(model)) all.set(model, new Set());
+        all.get(model).add(o);
+      }
+    };
     const see = (key, i, shape, matrix, body) => {
-      let of = this.things.get(key); if (!of) this.things.set(key, of = {round: 0, list: []}); of.round = this.round; let t = of.list[i]; if (!t || t.shape !== shape) { if (t?.moves) this.movers = this.movers.filter(m => m !== t); t = of.list[i] = new Thing(shape, matrix, body); t.climb = climb; changed = true; if (body) { t.moves = true; this.movers.push(t); } return t; }
-      t.climb = climb; if (t.to(matrix)) this.movers.push(t); return t;
+      let of = this.things.get(key);
+      if (!of) this.things.set(key, of = {round: 0, list: []});
+      of.round = this.round;
+      let t = of.list[i];
+      if (!t || t.shape !== shape) {
+        t = of.list[i] = new Thing(shape, matrix, body);
+        t.source = key;
+        t.slot = i;
+        changed = true;
+        if (body) { t.moves = true; this.movers.push(t); }
+      } else this._move(t, matrix);
+      t.climb = climb;
+      return t;
+    };
+    const mesh = o => {
+      if (owners.length) remember(o);
+      // Unsupported unless this mesh is part of the reader itself.
+      if (o.isBatchedMesh) { (this._batches ??= []).push(o); return; }
+      const shape = shapeOf(o.geometry);
+      if (!o.isInstancedMesh) { see(o, 0, shape, o.matrixWorld, null); return; }
+      const stamp = `${o.instanceMatrix.version},${o.count}`, of = this.things.get(o);
+      if (of && of.stamp === stamp && of.at.equals(o.matrixWorld) && of.list[0]?.shape === shape && of.list[0].climb === climb) {
+        of.round = this.round;
+        return;
+      }
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, _m);
+        see(o, i, shape, _m.premultiply(o.matrixWorld), null);
+      }
+      const now = this.things.get(o);
+      if (!now) return;
+      if (now.list.length > o.count) { now.list.length = o.count; changed = true; }
+      now.stamp = stamp;
+      now.at = o.matrixWorld.clone();
     };
     const go = (o, seen, way) => {
       if (o.visible && (o.isOcean || o.isRiver || o.userData.water)) { this.waters.push(o); o.updateWorldMatrix(false, false); return; } if (o.userData.climb !== undefined) way = o.userData.climb ? o : null; climb = way; if (way) this.climbs++;
       if (!o.visible || people.has(o) || this.ignored.has(o) || o.userData.solid === false) return; seen = o.userData.sight ?? seen; o.updateWorldMatrix(false, false);
-      if (o.isMesh && !o.isSkinnedMesh && (seen !== false || o.userData.solid === true) && o.geometry.attributes.position && !this._pictured(o)) {
-        if (o.isBatchedMesh) fail('CHARACTER_LEVEL', `'${o.name}': a BatchedMesh cannot be walked on. Give plain meshes or an InstancedMesh, or set userData.solid = false`); const shape = shapeOf(o.geometry);
-        if (!o.isInstancedMesh) see(o, 0, shape, o.matrixWorld, null); else { const stamp = `${o.instanceMatrix.version},${o.count}`, of = this.things.get(o); if (of && of.stamp === stamp && of.at.equals(o.matrixWorld) && of.list[0]?.shape === shape && of.list[0].climb === climb) of.round = this.round; else { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); see(o, i, shape, _m.premultiply(o.matrixWorld), null); } const now = this.things.get(o); if (now) { if (now.list.length > o.count) { now.list.length = o.count; changed = true; } now.stamp = stamp; now.at = o.matrixWorld.clone(); } } }
-      }
-      if (o.isTerrain && seen !== false) see(o, 0, o.solid, o.matrixWorld, null); // terrain.js: triangles made when they are asked for
+      const model = this._models?.has(o);
+      if (model) owners.push(o);
+      if (o.isMesh && !o.isSkinnedMesh && (seen !== false || o.userData.solid === true) && o.geometry.attributes.position && !this._pictured(o)) mesh(o);
+      if (o.isTerrain && seen !== false) { if (owners.length) remember(o); see(o, 0, o.solid, o.matrixWorld, null); } // terrain.js: triangles made when they are asked for
       for (const c of o.children) go(c, seen, way);
+      if (model) owners.pop();
     };
     for (const s of this.level) { s.parent?.updateWorldMatrix(true, false); let way = null; for (let o = s.parent; o && !way; o = o.parent) if (o.userData.climb !== undefined) { way = o.userData.climb ? o : null; break; } go(s, undefined, way); }
     climb = null; if (this.round % 30 === 1 && this.level.length) { let top = this.level[0]; while (top.parent) top = top.parent; this.sea = null; this.streams = []; top.traverse(o => { if (o.isOcean) this.sea ??= o; if (o.isRiver) this.streams.push(o); }); } for (const r of this.streams) if (r.visible && r.parent && !this.waters.includes(r)) this.waters.push(r); if (this.sea?.visible && this.sea.parent && !this.waters.includes(this.sea)) this.waters.push(this.sea); // a sea beside the level
@@ -466,6 +666,7 @@ export class Ground {
       if (dynamic) { const s = shape.box.getSize(_r); t.small = Math.max(s.x, s.y, s.z) <= .45; }
     }
     for (const [key, of] of this.things) if (of.round !== this.round) { this.things.delete(key); changed = true; }
+    if (changed || this._parts) this._footCells = null;
     if (changed) { this.list = [...this.things.values()].flatMap(of => of.list); const there = new Set(this.list); this.movers = this.movers.filter(m => there.has(m)); }
   }
   /** Whether a mesh is only the picture of a body: then the body counts. */
@@ -482,16 +683,41 @@ export class Ground {
     return found;
   }
   /** The first thing between two points: {t, y (of its surface), up (0..1, how level it is), n (its normal), thing}, or null. Bodies that can be moved count only with `bodies`, small ones never. */
-  ray(from, to, skip = null, bodies = false) {
-    let best = null; _line.makeEmpty().expandByPoint(from).expandByPoint(to).expandByScalar(1e-4);
-    for (const t of this._around(_line)) {
-      if ((t.body && (!bodies || t.small)) || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue; const at = t.shape.at; _a.copy(from).applyMatrix4(t.inverse); _d.copy(to).applyMatrix4(t.inverse).sub(_a);
+  ray(from, to, skip = null, bodies = false, feet = null) {
+    let best = null, fraction = 2;
+    _line.makeEmpty().expandByPoint(from).expandByPoint(to).expandByScalar(1e-4);
+    for (const t of feet ? this._underFeet(_line) : this._around(_line)) {
+      if (feet?._self?.has(t.source)) continue;
+      if ((t.body && (!bodies || t.small)) || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue;
+      const at = t.shape.at;
+      _a.copy(from).applyMatrix4(t.inverse);
+      _d.copy(to).applyMatrix4(t.inverse).sub(_a);
+      // Same two cross products and dot products as the general ray.
+      // Read the three corners once. Only the closest hit needs a world normal.
+      const dx = _d.x, dy = _d.y, dz = _d.z;
       t.shape.find(_box.makeEmpty().expandByPoint(_a).expandByPoint(_p.copy(_a).add(_d)).expandByScalar(1e-4), n => {
-        const o = n * 9; _e1.fromArray(at, o + 3).sub(_r.fromArray(at, o)); _e2.fromArray(at, o + 6).sub(_r); _n.crossVectors(_d, _e2); const det = _e1.dot(_n); if (Math.abs(det) < 1e-12) return; _s.copy(_a).sub(_r); const u = _s.dot(_n) / det; if (u < -1e-6 || u > 1 + 1e-6) return; _s.cross(_e1); const v = _d.dot(_s) / det, k = _e2.dot(_s) / det; if (v < -1e-6 || u + v > 1 + 1e-6 || k < 0 || k > 1 || k >= (best?.t ?? 2)) return;
-        for (let c = 0; c < 3; c++) _corners[c].fromArray(at, o + c * 3).applyMatrix4(t.matrix); const [a, b, c] = _corners; b.sub(a).cross(c.sub(a)).normalize(); best = {t: k, y: from.y + (to.y - from.y) * k, up: (t.flip ? -1 : 1) * b.y, n: b.clone().multiplyScalar(t.flip ? -1 : 1), thing: t};
+        const o = n * 9, x = at[o], y = at[o + 1], z = at[o + 2];
+        const ax = at[o + 3] - x, ay = at[o + 4] - y, az = at[o + 5] - z;
+        const bx = at[o + 6] - x, by = at[o + 7] - y, bz = at[o + 8] - z;
+        const nx = dy * bz - dz * by, ny = dz * bx - dx * bz, nz = dx * by - dy * bx;
+        const det = ax * nx + ay * ny + az * nz;
+        if (Math.abs(det) < 1e-12) return;
+        const sx = _a.x - x, sy = _a.y - y, sz = _a.z - z;
+        const u = (sx * nx + sy * ny + sz * nz) / det;
+        if (u < -1e-6 || u > 1 + 1e-6) return;
+        const cx = sy * az - sz * ay, cy = sz * ax - sx * az, cz = sx * ay - sy * ax;
+        const v = (dx * cx + dy * cy + dz * cz) / det, k = (bx * cx + by * cy + bz * cz) / det;
+        if (v < -1e-6 || u + v > 1 + 1e-6 || k < 0 || k > 1 || k >= fraction) return;
+        best = t; fraction = k;
+        // Terrain recycles its triangle storage during find().
+        for (let i = 0; i < 3; i++) _corners[i].fromArray(at, o + i * 3);
       });
     }
-    return best;
+    if (!best) return null;
+    for (let i = 0; i < 3; i++) _corners[i].applyMatrix4(best.matrix);
+    const [a, b, c] = _corners, flip = best.flip ? -1 : 1;
+    b.sub(a).cross(c.sub(a)).normalize();
+    return {t: fraction, y: from.y + (to.y - from.y) * fraction, up: flip * b.y, n: b.clone().multiplyScalar(flip), thing: best};
   }
   /** How high the water stands over a place, -Infinity: there is none. y: of the feet. */
   water(x, z, y) {
@@ -502,6 +728,11 @@ export class Ground {
       if (x < _box.min.x || x > _box.max.x || z < _box.min.z || z > _box.max.z) continue; if (_box.max.y - _box.min.y > .05 && y < _box.min.y - .3) continue; high = Math.max(high, _box.max.y); // a flat one has no bottom but the floor, a box ends below
     }
     return high;
+  }
+  _underFeet(box) {
+    // Meshes attached to a model can still move within the round.
+    if (this._parts || this.list.length < 64 || (!this._footCells && this.turn.size < 2)) return this.list;
+    return (this._footCells ??= new FootCells(this.list)).find(box, this.list);
   }
   /** The things that may touch a box: looked for once in a frame round the character that asks. */
   _around(box) {
@@ -537,10 +768,11 @@ export class Character extends Walker {
     object.updateWorldMatrix(true, false); object.updateMatrixWorld(true); /* with the skins, which updateWorldMatrix leaves out */ const box = new Box3().setFromObject(object, true), at = object.getWorldPosition(new Vector3()), tall = box.isEmpty() ? 0 : box.max.y - box.min.y;
     o.height ??= tall > .1 ? tall : defaults.height; o.radius ??= o.height * .2; if (o.height < 2 * o.radius) o.radius = o.height / 2; o.crouchHeight = Math.min(o.height, Math.max(2 * o.radius, o.crouchHeight ?? o.height * .6)); if (o.others !== null && !Array.isArray(o.others)) fail('CHARACTER_SETTING', 'others is a list of Characters');
     const below = tall && at.y - box.min.y > .2 * o.height ? at.y - box.min.y : 0; // a model whose origin is its middle
-    const key = level.length === 1 ? level[0] : level.length ? null : o.physics; let ground = key && grounds.get(key)?.find(g => g.physics === o.physics); if (!ground) { ground = new Ground(level, o.physics); if (key) grounds.set(key, [...grounds.get(key) ?? [], ground]); }
+    const ground = level.length > 1 && [o.ignore].flat().length ? new Ground(level, o.physics) : sharedGround(level, o.physics);
     super(ground, at.clone().setY(at.y - below), {...o}); people.add(object); for (const x of [o.ignore].flat()) ground.ignored.add(x); this.object = object; this.below = below; this.heading = 2 * Math.atan2(object.quaternion.y, object.quaternion.w) - o.facing;
     this._pool = []; this._used = 0; this._small = []; this._reach = new Box3(); this._wide = new Box3(); this._some = []; this._seenAt = -1; this._hold = null; this._clock = 0; this._press = -1; this._pushed = new WeakMap(); this._hits = new WeakMap(); this._tall = o.height; this._mode = null; this._free = 0; this._down = false; this._wet = 0; this.crouching = false; this.values = {speed: 0, x: 0, z: 0, grounded: false, up: 0, landed: false, pushing: false, holding: false, crouching: false, climbing: false, hanging: false, mounting: false, swimming: false, under: false}; if (o.others) this.others = o.others;
-    ground.turn.delete(this); ground.look(this); ground.turn.delete(this); this._stand(); this.settings.respawnBelow = o.respawnBelow ?? Math.min(ground.lowest, at.y) - 20;
+    // A previous reader may have seen this model or a newly ignored platform.
+    ground.turn.clear(); ground.look(this); ground.turn.clear(); this._stand(); this.settings.respawnBelow = o.respawnBelow ?? Math.min(ground.lowest, at.y) - 20;
     this.addEventListener('land', ({fall}) => { if (fall > .3) this.values.landed = true; });
   }
   get on() { return this.grounded && !!this.ride?.moves; }

@@ -5,7 +5,7 @@
 //   each frame, after hero.update and anim.update:          limbs.update(seconds);
 //   limbs.hold('leftHand', lamp);   limbs.letGo('leftHand');
 // Which bones are arms and legs is found from the skeleton, as in animator.js.
-import {Box3, MathUtils, Matrix4, Quaternion, Vector3} from 'three';
+import {MathUtils, Matrix4, Quaternion, Vector3} from 'three';
 import {Figure} from './animator.js';
 import {Character, Ground} from './character.js';
 import {did, undo, walking} from './human.js';
@@ -39,7 +39,7 @@ export class Limbs {
    */
   constructor(who, options = {}) {
     const o = known(options, OPTIONS, 'Limbs'); this.character = who instanceof Character ? who : null; const model = this.object = this.character?.object ?? who; if (!model?.isObject3D) fail('LIMBS_MODEL', 'the first argument is a Character or a model: new Limbs(hero)');
-    this.feet = !!o.feet; this.hands = !!o.hands; this.world = this.character?.world ?? null; if (!this.world) { const level = [o.level].flat(); if (o.level !== null && !level.every(l => l?.isObject3D)) fail('LIMBS_LEVEL', 'level is a group, a mesh, the scene, or a list of them'); if (o.level !== null) { this.world = new Ground(level, null); this.world.ignored.add(model); } }
+    this.feet = !!o.feet; this.hands = !!o.hands; this.world = this.character?.world ?? null; if (!this.world) { const level = [o.level].flat(); if (o.level !== null && !level.every(l => l?.isObject3D)) fail('LIMBS_LEVEL', 'level is a group, a mesh, the scene, or a list of them'); if (o.level !== null) this.world = Ground.forFeet(level, model); }
     model.updateWorldMatrix(true, false); model.updateMatrixWorld(true); const figure = this._figure = new Figure(model), {at} = figure; if (!figure.bones.length) fail('LIMBS_MODEL', 'the model has no bones'); this.list = []; this.hips = null; let trunk = null; try { trunk = figure._trunk('hips'); } catch { /* told below, if it is needed */ }
     const add = (name, line) => { const chain = line && longest(line, at); if (chain && !this.list.some(l => l.c === chain[2])) this.list.push(new Limb(name, chain, at)); };
     for (const [name, given] of Object.entries(o.bones ?? {})) { if (!NAMES.includes(name)) fail('LIMBS_NAME', `bones has no '${name}'. There are: ${NAMES.join(', ')}`); const list = [given].flat().map(b => (b?.isObject3D ? b : model.getObjectByName(String(b))) ?? fail('LIMBS_MODEL', `there is no bone '${b}'. Bones: ${figure.bones.slice(0, 60).map(b => b.name).join(', ')}`)), chain = list.length === 3 ? list : [list[0].parent?.parent, list[0].parent, list[0]]; if (!chain.every(b => at.has(b)) || chain[1].parent !== chain[0] || chain[2].parent !== chain[1]) fail('LIMBS_MODEL', `'${name}' needs three bones that hang on each other: [upper, middle, end]`); this.list.push(new Limb(name, chain, at)); }
@@ -67,7 +67,7 @@ export class Limbs {
     if (!Number.isFinite(seconds) || seconds < 0) fail('LIMBS_SETTING', `update(seconds): seconds is a number from 0, not ${seconds}`); const dt = Math.min(seconds, .1), hero = this.character, model = this.object;
     // A mixer writes a bone only when its clip's value changes: what still is as it was left here gets the clip's value back.
     for (const w of this.own) undo(w);
-    if (this.world) { if (!hero) { this._seenAt ??= -1; this._wide ??= new Box3(); this._some ??= []; this.world.look(this); } this.world.who = hero ?? this; }
+    if (hero) this.world.who = hero; else this.world?.look();
     model.updateWorldMatrix(true, false); model.updateMatrixWorld(true); (this.inverse ??= new Matrix4()).copy(model.matrixWorld).invert(); const e = model.matrixWorld.elements, size = Math.hypot(e[4], e[5], e[6]); this.size = size; const face = this.face ??= new Vector3(); const heading = hero ? hero.heading : Math.atan2(e[8], e[10]); face.set(Math.sin(heading), 0, Math.cos(heading));
     this.base = hero ? hero.position.y : e[13]; this.tall = hero ? hero._tall : this._figure.height * size * 1.08; const below = hero ? hero.below : 0;
     for (const l of this.list) { placeOf(l.c, l.pose); placeOf(l.a, l.root); l.c.getWorldQuaternion(l.turn); l.sole = Math.max(0, l.rest * size + below); l.reach = l.long * size; l.want = 0; l.poleWant = 0; l.flat = null; l.lay = null; l.level = false; l.time = .1; l.last = l.key; l.key = null; l.easy = false; }
