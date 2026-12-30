@@ -7,7 +7,7 @@
 
 ## 方式
 - `ShaderChunk.engine_light` は読むたびに組み立てる（getter）。three.js 自身の `lights_pars_begin`・`shadowmap_pars_fragment`・`lights_lambert_pars_fragment`・`lights_fragment_*` をその場で読むので、`lamps.js`・`lamp-shadows.js`・`bounce.js`・`clouds.js` が足した文もそのまま入る。計算を二重に持たない。
-- 中で定義する名前は全部 `engineLit_` を付けて、ページの `PI` や `pow2()` とぶつからないようにする。uniform の名前は変えない。
+- 中で定義する名前は全部 `engineLit_` を付けて、ページの `PI` や `pow2()` とぶつからないようにする。three.js の uniform の名前は変えない。`lamps.js`・`bounce.js`・`clouds.js` の uniform は、同じ値を `engineLit_` の付いた名前でも渡す。
 - 頂点から渡される影の座標（varying）は、場所と影の行列から画素ごとに計算する。頂点シェーダーには何も要らない。
 - `lights = true` と足りない uniform は、three.js がシェーダーの鍵を作る時（`customProgramCacheKey`、`lamps.js` が包んでいる所）に足す。
 

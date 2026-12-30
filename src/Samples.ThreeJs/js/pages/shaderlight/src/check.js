@@ -32,6 +32,7 @@ export async function check(renderer) {
   await both('five lamps', s => { sky(s); lamps(s, 5, 1); });
   await both('names of its own', s => { sky(s); lamps(s, 5, 1); }, {a: c => own(c, '#include <common>\n#include <packing>')});
   await both('names of its own, others', s => { sky(s); lamps(s, 5, 1); }, {a: c => own(c, '#define PI 3.\n#define saturate(x) (x)\nfloat pow2(float x) { return x; } struct IncidentLight { float a; }; const float EPSILON2 = 1.;')});
+  await both('names of its own, of the engine', s => { sky(s); lamps(s, 70, 1); }, {a: c => own(c, 'uniform float lampMap; vec3 lampAt(vec3 p) { return p; } float lampFar, bounceMap; vec2 lampsAt(vec3 p) { return p.xy; }'), taken: true, steps: 2});
   await both('seventy lamps', s => { sky(s); lamps(s, 70, 1); }, {taken: true, steps: 2});
   await both('a spot light with a picture', s => { lamps(s, 4, 1); const t = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]), 2, 2); t.needsUpdate = true; s.children.find(o => o.isSpotLight).map = t; }, {edge: 40});
   { const g = new THREE.OrthographicCamera(-16, 16, 9, -9, .1, 100); g.position.set(5, 12, 20); g.lookAt(0, 0, 0); await both('orthographic', s => { sky(s); lamps(s, 5, 1); }, {eye: g}); }
