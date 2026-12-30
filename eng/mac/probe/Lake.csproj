@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <SelfContained Condition="'$(PublishAot)' == 'true'">true</SelfContained>
+    <UseAppHost Condition="'$(PublishAot)' != 'true'">false</UseAppHost>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Reference Include="lib/Engine.*.dll" Private="true" />
+    <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
+    <PackageReference Include="Microsoft.JavaScript.LibNode.osx-arm64" Version="[26.3.27]" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
+    <Content Include="src/**;js/**;node_modules/**;shaders/**;libMoltenVK.dylib"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
