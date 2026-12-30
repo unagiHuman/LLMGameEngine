@@ -77,7 +77,10 @@ function Invoke-PlayerCheck($App,$Work,$Stats) {
     } finally { $p.Dispose() }
 }
 
+# ios.ps1 loads this file and sets these three for itself.
 $deliveryFiles = @('product','stats.json','summary.txt','delivery.json')
+$deliveryKind = 'js-nativeaot'
+$deliveryTarget = 'macos-arm64'
 # What an earlier release left here. Its app may have been moved to another
 # folder or deleted since: that is ordinary use, and nothing is lost then.
 # A changed app or files of another origin are never replaced.
@@ -88,8 +91,8 @@ function Get-PreviousDelivery($Dest,$GameName) {
     foreach ($item in $existing) { Assert-Plain "$Dest/$item" }
     if ('delivery.json' -cnotin $existing) { throw $unknown }
     $old = Read-Record "$Dest/delivery.json"
-    if ($old.receiptKind -cne 'sdk-delivery-v1' -or $old.game -cne $GameName -or $old.kind -cne 'js-nativeaot' -or
-        $old.target -cne 'macos-arm64' -or $old.status -cne 'passed' -or $old.app -cnotlike '*.app') { throw $unknown }
+    if ($old.receiptKind -cne 'sdk-delivery-v1' -or $old.game -cne $GameName -or $old.kind -cne $deliveryKind -or
+        $old.target -cne $deliveryTarget -or $old.status -cne 'passed' -or $old.app -cnotlike '*.app') { throw $unknown }
     foreach ($pair in @('stats.json',$old.statsSha256),@('summary.txt',$old.summarySha256)) {
         if ($pair[0] -cin $existing -and (Get-Sha "$Dest/$($pair[0])") -cne $pair[1]) { throw $unknown }
     }
@@ -112,7 +115,7 @@ function Publish-AppDelivery($Dest,$Stage,$GameName) {
     $backup = "$Stage.previous"
     [void][IO.Directory]::CreateDirectory($backup)
     function Move-Entry($From,$To,$Item) {
-        if ($Item -eq 'product') { [IO.Directory]::Move("$From/$Item","$To/$Item") }
+        if ([IO.Directory]::Exists("$From/$Item")) { [IO.Directory]::Move("$From/$Item","$To/$Item") }
         else { [IO.File]::Move("$From/$Item","$To/$Item") }
     }
     $saved = @()

@@ -119,6 +119,9 @@ function Invoke-AddonExercise {
     }
     Invoke-Stage physicsWindow @('physics','stop') { Test-AddonWindow physics }
     Invoke-ProductExercise
+    if ($result.stages.iosInputs) {
+        Invoke-Stage iosPhysics @('physics','productPack','iosInputs') { Assert-Refusal @('release','-Target','ios-arm64') IOS_MODULE iosPhysics }
+    }
     Invoke-Stage interrupted @('ocean','physics') {
         $stage.selection = Read-Record $lock
         foreach ($file in $request,$lock) { [IO.File]::Copy($file,"$file.saved") }
@@ -143,6 +146,7 @@ function Invoke-AddonExercise {
         Invoke-Logged $engine @('modules','remove','physics') removePhysics 30 $test
         if ((Read-Record $lock).resolved.Count -or ![IO.File]::Exists("$sdk/addons/js/engine/ocean.js")) { throw 'Expected core selection and shared pack' }
     }
+    Invoke-IosExercise
     Invoke-Stage restore @('remove','interrupted') {
         foreach ($file in $request,$lock) { [IO.File]::Copy("$file.saved",$file,$true) }
         [IO.Directory]::Move("$sdk/addons","$out/first-addons")

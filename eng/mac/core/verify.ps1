@@ -34,19 +34,20 @@ function Get-Payload($Root, $Prefix='') {
         else { [ordered]@{path=$name;bytes=$item.Length;sha256=Get-Sha $item.FullName} }
     }
 }
-function Get-Inventory($Files) {
+# A whole installed version holds the core and the parts for each target: its callers pass a larger limit.
+function Get-Inventory($Files,$Limit=256MB) {
     $map = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
     $total = 0L
     foreach ($f in $Files) {
         Assert-PathName $f.path
         $total += [long]$f.bytes
-        if ($f.bytes -lt 0 -or $total -gt 256MB -or $f.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+        if ($f.bytes -lt 0 -or $total -gt $Limit -or $f.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
             !$map.TryAdd($f.path.Normalize(),$f)) { throw "SDK_INVENTORY: $($f.path)" }
     }
     return $map
 }
-function Assert-Inventory($Expected,$Actual) {
-    $map = Get-Inventory $Expected
+function Assert-Inventory($Expected,$Actual,$Limit=256MB) {
+    $map = Get-Inventory $Expected $Limit
     foreach ($item in $Actual) {
         $f = $map[$item.path]
         if (!$f -or $item.path -cne $f.path -or $item.bytes -ne $f.bytes -or $item.sha256 -cne $f.sha256) {
@@ -204,11 +205,11 @@ function Remove-CoreVersion($Store,$Current,$Id,$D) {
             $owned += @{path='EngineSdk/addons/'+$f.path;bytes=$f.bytes;sha256=$f.sha256}
         }
     }
-    if ($D.packs.'macos-arm64' -and [IO.Directory]::Exists("$dir/components")) {
-        Assert-ProductFiles $dir $D $D.packs.'macos-arm64'
-        $owned += $D.packs.'macos-arm64'.entries
+    foreach ($target in Get-InstalledProducts $dir $D) {
+        Assert-ProductFiles $dir $D $D.packs.$target
+        $owned += $D.packs.$target.entries
     }
-    Assert-Inventory $owned @(Get-Payload $dir)
+    Assert-Inventory $owned @(Get-Payload $dir) 768MB
     Assert-ActiveLauncher $store $current
     $current.versions.Remove($id)
     $current.launchers.Remove($id)
@@ -230,40 +231,62 @@ function Remove-CoreVersion($Store,$Current,$Id,$D) {
     [IO.Directory]::Delete($dir,$true)
 }
 # Product files are a sibling of EngineSdk. The version guard covers both.
-function Get-ProductRoot($Version,$D) {
-    "$Version/components/macos-arm64-"+$D.binarySdkJsonSha256.Substring(0,16)
+# Each target has a folder of its own under components/ and never touches the others.
+$productTargets = [ordered]@{'macos-arm64'=@{limit=120MB;text='local ad hoc .app'};'ios-arm64'=@{limit=120MB;text='app for your own iPhone'}}
+function Get-ProductRoot($Version,$D,$Target='macos-arm64') {
+    "$Version/components/$Target-"+$D.binarySdkJsonSha256.Substring(0,16)
+}
+function Get-InstalledProducts($Version,$D) {
+    if (!(Test-Path -LiteralPath "$Version/components")) { return }
+    Assert-Plain "$Version/components"
+    $names = @{}
+    foreach ($target in $productTargets.Keys) { $names[[IO.Path]::GetFileName((Get-ProductRoot $Version $D $target))] = $target }
+    foreach ($entry in [IO.DirectoryInfo]::new("$Version/components").EnumerateFileSystemInfos()) {
+        if ($entry.Name -ceq '.DS_Store') { continue }
+        $target = $names[$entry.Name]
+        if (!$target -or !$D.packs.$target -or $entry -isnot [IO.DirectoryInfo]) { throw "SDK_PRODUCT_UNKNOWN: components/$($entry.Name)" }
+        $target
+    }
 }
 function Assert-ProductFiles($Version,$D,$Pack) {
-    $root = Get-ProductRoot $Version $D
+    $target = @($productTargets.Keys | Where-Object { $Pack.package -ceq "$_-$($D.id).zip" })
+    if ($target.Count -ne 1) { throw 'SDK_PRODUCT_ARCHIVE' }
+    $target = $target[0]
+    $root = Get-ProductRoot $Version $D $target
     $prefix = [IO.Path]::GetFileName($root)
-    if ($Pack.package -cne "macos-arm64-$($D.id).zip" -or $Pack.packageBytes -le 0 -or
-        $Pack.packageBytes -gt 120MB -or $Pack.packageSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+    if ($Pack.packageBytes -le 0 -or
+        $Pack.packageBytes -gt $productTargets[$target].limit -or $Pack.packageSha256 -cnotmatch '^[a-f0-9]{64}$' -or
         @($Pack.entries | Where-Object path -CNotLike "components/$prefix/*").Count) { throw 'SDK_PRODUCT_ARCHIVE' }
-    Assert-Inventory $Pack.entries @(Get-Payload "$Version/components" 'components/')
+    Assert-Plain "$Version/components"
+    Assert-Inventory $Pack.entries @(Get-Payload $root "components/$prefix/")
     $binding = Read-Record "$root/module.json"
-    if ($binding.pack -cne 'macos-arm64' -or $binding.id -cne $D.id -or $binding.host -cne 'osx-arm64' -or
-        $binding.target -cne 'macos-arm64' -or $binding.binarySdkJsonSha256 -cne $D.binarySdkJsonSha256) {
-        throw 'SDK_PRODUCT_VERSION: expected matching macos-arm64 component'
+    if ($binding.pack -cne $target -or $binding.id -cne $D.id -or $binding.host -cne 'osx-arm64' -or
+        $binding.target -cne $target -or $binding.binarySdkJsonSha256 -cne $D.binarySdkJsonSha256) {
+        throw "SDK_PRODUCT_VERSION: expected matching $target component"
     }
 }
 function Get-ProductStatus($Version,$D) {
-    $pack = $D.packs.'macos-arm64'
-    if (!$pack) { return 'macos-arm64: unavailable in this SDK' }
-    $state = 'missing'
-    if ([IO.Directory]::Exists("$Version/components")) {
-        try { Assert-ProductFiles $Version $D $pack; $state = 'installed, verified' }
-        catch { $state = "damaged ($($_.Exception.Message))" }
+    foreach ($target in $productTargets.Keys) {
+        $pack = $D.packs.$target
+        if (!$pack) { "${target}: unavailable in this SDK"; continue }
+        $state = 'missing'
+        if ([IO.Directory]::Exists((Get-ProductRoot $Version $D $target))) {
+            try { Assert-ProductFiles $Version $D $pack; $state = 'installed, verified' }
+            catch { $state = "damaged ($($_.Exception.Message))" }
+        }
+        "$target ($($productTargets[$target].text)): $state. $($pack.package) ($($pack.packageBytes) B). engine add $target --source <folder-or-zip>"
     }
-    "macos-arm64 (local ad hoc .app): $state. $($pack.package) ($($pack.packageBytes) B). engine add macos-arm64 --source <folder-or-zip>"
 }
-function Install-ProductPack($Version,$D,$Folder,$Source) {
-    $pack = $D.packs.'macos-arm64'
-    if (!$pack) { throw 'SDK_PRODUCT_UNAVAILABLE: this SDK has no macos-arm64 product pack.' }
-    $installed = [IO.Directory]::Exists("$Version/components")
+function Install-ProductPack($Version,$D,$Folder,$Source,$Target='macos-arm64') {
+    $pack = $D.packs.$Target
+    if (!$pack) { throw "SDK_PRODUCT_UNAVAILABLE: this SDK has no $Target product pack." }
+    $root = Get-ProductRoot $Version $D $Target
+    $installed = [IO.Directory]::Exists($root)
     if ($installed) {
         Assert-Plain "$Version/components"
+        Assert-Plain $root
         try { Assert-ProductFiles $Version $D $pack; if (!$Source) { return } }
-        catch { if (!$Source) { Write-Host 'Damaged macos-arm64 component. Rechecking original ZIP.' } }
+        catch { if (!$Source) { Write-Host "Damaged $Target component. Rechecking original ZIP." } }
     }
     $path = $Source
     if ($Source) {
@@ -273,7 +296,7 @@ function Install-ProductPack($Version,$D,$Folder,$Source) {
             if ($dir -and [IO.File]::Exists("$dir/$($pack.package)")) { $path = "$dir/$($pack.package)"; break }
         }
     }
-    if (!$path -or ![IO.File]::Exists($path)) { throw "SDK_PRODUCT_SOURCE: $(Get-ProductStatus $Version $D)" }
+    if (!$path -or ![IO.File]::Exists($path)) { throw "SDK_PRODUCT_SOURCE: needs $($pack.package) ($($pack.packageBytes) B). engine add $Target --source <folder-or-zip>" }
     if ([IO.FileInfo]::new($path).Length -ne $pack.packageBytes -or (Get-Sha $path) -cne $pack.packageSha256) {
         throw "SDK_PRODUCT_ARCHIVE_HASH: expected $($pack.package) for this SDK."
     }
@@ -282,10 +305,19 @@ function Install-ProductPack($Version,$D,$Folder,$Source) {
     try {
         Expand-Verified $path $pack.entries $pending
         Assert-ProductFiles $pending $D $pack
-        if ($installed) { [IO.Directory]::Move("$Version/components",$old) }
-        try { [IO.Directory]::Move("$pending/components","$Version/components") }
-        catch { if ($installed) { [IO.Directory]::Move($old,"$Version/components") }; throw }
+        [void][IO.Directory]::CreateDirectory("$Version/components")
+        if ($installed) { [IO.Directory]::Move($root,$old) }
+        try { [IO.Directory]::Move((Get-ProductRoot $pending $D $Target),$root) }
+        catch { if ($installed) { [IO.Directory]::Move($old,$root) }; throw }
         if ($installed) { [IO.Directory]::Delete($old,$true) }
-        Write-Host 'macos-arm64 installed and verified.'
+        Write-Host "$Target installed and verified."
     } finally { if ([IO.Directory]::Exists($pending)) { [IO.Directory]::Delete($pending,$true) } }
+}
+function Remove-ProductPack($Version,$D,$Target) {
+    $root = Get-ProductRoot $Version $D $Target
+    if (![IO.Directory]::Exists($root)) { return }
+    Assert-ProductFiles $Version $D $D.packs.$Target
+    [IO.Directory]::Delete($root,$true)
+    if (![IO.Directory]::GetDirectories("$Version/components").Count) { [IO.Directory]::Delete("$Version/components",$true) }
+    "Removed $Target from this SDK. Existing products and saves remain."
 }

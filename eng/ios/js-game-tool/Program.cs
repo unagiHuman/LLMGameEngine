@@ -13,11 +13,17 @@ using PointerSample = Engine.Gameplay.PointerSample;
 
 // cook-material <repository> <new folder>       the fixed renderer's default material
 // screen <packed game> <new output folder> [WxH] [frames] [query]   the packed game on a layer without a window: images, touches, pause
+// bundle <bundle.mjs> <game folder> <new page file>   the page's scripts as one file, made by the engine's own Node (no Node.js installation)
 // pace <packed game> <query> [seconds] [pixel ratio] [seconds left out first]   an iPhone's screen as fast as it goes: script, simulation and GPU time
 // anything else: the page in a window or --capture, as every JS game (JsGame)
 switch (args.FirstOrDefault())
 {
     case "cook-material": ShaderDevelopmentCooker.CookMaterialToDirectory(MaterialShaderAuthoring.Fragment(), MaterialShaderAuthoring.Vertex(), Path.GetFullPath(args[1]), Path.GetFullPath(args[2])); return 0;
+    case "bundle":
+        // The caller sets NODE_OPTIONS=--experimental-import-meta-resolve (Node reads the process's own environment, which .NET cannot change).
+        Console.WriteLine(Engine.Js.JsTool.Run(Path.Combine(AppContext.BaseDirectory, "libnode.dylib"), Path.GetFullPath(args[1]),
+            System.Text.Json.JsonSerializer.Serialize(new[] { "--root", Path.GetFullPath(args[2]), "--html", "src/index.html", "--out", Path.GetFullPath(args[3]) }, ToolJson.Default.StringArray)));
+        return 0;
     case "screen": return Screen.Run(args[1], args[2], args.ElementAtOrDefault(3) ?? "1280x720", int.Parse(args.ElementAtOrDefault(4) ?? "120", CultureInfo.InvariantCulture), args.ElementAtOrDefault(5) ?? "");
     case "reload": return Screen.Reload(args[1], args[2], int.Parse(args.ElementAtOrDefault(3) ?? "3", CultureInfo.InvariantCulture), int.Parse(args.ElementAtOrDefault(4) ?? "300", CultureInfo.InvariantCulture));
     case "pace": return Screen.Pace(args[1], args[2], double.Parse(args.ElementAtOrDefault(3) ?? "10", CultureInfo.InvariantCulture), double.Parse(args.ElementAtOrDefault(4) ?? "2", CultureInfo.InvariantCulture), double.Parse(args.ElementAtOrDefault(5) ?? "1", CultureInfo.InvariantCulture));
@@ -31,6 +37,9 @@ internal static class Tool { public static Func<string, JsGameOptions> Game = _ 
     public static CanvasUpscale Upscale => upscale is null ? CanvasUpscale.Linear : Enum.Parse<CanvasUpscale>(upscale[0], true);
     public static double Sharpness => upscale is { Length: > 1 } ? double.Parse(upscale[1], CultureInfo.InvariantCulture) : 0.8;
     public static Action Dropped = () => { }; }
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(string[]))]
+internal sealed partial class ToolJson : System.Text.Json.Serialization.JsonSerializerContext;
 
 internal static partial class Screen
 {

@@ -43,7 +43,7 @@ done < "$list"
 if tar -xzf downloads/powershell-7.6.6-osx-arm64.tar.gz -C powershell &&
     chmod u+x powershell/pwsh && powershell/pwsh -NoProfile -NonInteractive -Command 'exit [int]($PSVersionTable.PSVersion.ToString() -ne "7.6.6")'; then
     if [ "${4:-}" = core ]; then
-        exec powershell/pwsh -NoProfile -NonInteractive -File "$here/../core/run.ps1" -Material "$material" -Revision "$5"
+        exec powershell/pwsh -NoProfile -NonInteractive -File "$here/../core/run.ps1" -Material "$material" -Revision "$5" ${6:+-IosParts "$6"}
     fi
     exec powershell/pwsh -NoProfile -NonInteractive -File "$here/run.ps1" -Material "$material"
 fi

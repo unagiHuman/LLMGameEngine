@@ -12,9 +12,11 @@ import path from 'node:path';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 import {stripTypeScriptTypes} from 'node:module';
 
-const args = process.argv.slice(2), opt = {module: []};
+// In the engine's own Node (JsTool) the arguments come as a list, an error is thrown and the report is the result.
+const inTool = typeof globalThis.__toolInput === 'string', report = [];
+const args = inTool ? JSON.parse(globalThis.__toolInput) : process.argv.slice(2), opt = {module: []};
 for (let i = 0; i < args.length; i += 2) { const k = args[i].replace(/^--/, ''); if (k === 'module') opt.module.push(args[i + 1]); else opt[k] = args[i + 1]; }
-const stop = (code, message) => { console.error(code + ': ' + message); process.exit(1); };
+const stop = (code, message) => { if (inTool) throw new Error(code + ': ' + message); console.error(code + ': ' + message); process.exit(1); };
 if (!opt.root || !opt.out) stop('JS_BUNDLE_ARGUMENTS', 'needs --root and --out');
 const root = fs.realpathSync(path.resolve(opt.root)), rootUrl = pathToFileURL(root + '/').href;
 
@@ -388,5 +390,6 @@ put(`__bundle.lines = ${JSON.stringify(lines)};`);
 put('})();');
 fs.mkdirSync(path.dirname(path.resolve(opt.out)), {recursive: true});
 fs.writeFileSync(opt.out, out.join('\n') + '\n');
-for (const w of new Set(warnings)) console.error('warning: ' + w);
-console.log(`JS_BUNDLE ${list.length} modules, ${(fs.statSync(opt.out).size / 1048576).toFixed(2)} MB -> ${opt.out}`);
+for (const w of new Set(warnings)) if (inTool) report.push('warning: ' + w); else console.error('warning: ' + w);
+report.push(`JS_BUNDLE ${list.length} modules, ${(fs.statSync(opt.out).size / 1048576).toFixed(2)} MB -> ${opt.out}`);
+if (inTool) globalThis.__toolOutput = report.join('\n'); else console.log(report.at(-1));

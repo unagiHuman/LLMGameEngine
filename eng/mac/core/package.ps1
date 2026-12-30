@@ -208,7 +208,10 @@ function New-CoreArchive($Inner,$Outer,$Id,$ZipPath) {
         unpackedBytes=($items.bytes | Measure-Object -Sum).Sum;entries=$items}}
     [IO.File]::WriteAllText("$path.sha256",$dist.packs.addons.packageSha256+'  '+$name+[Environment]::NewLine)
     if ($result.stages.productInputs.status -eq 'passed') {
-        $dist.packs['macos-arm64'] = New-ProductArchive $dist (Split-Path $ZipPath)
+        $dist.packs['macos-arm64'] = New-ProductArchive $dist (Split-Path $ZipPath) macos-arm64 "$out/product-inputs"
+    }
+    if ($result.stages.iosInputs.status -eq 'passed') {
+        $dist.packs['ios-arm64'] = New-ProductArchive $dist (Split-Path $ZipPath) ios-arm64 "$out/ios-inputs"
     }
     Assert-Distribution $dist $Id
     Assert-Core $sdk $dist

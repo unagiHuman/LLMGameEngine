@@ -17,6 +17,7 @@ if (!$verb -or $verb -in 'help','--help') {
     'engine new js-three Name | sdk | doctor | explain CODE | check | build | uninstall [--yes]'
     'engine [modules] list | add <id> [--source <folder-or-zip>] | remove <id> | restore --locked [--source <folder-or-zip>]'
     'engine release [-Project folder] [-Deliver deliverables] [-Include src/path] [--source folder-or-zip] (local ad hoc .app)'
+    'engine release -Target ios-arm64 [-Run] [-Device name] [-Team id] [-CheckOnly] (app for your own iPhone, needs Xcode)'
     'engine dev [start|status|update|iterate|stop] [-Capture new.png]'
     exit 0
 }
@@ -66,6 +67,11 @@ try {
         }
         explain {
             if (!$args[1]) { throw 'engine explain CODE' }
+            if ($args[1] -cmatch '^(IOS_|JS_SHADER_MISSING)') {
+                'The message of an IOS_ or JS_SHADER_MISSING stop names what to do. The game README has the steps (iPhone app) and the ios.json fields.'
+                'The app of the last successful release stays in deliverables/ios-arm64. Only -Run changes the iPhone.'
+                break
+            }
             if ($args[1] -match '^(SDK_(APP|PRODUCT|RELEASE)_|ENGINE_RELEASE_)') {
                 'For a local ad hoc .app use engine doctor, engine list and engine release --source <folder-or-zip>.'
                 'Check macos.json, keep secrets and local paths out of src, and install Xcode Command Line Tools (xcode-select --install). See the game README.'
@@ -75,6 +81,13 @@ try {
             exit $LASTEXITCODE
         }
         release {
+            if ($options.Target -ceq 'ios-arm64') {
+                Install-ProductPack $dir $d $current.sources[$id] $options.Source ios-arm64
+                $tools = Get-ProductRoot $dir $d ios-arm64
+                . "$tools/ios.ps1"
+                Invoke-IosRelease $game $sdk $manifest $dotnet $tools $options
+                break
+            }
             Assert-AppleTools
             Install-ProductPack $dir $d $current.sources[$id] $options.Source
             $tools = Get-ProductRoot $dir $d
@@ -85,6 +98,8 @@ try {
             Get-ProductStatus $dir $d
             try { Assert-AppleTools; 'NativeAOT: clang and macOS SDK found. Developer ID and notarization unavailable.' }
             catch { "Optional for release: $_" }
+            $tools = Get-ProductRoot $dir $d ios-arm64
+            if ([IO.File]::Exists("$tools/ios.ps1")) { . "$tools/ios.ps1"; Get-IosStatus $tools }
             "SDK $id osx-arm64 verified; pwsh $($PSVersionTable.PSVersion); .NET $version; local feed verified"
             & "$sdk/devices" "$sdk/libMoltenVK.dylib"
             if ($LASTEXITCODE) { throw "SDK_GPU: MoltenVK enumeration failed ($LASTEXITCODE). Rendering untested." }
