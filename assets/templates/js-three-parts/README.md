@@ -1,5 +1,8 @@
 # js-three-parts
 
+For lighting, reflections, worn materials, DOF and shadows, see **Improve the look** at the top of
+`docs/js-backend.md` in the SDK named by `sdk-path.txt`.
+
 A three.js game cut into parts, for several agents at the same time. How it works, for the designer and for the makers of parts: the SDK's
 `docs/js-parts.md`. What the game is: `GAME.md`.
 

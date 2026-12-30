@@ -283,6 +283,7 @@
   22 種類の材質の試験ページで、engine の最初の 1 枚 0.43 秒 → 0.03 秒、Chrome（WebGPU）の初回の表示 1.8 秒 → 0.8〜1.0 秒。影と全画面の pass は最初の 1 枚で作る。
 - **2026-12-29 森の細部**：鹿肉のゲームで作った 3 つを engine へ。草に置いた物 `land.lay()`、手前の葉 `land.reveal()`（[仕様](../spec/js-terrain-v1.md)）、霧の色の向き `new Sky({hazeSun: 1})`（[仕様](../spec/js-sky-v1.md)）。書かなければ絵は変わらない。見本 `pages/thicket`。Mac・iPhone は未確認。
 - **2026-12-30 四足の動物 `Animal`**：engine `c650dc4c`、SDK `20261229-224513-c650dc4`（ブラウザー対応）：`js/engine/animal.js`（[仕様](../spec/js-animal-v1.md)、見本 `pages/animal`）。クリップなしで歩く・速歩・駆け足、見る・食べる・座る・伏せる、クリップの足を地面に合わせる。`Legs` は、前足 2 本が背骨を共有する骨組みで前足を 1 本と数えていたのを直した。公開版は候補と全 2573 ファイル一致。片側からの立ち伏せ、泳ぎ、耳・顎、Mac・iPhone の実機は残る。動きの自然さは未受理。
+- **2026-12-30 大勢の人と動物**：engine `61adf986`、SDK `20261230-024859-61adf98`（ブラウザー対応）：書き方は変えず、足場を調べる仕事を全員で共有し、exe では姿勢の計算を C# で行う（[仕様](../spec/js-crowd-v1.md)、[作業指示](js-crowd-workorder.md)）。人と動物 500 体・箱 400 個の `update` は、NativeAOT の exe で 8.4 ms、ブラウザーで 15〜17 ms。目安の 4 ms には届いていない。動く床は、そのフレームの最初の `update` より前に動かす。Mac・iPhone の実機は未確認。別件：起動直後にまれに NVIDIA のドライバーの中（裏のスレッドの `vkCreateGraphicsPipelines`）で落ちる。未修正。
 
 ### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）
 - **J17a 済**（2026-12-18）：原因は WebGL2 の層が新しい深度を 0 で始めていた事（WebGL は 1.0）。`engine` の `4b0d30cc` に統合・push、SDK `20261218-090750-4b0d30c` を公開（`artifacts/js-envlight/report.md`）。
