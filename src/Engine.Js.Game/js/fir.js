@@ -192,7 +192,7 @@ function needles() {
   }
   {
     const x = half/2;
-    line(x,0,0,963,10,2,235,111,43);
+    line(x,0,0,963,10,2,172,140,108);
     for (let i = 0; i < 18; i++) {
       const t = (i+r()*.6)/18, y = 35+780*t, side = i%2 ? 1 : -1;
       const dx = side*(107+65*r())*(1-.55*t**3);
@@ -230,7 +230,7 @@ function crown(seed, level, scale) {
   const m = new Shape(), r = dice(437 + seed);
   const base = 3.04 + .84*r(), radius = 2.15 + .54*r(), count = 94 + Math.floor(23*r());
   const green = new THREE.Color(0x517364).lerp(new THREE.Color(0x65764a),r()*.84);
-  const bud = new THREE.Color(0xacc65c), wood = new THREE.Color(0x75523e), tint = new THREE.Color();
+  const bud = new THREE.Color(0xacc65c), wood = new THREE.Color(0x8c7a6a), tint = new THREE.Color();
   for (let j = 0; j < count; j++) {
     const t = j/count, angle = j*2.4+.71*r(), u = Math.cos(angle), v = Math.sin(angle);
     const y = base+(11.9-base)*t+.16*(r()-.5), x0 = .035*Math.sin(y*1.7);
