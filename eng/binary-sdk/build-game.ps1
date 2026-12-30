@@ -156,6 +156,9 @@ $commandLog=$output+'.build-'+[Guid]::NewGuid().ToString('N').Substring(0,8)+'.l
 $commandLogWriter=[IO.StreamWriter]::new([IO.File]::Open($commandLog,'CreateNew','Write','Read'))
 $commandExit=1
 try {
+  if($Runtime -ceq 'NativeAOT'){
+      Write-Host "Building NativeAOT (compiling and linking can take several minutes). Log: $commandLog"
+  }
   . {
     Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($projectPath))
     if($shareSession){

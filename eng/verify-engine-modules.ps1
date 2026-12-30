@@ -74,7 +74,7 @@ foreach ($id in '20261230-000003-ccccccc','20261230-000004-ddddddd') {
     foreach ($script in 'sdk-components.ps1','game-modules.ps1') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "binary-sdk/$script") -Destination $sdk
     }
-    foreach ($helper in 'ocean','distort','haze','cloth','ragdoll','ragdoll-solve','cloth-solve') {
+    foreach ($helper in 'ocean','distort','haze','fir','outdoor','cloth','ragdoll','ragdoll-solve','cloth-solve') {
         Copy-Item -LiteralPath "$PSScriptRoot/../src/Engine.Js.Game/js/$helper.js" -Destination "$sdk/js/engine"
     }
     Set-Content "$sdk/js/engine/ecs.js" '// fixture'
@@ -83,7 +83,7 @@ foreach ($id in '20261230-000003-ccccccc','20261230-000004-ddddddd') {
     $entries=@(foreach($file in Get-ChildItem -LiteralPath $sdk -File -Recurse) {
         @{path=[IO.Path]::GetRelativePath($sdk,$file.FullName).Replace('\','/');bytes=$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()}
     })
-    @{browser=$false;components=@($pin);files=$entries;profiles=@();sourceRevision=$id} |
+    @{browser=$false;components=@($pin);files=$entries;profiles=@(@{templateId='js-three-v1';propsPath='build/js.props'});sourceRevision=$id} |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$sdk/binary-sdk.json"
     $dir=Join-Path $out $id
     $pkg=& "$PSScriptRoot/package-engine-sdk.ps1" -Sdk $sdk -OutputDirectory $dir | ConvertFrom-Json
@@ -124,6 +124,48 @@ Assert-GameModules $game $index $selected 'web-js'
 Remove-Item -LiteralPath "$sdk/js/engine/ocean.js"
 & $script @invoke -Action Restore -Source $archives[1]
 Assert-GameModules $game $index $selected 'web-js'
+# Exercise the packaged launcher against a pinned modular project.
+$bin="$out/v2/bin"
+$null=New-Item -ItemType Directory -Path $bin
+Copy-Item "$($pkg.folder)/engine.ps1","$($pkg.folder)/modules.ps1" $bin
+@{sdk=$sdk;binarySdkJsonSha256=$index.manifest} | ConvertTo-Json | Set-Content "$out/v2/current.json"
+$relative=[IO.Path]::GetRelativePath($game,$sdk).Replace('\','/')
+@{gameName='Lake';templateId='js-three-v1';binarySdk=@{sdkRoot=$relative;manifestSha256=$index.manifest;profileId='js-three-v1';propsPath='build/js.props'}} |
+    ConvertTo-Json | Set-Content "$game/game-sdk-manifest.json"
+@"
+<Project><PropertyGroup>
+  <EngineBinarySdkRoot>`$(MSBuildProjectDirectory)/$relative/</EngineBinarySdkRoot>
+  <EngineBinarySdkManifestSha256>$($index.manifest)</EngineBinarySdkManifestSha256>
+  <EngineBinarySdkProfile>js-three-v1</EngineBinarySdkProfile>
+</PropertyGroup><Import Project="$relative/build/js.props" /></Project>
+"@ | Set-Content "$game/Lake.csproj"
+$remove=@('modules','remove')
+# Removal uses the same guard, lock and source scanner as build.
+Invoke-ModuleCase 'add-fir' 'outdoor, fir' 0 @('modules','add','fir','-Project',$game)
+$records=@("$game/engine.modules.json","$game/engine.modules.lock.json")
+$hashes=(Get-FileHash -LiteralPath $records).Hash
+Invoke-ModuleCase 'required-by-fir' 'SDK_MODULE_DEPENDENCY: outdoor .*fir' 1 ($remove + @('outdoor','-Project',$game))
+Set-Content "$game/src/sub/index.js" @('// a comment', "import 'engine/fir'")
+Invoke-ModuleCase 'used-by-source' 'SDK_MODULE_IN_USE: src/sub/index.js:2 engine/fir' 1 ($remove + @('fir','-Project',$game))
+foreach ($name in 'engine/fir','../../js/engine/fir.js','engine/outdoor') {
+    Set-Content "$game/src/sub/index.js" @('// a comment', "import '$name'")
+    Assert-Rejected "SDK_MODULE_IN_USE: src/sub/index.js:2 $name" { & $script @invoke -Action Remove -Module fir }
+}
+if(Compare-Object $hashes (Get-FileHash -LiteralPath $records).Hash){throw 'Rejected removal changed game'}
+Set-Content "$game/src/sub/index.js" @('// import "engine/fir"', "import 'engine/ocean'")
+Invoke-ModuleCase 'remove-fir' 'Removed fir' 0 ($remove + @('fir','-Project',$game))
+$again=Get-GameModules $game $index
+if($again.resolutionSha256 -cne $selected.resolutionSha256 -or !(Test-Path "$sdk/js/engine/fir.js")){throw 'Incorrect removal or deleted pack'}
+Assert-Rejected 'SDK_MODULE_NOT_SELECTED' { & $script @invoke -Action Remove -Module fir }
+& $script @invoke -Action Add -Module haze
+Set-Content "$game/src/sub/index.js" "import 'engine/haze'"
+& $script @invoke -Action Remove -Module ocean
+if(((Get-GameModules $game $index).resolved.Keys -join ',') -cne 'haze'){throw 'Lost shared dependency'}
+Set-Content "$game/src/sub/index.js" '// empty'
+& $script @invoke -Action Remove -Module haze
+if((Get-GameModules $game $index).resolved.Count){throw 'Expected core only'}
+& $script @invoke -Action Add -Module ocean
+Write-Output 'PASS removal, both refusals, orphan and shared dependencies, files retained'
 # A receipt for a current game does not excuse a damaged JS helper.
 foreach ($wrapper in 'sdk-path.ps1','game-product.ps1','publish-js-web.ps1') {
     Copy-Item "$PSScriptRoot/binary-sdk/$wrapper" $sdk

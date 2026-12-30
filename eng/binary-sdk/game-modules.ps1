@@ -58,7 +58,7 @@ function Resolve-ModuleLock($Catalog,$Request) {
         direct=$Request.addons;targets=$targets;include=$Request.include;resolved=$resolved;resolutionSha256=(Get-ModuleDigest $table)}
 }
 
-function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create) {
+function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create,[string]$Remove) {
     $requestPath=Join-Path $Game 'engine.modules.json'
     $lockPath=Join-Path $Game 'engine.modules.lock.json'
     $backup=Join-Path $Game '.cache/modules-previous.json'
@@ -87,12 +87,24 @@ function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create) {
             $request=$before | ConvertFrom-Json -AsHashtable
             $expected=Resolve-ModuleLock $Catalog $request
             if(($expected | ConvertTo-Json -Depth 12 -Compress) -cne ($locked | ConvertFrom-Json -AsHashtable | ConvertTo-Json -Depth 12 -Compress)){
-                throw 'SDK_MODULE_LOCK: restore the declaration, lock and matching SDK. Use engine modules add to change selection.'
+                throw 'SDK_MODULE_LOCK: restore the declaration, lock and matching SDK. Use engine modules add or remove to change selection.'
             }
         }
         if($Add -and $Add -cnotin $request.addons){$request.addons+=@($Add)}
+        if($Remove){
+            if($Remove -cnotin $Catalog.addons.Keys){throw "SDK_MODULE_UNKNOWN: $Remove. engine modules list"}
+            $parents=@($expected.resolved.Keys | Where-Object { $Remove -cin $expected.resolved[$_].requires })
+            if($parents.Count){throw "SDK_MODULE_DEPENDENCY: $Remove is required by $($parents -join ', '). Remove those first."}
+            if($Remove -cnotin $request.addons){throw "SDK_MODULE_NOT_SELECTED: $Remove. engine modules list"}
+            $request.addons=@($request.addons | Where-Object { $_ -cne $Remove })
+        }
         $result=Resolve-ModuleLock $Catalog $request
-        if($Create -or $Add){
+        if($Remove){
+            # Only block imports we would break, including newly orphaned dependencies.
+            $lost=@($expected.resolved.Keys | Where-Object { !$result.resolved.Contains($_) })
+            Assert-GameModules $Game $Catalog $result -Removing $lost
+        }
+        if($Create -or $Add -or $Remove){
             if(!$Create){Save-Record $backup (@{request=$before;lock=$locked} | ConvertTo-Json)}
             Save-Record $requestPath ($request | ConvertTo-Json -Depth 12)
             Save-Record $lockPath ($result | ConvertTo-Json -Depth 12)
@@ -102,10 +114,14 @@ function Get-GameModules([string]$Game,$Catalog,[string]$Add,[switch]$Create) {
     }finally{$guard.Dispose()}
 }
 
-function Assert-GameModules([string]$Game,$Catalog,$Lock,[string]$Target){
+function Assert-GameModules([string]$Game,$Catalog,$Lock,[string]$Target,[string[]]$Removing){
     if(!$Lock){return}
-    if(!$Lock.targets.Contains($Target)){throw "SDK_MODULE_TARGET: $Target"}
+    if(!$Removing -and !$Lock.targets.Contains($Target)){throw "SDK_MODULE_TARGET: $Target"}
     function Require-Addon($Id,$Where,$Name){
+        if($Removing){
+            if($Id -cin $Removing){throw "SDK_MODULE_IN_USE: $Where $Name requires $Id. Remove this use first."}
+            return
+        }
         if($Id -and (!$Lock.resolved.Contains($Id) -or ![IO.File]::Exists((Join-Path $PSScriptRoot $Catalog.addons[$Id].files[0])))){
             throw "SDK_MODULE_MISSING: $Where $Name requires $Id (addons ZIP $($Catalog.bytes) B). engine modules add $Id"
         }

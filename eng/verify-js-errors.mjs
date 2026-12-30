@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const places = ['src/Engine.Js', 'src/Engine.Js.Game', 'src/Engine.Js.Physics', 'src/Engine.Js.Offload', 'src/Engine.Js.Ecs', 'src/Engine.Js.Ecs.Fast', 'src/Engine.Rendering.WebGL2',
   'tools/packages', 'tools/world', 'tools/compute', 'tools/offload', 'tools/ts2cs', 'tools/parts', 'eng/distribution', 'get.ps1',
   ...['js-tool-product', 'dev-js', 'dev-offload', 'publish-js-web', 'view-effect', 'view-languages', 'bake-effect', 'split-world', 'check-parts', 'sdk-path',
-    'sdk-components'].map(n => `eng/binary-sdk/${n}.ps1`)];
+    'sdk-components', 'game-modules'].map(n => `eng/binary-sdk/${n}.ps1`)];
 // Not errors: results, progress, names of settings and of WebGL's or the engine's own constants.
 const not = new Set(`PARTS_OK PARTS_BAD PARTS_TESTED ENGINE_GPU_MARKERS ENGINE_BOUNCE ENGINE_HAZE ENGINE_LYING ENGINE_REVEAL ENGINE_LAMPS ENGINE_CLOUDS JS_GAME_PIPELINES SOFT_GROUND SOFT_DEPTH SPH_SYSTEM ERR_TLS JS_AUDIO_PCM ENGINE_JS_AUDIO_PCM ENGINE_SDK_HOME ENGINE_INSTALL_SIMULATE ENGINE_INSTALL_EXIT ENGINE_INSTALL_ ENGINE_PHYSICS
   EFFECT_GPU EFFECT_HINT EFFECT_LOOK EFFECT_PICTURE JS_BUNDLE JS_COMPUTE JS_COMPUTE_GENERATED JS_DEV_CAPTURE JS_DEV_STARTED JS_DEV_STATUS

@@ -31,14 +31,15 @@ engine split <file.glb> <new folder>    one large world into squares that load a
 engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fluid into a film (-Wide 1.2 -Tall 1 -Wind .3 -Wild 1 -Seed 2 -Draft)
 engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
 engine languages                        the game in each of its languages: a picture, and the texts that do not fit (-Click '#options')
-engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
+engine release                          native product in deliverables\ (windows-native, Visual Studio C++ tools, GPU)
 engine dev -Part enemies                one part of a js-three-parts game alone in the window (also: engine dev update -Part hud)
 engine parts [enemies -Base main]       js-three-parts: the borders between the parts; with a part, that only it was changed
 engine explain JS_FORM_INVALID          what an error code means and what to do (or the whole message in quotes)
 engine sdk                              print the game's SDK folder (otherwise the current SDK)
 engine modules list                     show packs, add-ons, dependencies and game selection
 engine modules add ocean|csharp|csharp-web|addons [--source <folder-or-zip>]
-engine modules add windows-native --source <folder-or-zip>
+engine modules add windows-native [--source <folder-or-zip>]
+engine modules remove <id>              drop a game add-on, keep downloaded files
 engine modules restore --locked [--source <folder-or-zip>]
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
 engine uninstall                        remove the SDK
@@ -148,14 +149,19 @@ switch ($verb) {
             $source=if ($named.Source -is [string]) { [IO.Path]::GetFullPath($named.Source) }
             if ($positional[1] -cne 'windows-native' -and !(Test-Path -LiteralPath (Join-Path $sdk 'modules.json'))) { throw 'SDK_MODULE_UNAVAILABLE: this SDK has no add-on catalog.' }
             & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Add -Module $positional[1] -Source $source
-        } else { throw 'Usage: engine modules list | engine modules add <id> [--source <folder-or-zip>]' }
+        } elseif ($positional.Count -eq 2 -and $positional[0] -eq 'remove' -and $positional[1] -and !$named.ContainsKey('Source')) {
+            & (Join-Path $PSScriptRoot 'modules.ps1') @moduleArgs -Action Remove -Module $positional[1]
+        } else { throw 'Usage: engine modules list | add <id> [--source <folder-or-zip>] | remove <id> | restore --locked' }
         exit 0
     }
     'new' {
         if ($positional.Count -ge 1 -and $positional[0] -eq 'list') {
             $templates = Get-ChildItem -LiteralPath (Join-Path $sdk 'templates') -Directory | ForEach-Object { $_.Name } | Sort-Object
-            Write-Host 'Main: js-three (three.js in JavaScript). Also: js-three-parts (the same, for several agents at once), js-ecs-fast (many objects), game-three (C#).'
-            Write-Host ('All: ' + ($templates -join ', '))
+            Write-Host 'Main: js-three (three.js in JavaScript).'
+            Write-Host ('Installed: ' + ($templates -join ', '))
+            if (Test-Path -LiteralPath (Join-Path $sdk 'modules.json')) {
+                Write-Host 'Optional templates: addons for js-three-parts and js-ecs-fast, csharp for game-three. See engine modules list.'
+            }
             exit 0
         }
         if ($positional.Count -lt 2) { Write-Host 'Usage: engine new <template> <Name> [folder]   e.g. engine new js-three MyGame C:\games\MyGame' -ForegroundColor Red; exit 2 }
@@ -217,7 +223,7 @@ switch ($verb) {
             $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stage)
             $buildArgs = @{ Project = $project; Runtime = 'NativeAOT'; OutputDirectory = $stage }
             if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) { $buildArgs.Dotnet = $record.dotnet }
-            Write-Host "Building the native product (NativeAOT)..."
+            Write-Host "Building the native product (NativeAOT). Compiling and linking can take several minutes. Log: $log"
             & (Join-Path $sdk 'build-game.ps1') @buildArgs *> $log
             if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $log -Tail 6 | Write-Host; Write-Host "ENGINE_RELEASE_BUILD_FAILED: see $log. A missing 'Platform linker' means the Visual Studio C++ tools: install.bat -NativeAot." -ForegroundColor Red; exit 1 }
             $exe = Join-Path $stage ($gameManifest.gameName + '.exe')

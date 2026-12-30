@@ -36,6 +36,13 @@ import on reload keeps the last working page. An error such as
 `src/index.js:3 engine/ocean requires ocean` gives the ZIP size and the command.
 Saving never installs anything.
 
+Run `engine modules remove fir` in the game to remove a direct selection.
+This updates both records and drops dependencies no longer needed. Installed
+files and other games stay intact. Remove any named dependents first, then
+remove the import at the reported file and line. To keep using a dependency
+directly, add it by name before removing its parent. Computed imports cannot
+be checked statically. Restart an open session with `engine dev update`.
+
 ```js
 import { Ocean } from 'engine/ocean';
 const sea = new Ocean({wind: 4});
@@ -723,6 +730,45 @@ land.update(camera, seconds);
 - **Leaves between the camera and the hero: `land.reveal(hero, {radius: 1.1, height: 1.7})`.** Leaves in the way go tuft by tuft, trunks and shadows stay. For what `land.plant` planted with `alphaTest` leaves; `land.reveal(null)` ends it.
 - The land itself goes to `Character`, `Ragdoll`, `Cloth`, `brains.sight`, `Occlusion`, `Ocean({ground})`. A `NavMesh` takes a piece of at most 400 x 400 cells: `new NavMesh(land.part(x, z, size))`. cannon-es: `world.addBody(land.body(CANNON))`.
 - Look, both near and far, at what you made: numbers cannot tell a good hill. Not there: caves and overhangs (put meshes there), a land without end (`World`). Passes that draw the scene with one other material (`scene.overrideMaterial`, such as the normals of `GTAOPass`) see it flat. One sees when a tree changes its form. Check: `node eng/verify-js-terrain.mjs`.
+
+### Fir trees for walking under
+
+Run `engine modules add fir` for the tree alone. It brings in `outdoor`.
+Add `terrain` for planting and `sky` for changing sunlight. The lightweight
+`tree({kind:'pine'})` remains available as before.
+
+```js
+import {fir} from 'engine/fir';
+const trees = [1,2,3].map(seed => fir({height:24, seed}));
+scene.add(trees[0].clone()); // ordinary three.js lights
+```
+
+With a Terrain and a hero, use the same models in a stand.
+
+```js
+land.plant(trees, {spacing:7});
+land.reveal(hero, {radius:1.05, height:1.7}); // optional
+// Each frame, before drawing
+sky.update(camera, dt);                     // when using Sky
+land.update(camera, dt);
+```
+
+`fir()` returns a three-level `THREE.LOD` rooted at ground level. Defaults
+are 24 metres (minimum 0.1) and seed 1. Use integer seeds. Reuse a few trees
+or clone them. Each new seed builds new geometry, while the bark and needle
+textures are generated once and shared. Clones share materials and geometry.
+The standalone tree needs light and changes detail at 1.4 and 5 times its
+height. Planted copies follow wind and weather, use a trunk post, and switch
+by projected radius (default `pixels:[290,100,1.5]`). For smaller devices
+raise the first two thresholds or limit `distance` and `shadow` on the stand.
+Reveal retracts obstructing boughs as units. The trunk and the simplified
+shadow stay in place. Call `land.reveal(null)` to stop it.
+
+Try the `fir` page. Keys 1–4 select under the crown, the clearing, the slope
+and a moving camera. T changes the hour. For a repeatable view use
+`?view=walk&at=1.3&time=11`, or `?view=middle&time=18.5`. The `plain` view
+uses a clone with hemisphere and directional lights. Check with
+`node eng/verify-js-fir.mjs`.
 
 ### The sky, time of day and weather
 

@@ -311,19 +311,39 @@ $distribution = [ordered]@{
 if ($modular) { $distribution.packs = $packs }
 if ($native) { $distribution.windowsNative = $native }
 [IO.File]::WriteAllText((Join-Path $stage 'distribution.json'), ($distribution | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+$optional = @(
+    foreach ($key in $packs.Keys) {
+        $purpose = switch ($key) {
+            'addons' { 'Extra JS templates and tools. In a js-three game, use "engine modules add ocean" to select ocean.' }
+            'csharp' { 'C# templates and reference docs.' }
+            'csharp-web' { 'C# browser templates. Add csharp first. Wasm builds also need Emscripten 3.1.56.' }
+        }
+        "   $($packs[$key].package) - $purpose"
+        "     engine modules add $key --source D:\Downloads"
+    }
+    if ($native) {
+        "   $($native.package) - Windows NativeAOT (also needs Visual Studio C++ tools)."
+        '     engine modules add windows-native --source D:\Downloads'
+    }
+)
 $readme = @"
 Engine SDK $buildId for Windows x64
 
-1. Unpack this whole folder (for example to your Downloads folder).
+1. Start with $name-windows-x64.zip alone. Unpack this whole folder. Leave the inner ZIP closed.
 2. Double-click install.bat, or run it from a terminal. It checks this PC, offers to install what is missing
-   (PowerShell 7, .NET SDK $($manifest.sdkVersion); Visual Studio C++ tools only for native products with -NativeAot),
-   unpacks the SDK to C:\EngineSdk, adds the 'engine' command and builds a small test game.
+   (PowerShell 7.5+, .NET SDK $($manifest.sdkVersion)), unpacks to C:\EngineSdk and offers to add the 'engine' command.
+   Drawing and the self-test require Vulkan 1.3. The first JS build gets native shaderc from nuget.org (~21 MB).
    install.bat -WhatIf only checks and lists what it would install. install.bat -Uninstall removes the SDK.
-3. In a new terminal:  engine new js-three MyGame C:\games\MyGame   then   cd C:\games\MyGame   and   engine dev
-4. Run engine modules list. Place matching optional ZIPs beside install.bat. In a modular game,
-   engine modules add ocean selects ocean and its dependencies. Use engine modules add csharp for C# templates.
-5. For engine release, check engine modules list. If missing, get windows-native-$buildId.zip (about 255 MB)
-   and run engine modules add windows-native --source D:\Downloads. Or put it beside install.bat before -NativeAot.
+3. In a new terminal:
+   engine new js-three MyGame C:\games\MyGame
+   cd C:\games\MyGame
+   engine build
+   engine dev
+4. Run engine modules list. Only get missing ZIPs you need from this release. Leave them zipped.
+   Run the matching commands in the game folder. Replace D:\Downloads with the folder containing your ZIPs.
+$($optional -join "`n")
+5. With windows-native and Visual Studio C++ tools, run engine release to build and test on your GPU.
+   Share the whole deliverables\product folder. To build without running, use engine build -Runtime NativeAOT.
 
 The files are not signed: Windows may warn before running install.bat (More info > Run anyway).
 Licenses: EngineSdk\THIRD-PARTY-NOTICES.md inside $name.zip; games get THIRD-PARTY-NOTICES.txt beside the exe.

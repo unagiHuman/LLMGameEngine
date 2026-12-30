@@ -1,7 +1,7 @@
 #Requires -Version 7.5
 # Used by the installed launcher and (through pwsh) the Windows PowerShell installer.
 param(
-    [ValidateSet('Install','List','Add','Require','Restore')][string]$Action,
+    [ValidateSet('Install','List','Add','Remove','Require','Restore')][string]$Action,
     [string]$Sdk, [string]$Store, [string]$DistributionPath, [string]$Source,
     [switch]$NativeAot, [string]$BundleStore, [string]$Game, [string]$Module="windows-native"
 )
@@ -152,6 +152,19 @@ function Install-Pack([string]$Pack) {
     }
 }
 
+if ($Action -eq 'Remove') {
+    if (!$catalog.packs -or !$Game) { throw 'SDK_MODULE_GAME: remove requires a modular js-three game.' }
+    . (Join-Path $Sdk 'game-modules.ps1')
+    if (!(Get-Command Get-GameModules -CommandType Function).Parameters.ContainsKey('Remove')) {
+        throw 'SDK_MODULE_UNAVAILABLE: this pinned SDK predates modules remove.'
+    }
+    $selection=Get-GameModules $Game (Get-ModuleCatalog $Sdk) -Remove $Module
+    if (!$selection) { throw 'SDK_MODULE_GAME: legacy games have no selection to remove.' }
+    $remaining=if ($selection.resolved.Count) { $selection.resolved.Keys -join ', ' } else { 'core only' }
+    Write-Output ("Removed $Module. Game: "+$remaining+'. Restart an open session with engine dev update.')
+    return
+}
+
 if ($catalog.packs -and $Action -in 'List','Add','Restore') {
     . (Join-Path $Sdk 'game-modules.ps1')
     $index=Get-ModuleCatalog $Sdk
@@ -166,7 +179,10 @@ if ($catalog.packs -and $Action -in 'List','Add','Restore') {
         Write-Output "core $($catalog.id): installed"
         foreach ($key in $catalog.packs.PSObject.Properties.Name) {
             $state=if(Test-Pack $key){'installed'}else{'missing'}
-            Write-Output ("{0} ({1} B): {2}" -f $key,$catalog.packs.$key.packageBytes,$state)
+            $info=$catalog.packs.$key
+            $hintText=if ($state -eq 'missing') { ". Get $($info.package) and run: engine modules add $key --source <folder-or-zip>" } else { '' }
+            if ($state -eq 'missing' -and $key -eq 'csharp-web') { $hintText += ' Requires csharp first.' }
+            Write-Output ("{0} ({1:N1} MB): {2}{3}" -f $key,($info.packageBytes / 1e6),$state,$hintText)
         }
         if ($Game -and !$selection) { Write-Output 'Game: legacy (all add-ons available)' }
         foreach ($key in $index.addons.Keys | Sort-Object) {

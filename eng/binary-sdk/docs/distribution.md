@@ -1,6 +1,9 @@
 # Install and uninstall
 
-One line in a Windows terminal gets the newest published SDK and starts the installer:
+**Start with `engine-sdk-<id>-windows-x64.zip` alone.** Extract its folder, leave the inner ZIP closed and
+run `install.bat`. It runs `install.ps1` in Windows PowerShell 5.1. Already installed? Skip to [Choose packs](#choose-packs).
+
+Alternatively, one line in a Windows terminal gets the newest published SDK and starts the installer:
 
 ```powershell
 powershell -c "irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1 | iex"
@@ -11,9 +14,6 @@ from a temporary folder. The same line later gets a newer SDK; games keep the on
 in PowerShell with an option:
 `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/unagiHuman/LLMGameEngine/main/get.ps1))) -WhatIf`
 (also `-NativeAot`, `-InstallDir D:\EngineSdk`, `-Yes`, `-Id <id>` for one release).
-
-For manual installation, download `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
-`install.bat`. It runs `install.ps1` in Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
 
 ## Choose packs
 
@@ -32,7 +32,7 @@ for this build. After the one-line installer use an explicit path.
 | csharp-web-<id>.zip | `engine modules add csharp-web` | Browser profiles and Wasm, after csharp, in releases built with browser support |
 
 Keep both `engine.modules.json` and `engine.modules.lock.json` with the game.
-Use `modules add` to update them together. To restore a checkout, install the
+Use `modules add` or `modules remove <id>` to update them together. Removal changes only this game and keeps installed files. To restore a checkout, install the
 same core at the pinned location, then run `engine modules restore --locked --source D:\Downloads`
 to verify the lock and install its JS pack if needed. A hash failure requires the original files from that release.
 No pack is downloaded on save or build. The first restore still needs shaderc
@@ -66,7 +66,7 @@ place. Changing current does not migrate a game.
    `C:\EngineSdk` keeps the SDK's deepest file well under Windows' 260-character limit. If long paths are off in Windows
    (the default), it reminds you to keep games in short folders.
 2. **Prerequisites.** Before installing anything it says what, where from and how large, and asks first:
-   - PowerShell 7 (the SDK's scripts run in it): `winget install --id Microsoft.PowerShell`. Windows asks for
+   - PowerShell 7.5 or later (the SDK's scripts run in it): `winget install --id Microsoft.PowerShell`. Windows asks for
      administrator approval.
    - .NET SDK 10.0.403 (games build with it; the SDK accepts only this version): Microsoft's `dotnet-install.ps1` puts it
      in `%LOCALAPPDATA%\Microsoft\dotnet`, with no administrator rights. An existing 10.0.403 (`DOTNET_ROOT`, PATH,
@@ -80,10 +80,10 @@ place. Changing current does not migrate a game.
    `C:\EngineSdk\components\`, and records the result in `C:\EngineSdk\current.json`.
 5. **The engine command.** Puts `engine.cmd` in `C:\EngineSdk\bin`. It asks before adding that folder to your user PATH.
 6. **Self-test.** Creates a js-three game in a temporary folder, builds it, runs it with `--self-test` (a window opens
-   for a moment) and deletes it. The build downloads the native shaderc from nuget.org, so this step needs the internet; without
-   it the installer says so and skips the test.
+   for a moment) and deletes it. Unless native shaderc is cached, the build downloads it from nuget.org (~21 MB).
+   The installer skips this test if Vulkan is unavailable or it cannot get shaderc.
 
-Running install.bat again reports `already installed` and changes nothing. Each failure prints `ENGINE_INSTALL_<reason>`
+Running install.bat again for the same build reports `already installed`, reuses the SDK and refreshes the launcher and ZIP location. Each failure prints `ENGINE_INSTALL_<reason>`
 and the next step.
 
 | Option | Effect |
@@ -118,11 +118,11 @@ warn before install.bat runs: SmartScreen shows "Windows protected your PC" (cho
 Explorer may ask to confirm a file from the internet. To check the download, compare `SHA256SUMS.txt` with
 `Get-FileHash <file> -Algorithm SHA256`. The products you build are not signed either; players see the same warning.
 
-## What the package leaves out
+## Package contents and exclusions
 
 The package is the published SDK with these differences:
 
-| Left out | Why |
+| Item | Availability |
 | --- | --- |
 | Template `scene-skeletal` and its `CesiumMan.glb` | The model is CC BY 4.0, but its texture carries the Cesium logo. The logo's terms give no rights to use it outside that model, so a game made from the template could not ship it as is. The `animation` case of `examples/threejs-discoverability` uses this model and fails to load it. Skinned animation is still shown by `scene-animation-mixer` and `scene-animation-state` (Fox, CC0 / CC BY 4.0). |
 | Browser profiles, Wasm and the SSGI and nature presets | Available with csharp and csharp-web in browser-enabled releases. |

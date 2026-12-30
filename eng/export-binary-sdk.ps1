@@ -461,7 +461,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-api-search.ps1') 'verify-api-search.ps1'
     $quick=Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md'
     if($Browser){Copy-SdkFile $quick 'QUICKSTART.md'}else{
-        $browserNote='This Windows SDK omits browser-host, browser-scene, browser-surface, Wasm, Surface Cook and the SSGI and nature presets. For these features use an SDK built with `pwsh -File eng/engine.ps1 sdk build --browser`.'
+        $browserNote='JS games can use `engine web` with this SDK. For C# browser templates, Wasm, Surface Cook and the SSGI and nature presets, choose a release with both csharp and csharp-web, or build the SDK from source with `pwsh -File eng/engine.ps1 sdk build --browser`.'
         $guide=[IO.File]::ReadAllText($quick) -replace ' `browser-surface` supports [^\r\n]+',''
         # J26: the note goes below the title, which the guide opens with.
         $guideLines=$guide -split '\r?\n',2
@@ -512,13 +512,25 @@ try{
     $readme=@'
 # Engine SDK (Windows x64)
 
-Start with [QUICKSTART](QUICKSTART.md). The main entry is `js-three`: a game is an HTML page and plain three.js r174 JavaScript, drawn by the engine on Vulkan, with hot reload while you edit and a native product at the end ([JS backend](docs/js-backend.md)). With the installed `engine` command: `engine new js-three MyGame C:\games\MyGame`, `engine dev`, `engine release`. Physics (`'cannon-es'`), pointer lock, Draco/KTX2 loaders and Web Audio work from the page. `js-ecs-fast` moves tens of thousands of entities with the C# ECS fast path ([ECS fast path](docs/ecs-fast.md); [SoftStep physics](docs/softstep.md)); `js-ecs` puts a C# ECS behind the page.
+Start with [QUICKSTART](QUICKSTART.md). The main entry is `js-three`: an HTML page and three.js r174 JavaScript, drawn on Vulkan with hot reload ([JS backend](docs/js-backend.md)). After installation run these commands in a new terminal.
+
+~~~powershell
+engine new js-three MyGame C:\games\MyGame
+cd C:\games\MyGame
+engine build
+engine dev
+~~~
+
+The modular download starts with core. Check `engine modules list` before following the examples below.
+[Choose packs](docs/distribution.md#choose-packs) from the same release. Use addons for JS helpers and extra JS templates,
+csharp for C# templates, examples and detailed reference links below, and csharp-web (when offered) for C# browser games.
+For `engine release`, add windows-native and install Visual Studio C++ tools. JS Web export works with core.
 
 For C#: `game-three` takes Three.js code in C# ([Three.js differences](docs/threejs-differences.md)); `game-skeleton` and the scene templates use the engine API directly ([getting started](docs/getting-started.md)). Also: [install and uninstall](docs/distribution.md), [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), the [distribution checklist](docs/distribution-checklist.md) and the [third-party notices](THIRD-PARTY-NOTICES.md).
 
 Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. See the [distributed template paths](docs/template-paths.md).
 
-Install .NET SDK 10.0.403 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
+The scripts use .NET SDK 10.0.403 and PowerShell 7.5 or later. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
 
 Create: `& "$sdk/new-game.ps1" -Name MyGame`.
 Build: `& "$sdk/build-game.ps1" -Project ./MyGame`.
