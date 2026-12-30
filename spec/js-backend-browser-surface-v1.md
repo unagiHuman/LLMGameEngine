@@ -62,6 +62,10 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 | 動画と音の要素 | `<video>`・`<audio>`・`new Audio()`・`<source>`（`HTMLMediaElement`、`js/engine/media.js`）。file・data・blob の URL。1 要素に読み取りの thread が 1 つ（Windows Media Foundation、OGG Vorbis は engine の decoder）で、絵を 3 枚、音を 0.5 秒先まで読む。毎 frame、`requestAnimationFrame` の callback の前に時刻と絵を決め、事件と `requestVideoFrameCallback` を出す。音がある時の時計は音の graph が鳴らした所。`texImage2D`・`drawImage`・`createImageBitmap` の source、`createMediaElementSource`、見える HTML（`object-fit` の既定は `contain`、`poster`、縦向きに撮った動画の回転）。色は file の行列と範囲、書いていない時は高さ 720 以上で BT.709、未満で BT.601。固定の刻みの実行（`--capture`・`--self-test`）では読み終わるのを待つので、毎回同じ絵になる |
 | 圧縮 texture（J23） | Apple の GPU（Mac・iPhone）では `WEBGL_compressed_texture_astc`（LDR、全 14 サイズ）も出す。画像の変換は `eng/ios/compress-textures.sh`。r174 の `KTX2Loader` が直接読めるのは 6×6 だけなので、ほかは `ktx-parse` と `CompressedTexture` で読む。Windows では ASTC を出さない。<br>device が BC を標本できる時、`WEBGL_compressed_texture_s3tc`・`_s3tc_srgb`、`EXT_texture_compression_bptc`・`EXT_texture_compression_rgtc` を出す（Windows の Chrome と同じ組）。`compressedTexImage2D`／`3D`、`compressedTexSubImage2D`／`3D`、`texStorage2D` の BC の形、`getParameter(COMPRESSED_TEXTURE_FORMATS)`。data は変換せず Vulkan の BC の image へ写す。KTX2Loader の `detectSupport` は Chrome と同じ形を選ぶ（UASTC は BC7、test page で同じ `36492`） |
 
+WebGL2 の depth と premultipliedAlpha は true 固定。false を指定した初回の getContext で対象名を警告する。
+[WebGL2 の画像転送](https://registry.khronos.org/webgl/specs/latest/2.0/)に従い、texImage2D と texSubImage2D は幅・高さを指定しても canvas、画像、動画、ImageBitmap、ImageData を画像として扱う。行幅は画像から取り、SKIP_PIXELS と SKIP_ROWS で矩形を選べる。
+同じフレームでも呼出し前なら cancelAnimationFrame で取り消せる。フォーカスを失うと修飾キーを解除する。素材の読込診断では URL の利用者情報、クエリ、フラグメントを伏せる。
+
 ## 止まる所（名前を出して止める）
 
 - Canvas 2D：部分集合にない method・property、WebGL の canvas を source にした `drawImage`、`direction` の `rtl`、font の size の em・rem・%
@@ -179,5 +183,3 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 33. `alert`・`confirm` は Windows の message box（撮影と入力の再生の時は出さず、log に残して `confirm` は false）。`prompt` は名前を出して null を返す。
 34. 部品の細部：`select` の印は「▾」の文字、textarea の大きさを変えるつまみは無い。UI の font に無い記号（⚙ 等）は Chrome と別の font で描き、幅が違うことがある。`<rt>` の文字は中央に寄せる（Chrome は字の間を広げる）。
 35. `await` を module の一番外で待つページ：待つ間に `requestAnimationFrame` が呼ばれていれば、file の読み込みが残っていない時に frame を始める（目安 0.5 秒。呼ばれていなければ 3 秒）。
-WebGL2 の depth と premultipliedAlpha は true 固定。false を指定した初回の getContext で対象名を警告する。
-[WebGL2 の画像転送](https://registry.khronos.org/webgl/specs/latest/2.0/)に従い、texImage2D と texSubImage2D は幅・高さを指定しても canvas、画像、動画、ImageBitmap、ImageData を画像として扱う。行幅は画像から取り、SKIP_PIXELS と SKIP_ROWS で矩形を選べる。

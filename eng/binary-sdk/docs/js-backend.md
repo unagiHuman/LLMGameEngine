@@ -252,13 +252,20 @@ antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render
 
 ## Browser build
 
+Both `engine/fir` and `engine/fir.js` resolve to the same file. A selected add-on without a Web implementation stops export with `JS_WEB_MODULE`.
+
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
 relative paths: upload the folder as it is (itch.io, any web server; no special headers). The import map of every page gets the
 entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons`, `three/addons/`, selected `engine/*` helpers and the game's npm packages). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
-Everything in `src` becomes public, except what only the making of the game needs: source maps, TypeScript, `.md` notes, keys, sources of
-pictures (`.psd`, `.blend` ...), names that start with a dot. `JS_WEB_LEFT_OUT` names them; `-Include 'src/data/*.md'` takes some along.
+The Web and NativeAOT builds use the same file rules for `src`. They list excluded files under
+`JS_WEB_LEFT_OUT` or `JS_PRODUCT_LEFT_OUT`. These include dot files, keys, source maps, notes, art originals
+and TypeScript sources. A quoted .ts path in HTML or JavaScript keeps ordinary .ts modules for Node.
+Browsers still require JavaScript. Compute kernels ship as generated JS. Development still mirrors `src`.
+For a runtime asset, use `-Include 'src/data/*.md'` on build, release or web, or list exact paths in the
+module request's `include`. For `-Product`, include the asset at build time as well. Check the list
+for names built dynamically. Keep secrets outside `src`.
 Look through the folder before you upload it: a secret in a `.js`, `.json` or `.txt` file is not noticed. `-Html` is a page in `src`.
 
 - What the pages import is followed, and a warning names what a browser would not find: `JS_WEB_IMPORT` (a name that is in no import map),
@@ -1121,6 +1128,9 @@ LANGUAGE_PICTURE ...\.cache\languages\languages.png (one by one: languages-<lang
 
 ### A saved game: `Save`
 
+You can autosave while waiting for more roots to register. Unresolved references still set to null
+keep their targets. Backups of broken slots now use a separate key. Old .aside names appear in the list.
+
 `import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
 the screen. `Save` writes what the game has as it is, and puts it back into the same objects.
 
@@ -1387,6 +1397,11 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 
 ## Browser surface
 
+Resource diagnostics omit credentials, queries and fragments. Game code still receives the original URL.
+`texImage2D` and `texSubImage2D` accept a canvas, image, video, ImageBitmap or ImageData with explicit
+dimensions. Use UNPACK_SKIP_PIXELS and UNPACK_SKIP_ROWS for a source rectangle. Unsupported sources throw.
+The context warns if you request depth or premultipliedAlpha set to false. Both stay enabled.
+
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
 WebGL2 (three.js r174's use, multisampled renderbuffers, `blitFramebuffer`, stencil, line loops, multiple render targets).
@@ -1528,6 +1543,9 @@ with `JS_AUDIO_UNSUPPORTED_<name>`. The graph carries two channels: a merger inp
 
 ## Physics: cannon-es on SoftStep (J24)
 
+After `removeBody`, the removed side of `endContact` is `undefined` on the next step. Check it before use.
+A ray before the first step leaves the choice of tick rate open. Pose queries preserve pending velocity changes.
+
 `import * as CANNON from 'cannon-es'` (or `'engine/physics'`) gives the engine's physics in cannon-es spelling: `World`,
 `Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `ConvexPolyhedron({vertices, faces})` (J24c: 4..64 vertices, faces counter-clockwise seen from outside; checked when made, `SOFT_CONVEX_<problem>`; the body position is the vertex origin, it turns about the solid's centre of mass), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
 `endContact` / `sleep` / `wakeup` events, `addBody` / `removeBody` at any time, dynamic / static / kinematic bodies,
@@ -1567,11 +1585,7 @@ gets the same module (the engine has no network); one that points at a file of t
 
 `build-game.ps1 -Runtime NativeAOT` publishes one exe with the JS modules, three.js and libnode.dll beside it.
 NodeApi's runtime-code warnings IL3000/IL3002 are not errors for JS games (the host does not marshal game types).
-### Files in a JS product
 
-NativeAOT and Web print the names excluded from src (dot files, keys, originals, notes, source maps and TypeScript). Use `-Include 'src/data/*.md'` on build, release or web for a runtime asset, or use exact paths in the module request's `include`. Check the list for dynamically constructed paths. A quoted .ts path in HTML or JavaScript keeps regular .ts modules for Node. Browsers still require JavaScript. Compute kernels ship as generated JS. Keep secrets outside src. Development still mirrors src.
-Web resolves both `engine/fir` and `engine/fir.js` from the module catalog. A selected add-on without a Web implementation (such as native physics) stops export with `JS_WEB_MODULE`.
-After `removeBody`, the removed side of `endContact` is `undefined` on the next step. Check it before using it.
-`engine release` replaces a JS delivery only after staging the product, statistics and summary. Keep delivery.json and product/game-product.json together. Choose a fresh destination if the receipts are missing or belong to a different game.
-Resource diagnostics omit URL credentials, queries and fragments. The game still receives the original URL. Avoid logging secrets from your own code.
-`texImage2D` and `texSubImage2D` accept a 2D canvas, image, video, ImageBitmap or ImageData with explicit width and height. Use UNPACK_SKIP_PIXELS and UNPACK_SKIP_ROWS for a source rectangle. Unsupported sources throw. The context reports a warning for depth:false or premultipliedAlpha:false.
+`engine release` stages the JS product, statistics and summary before replacing a delivery.
+Keep delivery.json and product/game-product.json together. Choose a fresh destination if the receipts
+are missing or belong to a different game.
