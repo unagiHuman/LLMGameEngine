@@ -350,7 +350,7 @@ function meet({start, end, radius}, {feet, settings}) {
 
 // Where an upright capsule touches a triangle: the nearest point, the direction from it, how deep, and how level the triangle
 // is (face, 0..1). null: apart. (Octree.triangleCapsuleIntersect gives a point on the axis, and the first edge it finds.)
-const _line = new Box3(), _a = new Vector3(), _d = new Vector3(), _e1 = new Vector3(), _e2 = new Vector3(), _n = new Vector3(), _s = new Vector3();
+const _line = new Box3(), _a = new Vector3(), _d = new Vector3();
 const face = new Vector3(), on = new Vector3(), at = new Vector3(), side = new Vector3(), toEdge = new Vector3();
 function touch({start, end, radius}, triangle) {
   const mover = triangle.mover ?? null;
@@ -407,8 +407,16 @@ class Shape {
   }
 }
 function shapeOf(geometry) {
-  const p = geometry.attributes.position, i = geometry.index, d = geometry.drawRange, stamp = `${p.version ?? p.data?.version},${i?.version},${d.start},${d.count},${p.count}`; let s = shapes.get(geometry);
-  if (!s || s.stamp !== stamp || s.of !== p || s.by !== i) { s = new Shape(p, i, d.start, d.count); s.stamp = stamp; s.of = p; s.by = i; shapes.set(geometry, s); } return s;
+  const p = geometry.attributes.position, i = geometry.index, d = geometry.drawRange, version = p.version ?? p.data?.version;
+  let s = shapes.get(geometry);
+  if (!s || s.of !== p || s.by !== i || s.version !== version || s.indexVersion !== i?.version ||
+      s.from !== d.start || s.drawCount !== d.count || s.positions !== p.count) {
+    s = new Shape(p, i, d.start, d.count);
+    s.of = p; s.by = i; s.version = version; s.indexVersion = i?.version;
+    s.from = d.start; s.drawCount = d.count; s.positions = p.count;
+    shapes.set(geometry, s);
+  }
+  return s;
 }
 /** A list of triangles [[a, b, c], ...] of [x, y, z] as a Shape. */
 const listed = triangles => { const a = triangles.flat(2); return new Shape({count: a.length / 3, getX: i => a[i * 3], getY: i => a[i * 3 + 1], getZ: i => a[i * 3 + 2]}, null); };
@@ -516,26 +524,38 @@ class Footing {
 }
 Footing.prototype[Symbol.for('engine.part')] = true;
 
-// Short vertical foot rays in a large level. Bin on the longer horizontal axis
-// of the centres, so one very wide floor doesn't set the resolution. Each bin
-// keeps the original order, including equal-height hits. Reuse until things move.
-class Strips {
+// Small horizontal cells for short vertical foot rays. Centres set the
+// resolution so that a broad floor under many objects doesn't dominate.
+// Insert in list order for equal-height hits. Reuse until something moves.
+class FootCells {
   constructor(list) {
     _box.makeEmpty();
     for (const t of list) _box.expandByPoint(t.box.getCenter(_p));
-    const span = _box.getSize(_p), axis = this.axis = span.x >= span.z ? 'x' : 'z';
-    this.low = _box.min[axis];
-    this.bins = Array.from({length: 32}, () => []);
-    this.scale = this.bins.length / Math.max(1e-6, span[axis]);
+    const span = _box.getSize(_p);
+    this.x0 = _box.min.x; this.z0 = _box.min.z;
+    this.nx = span.x > 4 * span.z ? 32 : span.z > 4 * span.x ? 1 : 16;
+    this.nz = this.nx === 1 ? 32 : this.nx === 32 ? 1 : 16;
+    this.sx = this.nx / Math.max(1e-6, span.x);
+    this.sz = this.nz / Math.max(1e-6, span.z);
+    this.cells = [];
+    // Overlapping large slabs are cheaper to scan. Bound the index size.
+    let left = 16 * list.length;
     for (const t of list) {
-      const end = this.index(t.box.max[axis]);
-      for (let i = this.index(t.box.min[axis]); i <= end; i++) this.bins[i].push(t);
+      // Overlap the cell edges by more than the ray box width. A foot
+      // exactly on a boundary can still use one cell.
+      const {min, max} = t.box, x0 = this.x(min.x - .001), x1 = this.x(max.x), z0 = this.z(min.z - .001), z1 = this.z(max.z);
+      left -= (x1 - x0 + 1) * (z1 - z0 + 1);
+      if (left < 0) { this.cells = null; return; }
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) (this.cells[z * this.nx + x] ??= []).push(t);
     }
   }
-  index(v) { return Math.min(this.bins.length - 1, Math.max(0, Math.floor((v - this.low) * this.scale))); }
+  x(v) { return Math.min(this.nx - 1, Math.max(0, Math.floor((v - this.x0) * this.sx))); }
+  z(v) { return Math.min(this.nz - 1, Math.max(0, Math.floor((v - this.z0) * this.sz))); }
   find(box, list) {
-    const i = this.index(box.min[this.axis]);
-    return i === this.index(box.max[this.axis]) ? this.bins[i] : list;
+    if (!this.cells) return list;
+    const x = this.x(box.min.x), z = this.z(box.min.z);
+    if (box.max.x - box.min.x > .0005 || box.max.z - box.min.z > .0005) return list;
+    return this.cells[z * this.nx + x] ?? none;
   }
 }
 
@@ -563,7 +583,7 @@ export class Ground {
   _move(t, matrix) {
     const first = !t.moves;
     if (!t.to(matrix)) return;
-    this._strips = null;
+    this._footCells = null;
     if (first) this.movers.push(t);
   }
   // A model made of boxes can carry somebody else. Its owner just wrote the pose.
@@ -646,7 +666,7 @@ export class Ground {
       if (dynamic) { const s = shape.box.getSize(_r); t.small = Math.max(s.x, s.y, s.z) <= .45; }
     }
     for (const [key, of] of this.things) if (of.round !== this.round) { this.things.delete(key); changed = true; }
-    if (changed || this._parts) this._strips = null;
+    if (changed || this._parts) this._footCells = null;
     if (changed) { this.list = [...this.things.values()].flatMap(of => of.list); const there = new Set(this.list); this.movers = this.movers.filter(m => there.has(m)); }
   }
   /** Whether a mesh is only the picture of a body: then the body counts. */
@@ -664,16 +684,40 @@ export class Ground {
   }
   /** The first thing between two points: {t, y (of its surface), up (0..1, how level it is), n (its normal), thing}, or null. Bodies that can be moved count only with `bodies`, small ones never. */
   ray(from, to, skip = null, bodies = false, feet = null) {
-    let best = null; _line.makeEmpty().expandByPoint(from).expandByPoint(to).expandByScalar(1e-4);
+    let best = null, fraction = 2;
+    _line.makeEmpty().expandByPoint(from).expandByPoint(to).expandByScalar(1e-4);
     for (const t of feet ? this._underFeet(_line) : this._around(_line)) {
       if (feet?._self?.has(t.source)) continue;
-      if ((t.body && (!bodies || t.small)) || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue; const at = t.shape.at; _a.copy(from).applyMatrix4(t.inverse); _d.copy(to).applyMatrix4(t.inverse).sub(_a);
+      if ((t.body && (!bodies || t.small)) || (skip && t.climb === skip) || !t.box.intersectsBox(_line)) continue;
+      const at = t.shape.at;
+      _a.copy(from).applyMatrix4(t.inverse);
+      _d.copy(to).applyMatrix4(t.inverse).sub(_a);
+      // Same two cross products and dot products as the general ray.
+      // Read the three corners once. Only the closest hit needs a world normal.
+      const dx = _d.x, dy = _d.y, dz = _d.z;
       t.shape.find(_box.makeEmpty().expandByPoint(_a).expandByPoint(_p.copy(_a).add(_d)).expandByScalar(1e-4), n => {
-        const o = n * 9; _e1.fromArray(at, o + 3).sub(_r.fromArray(at, o)); _e2.fromArray(at, o + 6).sub(_r); _n.crossVectors(_d, _e2); const det = _e1.dot(_n); if (Math.abs(det) < 1e-12) return; _s.copy(_a).sub(_r); const u = _s.dot(_n) / det; if (u < -1e-6 || u > 1 + 1e-6) return; _s.cross(_e1); const v = _d.dot(_s) / det, k = _e2.dot(_s) / det; if (v < -1e-6 || u + v > 1 + 1e-6 || k < 0 || k > 1 || k >= (best?.t ?? 2)) return;
-        for (let c = 0; c < 3; c++) _corners[c].fromArray(at, o + c * 3).applyMatrix4(t.matrix); const [a, b, c] = _corners; b.sub(a).cross(c.sub(a)).normalize(); best = {t: k, y: from.y + (to.y - from.y) * k, up: (t.flip ? -1 : 1) * b.y, n: b.clone().multiplyScalar(t.flip ? -1 : 1), thing: t};
+        const o = n * 9, x = at[o], y = at[o + 1], z = at[o + 2];
+        const ax = at[o + 3] - x, ay = at[o + 4] - y, az = at[o + 5] - z;
+        const bx = at[o + 6] - x, by = at[o + 7] - y, bz = at[o + 8] - z;
+        const nx = dy * bz - dz * by, ny = dz * bx - dx * bz, nz = dx * by - dy * bx;
+        const det = ax * nx + ay * ny + az * nz;
+        if (Math.abs(det) < 1e-12) return;
+        const sx = _a.x - x, sy = _a.y - y, sz = _a.z - z;
+        const u = (sx * nx + sy * ny + sz * nz) / det;
+        if (u < -1e-6 || u > 1 + 1e-6) return;
+        const cx = sy * az - sz * ay, cy = sz * ax - sx * az, cz = sx * ay - sy * ax;
+        const v = (dx * cx + dy * cy + dz * cz) / det, k = (bx * cx + by * cy + bz * cz) / det;
+        if (v < -1e-6 || u + v > 1 + 1e-6 || k < 0 || k > 1 || k >= fraction) return;
+        best = t; fraction = k;
+        // Terrain recycles its triangle storage during find().
+        for (let i = 0; i < 3; i++) _corners[i].fromArray(at, o + i * 3);
       });
     }
-    return best;
+    if (!best) return null;
+    for (let i = 0; i < 3; i++) _corners[i].applyMatrix4(best.matrix);
+    const [a, b, c] = _corners, flip = best.flip ? -1 : 1;
+    b.sub(a).cross(c.sub(a)).normalize();
+    return {t: fraction, y: from.y + (to.y - from.y) * fraction, up: flip * b.y, n: b.clone().multiplyScalar(flip), thing: best};
   }
   /** How high the water stands over a place, -Infinity: there is none. y: of the feet. */
   water(x, z, y) {
@@ -687,8 +731,8 @@ export class Ground {
   }
   _underFeet(box) {
     // Meshes attached to a model can still move within the round.
-    if (this._parts || this.list.length < 64 || (!this._strips && this.turn.size < 2)) return this.list;
-    return (this._strips ??= new Strips(this.list)).find(box, this.list);
+    if (this._parts || this.list.length < 64 || (!this._footCells && this.turn.size < 2)) return this.list;
+    return (this._footCells ??= new FootCells(this.list)).find(box, this.list);
   }
   /** The things that may touch a box: looked for once in a frame round the character that asks. */
   _around(box) {

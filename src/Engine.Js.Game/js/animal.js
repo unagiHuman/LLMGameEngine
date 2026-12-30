@@ -7,6 +7,7 @@
 // With clips: new Animal(model, {level, walk: false}); then anim.update, deer.update: the clip's feet come to the ground.
 // (Anything else with legs: Legs, in legs.js. People: Body, in body.js.)
 import {Matrix4, PropertyBinding, Quaternion, Vector3} from 'three';
+import {walkingPose, animalPose} from './pose-solve.js';
 import {Character} from './character.js';
 import {did, undo} from './human.js';
 import {Steps, legsOf, levelOf} from './legs.js';
@@ -65,6 +66,7 @@ export class Animal {
     this.own = all.filter((b, i) => all.indexOf(b) === i).map(bone => ({bone, turn: new Quaternion(), place: new Vector3(), madeTurn: null, madePlace: null}));
     this.long = mid(back[0], back[1], 0).distanceTo(mid(front[0], front[1], 0)); if (head) this._mouth(model, head, spot);
     this.steps = new Steps(this.legs.map(l => [l.home.x, l.home.z]), WALK.map(d => 1 - d)); this.steps.ground = ground; this.time = 0; this._first = true; this.on = 1; this.wag = 0; this._look = null; this._eat = null; this._rest = null; this._see = {turn: 0, bend: 0, on: 0, vt: 0, vb: 0, vo: 0}; this._trot = 0; this._fast = 0; this._down = 0; this._sit = 0; this._lie = 0; this._low2 = 0; this._pitch = 0; this._roll = 0; this._high = 0; this._gather = 0; this._load = 0; this._hop = 0; this._sag = [0, 0]; this._turn = 0; this._rise = 0; this._air = 0; this._land = 0; this._vland = 0; this._swish = 0; this._wagTime = 0;
+    this._solver = walkingPose(this, true);
   }
 
   /** The sole under the end of a leg: from the points of the skin, so that a hoof stands on the ground and not its joint. */
@@ -99,10 +101,23 @@ export class Animal {
   /** Each frame, after the model has been moved (and after its clips). grounded, up (metres a second): a Character gives them by itself. */
   update(seconds, {grounded = this.character ? this.character.grounded : true, up = this.character?.values.up ?? 0} = {}) {
     if (!Number.isFinite(seconds) || seconds < 0) fail('ANIMAL_SETTING', `update(seconds): seconds is a number from 0, not ${seconds}`); const dt = Math.min(seconds, .1), model = this.object, st = this.steps, S = this.settings, legs = this.legs, first = this._first, ease = (key, to, time) => this[key] += (to - this[key]) * (first ? 1 : near(dt, time)); this.time += dt;
-    if (this._ownGround) st.ground.look(this); for (const w of this.own) undo(w); model.updateWorldMatrix(true, false); const e = model.matrixWorld.elements, size = this.size = Math.hypot(e[4], e[5], e[6]), inv = this._inv = (this._inverse ??= new Matrix4()).copy(model.matrixWorld).invert(), L = this.reach * size, R = this.reach;
+    if (this._ownGround) st.ground.look(this);
+    if (this._solver && (!grounded || !S.walk || this._look || this._eat || this._rest)) this._solver = null;
+    for (const w of this.own) undo(w, !!this._solver);
+    model.updateWorldMatrix(true, false); const e = model.matrixWorld.elements, size = this.size = Math.hypot(e[4], e[5], e[6]), inv = this._inv = (this._inverse ??= new Matrix4()).copy(model.matrixWorld).invert(), L = this.reach * size, R = this.reach;
     _a.set(0, 0, 1).applyQuaternion(this._frame).transformDirection(model.matrixWorld); const yaw = Math.atan2(_a.x, _a.z), root = this._root ??= new Vector3(); root.set(e[12], e[13] + this.floor * size, e[14]);
     // As it is without us: at rest, or as the clip has it.
-    const zero = this._mid0 ??= new Vector3(), one = this._mid1 ??= new Vector3(); this._fix ??= new Quaternion(); this._fix.identity(); zero.set(0, 0, 0); one.set(0, 0, 0); for (const r of this.rig) { if (r.turn) r.turn.identity(); this._set(r); r.p0.copy(r.p); r.q0.copy(r.q); } const [fl, fr, bl, br] = legs, front = (this._front0 ??= new Vector3()), back = (this._back0 ??= new Vector3()); this._roots(fl, fr, front); this._roots(bl, br, back);
+    const [fl, fr, bl, br] = legs;
+    const zero = this._mid0 ??= new Vector3(), one = this._mid1 ??= new Vector3();
+    const front = this._front0 ??= new Vector3(), back = this._back0 ??= new Vector3();
+    if (!this._solver) {
+      this._fix ??= new Quaternion(); this._fix.identity(); zero.set(0, 0, 0); one.set(0, 0, 0);
+      for (const r of this.rig) {
+        if (r.turn) r.turn.identity();
+        this._set(r); r.p0.copy(r.p); r.q0.copy(r.q);
+      }
+      this._roots(fl, fr, front); this._roots(bl, br, back);
+    }
 
     // The gait. Animals change it where the next one costs less: at the same speed over the root of the length of the leg, mouse or horse.
     const unit = Math.sqrt(9.81 * L), F = st.speed / unit, trotAt = S.trot !== undefined ? S.trot / unit : .68, gallopAt = Math.max(S.gallop !== undefined ? S.gallop / unit : 1.65, trotAt), walk = S.walk; const trot = ease('_trot', smooth((F - trotAt * .93) / (.22 * trotAt)), .16), fast = ease('_fast', smooth((F - gallopAt * .96) / (.16 * gallopAt)), .2), ran = Math.max(trot, fast), go = st.go;
@@ -111,6 +126,12 @@ export class Animal {
       st.feet.forEach((f, i) => { const to = 1 - mix(mix(WALK[i], TROT[i], trot), GALLOP[i], fast), most = .28 * st.rate * dt; f.offset = st.runs ? f.offset + clamp(to - f.offset, -most, most) : to; /* (not so fast that a foot would wait for its turn) */ f.x = legs[i].home.x * (1 - .45 * ran); f.z = legs[i].home.z + (legs[i].front ? .5 * lie * R : (.42 * sit + .3 * lie) * R); });
       if (grounded) st.update(dt, {position: root, yaw, size: L, scale: size, run: ran, duty: mix(mix(.66, .45, trot), clamp(.3 - .05 * (F - 1.6), .19, .3), fast), stride: S.stride ?? 2.3, dutyWalk: .66, dutyRun: .3, lift: mix(.09, .16, ran), above: Math.max(.8 * L, .4 * this.legs[0].long * size), most: .75 * L, below: 1.1 * L, tolerance: .17, far: .85}); else st.fly(dt, root, yaw);
     } else { if (!st._clip) { st.speed = 0; st._clip = true; } st.size = L; st.base = root.y; st.above = 1.2 * L; st.below = 1.2 * L; if (dt > 0) { const k = near(dt, .06), x = (root.x - st._was.x) / dt, z = (root.z - st._was.z) / dt; if (!first && Math.hypot(x, z) < 40 * unit) { st.velocity.x += (x - st.velocity.x) * k; st.velocity.z += (z - st.velocity.z) * k; st.speed = Math.hypot(st.velocity.x, st.velocity.z); let turn = yaw - st._yaw; turn -= Math.round(turn / (2 * PI)) * 2 * PI; st.spin += (turn / dt - st.spin) * k; } st._was.copy(root); st._yaw = yaw; } }
+    if (this._solver) {
+      animalPose(this, dt, yaw, go, F, _a);
+      this._first = false;
+      for (const w of this.own) did(w);
+      return this;
+    }
     if (!grounded) { this._air += dt; this._rise = up; } else { if (this._air > .06 && this._rise < 0) this._vland += clamp(-this._rise / unit, 0, 2) * 3.2; this._air = 0; } const on = ease('on', grounded ? 1 : 0, grounded ? .05 : .08), fly = walk ? 1 - on : 0; { const n = Math.max(1, Math.ceil(dt / .012)); for (let i = 0; i < n; i++) { this._vland += (-200 * this._land - 20 * this._vland) * dt / n; this._land += this._vland * dt / n; } }
 
     // Where the soles are to be, in its own space.

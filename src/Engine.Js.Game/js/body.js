@@ -6,6 +6,7 @@
 //   body.look(lamp);   body.pose.chest.turn = .4;   body.act([[.12, {rightUpperArm: {forward: -.6}}], [.1, {rightUpperArm: {forward: 1.6}}], [.3]]);
 // With clips: new Body(hero, {walk: false}); then anim.update, body.update, limbs.update. Any human model will do: human.js finds its bones.
 import {Matrix4, Quaternion, Vector3} from 'three';
+import {walkingPose, bodyPose} from './pose-solve.js';
 import {Character} from './character.js';
 import {did, humanOf, undo, walking} from './human.js';
 import {Steps, levelOf} from './legs.js';
@@ -13,6 +14,7 @@ import {Steps, levelOf} from './legs.js';
 const fail = (code, text) => { const e = new Error(`${code}: ${text}`); e.code = code; throw e; };
 const near = (dt, time) => 1 - Math.exp(-dt / time), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), mix = (a, b, t) => a + (b - a) * t, PI = Math.PI, X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
 const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _d = new Vector3(), _e = new Vector3(), _q = new Quaternion(), _r = new Quaternion(), _s = new Quaternion(), _m = new Matrix4(), _w = new Quaternion();
+const legPair = () => SIDES.map(s => ({s, goal: new Vector3(), foot: new Quaternion(), hip: new Vector3(), pitch: 0}));
 const SIDES = ['left', 'right'];
 // What each part can do, in radians. Standing upright with hanging arms, everything is 0.
 const CAN = {
@@ -66,10 +68,12 @@ export class Body {
     this.rig = this.nodes.map(n => ({node: n, part: parts.get(n) ?? null, up: index.get(n.parent) ?? -1, canon: h.canonical.get(n) ?? null, q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1), above: null})); const byBone = new Map(this.rig.map(r => [r.node, r])); this.parts = {}; for (const r of this.rig) { if (!r.part) continue; let up = r.node.parent; while (up && up !== model && !parts.has(up)) up = up.parent; r.above = up && up !== model ? byBone.get(up) : null; if (!r.part.finger) (this.parts[r.part.part] ??= []).push(r); }
     this.order = [...this.rig].filter(r => r.part); this.missing = NAMES.filter(n => !this.parts[n]); this.own = this.order.map(r => ({bone: r.node, turn: new Quaternion(), place: new Vector3(), madeTurn: null, madePlace: null}));
     // What the game writes: body.pose.chest.turn = .4
-    const values = this._pose = Object.fromEntries(NAMES.map(n => [n, zero(n)])), faces = Object.fromEntries(NAMES.map(n => [n, new Proxy(values[n], {set: (t, k, v) => { t[k] = check(n, k, v); return true; }, get: (t, k) => typeof k === 'symbol' || k in t ? t[k] : check(n, k, 0)})]));
-    this.pose = new Proxy(faces, {get: (t, k) => typeof k === 'symbol' || k === 'toJSON' ? undefined : t[partName(k)], set: (t, k, v) => { partName(k); if (v === null || typeof v !== 'object') fail('BODY_POSE', `pose.${k} is an object like {${canOf(k)[0]}: .4}, not ${v}`); Object.assign(values[k], zero(k)); for (const key in v) values[k][key] = check(k, key, v[key]); return true; }});
+    const values = this._pose = Object.fromEntries(NAMES.map(n => [n, zero(n)])), faces = Object.fromEntries(NAMES.map(n => [n, new Proxy(values[n], {set: (t, k, v) => { t[k] = check(n, k, v); this._solver = null; return true; }, get: (t, k) => typeof k === 'symbol' || k in t ? t[k] : check(n, k, 0)})]));
+    this.pose = new Proxy(faces, {get: (t, k) => typeof k === 'symbol' || k === 'toJSON' ? undefined : t[partName(k)], set: (t, k, v) => { partName(k); if (v === null || typeof v !== 'object') fail('BODY_POSE', `pose.${k} is an object like {${canOf(k)[0]}: .4}, not ${v}`); this._solver = null; Object.assign(values[k], zero(k)); for (const key in v) values[k][key] = check(k, key, v[key]); return true; }});
     this.values = {}; this._gait = Object.fromEntries(NAMES.map(n => [n, zero(n)])); this._sum = {}; this._acts = []; this._look = null; this._see = {turn: 0, bend: 0, vt: 0, vb: 0, on: 0, von: 0}; this._shock = {turn: 0, bend: 0, lean: 0, down: 0, vt: 0, vb: 0, vl: 0, vd: 0}; this.time = 0; this._first = true; this.on = 1; this._crouch = 0; this._swim = 0; this._ahead = 0; this._run = 0; this._arms = 1; this._lead = 1; this._aside = 0; this._hang = 0; this._high = 0; this._climb = 0; this._fall = 0; this._air = 0; this._accel = new Vector3(); this._last = new Vector3(); this._upWas = 0; this._yWas = 0; this._slope = 0; this._hipsAt = new Vector3(); this._goal = {left: new Vector3(), right: new Vector3()}; this._pitch = {left: 0, right: 0}; this._low = 0;
     this.lengths = {}; for (const s of SIDES) { const g = h.sides[s]; this.lengths[s] = {upper: g.upper, lower: g.lower, hip: g.hip.clone().sub(h.middle)}; } this._headOff = rest(B.head).clone().sub(h.middle);
+    this._solver = walkingPose(this, false);
+    if (this._solver) this._pair = legPair();
   }
 
   /** Eyes on a thing: an Object3D, a Vector3 of the world, or () => Vector3; null lets go. Head, neck and chest share it; what is behind him he does not follow. */
@@ -77,7 +81,7 @@ export class Body {
 
   /** Pushed by a blow: direction (Vector3 of the world, the way the blow goes), strength: 1 a punch. He gives way and comes back. */
   hit(direction, strength = 1) {
-    if (!direction?.isVector3 || !(direction.lengthSq() > 0)) fail('BODY_TARGET', 'hit(direction, strength): direction is a Vector3, the way the blow goes'); if (!Number.isFinite(strength)) fail('BODY_SETTING', `strength is a number, not ${strength}`); const d = this._toBody(_a.copy(direction).normalize(), false), k = this._shock; k.vb += d.z * 7 * strength; k.vl += d.x * 7 * strength; k.vt += (d.x * .4 - d.z * .3) * 6 * strength; k.vd += (.6 + Math.max(0, -d.y)) * 1.1 * strength; return this;
+    if (!direction?.isVector3 || !(direction.lengthSq() > 0)) fail('BODY_TARGET', 'hit(direction, strength): direction is a Vector3, the way the blow goes'); if (!Number.isFinite(strength)) fail('BODY_SETTING', `strength is a number, not ${strength}`); const d = this._toBody(_a.copy(direction).normalize(), false), k = this._shock; this._solver = null; k.vb += d.z * 7 * strength; k.vl += d.x * 7 * strength; k.vt += (d.x * .4 - d.z * .3) * 6 * strength; k.vd += (.6 + Math.max(0, -d.y)) * 1.1 * strength; return this;
   }
 
   /**
@@ -97,10 +101,14 @@ export class Body {
   /** Each frame, after the model has been moved (and after its clips). values: as a Character gives them ({grounded, up, crouching, ...}); taken from it by itself. */
   update(seconds, values = this.character?.values) {
     if (!Number.isFinite(seconds) || seconds < 0) fail('BODY_SETTING', `update(seconds): seconds is a number from 0, not ${seconds}`); const dt = Math.min(seconds, .1), model = this.object, h = this.human; if (values) Object.assign(this.values, values); const v = this.values; this.time += dt;
-    if (this._ownGround) this.steps.ground.look(this); for (const w of this.own) undo(w); model.updateWorldMatrix(true, false); const M = model.matrixWorld.elements, size = this.size = Math.hypot(M[4], M[5], M[6]); this._turn ??= new Quaternion(); this._turn.setFromRotationMatrix(_m.copy(model.matrixWorld).scale(_a.setScalar(1 / size))).multiply(h.frame); // the common frame in the world
-    this._reflexes(dt);
+    if (this._ownGround) this.steps.ground.look(this);
+    if (this._solver && (!this.walk || this._look || this._acts.length || v.climbing || v.hanging || v.mounting || v.swimming || v.grounded === false)) this._solver = null;
+    for (const w of this.own) undo(w, !!this._solver);
+    model.updateWorldMatrix(true, false); const M = model.matrixWorld.elements, size = this.size = Math.hypot(M[4], M[5], M[6]); this._turn ??= new Quaternion(); this._turn.setFromRotationMatrix(_m.copy(model.matrixWorld).scale(_a.setScalar(1 / size))).multiply(h.frame); // the common frame in the world
+    if (!this._solver) this._reflexes(dt);
     if (this.walk) this._move(dt, v, size); else this._read();
-    this._poses(dt); this._write(); this._first = false; for (const w of this.own) did(w); return this;
+    if (!this._solver) { this._poses(dt); this._write(); }
+    this._first = false; for (const w of this.own) did(w); return this;
   }
 
   /** The clip's pose, as turns away from the common pose. */
@@ -116,12 +124,13 @@ export class Body {
   /** Where the feet are and what the rest does with it, in numbers. */
   _move(dt, v, size) {
     const h = this.human, st = this.steps, g = this._gait, S = this.settings, M = this.object.matrixWorld.elements, L = h.leg * size, root = this._root ??= new Vector3(); root.set(M[12], M[13], M[14]); root.y += h.floor * size; _a.copy(h.front).transformDirection(this.object.matrixWorld); const yaw = Math.atan2(_a.x, _a.z), first = this._first, ease = (key, to, time) => this[key] += (to - this[key]) * (first ? 1 : near(dt, time));
-    const holds = !!(v.climbing || v.hanging || v.mounting), swims = !!v.swimming, stands = !holds && !swims && v.grounded !== false; for (const n of NAMES) Object.assign(g[n], zero(n));
+    const holds = !!(v.climbing || v.hanging || v.mounting), swims = !!v.swimming, stands = !holds && !swims && v.grounded !== false; if (!this._solver) for (const n of NAMES) Object.assign(g[n], zero(n));
     ease('_hang', holds ? 1 : 0, .1); ease('_swim', swims ? 1 : 0, .18); const crouch = ease('_crouch', v.crouching && stands ? 1 : 0, .1);
     // Down on the ground again: the knees give way as fast as he came.
     const up = v.up ?? 0; if (stands && this._air > 0 && this._upWas < 0) this._shock.vd += clamp(-this._upWas / Math.sqrt(9.81 * L), 0, 2.6) * 2; if (!stands) { this._air += dt; this._upWas = up; } else this._air = 0; if (!stands) st.fly(dt, root, yaw); ease('on', stands ? 1 : 0, stands ? .05 : .09);
     ease('_aside', st.speed > .05 * L ? Math.abs(st.velocity.x * Math.cos(yaw) - st.velocity.z * Math.sin(yaw)) / st.speed : 0, .15); // to the side in short steps: the legs do not cross
     if (stands) st.update(dt, {position: root, yaw, size: L, scale: size, dutyWalk: .63, dutyRun: .36, stride: (S.stride ?? 2.3) * (1 - .62 * this._aside), lift: .055, liftRun: 3.2, above: .95 * L, most: Math.max(.5 * L, 1.4 * (this.character?.settings.stepHeight ?? .3 * L)), below: .5 * L, tolerance: .15});
+    if (this._solver) return bodyPose(this, dt, yaw, _m.copy(this.object.matrixWorld).invert(), _a);
     const run = ease('_run', stands ? st.run ?? 0 : this._run, .09), go = st.go, d = st.duty, [fl, fr] = st.feet, phase = st.phase; const sin = Math.sin(yaw), cos = Math.cos(yaw), vx = st.velocity.x * cos - st.velocity.z * sin, vz = st.velocity.x * sin + st.velocity.z * cos, froude = st.speed / Math.sqrt(9.81 * L), fast = clamp(froude, 0, 2.2); // vx: to his left
     if (dt > 0) { _a.subVectors(st.velocity, this._last).divideScalar(dt); if (first || _a.length() > 60) _a.set(0, 0, 0); this._accel.lerp(_a, near(dt, .16)); this._last.copy(st.velocity); } const ax = clamp((this._accel.x * cos - this._accel.z * sin) / 9.81, -.5, .5), az = clamp((this._accel.x * sin + this._accel.z * cos) / 9.81, -.5, .5);
     // Arms go against the legs, by where the feet are: so they fit every start, stop and turn.
@@ -181,7 +190,7 @@ export class Body {
 
   /** Two joints from the hip to where the foot stands. */
   _legs(walk) {
-    const h = this.human, hips = this._hipsAt, H = this.parts.hips[0].part.by, st = this.steps, on = walk ? this.on : 1, back = _m.copy(this.object.matrixWorld).invert(), frame = this._turn; let drop = 0; const legs = this._pair ??= SIDES.map(s => ({s, goal: new Vector3(), foot: new Quaternion(), hip: new Vector3(), pitch: 0}));
+    const h = this.human, hips = this._hipsAt, H = this.parts.hips[0].part.by, st = this.steps, on = walk ? this.on : 1, back = _m.copy(this.object.matrixWorld).invert(), frame = this._turn; let drop = 0; const legs = this._pair ??= legPair();
     for (const [i, l] of legs.entries()) {
       const g = this.lengths[l.s]; if (!walk) { l.goal.copy(this._oldAnkle(l.s)); continue; }
       const f = st.feet[i], out = this.parts[l.s + 'Foot']?.[0]; _s.setFromUnitVectors(Y, f.n).multiply(_q.setFromAxisAngle(Y, f.yaw)); l.foot.copy(frame).invert().multiply(_s); // the foot on its ground, in the common frame

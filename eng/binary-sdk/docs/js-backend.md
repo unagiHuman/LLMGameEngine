@@ -415,6 +415,8 @@ For a crowd, use the same `level` for everyone. `Body`, `Animal`, `Legs`, `Limbs
 
 Move the platforms first. Then move each model and call its `update(seconds)` once in the same loop. You can read its bones, feet and values immediately. A repeated update starts the next scan, even when simulating several steps before drawing. Keep the first caller consistent if you change which models run between steps in one callback. Check with `node eng/verify-js-crowd.mjs`.
 
+The Windows exe automatically solves ordinary grounded walks and runs in C# for supported `Body` and `Animal` models. The first call can take longer while .NET compiles the solver. Each call finishes before it returns, so another model can stand on a moving part of the first one. Web builds, `Character`, clip overlays and unusual rigs use JavaScript. A jump, a look target or an extra action such as `act` or `eat` switches that walker to JavaScript for the rest of its lifetime. Keep using the same update loop in all cases.
+
 ```js
 import {Body} from '../js/engine/body.js';
 const body = new Body(hero);                       // a Character; or a model you move yourself: new Body(gltf.scene, {level})

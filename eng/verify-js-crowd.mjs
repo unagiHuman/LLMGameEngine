@@ -1,5 +1,7 @@
 // node eng/verify-js-crowd.mjs (Node 24, no GPU). Count actual visits as well as timing update on this machine.
 import {registerHooks} from 'node:module';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const root = new URL('../third_party/three/r174/', import.meta.url).href;
@@ -265,7 +267,211 @@ for (const [type, code] of [[Body, 'BODY_LEVEL'], [Animal, 'ANIMAL_LEVEL'], [Leg
   a.update(dt);
   assert.throws(() => b.update(dt), {code: 'CHARACTER_LEVEL'});
 }
+// Compare a shared cell lookup with the full list, including ties on
+// boundaries and the first lookup after the platform crosses a cell.
+{
+  const level = new T.Group().add(floor());
+  for (let z = -4; z <= 4; z++) for (let x = -4; x <= 4; x++) level.add(box(1, .25, 1, x, .125, z));
+  const lift = box(1, .25, 1, -4, .375, -1);
+  level.add(lift);
+  const feet = [0, 1].map(() => Ground.forFeet([level], new T.Group()));
+  const full = new Ground([level], null);
+  for (let i = 0; i <= 8; i++) {
+    lift.position.x = i - 4;
+    full.look(full);
+    for (const f of feet) f.look();
+    for (let x = -4; x <= 4; x += .5) for (const dx of [0, .0002, .6]) {
+      const start = new T.Vector3(x, 2, -1), end = new T.Vector3(x + dx, -1, -1);
+      const a = feet[1].ray(start, end), b = full.ray(start, end);
+      assert.equal(a.thing.source, b.thing.source);
+      assert.equal(a.t, b.t);
+      assert.deepEqual(a.n, b.n);
+    }
+  }
+}
 console.log('crowd: ground, poses, timing of reads and errors OK');
+
+execFileSync(process.execPath, [fileURLToPath(new URL('make-pose-cs.mjs', import.meta.url)), '--check']);
+// The JS source of the native solver against the general JS path. Keep
+// references acquired before update, including the actual elements array.
+// Reads must not need an intervening renderer or an explicit batch flush.
+const {PoseSolve} = await import(J + 'pose-solve.js');
+const {Animator} = await import(J + 'animator.js'), {Ragdoll} = await import(J + 'ragdoll.js');
+const {Cloth, Sway} = await import(J + 'cloth.js');
+function paired(type, options = {}, make = model) {
+  const level = floor();
+  const ref = new type(make(type), {level, ...options});
+  const host = globalThis.__enginePoses;
+  try {
+    globalThis.__enginePoses = {create: n => new PoseSolve(n)};
+    const fast = new type(make(type), {level, ...options});
+    assert.ok(fast._solver && !ref._solver);
+    return [fast, ref];
+  } finally {
+    if (host === undefined) delete globalThis.__enginePoses;
+    else globalThis.__enginePoses = host;
+  }
+}
+function retained(a) {
+  const {values, steps: {feet}} = a;
+  const bones = a.own.map(({bone}) => {
+    const {position, rotation, quaternion, matrixWorld: {elements}} = bone;
+    return () => [...position, ...quaternion, rotation.x, rotation.y, rotation.z, ...elements];
+  });
+  return () => [
+    ...feet.flatMap(f => [...f.foot, ...f.n, f.yaw, f.air, f.s, f.u]),
+    ...Object.values(values ?? {}), ...bones.flatMap(read => read())
+  ];
+}
+function equalNumbers(x, y, label) {
+  assert.ok(x.length && x.length === y.length, label);
+  const i = x.findIndex((v, i) => v !== y[i]);
+  if (i !== -1) assert.fail(`${label} [${i}] ${x[i]} vs ${y[i]}`);
+}
+for (const type of [Body, Animal]) {
+  const pair = paired(type), read = pair.map(retained);
+  const skin = pair.map(a => a.object.getObjectByProperty('isSkinnedMesh', true));
+  for (let i = 0; i < 100; i++) {
+    for (const a of pair) {
+      a.object.position.set(.2 * Math.sin(i * .03), 0, .04 * i);
+      a.object.rotation.y = i * .017;
+      if (i === 18) a.own[2].bone.rotateX(.15);
+      if (i === 29) a.own[0].bone.position.y += .01;
+      if (type === Animal) a.wag = .3;
+      assert.equal(a.update(i % 9 === 0 ? 0 : dt, {grounded: true, crouching: i < 20, speed: i}), a);
+    }
+    assert.ok(pair[0]._solver);
+    equalNumbers(read[0](), read[1](), type.name + ' immediate ' + i);
+    assert.deepEqual(pair[0].values, pair[1].values);
+    if (type === Body) assert.equal(pair[0].values.speed, i);
+    else assert.deepEqual(pair[0].feet, pair[1].feet);
+    for (const a of pair) a.object.updateMatrixWorld(true);
+    for (const mesh of skin) mesh.skeleton.update();
+    equalNumbers(skin[0].skeleton.boneMatrices, skin[1].skeleton.boneMatrices, 'skinning ' + i);
+    equalNumbers(read[0](), read[1](), type.name + ' world ' + i);
+  }
+  // A callback in the second update sees the first update's pose. Both
+  // walkers switch to the general path without losing the preceding step.
+  const order = [];
+  let firstPose;
+  for (const [i, a] of pair.entries()) {
+    a.look(() => {
+      order.push(i);
+      if (i) equalNumbers(read[0](), firstPose, 'other pose in callback');
+      return new T.Vector3(1, 1, 4);
+    });
+    a.update(dt);
+    if (!i) firstPose = read[0]();
+    assert.deepEqual(order, i ? [0, 1] : [0]);
+    assert.ok(!a._solver);
+  }
+  equalNumbers(read[0](), read[1](), type.name + ' look');
+  pair[0].look(() => null);
+  assert.throws(() => pair[0].update(dt), {code: type === Body ? 'BODY_TARGET' : 'ANIMAL_TARGET'});
+}
+
+// A downstream consumer runs immediately, then the next walk must account
+// for its edits to the same skeleton.
+for (const kind of ['limbs', 'animator', 'cloth', 'sway', 'ragdoll']) {
+  const pair = paired(kind === 'sway' ? Animal : Body);
+  const follow = pair.map(a => {
+    if (kind === 'limbs') return new Limbs(a.object).hold('leftHand', new T.Vector3(.3, 1.1, .6));
+    if (kind === 'animator') {
+      const track = new T.QuaternionKeyframeTrack('chest.quaternion', [0, 1], [0, 0, 0, 1, .6, 0, 0, .8]);
+      return new Animator(a.object, [new T.AnimationClip('idle', 1, [track])], {move: {idle: 0}});
+    }
+    if (kind === 'sway') return new Sway(a.object, {bones: [a.tail[0].r.bone]});
+    if (kind === 'ragdoll') return new Ragdoll(a.object, {ground: 0});
+    const cape = new T.Mesh(new T.PlaneGeometry(.4, .6, 4, 5), new T.MeshBasicMaterial({side: T.DoubleSide}));
+    a.human.bones.chest.add(cape);
+    return new Cloth(cape, {pin: 'top'});
+  });
+  for (let i = 0; i < 12; i++) {
+    for (const [k, a] of pair.entries()) {
+      a.object.position.z = i * .025;
+      a.update(dt);
+      if (i === 11 && kind === 'ragdoll') follow[k].fall();
+      follow[k].update(dt, {speed: 0});
+    }
+    assert.deepEqual(pose(pair[0]), pose(pair[1]), kind + ' after walk ' + i);
+    if (kind === 'cloth') assert.deepEqual(follow[0].positionOf(0), follow[1].positionOf(0));
+  }
+}
+
+// Named toe, finger and thumb chains use distinct rotation axes.
+{
+  const pair = paired(Body, {}, () => {
+    const root = model(Body);
+    for (const side of ['L', 'R']) {
+      const toe = new T.Bone();
+      toe.name = 'toe' + side; toe.position.z = .08;
+      root.getObjectByName('foot' + side).add(toe);
+      for (const kind of ['Thumb', 'Index']) {
+        let parent = root.getObjectByName('hand' + side);
+        for (let j = 1; j <= 3; j++) {
+          const b = new T.Bone();
+          b.name = (side === 'L' ? 'Left' : 'Right') + 'Hand' + kind + j;
+          b.position.set(side === 'R' ? -.02 : .02, 0, .004);
+          parent.add(b); parent = b;
+        }
+      }
+    }
+    return root;
+  });
+  for (let i = 0; i < 60; i++) {
+    for (const a of pair) { a.object.position.z += .07; a.update(dt); }
+    assert.deepEqual(pose(pair[0]), pose(pair[1]), 'fingers and toes ' + i);
+  }
+}
+
+// Start an action after a stretch of ordinary walking. This exercises
+// transfer of the spring, eye and foot histories in both directions of travel.
+for (const mode of ['pose', 'act', 'hit', 'jump', 'eat', 'sit', 'flight']) {
+  const type = ['eat', 'sit', 'flight'].includes(mode) ? Animal : Body;
+  const pair = paired(type);
+  const calls = [0, 0];
+  for (let i = 0; i < 90; i++) {
+    for (const [k, a] of pair.entries()) {
+      a.object.position.z = Math.min(i, 40) * .021;
+      if (i === 40) {
+        if (mode === 'pose') a.pose.chest.turn = .3;
+        if (mode === 'act') a.act([[.2, {hips: {down: .2}}], [.1]], {end: () => calls[k]++});
+        if (mode === 'hit') a.hit(new T.Vector3(.2, 0, 1));
+        if (mode === 'eat') a.eat(() => { calls[k]++; return new T.Vector3(0, .2, 2); });
+        if (mode === 'sit') a.rest('sit');
+      }
+      const jump = mode === 'jump' || mode === 'flight';
+      a.update(dt, {grounded: !jump || i < 40 || i >= 58, up: (49 - i) * .2});
+    }
+    assert.equal(!!pair[0]._solver, i < 40, mode + ' switch');
+    assert.deepEqual(pose(pair[0]), pose(pair[1]), mode + ' frame ' + i);
+    assert.equal(calls[0], calls[1]);
+  }
+  if (mode === 'act' || mode === 'eat') assert.ok(calls[0] > 0);
+}
+
+// Another walker can stand on a mesh attached to a just-posed bone.
+{
+  const level = new T.Group().add(floor());
+  const [carrier] = paired(Body, {level});
+  const rider = new Animal(model(Animal), {level});
+  level.add(carrier.object);
+  const board = box(.8, .06, .8, 0, 0, 0);
+  const hand = carrier.human.bones.leftHand;
+  hand.add(board);
+  for (let i = 0; i < 30; i++) {
+    carrier.object.position.z += .04;
+    carrier.update(dt);
+    rider.update(dt);
+    const point = hand.getWorldPosition(new T.Vector3());
+    const hit = rider.steps.ground.ray(point.clone().setY(point.y + 1), point.clone().setY(point.y - 1));
+    assert.equal(hit.thing.source, board);
+    const ray = new T.Raycaster(point.clone().setY(point.y + 1), new T.Vector3(0, -1, 0));
+    near(hit.y, ray.intersectObject(board)[0].point.y);
+  }
+}
+console.log('crowd: synchronous bone, feet, values, consumers and transitions OK');
+
 // Wall time is diagnostic: the repeatable performance check is the visit count.
 for (const count of [100, 500]) for (const kind of ['Body', 'Animal', 'mixed']) {
   const flat = benchmark(kind, count, 0, 20, 60), boxes = benchmark(kind, count, 400, 20, 60);
