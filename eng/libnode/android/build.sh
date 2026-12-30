@@ -27,7 +27,7 @@ cat "$ndk/source.properties" | tee "$dist/toolchain.txt"
 cat "$ndk/NOTICE" > "$dist/NOTICE.ndk.txt"
 if [[ -f $llvm/NOTICE ]]; then cat "$llvm/NOTICE" >> "$dist/NOTICE.ndk.txt"; fi
 if [[ -f $ndk/NOTICE.toolchain ]]; then cat "$ndk/NOTICE.toolchain" >> "$dist/NOTICE.ndk.txt"; fi
-for lib in libc.so libdl.so liblog.so libm.so libz.so libandroid.so; do
+for lib in libc.so libdl.so liblog.so libm.so libz.so libandroid.so libaaudio.so libvulkan.so; do
   "$bin/llvm-nm" -D --defined-only -j "$llvm/sysroot/usr/lib/aarch64-linux-android/33/$lib" \
     | sed "s/^/$lib /" >> "$dist/system-api33.txt"
 done
@@ -58,10 +58,12 @@ sed -i '/^#if V8_HOST_ARCH_X64 && V8_TARGET_ARCH_X64 /s/^#if /#if defined(V8_TAR
 grep -q '^#if defined(V8_TARGET_OS_ANDROID)' deps/v8/src/trap-handler/trap-handler.h
 python3 configure.py --dest-cpu=arm64 --dest-os=android --cross-compiling --shared --ninja \
   --without-node-snapshot --without-node-code-cache --without-npm --without-amaro \
-  --without-ffi --without-sqlite --without-lief --without-inspector --without-intl \
+  --without-ffi --without-sqlite --without-lief --without-inspector --with-intl=full-icu \
   --disable-single-executable-application --openssl-no-asm \
   --experimental-enable-pointer-compression --v8-disable-temporal-support
-cp config.gypi "$logs/"
+cp config.gypi icu_config.gypi "$logs/"
+test -f deps/icu-small/README-FULL-ICU.txt
+cp deps/icu-small/README-FULL-ICU.txt "$dist/icu.txt"
 python3 - <<'PY'
 import ast
 v = ast.literal_eval(open("config.gypi").read())["variables"]
@@ -72,7 +74,7 @@ for key, value in dict(host_arch="x64", target_arch="arm64", v8_enable_pointer_c
 PY
 cd out/Release
 # Keep host generators cheap. Apply the Android linker options only to the target.
-sed -i -E 's/^(cc|cxx|cc_host|cxx_host) = /\1 = ccache /; s@^(ld|ldxx) = (.*)$@\1 = \2 -static-libstdc++ -Wl,-z,defs,-z,max-page-size=16384,-z,common-page-size=16384@' build.ninja
+sed -i -E 's/^(cc|cxx|cc_host|cxx_host) = /\1 = ccache /; s@^(ld|ldxx) = (.*)$@\1 = \2 -static-libstdc++ -Wl,--build-id=sha1,-z,defs,-z,max-page-size=16384,-z,common-page-size=16384@' build.ninja
 # The NDK clang search path also contains a libatomic. Use the Linux
 # compiler's library explicitly after the snapshot generator's inputs.
 atomic=$(gcc -print-file-name=libatomic.so)
@@ -96,7 +98,8 @@ echo "stripped $(stat -c %s libnode.so)" >> sizes.txt
 echo "gzip $(gzip -9nc libnode.so | wc -c)" >> sizes.txt
 cat sizes.txt
 sha256sum libnode.so | tee SHA256SUMS
-"$READELF" -hldW libnode.so | tee elf.txt
+"$READELF" -hldnW libnode.so | tee elf.txt
+grep -q 'Build ID:' elf.txt
 "$NM" -D --defined-only -j libnode.so | sort > exports.txt
 "$NM" -D --undefined-only libnode.so | sort > imports.txt
 for symbol in node_embedding_platform_create node_embedding_runtime_create napi_create_external_arraybuffer napi_create_function; do
