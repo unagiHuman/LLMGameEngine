@@ -56,7 +56,9 @@ function Invoke-Window($Action,$Capture) {
         Build-CoreGame $game $sdk $manifest $dotnet $run
         if ($running) {
             $state = Read-Record "$control/status.json"
-            if (!$state.ok -or $state.processId -ne $session.processId) { throw 'JS_GAME_RELOAD_FAILED: fix the page and save again before updating.' }
+            # A changed selection deliberately blocks hot reload. The locked
+            # build above is the way to pick it up in a new process.
+            if ((!$state.ok -and $state.error -notmatch 'SDK_MODULE_LOCK:') -or $state.processId -ne $session.processId) { throw 'JS_GAME_RELOAD_FAILED: fix the page and save again before updating.' }
             Stop-Window $session
         }
         $session = Start-Window $run

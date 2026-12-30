@@ -109,10 +109,15 @@ function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties,$LockedFrom) {
     }
     $compile = [Diagnostics.Stopwatch]::StartNew()
     Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $buildFlags + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
-    $stage.buildSeconds = [math]::Round($compile.Elapsed.TotalSeconds,3)
+    if ($LockedFrom) { $stage.buildSeconds = [math]::Round($compile.Elapsed.TotalSeconds,3) }
     $bin = "$factory/src/$Entry/bin/Release/net10.0/osx-arm64"
     foreach ($id in $Dlls) { Copy-Item -LiteralPath "$bin/$id.dll" -Destination "$candidate/lib" }
-    if ($Kind -eq 'js') { Copy-Inputs "$bin/js" "$candidate/js" }
+    if ($Kind -eq 'js') {
+        Copy-Inputs "$bin/js" "$candidate/js"
+        foreach ($id in $Dlls) {
+            if ($id -notin $js) { Copy-Item -LiteralPath "$bin/$id.xml" -Destination "$candidate/lib" }
+        }
+    }
 }
 
 function New-Candidate {

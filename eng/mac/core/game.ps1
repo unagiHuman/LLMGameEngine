@@ -32,7 +32,7 @@ function New-CoreGame($Sdk,$Name,$Game) {
         [IO.Directory]::Move($temp,$Game)
     } finally { if ([IO.Directory]::Exists($temp)) { [IO.Directory]::Delete($temp,$true) } }
 }
-function Assert-CoreGame($Game,$Sdk,$Manifest) {
+function Assert-CoreGame($Game,$Sdk,$Manifest,[switch]$SelectionOnly) {
     $binding = $Manifest.binarySdk
     $name = $Manifest.gameName
     if ($name -cnotmatch '\A[A-Za-z][A-Za-z0-9_]{0,63}\z' -or $Manifest.profile -cne 'js-three-v1' -or
@@ -48,10 +48,13 @@ function Assert-CoreGame($Game,$Sdk,$Manifest) {
     $catalog = Get-ModuleCatalog $Sdk -MacCore
     $modules = Get-GameModules $Game $catalog
     if (!$modules -or $binding.id -cne $catalog.id -or ($modules.targets.Keys -join ',') -cne 'osx-arm64-dev,macos-arm64') { throw 'SDK_MODULE_LOCK' }
+    if ($SelectionOnly) { return $modules }
     Assert-GameModules $Game $catalog $modules 'osx-arm64-dev'
 }
 function Build-CoreGame($Game,$Sdk,$Manifest,$Dotnet,$Output) {
-    Assert-CoreGame $Game $Sdk $Manifest
+    $modules = Assert-CoreGame $Game $Sdk $Manifest -SelectionOnly
+    $catalog = Get-ModuleCatalog $Sdk -MacCore
+    Assert-GameModules $Game $catalog $modules 'osx-arm64-dev'
     $name = $Manifest.gameName
     $key = Get-ModuleDigest "osx-arm64-dev/libnode/shaderc/$($Manifest.binarySdk.binarySdkJsonSha256)"
     $env:NUGET_PACKAGES = "$Game/.cache/$($key.Substring(0,16))"
@@ -68,8 +71,16 @@ function Build-CoreGame($Game,$Sdk,$Manifest,$Dotnet,$Output) {
             [IO.Path]::TrimEndingDirectorySeparator([string]@($assets.packageFolders.Keys)[0]) -ne [IO.Path]::GetFullPath($env:NUGET_PACKAGES)) {
             throw 'SDK_GAME_SOURCE: expected only binary dependencies in the game cache'
         }
+        if ($modules.resolved.Contains('physics')) { $flags += '-p:EnginePhysics=true' }
         & $Dotnet build "$name.csproj" -c Release --no-restore -o $Output @flags | Out-Host
         if ($LASTEXITCODE) { throw 'SDK_BUILD' }
+        Copy-GameModules $Game $Sdk $Output $catalog $modules
+        foreach ($path in $catalog.addons.physics.files -clike '*.dll') {
+            $dll = "$Output/$([IO.Path]::GetFileName($path))"
+            if ($modules.resolved.Contains('physics')) {
+                if ((Get-Sha $dll) -cne $catalog.files[$path].sha256) { throw "SDK_BUILD_DLL: $path" }
+            } elseif ([IO.File]::Exists($dll)) { throw "SDK_BUILD_EXTRA: $path" }
+        }
         foreach ($file in "$name.dll",'js/engine/import.cjs','node_modules/three/package.json','libnode.dylib',
             'libshaderc_shared.dylib','libMoltenVK.dylib','shaders/material-default/package.json','src/index.html') {
             if (![IO.File]::Exists("$Output/$file")) { throw "SDK_BUILD_MISSING: $file" }

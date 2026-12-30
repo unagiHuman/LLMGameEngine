@@ -11,6 +11,7 @@
     <RestoreLockedMode>true</RestoreLockedMode>
     <NuGetLockFilePath>packages.binary-coreclr.osx-arm64.lock.json</NuGetLockFilePath>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <DefineConstants Condition="'$(EnginePhysics)' == 'true'">$(DefineConstants);ENGINE_JS_PHYSICS</DefineConstants>
     <EngineSdk>__SDK__</EngineSdk>
   </PropertyGroup>
   <ItemGroup>
@@ -23,7 +24,7 @@
     <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
     <Content Include="src/**" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(EngineSdk)/js/**" Link="js/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Reference Condition="'$(EnginePhysics)' == 'true'" Include="$(EngineSdk)/addons/lib/Engine.*.dll" Private="true" />
     <Content Include="$(EngineSdk)/three/**" Link="node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(EngineSdk)/shaders/**" Link="shaders/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(EngineSdk)/libMoltenVK.dylib" Link="libMoltenVK.dylib" CopyToOutputDirectory="PreserveNewest" />

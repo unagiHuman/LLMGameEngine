@@ -7,7 +7,11 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
     $d = Read-Record "$Box/distribution.json"
     $id = $d.id
     Assert-Distribution $d $id
-    Assert-Inventory $d.tools @(Get-Payload $Box | Where-Object { $_.path -cnotin 'distribution.json','core.zip','install.sh' })
+    # Like Windows, the user may keep the optional ZIP next to the installer.
+    # It is checked against the pinned hash at first use.
+    Assert-Inventory $d.tools @(Get-Payload $Box | Where-Object {
+        $_.path -cnotin 'distribution.json','core.zip','install.sh',$d.packs.addons.package
+    })
     [void][IO.Directory]::CreateDirectory($Store)
     Assert-Plain $Store
     $guard = [IO.File]::Open("$Store/guard",'OpenOrCreate','ReadWrite','None')
@@ -19,18 +23,32 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
         }
         $current = "$Store/current.json"
         $versions = [ordered]@{}
+        $launchers = [ordered]@{}
+        $sources = [ordered]@{}
+        $launcher = "$Store/bin/engine"
         if ([IO.File]::Exists($current)) {
             $old = Read-Record $current
             if ($old.host -cne 'osx-arm64' -or !$old.versions.Contains($old.id)) { throw 'SDK_STORE_HOST' }
             $versions = $old.versions
+            $sources = $old.sources ?? $sources
+            $launchers = $old.launchers ?? $launchers
+            if ([IO.File]::Exists($launcher)) {
+                Assert-ActiveLauncher $Store $old
+                # Stage 1 used one launcher for all installed versions.
+                foreach ($key in $versions.Keys) {
+                    if (!$launchers.Contains($key)) {
+                        $launchers[$key] = [Convert]::ToBase64String([IO.File]::ReadAllBytes($launcher))
+                    }
+                }
+            } elseif (!$launchers.Count -and ($versions.Count -gt 1 -or $old.id -cne $id)) {
+                throw "SDK_LAUNCHER_CONFLICT: reinstall $($old.id) first"
+            }
             if ($versions.Contains($id) -and $versions[$id] -cne $hash) { throw "SDK_VERSION_CONFLICT: $id" }
         }
         $version = "$Store/versions/$id"
-        $launcher = "$Store/bin/engine"
-        if ([IO.File]::Exists($launcher)) {
-            Assert-Plain $launcher
-            if ((Get-Sha $launcher) -cne (Get-Sha "$Box/bin/engine")) { throw "SDK_LAUNCHER_CONFLICT: $launcher" }
-        }
+        if (![IO.File]::Exists($current) -and [IO.File]::Exists($launcher)) { throw "SDK_LAUNCHER_CONFLICT: $launcher" }
+        $sources[$id] = [IO.Path]::GetFullPath($Box)
+        $launchers[$id] = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$Box/bin/engine"))
         Expand-Core "$Box/core.zip" $d $stageDir
         $sdk = "$stageDir/EngineSdk"
         $file = 'silk.net.shaderc.native.2.23.0.nupkg'
@@ -51,6 +69,18 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
         [IO.File]::Copy("$Box/distribution.json","$stageDir/distribution.json")
         if ($IsMacOS) { [IO.File]::SetUnixFileMode("$sdk/devices",[IO.UnixFileMode]493) }
         if ([IO.Directory]::Exists($version)) {
+            if ($d.packs.addons -and [IO.Directory]::Exists("$version/EngineSdk/addons")) {
+                $entries = @((Read-Record "$sdk/binary-sdk.json").files | Where-Object pack -CEQ addons)
+                $valid = try { Assert-Inventory $entries @(Get-Payload "$version/EngineSdk/addons"); $true } catch { $false }
+                if ($valid) {
+                    foreach ($entry in $entries) {
+                        $path = "addons/$($entry.path)"
+                        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$sdk/$path"))
+                        [IO.File]::Copy("$version/EngineSdk/$path","$sdk/$path")
+                    }
+                    Assert-Core $sdk $d
+                } else { Write-Host 'Damaged addons removed during repair. Run engine restore --locked.' }
+            }
             # Installing the same version again repairs it: the checked copy
             # takes the place of a damaged one, which comes back if that fails.
             $damage = try { Assert-Inventory @(Get-Payload $stageDir) @(Get-Payload $version) } catch { $_.Exception.Message }
@@ -62,14 +92,9 @@ function Install-Core($Box,$Store,$Dotnet,$Pwsh,$Downloads,$Expected) {
                 [IO.Directory]::Delete($old,$true)
             }
         } else { [IO.Directory]::Move($stageDir,$version) }
-        if (![IO.File]::Exists($launcher)) {
-            $newLauncher = "$launcher.$([guid]::NewGuid().ToString('N'))"
-            [IO.File]::Copy("$Box/bin/engine",$newLauncher)
-            if ($IsMacOS) { [IO.File]::SetUnixFileMode($newLauncher,[IO.UnixFileMode]493) }
-            [IO.File]::Move($newLauncher,$launcher)
-        }
         $versions[$id] = $hash
-        Save-Json $current ([ordered]@{host='osx-arm64';id=$id;dotnet=$Dotnet;pwsh=$Pwsh;versions=$versions})
+        Set-CoreCurrent $Store ([ordered]@{host='osx-arm64';id=$id;dotnet=$Dotnet;pwsh=$Pwsh;versions=$versions
+            launchers=$launchers;sources=$sources})
         Write-Host "Installed $id. Run: ""$launcher"" doctor"
         Write-Host ('Optional for this shell: export PATH="'+$Store+'/bin:$PATH"')
     } finally {

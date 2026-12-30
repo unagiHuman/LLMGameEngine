@@ -75,7 +75,22 @@ function Assert-Core($Sdk,$D) {
         $index.profiles.Count -ne 1 -or $index.profiles[0].templateId -cne 'js-three-v1' -or
         $index.developmentTarget -cne 'osx-arm64-dev' -or $index.javascript -cne 'libnode' -or
         $index.shaderPolicy -cne 'shaderc') { throw 'SDK_PROFILE: expected macos-arm64 js-three-v1' }
-    Assert-Inventory $index.files @(Get-Payload $Sdk | Where-Object path -CNE 'binary-sdk.json')
+    $files = @(Get-Payload $Sdk | Where-Object path -CNE 'binary-sdk.json')
+    $core = @($index.files | Where-Object { !$_.pack })
+    $extra = @($index.files | Where-Object pack -CEQ 'addons')
+    if ($core.Count + $extra.Count -ne $index.files.Count) { throw 'SDK_PACK' }
+    if ($extra.Count) {
+        $archive = $D.packs.addons
+        if ($archive.package -cne "addons-$($D.id)-macos-arm64.zip" -or
+            $archive.packageSha256 -cnotmatch '^[0-9a-f]{64}$' -or $archive.packageBytes -le 0 -or
+            $archive.packageBytes -gt 32MB) { throw 'SDK_MODULE_ARCHIVE' }
+        if ([IO.Directory]::Exists("$Sdk/addons")) {
+            $installed = @(foreach ($item in $extra) {
+                @{path='addons/'+$item.path;sha256=$item.sha256;bytes=$item.bytes}
+            })
+            Assert-Inventory ($core + $installed) $files
+        } else { Assert-Inventory $core $files }
+    } else { Assert-Inventory $core $files }
     $pin = $index.components[0]
     $component = "$Sdk/build/macos-arm64.json"
     if ($pin.path -cne 'build/macos-arm64.json' -or $pin.sha256 -cne (Get-Sha $component) -or
@@ -84,10 +99,17 @@ function Assert-Core($Sdk,$D) {
     $template = Read-Record "$Sdk/template/sdk-template.json"
     $lock = Read-Record "$Sdk/template/packages.binary-coreclr.osx-arm64.lock.json"
     if ($template.runtime -cne 'osx-arm64' -or $template.id -cne 'js-three-v1' -or $template.schemaVersion -ne 37 -or
-        $catalog.id -cne $D.id -or $catalog.addons.Count -or $catalog.files.Count -ne ($index.files.Count-1) -or
+        $catalog.id -cne $D.id -or [bool]$catalog.addons.Count -ne [bool]$extra.Count -or $catalog.files.Count -ne ($index.files.Count-1) -or
         !$lock.dependencies.Contains('net10.0/osx-arm64') -or $lock.dependencies.Count -ne 2) { throw 'SDK_CATALOG' }
+    $owned = Get-Inventory $extra
+    foreach ($item in $catalog.addons.Values) {
+        foreach ($path in $item.files) {
+            if ($owned[$path].path -cne $path -or !$owned.Remove($path)) { throw "SDK_OWNER: $path" }
+        }
+    }
+    if ($owned.Count) { throw 'SDK_OWNER: unassigned add-on' }
     foreach ($f in $index.files) {
-        if ($f.path -cne 'modules.json' -and $catalog.files[$f.path] -cne 'core') { throw "SDK_OWNER: $($f.path)" }
+        if ($f.path -cne 'modules.json' -and $catalog.files[$f.path] -cne ($f.pack ?? 'core')) { throw "SDK_OWNER: $($f.path)" }
     }
     $material = Read-Record "$Sdk/shaders/material-default/package.json"
     if ($material.compilerSha256 -cne 'd1d7dd986a765023b269efae76442107e521f2497f5145245dd87cd6e25e22cc') {
@@ -96,7 +118,11 @@ function Assert-Core($Sdk,$D) {
 }
 function Expand-Core($Archive,$D,$Destination) {
     if ([IO.FileInfo]::new($Archive).Length -ne $D.archiveBytes -or (Get-Sha $Archive) -cne $D.archiveSha256) { throw 'SDK_ARCHIVE_HASH' }
-    $map = Get-Inventory $D.entries
+    Expand-Verified $Archive $D.entries $Destination
+    if ([IO.File]::ReadAllText("$Destination/links.json") -cne '[]') { throw 'SDK_ZIP_CONTENTS' }
+}
+function Expand-Verified($Archive,$Entries,$Destination) {
+    $map = Get-Inventory $Entries
     $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
         foreach ($entry in $zip.Entries) {
@@ -111,10 +137,45 @@ function Expand-Core($Archive,$D,$Destination) {
             if ((Get-Sha $path) -cne $expected.sha256) { throw "SDK_ZIP_HASH: $name" }
             [void]$map.Remove($name)
         }
-        if ($map.Count -or [IO.File]::ReadAllText("$Destination/links.json") -cne '[]') { throw 'SDK_ZIP_CONTENTS' }
+        if ($map.Count) { throw 'SDK_ZIP_CONTENTS' }
     } finally { $zip.Dispose() }
 }
 
+function Get-LauncherHash($Store,$Current) {
+    Assert-Name $Current.id
+    $dist = "$Store/versions/$($Current.id)/distribution.json"
+    if ((Get-Sha $dist) -cne $Current.versions[$Current.id]) { throw 'SDK_VERSION' }
+    $tool = @((Read-Record $dist).tools | Where-Object path -CEQ 'bin/engine')
+    if ($tool.Count -ne 1) { throw 'SDK_LAUNCHER_CONFLICT' }
+    $tool[0].sha256
+}
+function Assert-ActiveLauncher($Store,$Current) {
+    Assert-Plain "$Store/bin"
+    Assert-Plain "$Store/bin/engine"
+    if ((Get-Sha "$Store/bin/engine") -cne (Get-LauncherHash $Store $Current)) { throw 'SDK_LAUNCHER_CONFLICT' }
+}
+function Write-Launcher($Path,$Bytes,$Digest) {
+    $tmp = "$Path.$([guid]::NewGuid().ToString('N'))"
+    try {
+        [IO.File]::WriteAllBytes($tmp,$Bytes)
+        if ((Get-Sha $tmp) -cne $Digest) { throw 'SDK_LAUNCHER_CONFLICT' }
+        if ($IsMacOS) { [IO.File]::SetUnixFileMode($tmp,[IO.UnixFileMode]493) }
+        [IO.File]::Move($tmp,$Path,$true)
+    } finally { [IO.File]::Delete($tmp) }
+}
+function Set-CoreCurrent($Store,$Current) {
+    $path = "$Store/bin/engine"
+    $previous = if ([IO.File]::Exists($path)) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) }
+    $next = $Current.launchers[$Current.id]
+    Write-Launcher $path ([Convert]::FromBase64String($next)) (Get-LauncherHash $Store $Current)
+    try { Save-Json "$Store/current.json" $Current }
+    catch {
+        if ($previous) {
+            Write-Launcher $path ([Convert]::FromBase64String($previous)) (Get-LauncherHash $Store (Read-Record "$Store/current.json"))
+        } else { [IO.File]::Delete($path) }
+        throw
+    }
+}
 function Remove-CoreVersion($Store,$Current,$Id,$D) {
     Assert-Distribution $D $Id
     Assert-Plain "$Store/versions"
@@ -133,8 +194,16 @@ function Remove-CoreVersion($Store,$Current,$Id,$D) {
         @{path='distribution.json';bytes=[IO.FileInfo]::new("$dir/distribution.json").Length;sha256=$current.versions[$id]}
         @{path='EngineSdk/packages/silk.net.shaderc.native.2.23.0.nupkg';bytes=$d.shaderc.bytes;sha256=$d.shaderc.digest}
     )
+    if ($D.packs.addons -and [IO.Directory]::Exists("$dir/EngineSdk/addons")) {
+        foreach ($f in (Read-Record "$dir/EngineSdk/binary-sdk.json").files | Where-Object pack -CEQ addons) {
+            $owned += @{path='EngineSdk/addons/'+$f.path;bytes=$f.bytes;sha256=$f.sha256}
+        }
+    }
     Assert-Inventory $owned @(Get-Payload $dir)
+    Assert-ActiveLauncher $store $current
     $current.versions.Remove($id)
+    $current.launchers.Remove($id)
+    $current.sources.Remove($id)
     if ($current.versions.Count) {
         if ($current.id -ceq $id) {
             $current.id = @($current.versions.Keys)[-1]
@@ -143,11 +212,9 @@ function Remove-CoreVersion($Store,$Current,$Id,$D) {
             if ((Get-Sha "$other/distribution.json") -cne $current.versions[$current.id]) { throw 'SDK_VERSION' }
             Assert-Core "$other/EngineSdk" (Read-Record "$other/distribution.json")
         }
-        Save-Json "$store/current.json" $current
+        Set-CoreCurrent $store $current
     } else {
         Assert-Plain "$store/bin"
-        $launcher = $D.tools | Where-Object path -CEQ 'bin/engine'
-        if ((Get-Sha "$store/bin/engine") -cne $launcher.sha256) { throw 'SDK_LAUNCHER_CONFLICT' }
         [IO.File]::Delete("$store/current.json")
         [IO.File]::Delete("$store/bin/engine")
     }
