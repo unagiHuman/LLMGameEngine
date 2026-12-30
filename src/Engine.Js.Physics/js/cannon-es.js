@@ -1770,7 +1770,7 @@ export class World extends EventTarget {
   removeBody(body) {
     const i = this.bodies.indexOf(body);
     if (i === -1) return;
-    if (body._slot >= 0 && this._n) { this._n.remove(body._slot); this._slots[body._slot] = undefined; }
+    if (body._slot >= 0 && this._n) { this._n.remove(body._slot, true); this._departed?.add(body._slot); this._slots[body._slot] = undefined; }
     if (this.constraints.length) this._dropJoints(body);   // J24d: the engine drops the body's joints with it
     body._slot = -1; body._sent = null;
     body.world = null;
@@ -1988,7 +1988,7 @@ export class World extends EventTarget {
   }
   _reAdd(b) {
     if (!this._n || b._slot < 0) return;
-    this._n.remove(b._slot); this._slots[b._slot] = undefined; b._slot = -1;
+    this._n.remove(b._slot, false); this._slots[b._slot] = undefined; b._slot = -1;
     if (this.constraints.length) this._dropJoints(b);   // J24d: sent again by _joints before the tick
     this._native(b);
   }
@@ -2095,6 +2095,7 @@ export class World extends EventTarget {
     this._joints();
     const t1 = ms ? now() : 0;
     const events = this._n.tick(this._commands);
+    if (events) this._departed = new Set();
     const t2 = ms ? now() : 0;
     this._commands = 0;
     const B = this._buffers(), st = B.state, pv = B.prev;
@@ -2119,7 +2120,7 @@ export class World extends EventTarget {
     }
     this.hasActiveBodies = active;
     const t3 = ms ? now() : 0;
-    if (events) this._events(events);
+    if (events) { try { this._events(events); } finally { this._departed = null; } }
     this.stepnumber++;
     this.clearForces();
     this.dispatchEvent(World_postStep);
@@ -2134,9 +2135,10 @@ export class World extends EventTarget {
     const we = this.hasAnyEventListener('endContact'), wes = this.hasAnyEventListener('endShapeContact');
     for (let e = 0; e < count; e++) {
       const o = e * EVENT_STRIDE;
-      const bi = this._slots[ev[o + 1]], bj = this._slots[ev[o + 2]];
-      if (!bi || !bj || bi.world !== this || bj.world !== this) continue;   // removed by an earlier handler
+      const a = ev[o + 1], b = ev[o + 2];
+      const bi = this._departed.has(a) ? undefined : this._slots[a], bj = this._departed.has(b) ? undefined : this._slots[b];
       if (ev[o] === 1) {
+        if (!bi || !bj || bi.world !== this || bj.world !== this) continue;
         const ci = bi.hasAnyEventListener('collide'), cj = bj.hasAnyEventListener('collide');
         if (ci || cj) {
           const c = new ContactEquation(bi, bj, ev[o + 10], ev[o + 11]);
@@ -2151,7 +2153,7 @@ export class World extends EventTarget {
         if (wbs) this.dispatchEvent({type: 'beginShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[ev[o + 10]], shapeB: bj.shapes[ev[o + 11]]});
       } else {
         if (we) this.dispatchEvent({type: 'endContact', bodyA: bi, bodyB: bj});
-        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[ev[o + 10]], shapeB: bj.shapes[ev[o + 11]]});
+        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi ?? null, bodyB: bj ?? null, shapeA: bi?.shapes[ev[o + 10]] ?? null, shapeB: bj?.shapes[ev[o + 11]] ?? null});
       }
     }
   }

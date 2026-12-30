@@ -161,3 +161,4 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 ## 確かめた事
 
 `artifacts/js-physics/report.md`。
+removeBody の次の step で、[cannon-es の通知処理](https://github.com/pmndrs/cannon-es/blob/master/src/world/World.ts)に合わせて endContact の退場側は undefined になる。同じ格納位置に入った別の体には終了を送らない。

@@ -49,6 +49,9 @@ internal sealed class JsPhysicsWorld
     private readonly int[] meta = new int[4];
     private SoftTouchingPair[] touching = new SoftTouchingPair[64], before = new SoftTouchingPair[64];
     private int touchingCount, beforeCount;
+    // Slot IDs stay stable for SoftStep. Only the notification layer distinguishes
+    // an actual departure from rebuilding the same body's native shape.
+    private readonly HashSet<uint> departed = [];
     private SoftRayHit[] hits = new SoftRayHit[64];
     private float[] pairFriction = [], pairRestitution = [];
     private readonly Stack<int> free = new();
@@ -272,7 +275,7 @@ internal sealed class JsPhysicsWorld
         Array.Resize(ref denseAsleep, c);
     }
 
-    public void Remove(int slot)
+    public void Remove(int slot, bool leaving)
     {
         if ((uint)slot >= (uint)capacity || slotKind[slot] == 0) throw new InvalidOperationException("JS_PHYSICS_BODY_UNKNOWN: slot " + slot);
         uint id = (uint)slot + 1;
@@ -286,6 +289,7 @@ internal sealed class JsPhysicsWorld
             denseCount--;
             factorsDirty = true;
         }
+        if (leaving && touchingCount != 0) departed.Add(id);
         slotKind[slot] = 0;
         slotOffset[slot] = 0;
         free.Push(slot);
@@ -509,10 +513,19 @@ internal sealed class JsPhysicsWorld
         while (i < touchingCount || j < beforeCount)
         {
             ulong ki = i < touchingCount ? touching[i].Key : ulong.MaxValue, kj = j < beforeCount ? before[j].Key : ulong.MaxValue;
-            if (ki == kj) { i++; j++; continue; }
+            if (ki == kj)
+            {
+                if (departed.Contains(before[j].IdA) || departed.Contains(before[j].IdB))
+                {
+                    Event(ref e, 1, touching[i]);
+                    Event(ref e, 2, before[j]);
+                }
+                i++; j++; continue;
+            }
             if (ki < kj) { Event(ref e, 1, touching[i]); i++; }
             else { Event(ref e, 2, before[j]); j++; }
         }
+        departed.Clear();
         return e;
     }
 
@@ -522,6 +535,11 @@ internal sealed class JsPhysicsWorld
         var ev = events;
         int o = e * EventStride;
         int sa = (int)p.IdA - 1, sb = (int)p.IdB - 1;
+        if (type == 2)
+        {
+            if (departed.Contains(p.IdA)) sa = -1;
+            if (departed.Contains(p.IdB)) sb = -1;
+        }
         ev[o] = type; ev[o + 1] = sa; ev[o + 2] = sb;
         ev[o + 3] = p.Normal.X; ev[o + 4] = p.Normal.Y; ev[o + 5] = p.Normal.Z;
         ev[o + 6] = p.Point.X; ev[o + 7] = p.Point.Y; ev[o + 8] = p.Point.Z;

@@ -96,7 +96,7 @@ public static class JsPhysics
             h["buffers"] = JSValue.CreateFunction("buffers", _ => w.Buffers());
             h["reserve"] = JSValue.CreateFunction("reserve", a => { w.Reserve(a[0].GetValueInt32()); return JSValue.Undefined; });
             h["add"] = JSValue.CreateFunction("add", _ => Guard(w.Add));
-            h["remove"] = JSValue.CreateFunction("remove", a => { int slot = a[0].GetValueInt32(); Guard(() => { w.Remove(slot); return 0; }); return JSValue.Undefined; });
+            h["remove"] = JSValue.CreateFunction("remove", a => { int slot = a[0].GetValueInt32(); bool leaving = a[1].GetValueBool(); Guard(() => { w.Remove(slot, leaving); return 0; }); return JSValue.Undefined; });
             h["tick"] = JSValue.CreateFunction("tick", a => { int n = a[0].GetValueInt32(); return Guard(() => w.Tick(n)); });
             h["apply"] = JSValue.CreateFunction("apply", a => { int n = a[0].GetValueInt32(); Guard(() => { w.Apply(n); return 0; }); return JSValue.Undefined; });
             h["joint"] = JSValue.CreateFunction("joint", a => { int o = a[0].GetValueInt32(); Guard(() => { w.Joint(o); return 0; }); return JSValue.Undefined; });   // J24d
