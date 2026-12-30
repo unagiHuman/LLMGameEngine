@@ -85,7 +85,10 @@ function checkSources() {
     for (const name of files(path.join(root, 'eng/binary-sdk'))) {
         if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
         else if (name.startsWith('dev-skeleton-')) ownerOf('tools/skeleton-development/' + name);
-        else if (/^verify-browser-(game|scene|surface)\.cjs$/.test(name)) ownerOf('tools/browser-host/' + name);
+        else if (/^verify-browser-(game|scene|surface)\.cjs$/.test(name)) {
+            const target = name.slice('verify-browser-'.length, -4);
+            ownerOf('tools/browser-' + (target === 'game' ? 'host' : target) + '/verify-game.cjs');
+        }
         else ownerOf(name);
     }
     console.log('SDK modules: ' + checkJs(inputs) + ' js/engine sources, wrappers and core imports checked.');
