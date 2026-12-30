@@ -283,6 +283,7 @@ switch ($verb) {
             Write-Host "Building the native product (NativeAOT). Compiling and linking can take several minutes. Log: $log"
             & (Join-Path $sdk 'build-game.ps1') @buildArgs *> $log
             if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $log -Tail 6 | Write-Host; Write-Host "ENGINE_RELEASE_BUILD_FAILED: see $log. A missing 'Platform linker' means the Visual Studio C++ tools: install.bat -NativeAot." -ForegroundColor Red; exit 1 }
+            Get-Content -LiteralPath $log | Where-Object { $_.StartsWith('JS_PRODUCT_LEFT_OUT ') } | ForEach-Object { Write-Host $_ }
             $exe = Join-Path $stage ($gameManifest.gameName + '.exe')
             Write-Host 'Checking it (--self-test, then 10 seconds of --stats; a window opens)...'
             $test = & $exe --self-test 2>&1 | Out-String

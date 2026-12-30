@@ -443,6 +443,9 @@ try {
 }
 if($commandExit -eq 0){
     Write-SdkCommandSummary $commandLog $buildClock -Detailed:($DetailedOutput -or $env:ENGINE_BUILD_TIMING -eq '1')
+    if($manifest.templateId -like 'js-*' -and $Runtime -eq 'NativeAOT' -and !$DetailedOutput -and $env:ENGINE_BUILD_TIMING -ne '1'){
+        Get-SdkCommandLogLines $commandLog | Where-Object { $_.StartsWith('JS_PRODUCT_LEFT_OUT ') } | ForEach-Object { Write-Host $_ }
+    }
     if($Development -and !$DetailedOutput -and $env:ENGINE_BUILD_TIMING -ne '1'){
         Write-Host 'GAME_DEVELOPMENT_NOT_RELEASABLE: no product receipt; launch only through the development host.'
     }
