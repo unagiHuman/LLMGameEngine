@@ -130,9 +130,14 @@ jobs:
           foreach ($file in 'src\parts.json', 'src\parts\enemies\test.js', 'js\engine\parts.js') {
               if (-not (Test-Path -LiteralPath "C:\o\parts\$file")) { throw "Missing in the product: $file" }
           }
-          & $engine web C:\o\parts-web
+          # Reuse the just-checked product. Hello above exercises the standalone Web build.
+          & $engine web C:\o\parts-web -Product C:\o\parts
           if ($LASTEXITCODE -ne 0) { throw "engine web exit $LASTEXITCODE" }
-          git init -q -b main; git add .; git -c user.name=t -c user.email=t@example.com commit -q -m start
+          git init -q -b main
+          git config core.autocrlf false
+          git add .
+          git -c user.name=t -c user.email=t@example.com commit -q -m start
+          if ($LASTEXITCODE -ne 0) { throw 'Could not record the initial game' }
           Copy-Item -Recurse C:\g\a\Parts C:\g\a\Parts-b
           $ErrorActionPreference = 'Continue'
           foreach ($bad in @('-Part', 'shop', 'JS_DEV_PART'), @('-Query', '?a b', 'JS_DEV_QUERY')) {
@@ -142,7 +147,11 @@ jobs:
           # No GPU here: the window cannot open, but both copies are built, each into its own folder.
           foreach ($copy in 'Parts', 'Parts-b') {
               Set-Location "C:\g\a\$copy"
-              & $engine dev -Part enemies 2>&1 | Out-String | Write-Host
+              $start = & $engine dev -Part enemies 2>&1 | Out-String
+              if ($LASTEXITCODE -ne 0) {
+                  if ($start -notmatch 'CreateInstance: ErrorIncompatibleDriver') { throw "Unexpected dev failure in $copy. $start" }
+                  Write-Host "$copy built. No Vulkan driver on this runner, so the window could not open."
+              }
               & $engine dev stop | Out-Null
           }
           $ErrorActionPreference = 'Stop'
@@ -230,22 +239,35 @@ jobs:
 
           ## 入れ方
 
-          1. 下の \`engine-sdk-${SDK_ID}-windows-x64.zip\` をダウンロードして、フォルダーごと展開します。
-          2. \`install.bat\` をダブルクリックします。足りない物（PowerShell 7、.NET SDK）は、確認してから入れます。
+          1. 最初は **\`engine-sdk-${SDK_ID}-windows-x64.zip\`（約 102 MB）だけ** をダウンロードします。フォルダーごと展開し、中の ZIP はそのままにします。
+          2. \`install.bat\` をダブルクリックします。PowerShell 7.5 以上と .NET SDK 10.0.403（約 301 MB）がなければ、確認してから入れます。初回の JS ビルドでは nuget.org から shaderc（約 21 MB）を取得します。
           3. 新しいターミナルで、ゲームを作って動かします。
 
           \`\`\`powershell
           engine new js-three MyGame C:\games\MyGame
           cd C:\games\MyGame
+          engine build
           engine dev
           \`\`\`
 
           - Vulkan 1.3 に対応した GPU と、4 GB 以上の空きが必要です。
-          - JS の追加機能には \`addons-${SDK_ID}.zip\` を使います。C# は \`csharp-${SDK_ID}.zip\`、C# の Web 用ひな型はさらに \`csharp-web-${SDK_ID}.zip\` が必要です。ZIP は展開せず、同じ版のものを install.bat の横に置き、\`engine modules add csharp\`、\`engine modules add csharp-web\` の順で追加します。Wasm ビルドには別途 Emscripten 3.1.56 が必要です。js-three の Web 出力はコアだけで使えます。
-          - Windows 製品を作る時は \`windows-native-${SDK_ID}.zip\`（約255 MB）も取得し、ゲームのフォルダーで \`engine modules add windows-native --source <ZIPのパス>\` を実行します。別途 Visual Studio C++ ツールが必要です。
+          - js-three の Web 出力もコアで使えます。\`engine web C:\games\MyGame-web\` で新しいフォルダーに書き出します。
           - 署名をしていないため、Windows が警告を出すことがあります。\`SHA256SUMS.txt\` でファイルを確かめられます。
           - 導入、js-three のゲームの作成とビルド、ブラウザー向けの書き出し、削除は、GitHub の Windows で確認しました。その Windows には GPU がないので、描画は確認していません。
           - 消す時は \`engine uninstall\` です。
+
+          ## 必要になったら追加する ZIP
+
+          ゲームのフォルダーで \`engine modules list\` を確認します。同じ版の ZIP を展開せずに install.bat の横に置きます。別の場所に置いた場合は追加コマンドの末尾に \`--source D:\\Downloads\` のように保存先を指定します。
+
+          | 用途 | ZIP | 追加コマンド |
+          | --- | --- | --- |
+          | JS の追加機能（例は海） | \`addons-${SDK_ID}.zip\` | \`engine modules add ocean\` |
+          | C# | \`csharp-${SDK_ID}.zip\` | \`engine modules add csharp\` |
+          | C# の Web 用ひな型 | \`csharp-web-${SDK_ID}.zip\` | csharp の後に \`engine modules add csharp-web\`。Wasm ビルドは別途 Emscripten 3.1.56 が必要です |
+          | Windows 製品 | \`windows-native-${SDK_ID}.zip\`（約 255 MB） | \`engine modules add windows-native\` |
+
+          Windows 製品は Visual Studio C++ ツールも用意し、\`engine release\` を実行します。GPU での動作確認に通ったら \`deliverables\\product\` をフォルダーごと配布します。
 
           元のコード：${COMMIT}
           NOTES

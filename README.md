@@ -7,7 +7,7 @@ three.js のゲームは、ブラウザーなしで動く Windows のアプリ�
 
 > [!NOTE]
 > 開発中のエンジンです。公開の API は変わることがあり、性能や画質が目標に届いていない機能もあります。
-> すぐに使えるビルド済みの SDK は、まだ配布していません。今は[ソースからのビルド](#始め方)が必要です。
+> [Releases](https://github.com/unagiHuman/LLMGameEngine/releases) に「Engine SDK」がある場合は下の ZIP から始められます。公開前は[ソースから作る手順](#ソースから作る場合)を使ってください。
 
 ## 特徴
 
@@ -32,7 +32,20 @@ C# の場面をブラウザーの WebGPU で動かす雛形もありますが、
 
 ## 始め方
 
-### 必要な物
+### 配布 ZIP から始める場合
+
+Windows x64 では **`engine-sdk-<id>-windows-x64.zip` だけ**を先に取得し、フォルダーごと展開して `install.bat` を開きます。中の ZIP はそのままにします。描画には Vulkan 1.3 対応 GPU、初回の準備と JS ビルドにはインターネット接続が必要です。導入後は新しいターミナルで実行します。
+
+```powershell
+engine new js-three MyGame C:\games\MyGame
+cd C:\games\MyGame
+engine build
+engine dev
+```
+
+JS の Web 出力もコアで使えます。追加機能は `addons`、C# は `csharp`、C# の Web 用ひな型はさらに `csharp-web`、Windows の NativeAOT 製品は `windows-native` を使います。`engine modules list` で不足分を確認し、同じ版の ZIP を展開せずに `install.bat` の横に置きます。例えば Windows 製品は Visual Studio C++ ツールも用意し、ゲームのフォルダーで `engine modules add windows-native`、`engine release` の順に実行します。[追加部品と導入手順](eng/binary-sdk/docs/distribution.md)
+
+### ソースから作る場合
 
 - Windows x64 と、Vulkan に対応した GPU
 - [PowerShell 7](https://learn.microsoft.com/powershell/) 以降
@@ -95,7 +108,7 @@ import * as THREE from 'three';
 
 ## ゲームの部品
 
-`js-three` のゲームで使える、エンジン付属の部品です。使い方は[three.js のゲームの作り方（英語）](eng/binary-sdk/docs/js-backend.md)にあります。
+`js-three` のゲームで使える、エンジン付属の部品です。分割版では必要な部品をゲームごとに選びます。例えば海は `addons` の ZIP を用意して `engine modules add ocean` を実行します。使い方は[three.js のゲームの作り方（英語）](eng/binary-sdk/docs/js-backend.md)にあります。
 
 | 作りたい物 | 部品 |
 | --- | --- |
