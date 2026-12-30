@@ -135,7 +135,6 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
     $settings = Get-AppSettings $Game $Manifest.gameName
     $appName = "$($settings.name).app"
     $dest = $Options.Deliver
-    $work = "$(Split-Path $Game)/.build/$($Manifest.gameName)/release-$([guid]::NewGuid().ToString('N'))"
     $stage = "$dest/.release-$([guid]::NewGuid().ToString('N'))"
     $app = "$stage/product/$appName"
     $stats = "$stage/stats.json"
@@ -143,7 +142,9 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
     [void][IO.Directory]::CreateDirectory($dest)
     Assert-Plain $dest
     $guard = [IO.FileStream]::new("$dest/.release.lock",'OpenOrCreate','Write','None',1,[IO.FileOptions]::DeleteOnClose)
+    $work = ''
     try {
+        $work = New-NativeWork
         # Say so before the long build, not after it.
         $null = Get-PreviousDelivery $dest $Manifest.gameName
         $include = $Options.Include + @($modules.include)
@@ -174,6 +175,6 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         "$dest/product/$appName"
     } finally {
         $guard.Dispose()
-        foreach ($dir in $stage,$work) { if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir,$true) } }
+        foreach ($dir in $stage,$work) { if ($dir -and [IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir,$true) } }
     }
 }
