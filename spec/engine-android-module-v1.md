@@ -1,6 +1,6 @@
 # Windows から Android 用 APK を作るモジュール v1
 
-2026-12-31　段 5・画面復帰の修正 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
+2026-12-31　段 5・画面復帰と姿勢計算の更新 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
 
 ## 使い方と確認範囲
 
@@ -10,6 +10,8 @@ Android 対応の分割版 Windows SDK で作った標準の `js-three` が対�
 engine modules add android-arm64 --source D:\Downloads
 engine build -Target android-arm64
 ```
+
+人と動物の姿勢計算には同じ版の `addons-<id>.zip` を用意し、ビルド前に `engine modules add pose --source D:\Downloads` を実行する。`character` と `animation` も選択される。選択した部品だけをゲームの lock のハッシュと照合して APK に入れる。標準の箱の見本では追加する必要はない。
 
 | 知りたいこと | 段 5 の仕様 |
 |---|---|
@@ -178,6 +180,14 @@ pwsh -NoProfile -File eng/package-engine-sdk.ps1 -Sdk .\build\EngineSdk -Android
 ```
 
 配布側では NDK の llvm-readelf で公開関数、JNI の署名、依存先、ABI、LOAD の配置を検査する。JNI のクラス名は固定し、Java コードがゲーム固有の R クラスや package 定数を要しないようにする。検査済みの DEX・ELF と各ハッシュ、対応するデータ形式、登録表、ライセンスを束に固定する。新しいゲーム固有の C# が必要な時はこの方式の対象外。
+
+#### 固定部品を更新するとき
+
+[通常版と診断版のビルド](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52862848140)では、`node eng/make-pose-cs.mjs --check` で生成済み C# と JS を照合し、[host-inputs.cjs](../eng/android/host-inputs.cjs) が `host-inputs.json` に姿勢計算の印、プロジェクトごとの入力、`libengine.so` と `classes.dex` のハッシュを記録する。更新時は通常版の同じ実行から固定表の `host`、`hostRun`、`files`（サイズと SHA-256）、`hostInputs`（記録の内容）をまとめて更新する。libnode は別に固定する。
+
+- 作り直しの要否は `node eng/android/host-inputs.cjs` で確認できる。Android 用 lock のあるプロジェクトの C# とビルド設定、Android の入口などが対象。改行を揃え、生成先や Android から除外した文字描画は含めない。対象ファイル内のコメントだけの変更でも再確認が必要になる。
+- `prepare-android.ps1` は通常版の記録と実体を照合する。Android を含める梱包では準備済みの実行部でも再検査し、書き出した SDK の `pose-solve.js` の本文と印も照合する。古ければ `PACKAGE_ANDROID_RUNTIME` で止める。Android を付けない SDK や Windows のゲーム作成では実行しない。
+- 実行時は `pose-solve.js` の `MARK` と本体の印が一致し、対応する骨格なら C# を使う。対象外は JavaScript で計算する。実行の確認には診断版の `globalThis.__enginePoses.counts()` を使う。ページ内で計算を完了した人と動物の回数を順に返す。結果の値や印の一致だけでは実行の証拠にならない。
 
 ### 作者の PC で毎回行うこと
 
