@@ -42,7 +42,8 @@ function Get-Locks($Projects,$LockName) {
     return $hashes
 }
 
-# Restore the exact project closure twice. Every pass uses its own global
+# Stage 0 discovers then checks locks. The SDK supplies locks and runs only
+# the locked pass. Every pass uses its own global
 # packages folder, no HTTP cache and an explicit, single-source configuration.
 function Invoke-RestorePair($Kind,$Project,$Projects,$Feed,$Properties,$LockedFrom) {
     $lockName = "packages.$Kind.osx-arm64.lock.json"

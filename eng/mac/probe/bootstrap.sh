@@ -13,6 +13,11 @@ if [ "$(uname -sm)" != 'Darwin arm64' ]; then
     exit 2
 fi
 echo '{"stages":{"bootstrap":{"status":"failed","reason":"Interrupted, see logs/bootstrap.log"}}}' > result.json
+list="$here/downloads.txt"
+if [ "${4:-}" = core ]; then
+    grep -Ev 'ilcompiler|nativeaot' "$list" > downloads.txt
+    list="$PWD/downloads.txt"
+fi
 while read -r bits hash bytes url; do
     name=${url##*/}
     echo "Checking $name"
@@ -33,10 +38,13 @@ while read -r bits hash bytes url; do
     else
         echo "$name failed" >> logs/downloads.log
     fi
-done < "$here/downloads.txt"
+done < "$list"
 
 if tar -xzf downloads/powershell-7.6.6-osx-arm64.tar.gz -C powershell &&
     chmod u+x powershell/pwsh && powershell/pwsh -NoProfile -NonInteractive -Command 'exit [int]($PSVersionTable.PSVersion.ToString() -ne "7.6.6")'; then
+    if [ "${4:-}" = core ]; then
+        exec powershell/pwsh -NoProfile -NonInteractive -File "$here/../core/run.ps1" -Material "$material" -Revision "$5"
+    fi
     exec powershell/pwsh -NoProfile -NonInteractive -File "$here/run.ps1" -Material "$material"
 fi
 
