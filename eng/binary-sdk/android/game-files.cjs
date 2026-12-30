@@ -20,7 +20,28 @@ const fileAt = (root, file) => path.join(root, ...file.split('/'));
 const read = (root, file) => fs.readFileSync(fileAt(root, file));
 const split = list => new Set(list.split(' '));
 
-// eng/modules/js.json core and core/web. The fixed host registers no optional add-ons.
+// Only the selected pose helpers and their dependencies may extend the core list.
+const poseHelpers = {
+  character: ['character.js', 'follow.js'],
+  animation: ['human.js', 'animator.js'],
+  pose: ['legs.js', 'limbs.js', 'body.js', 'animal.js', 'pose-solve.js'],
+};
+function selectedHelpers(game) {
+  const lock = 'engine.modules.lock.json';
+  const resolved = game.files.has(lock) && json(game.get(lock), lock).resolved;
+  const files = new Map();
+  if (resolved?.pose && !(resolved.character && resolved.animation))
+    fail(lock, 'restore pose and its dependencies');
+  for (const [id, names] of Object.entries(poseHelpers)) {
+    if (!resolved?.[id]) continue;
+    for (const name of names) {
+      const digest = resolved[id].files?.['js/engine/' + name];
+      if (!/^[a-f0-9]{64}$/.test(digest)) fail(lock, 'restore ' + id + ' for ' + name);
+      files.set(name, digest);
+    }
+  }
+  return files;
+}
 const helpers = split('prepare lamps lamp-shadows light');
 const core = split('game page dom events elements scripts resources sheets fonts canvas2d canvaspaint gl ops media network worker xml mutations observers ui edit linebreak grid scroll table clip animate svg audio storage gamepad png collect');
 const engineFiles = ['import.cjs', 'glconst.json', ...[...core, ...helpers].map(name => name + '.js')];
@@ -352,7 +373,11 @@ function references(game, staged, npmImports) {
     file ??= local(s,from,loc);
     portable(file);
     if (file.startsWith('js/engine/')) {
-      if (!engineFiles.includes(file.slice(10))) fail(loc, s + ' needs an unsupported add-on or helper');
+      const name = file.slice(10);
+      if (!engineFiles.includes(name) && !game.helpers.has(name)) {
+        const addon = Object.keys(poseHelpers).find(id => poseHelpers[id].includes(name));
+        fail(loc, addon ? s + ' needs engine modules add ' + addon : s + ' needs an unsupported add-on or helper');
+      }
       return;
     }
     if (file.startsWith('node_modules/three/') && !staged) return;
@@ -434,8 +459,9 @@ function stage(game, manifest, product, dest) {
     for (const name of ['engine.modules.json', 'engine.modules.lock.json'])
       if (pins?.[name] !== hash(game.get(name))) fail(name, 'module selection changed after Windows build');
   }
-  for (const name of engineFiles) {
+  for (const name of [...engineFiles, ...game.helpers.keys()]) {
     const data = take('js/engine/' + name);
+    if (game.helpers.has(name) && game.helpers.get(name) !== hash(data)) fail(name, 'add-on differs from module lock');
     if (modular && pins[name] !== hash(data)) fail(name, 'SDK helper differs from Windows build');
   }
   out.set('package.json',Buffer.from('{"type":"module"}\n'));
@@ -505,6 +531,7 @@ function main([action,root,product,dest,...rest]) {
     fail('game-files.cjs','expected preflight <game> or stage <game> <Windows product> <new directory>');
   const game = inventory(path.resolve(root),split('.build .runs .git .cache bin obj'));
   const manifest = checkProject(game);
+  game.helpers = selectedHelpers(game);
   for (const file of game.files) if (file.startsWith('src/')) checkAsset(file,game.get(file));
   if (action === 'stage') stage(game,manifest,inventory(path.resolve(product)),path.resolve(dest));
   else {

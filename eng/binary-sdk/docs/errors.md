@@ -355,7 +355,7 @@ A tool that the Android build needs is missing or has the wrong version.
 
 The game or the command uses something the Android build does not support: custom C#, native dependencies, Windows-only options, or a file, asset format or import it cannot package.
 
-**Fix:** Use a standard js-three launcher and core helpers. Check the reported file, exact path case, asset format and literal imports.
+**Fix:** Use a standard js-three launcher and core helpers. For body or animal poses, select `pose` from the matching add-ons ZIP. Android also supports its dependencies `character` and `animation`. Check the reported file, exact path case, asset format and literal imports.
 
 ### ANDROID_CONFIG
 

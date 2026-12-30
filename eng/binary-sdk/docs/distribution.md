@@ -71,8 +71,13 @@ shader tests. The first restore needs access to NuGet for shaderc. The module su
 NativeAOT engine, V8 with full ICU and the Java entry point. No local NDK, Android Studio, Gradle or
 .NET Android workload is required.
 
+For human and animal poses, get the matching `addons-<id>.zip` too. Run
+`engine modules add pose --source D:\Downloads` in the game before building. This selects
+`character` and `animation` as dependencies. Supported rigs use the built-in C# solver when the
+page and host marks match. Other rigs use JavaScript. Core-only games need no add-ons.
+
 Use the stock launcher, three r174 and portable JS and assets. Keep the spelling and case of every
-path exact. Custom C#, optional engine add-ons, native npm libraries, dynamic imports with unknown
+path exact. Custom C#, other engine add-ons, native npm libraries, dynamic imports with unknown
 targets and external network resources are unsupported. Test each reachable scene. The standard
 page runs for 120 frames. Add queries in `shader-package.json` next to the project, for example
 
