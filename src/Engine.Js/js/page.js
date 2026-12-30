@@ -1266,6 +1266,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   function setFocus(on) {
     on = !!on;
     if (on === focused) return;
+    if (!on) mods.clear();
     focused = on; ui?.windowFocus?.(on);
     const el = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     if (!on && el) { document._leave?.(el, true); document._dispatch(document.makeEvent('blur', {cancelable: false}), el); }
