@@ -81,7 +81,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     /// renderer's plain images and semaphores; the copy and the present are submitted to the renderer's queue.</summary>
     internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,RendererPresentContext device,RenderPresentMode presentMode,bool dynamicPresentModes=false,bool profileInitialization=false)
     {
-        if(!OperatingSystem.IsWindows()&&!AppleHost.IsCurrent)throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");
+        if(!OperatingSystem.IsWindows()&&!AppleHost.IsCurrent&&!AndroidHost.IsCurrent)throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");
         if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId!=Environment.ProcessId||connection.Id==Guid.Empty||connection.Slots.Length is not(2 or 3)||device.Slots.Length!=connection.Slots.Length)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
         _borrowedDevice=true;_localPresentation=true;_presentMode=presentMode;_swapchainBaseMode=presentMode;_dynamicPresentModes=dynamicPresentModes;_connection=connection with{Slots=connection.Slots.ToArray()};
         _vk=device.Vk;_instance=device.Instance;_physical=device.Physical;_device=device.Device;_queue=device.Queue;_family=device.Family;_maintenanceExtension=device.SwapchainMaintenance;
@@ -89,7 +89,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         try{
             CreateSurface(hwnd);StartupStage("presenter-window-surface",ref stage);
             var support=(delegate* unmanaged<PhysicalDevice,uint,SurfaceKHR,Bool32*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkGetPhysicalDeviceSurfaceSupportKHR");Bool32 present=default;SharedGpuNative.Check(support(_physical,_family,_surface,&present),"SurfaceSupport");
-            if(!present)throw new RenderContractException("GPU_PRESENT_RENDERER_QUEUE",$"The renderer's queue family {_family} cannot present to this window. Use WindowPresentPath.SeparateDevice.");
+            if(!present)throw new RenderContractException("GPU_PRESENT_RENDERER_QUEUE",$"The renderer's queue family {_family} cannot present to this window." + (AndroidHost.IsCurrent ? "" : " Use WindowPresentPath.SeparateDevice."));
             foreach(var s in device.Slots)_slots.Add(new ConsumerSlot{Image=s.Image,Ready=s.Ready,Released=s.Released,Borrowed=true});
             CreateCommands();StartupStage("presenter-commands",ref stage);
             CreateSwapchain(connection.Width,connection.Height,validateExtent:true);StartupStage("presenter-swapchain",ref stage);
@@ -214,6 +214,10 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     }
     private void CreateSurface(nint hwnd)
     {
+#if ENGINE_ANDROID
+        _surface = AndroidVulkan.CreateSurface(_vk, _instance, hwnd);
+        Created();
+#else
         if(AppleHost.IsCurrent)
         {
             // macOS and iOS: the window handle is the window's CAMetalLayer.
@@ -221,7 +225,9 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
             var createMetal=(delegate* unmanaged<Instance,MetalSurfaceCreateInfoEXT*,AllocationCallbacks*,SurfaceKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkCreateMetalSurfaceEXT");
             SurfaceKHR metalSurface=default;SharedGpuNative.Check(createMetal(_instance,&metal,null,&metalSurface),"MetalSurface");_surface=metalSurface;Created();return;
         }
-        var create=new Win32SurfaceCreateInfoKHR{SType=StructureType.Win32SurfaceCreateInfoKhr,Hinstance=SharedGpuNative.GetModuleHandleW(null),Hwnd=hwnd};var fn=(delegate* unmanaged<Instance,Win32SurfaceCreateInfoKHR*,AllocationCallbacks*,SurfaceKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkCreateWin32SurfaceKHR");SurfaceKHR surface=default;SharedGpuNative.Check(fn(_instance,&create,null,&surface),"Win32Surface");_surface=surface;Created();}
+        var create=new Win32SurfaceCreateInfoKHR{SType=StructureType.Win32SurfaceCreateInfoKhr,Hinstance=SharedGpuNative.GetModuleHandleW(null),Hwnd=hwnd};var fn=(delegate* unmanaged<Instance,Win32SurfaceCreateInfoKHR*,AllocationCallbacks*,SurfaceKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkCreateWin32SurfaceKHR");SurfaceKHR surface=default;SharedGpuNative.Check(fn(_instance,&create,null,&surface),"Win32Surface");_surface=surface;Created();
+#endif
+    }
     private void CreateDevice()
     {
         uint count=0;SharedGpuNative.Check(_vk.EnumeratePhysicalDevices(_instance,ref count,null),"PresenterPhysicalCount");var devices=new PhysicalDevice[count];fixed(PhysicalDevice* p=devices)SharedGpuNative.Check(_vk.EnumeratePhysicalDevices(_instance,ref count,p),"PresenterPhysical");
@@ -307,6 +313,11 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         uint count=0;var formatsFn=(delegate* unmanaged<PhysicalDevice,SurfaceKHR,uint*,SurfaceFormatKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkGetPhysicalDeviceSurfaceFormatsKHR");SharedGpuNative.Check(formatsFn(_physical,_surface,&count,null),"SurfaceFormatCount");var formats=new SurfaceFormatKHR[count];fixed(SurfaceFormatKHR* p=formats)SharedGpuNative.Check(formatsFn(_physical,_surface,&count,p),"SurfaceFormats");SurfaceFormatKHR selected=default;foreach(var format in formats){if(format.Format==Format.R8G8B8A8Unorm||format.Format==Format.B8G8R8A8Unorm){selected=format;break;}}if(formats.Length==1&&formats[0].Format==Format.Undefined)selected=new(Format.R8G8B8A8Unorm,formats[0].ColorSpace);if(selected.Format==default)throw new NotSupportedException("GPU_SHARED_SURFACE_UNORM_FORMAT");_vk.GetPhysicalDeviceFormatProperties(_physical,selected.Format,out var formatProperties);if((formatProperties.OptimalTilingFeatures&FormatFeatureFlags.BlitDstBit)==0)throw new NotSupportedException("GPU_SHARED_SURFACE_BLIT");
         _extent=capabilities.CurrentExtent.Width!=uint.MaxValue?capabilities.CurrentExtent:new(Math.Clamp(width,capabilities.MinImageExtent.Width,capabilities.MaxImageExtent.Width),Math.Clamp(height,capabilities.MinImageExtent.Height,capabilities.MaxImageExtent.Height));if(_extent.Width==0||_extent.Height==0)throw new RenderContractException("GPU_SHARED_MINIMIZED");uint imageCount=Math.Max(3,capabilities.MinImageCount);if(capabilities.MaxImageCount!=0)imageCount=Math.Min(imageCount,capabilities.MaxImageCount);CompositeAlphaFlagsKHR alpha=CompositeAlphaFlagsKHR.OpaqueBitKhr;if((capabilities.SupportedCompositeAlpha&alpha)==0){foreach(var option in new[]{CompositeAlphaFlagsKHR.PreMultipliedBitKhr,CompositeAlphaFlagsKHR.PostMultipliedBitKhr,CompositeAlphaFlagsKHR.InheritBitKhr})if((capabilities.SupportedCompositeAlpha&option)!=0){alpha=option;break;}}
         var create=new SwapchainCreateInfoKHR{SType=StructureType.SwapchainCreateInfoKhr,Surface=_surface,MinImageCount=imageCount,ImageFormat=selected.Format,ImageColorSpace=selected.ColorSpace,ImageExtent=_extent,ImageArrayLayers=1,ImageUsage=ImageUsageFlags.TransferDstBit,ImageSharingMode=SharingMode.Exclusive,PreTransform=capabilities.CurrentTransform,CompositeAlpha=alpha,PresentMode=requested,Clipped=true};
+#if ENGINE_ANDROID
+        // The WebGL framebuffer is in SurfaceView coordinates. Let the Android
+        // compositor rotate it to the panel's physical orientation.
+        create.PreTransform = SurfaceTransformFlagsKHR.IdentityBitKhr;
+#endif
         var createFn=(delegate* unmanaged<Device,SwapchainCreateInfoKHR*,AllocationCallbacks*,SwapchainKHR*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkCreateSwapchainKHR");SwapchainKHR swapchain=default;
         fixed(PresentModeKHR* dynamicModes=_compatiblePresentModes)
         {

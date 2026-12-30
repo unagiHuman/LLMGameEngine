@@ -7,4 +7,10 @@
     <ProjectReference Include="../Engine.Gameplay/Engine.Gameplay.csproj" />
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(EngineAndroid)' == 'true'">
+    <Compile Remove="HtmlTextRasterizer.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineAndroidDiagnostics)' == 'true' and '$(EngineAndroid)' == 'true'">
+    <InternalsVisibleTo Include="libengine" />
+  </ItemGroup>
 </Project>

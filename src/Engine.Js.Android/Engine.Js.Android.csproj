@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- This is the one pre-linked game host. Build the graph with -p:EngineAndroid=true -r linux-bionic-arm64. -->
+  <PropertyGroup>
+    <AssemblyName>libengine</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishAot>true</PublishAot>
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <NativeLib>Shared</NativeLib>
+    <DisableUnsupportedError>true</DisableUnsupportedError>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StripSymbols>true</StripSymbols>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Js.Game/Engine.Js.Game.csproj" />
+    <DirectPInvoke Include="__Internal" />
+    <NativeLibrary Include="$(AndroidBridge)" />
+    <LinkerArg Include="-landroid" />
+    <LinkerArg Include="-llog" />
+    <LinkerArg Include="-laaudio" />
+    <LinkerArg Include="-Wl,-soname,libengine.so" />
+    <LinkerArg Include="-Wl,-z,defs" />
+    <LinkerArg Include="-Wl,-z,max-page-size=16384" />
+  </ItemGroup>
+  <Target Name="CheckAndroidBuild" BeforeTargets="CoreCompile">
+    <Error Condition="'$(EngineAndroid)' != 'true' or '$(RuntimeIdentifier)' != 'linux-bionic-arm64'"
+           Text="Build this host with -p:EngineAndroid=true -r linux-bionic-arm64." />
+  </Target>
+</Project>

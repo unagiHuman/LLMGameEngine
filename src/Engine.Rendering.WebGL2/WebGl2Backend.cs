@@ -204,7 +204,11 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
         compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage, options.ShaderPackageOptional);
         listPath = options.PipelineList; outputHeight = options.OutputHeight; used = options.RecordPipelines ? [] : null;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        request = new("Android emulator diagnostic", true, false, false, options.AdditionalDeviceExtensions?.ToArray(), options.GpuMarkers);
+#else
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray(), options.GpuMarkers);
+#endif
         compiler.NamesAll = options.RecordPipelines;
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }

@@ -1,0 +1,59 @@
+name: Android arm64 fixed host
+on:
+  push:
+    branches: [codex/engine-android]
+    paths:
+      - .github/workflows/android-host.yml
+      - eng/android/**
+      - src/Engine.Js.Android/**
+      - src/Engine.*/**/*.cs
+      - src/Engine.*/**/*.csproj
+      - Directory.Build.*
+      - global.json
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: arm64
+            diagnostics: false
+          - variant: diagnostic
+            diagnostics: true
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 1
+      NUGET_PACKAGES: ${{ github.workspace }}/.android-nuget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Compile fixed Android host and check its exports
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/checks"
+          bash eng/android/build-host.sh "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/checks" "${{ matrix.diagnostics }}" 2>&1 | tee "$RUNNER_TEMP/checks/build.log"
+          cd "$RUNNER_TEMP/runtime"
+          sha256sum -c SHA256SUMS
+      - name: Runtime, DEX and notices
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-host-${{ matrix.variant }}
+          path: ${{ runner.temp }}/runtime
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build diagnostics
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-host-checks-${{ matrix.variant }}
+          path: ${{ runner.temp }}/checks
+          retention-days: 7

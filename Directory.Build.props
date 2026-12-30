@@ -18,4 +18,15 @@
   <PropertyGroup Condition="'$(EnableShaderDevelopmentWorker)' == 'true' and '$(PublishAot)' != 'true'">
     <DefineConstants>$(DefineConstants);SHADER_DEVELOPMENT_WORKER</DefineConstants>
   </PropertyGroup>
+  <!-- Opt in only from the fixed Android host build. Android uses the JVM's
+       MessageDigest rather than looking for a private OpenSSL on the device. -->
+  <PropertyGroup Condition="'$(EngineAndroid)' == 'true'">
+    <DefineConstants>$(DefineConstants);ENGINE_ANDROID</DefineConstants>
+    <DefineConstants Condition="'$(EngineAndroidDiagnostics)' == 'true'">$(DefineConstants);ENGINE_ANDROID_DIAGNOSTICS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineAndroid)' == 'true' and
+      $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Engine[.](Core|Gameplay|Assets|Rendering|Rendering[.]WebGL2|Rendering[.]Vulkan|Js[.]Game|Js[.]Android)$'))">
+    <Using Alias="SHA256" Include="Engine.Core.AndroidSha256" />
+    <Using Alias="IncrementalHash" Include="Engine.Core.AndroidIncrementalHash" />
+  </ItemGroup>
 </Project>

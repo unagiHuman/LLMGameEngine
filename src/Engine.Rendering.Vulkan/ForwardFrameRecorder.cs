@@ -71,8 +71,11 @@ public sealed unsafe partial class ForwardRenderer
     internal Instance RecorderInstance => _instance;
     /// <summary>J23: the device's BC texture formats are enabled (textureCompressionBC).</summary>
     internal bool RecorderBlockCompression => _blockCompressionEnabled;
-    /// <summary>The device's ASTC texture formats (LDR) are enabled: Apple GPUs.</summary>
+    /// <summary>The device's ASTC texture formats (LDR) are enabled.</summary>
     internal bool RecorderAstc => _astcEnabled;
+#if ENGINE_ANDROID
+    internal bool RecorderTimestamps => _timestampBits != 0;
+#endif
     internal bool RecorderPushDescriptorCore => _recorderPushDescriptorCore;
     /// <summary>Instance divisors above 1 and 8-bit indices: taken where the device has them, never required.</summary>
     internal bool RecorderDivisors { get; private set; }

@@ -197,7 +197,11 @@ unsafe sealed partial class Executor {
     void CreateProgramObjects(GlProgram p) => CreateProgramObjects(g, p);
     internal static void CreateProgramObjects(Gpu g, GlProgram p) {
         var vk = g.vk; ShaderModule Module(uint[] words) => Executor.Module(g, words);
-        p.Vs = Module(p.VsWords); if (!p.IsCompute) p.Fs = Module(p.FsWords);
+        var vertexWords = p.VsWords;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        if (!p.IsCompute) vertexWords = AndroidDiagnosticDepth.ConvertVertex(vertexWords);
+#endif
+        p.Vs = Module(vertexWords); if (!p.IsCompute) p.Fs = Module(p.FsWords);
         var both = p.IsCompute ? ShaderStageFlags.ComputeBit : ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         if (p.FsFlipWords != null) p.FsFlip = Module(p.FsFlipWords);
         var binds = new List<DescriptorSetLayoutBinding>();
@@ -208,7 +212,7 @@ unsafe sealed partial class Executor {
         foreach (var b in p.Storage) binds.Add(new DescriptorSetLayoutBinding(b.Binding, DescriptorType.StorageBuffer, 1, both));
         var arr = binds.ToArray();
         fixed (DescriptorSetLayoutBinding* pb = arr) {
-            var ci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr, BindingCount = (uint)arr.Length, PBindings = pb };
+            var ci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = Gpu.DescriptorFlags, BindingCount = (uint)arr.Length, PBindings = pb };
             DescriptorSetLayout dsl; Gpu.Check(vk.CreateDescriptorSetLayout(g.Device, &ci, null, &dsl)); p.SetLayout = dsl;
         }
         var sl = p.SetLayout;
@@ -1102,7 +1106,7 @@ unsafe sealed partial class Executor {
             }
             writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
         }
-        if (wc > 0) g.PushDescriptors(p.Layout, wc, writes, bindPoint);
+        if (wc > 0) g.PushDescriptors(p.Layout, p.SetLayout, wc, writes, bindPoint);
         return true;
     }
     void RejectBlock(GlProgram p, BlockBinding k, string kind) {

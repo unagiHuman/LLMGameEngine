@@ -14,7 +14,14 @@ unsafe sealed class Gpu {
     public Instance Instance; public PhysicalDevice Phys; public Device Device;
     public PhysicalDeviceProperties Props; PhysicalDeviceMemoryProperties mem;
     public bool ClipControl = true, Core14; /// <summary>Vertex attribute divisors above 1 and 8-bit indices.</summary>
-    public bool Divisors, Uint8Indices; KhrPushDescriptor pushKhr;
+    public bool Divisors, Uint8Indices;
+#if ENGINE_ANDROID_DIAGNOSTICS
+    public const DescriptorSetLayoutCreateFlags DescriptorFlags = 0;
+    readonly AndroidDiagnosticDescriptors[] descriptors = [new(), new(), new()];
+#else
+    public const DescriptorSetLayoutCreateFlags DescriptorFlags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr;
+    KhrPushDescriptor pushKhr;
+#endif
     public string DeviceName, Driver;
     public CommandBuffer Cmd;
     // WebGl2BackendOptions.WholePasses: the draws of a render pass go into a secondary command buffer (Cmd while the pass is
@@ -75,7 +82,11 @@ unsafe sealed class Gpu {
         DeviceName = Silk.NET.Core.Native.SilkMarshal.PtrToString((nint)p.DeviceName);
         Driver = $"{p.DriverVersion >> 22}.{(p.DriverVersion >> 14) & 0xFF} api {p.ApiVersion >> 22}.{(p.ApiVersion >> 12) & 0x3FF}.{p.ApiVersion & 0xFFF}";
         Core14 = renderer.RecorderPushDescriptorCore; Divisors = renderer.RecorderDivisors; Uint8Indices = renderer.RecorderUint8Indices; PipelineLibraries = renderer.RecorderPipelineLibraries;
+#if ENGINE_ANDROID_DIAGNOSTICS
+        ClipControl = false;
+#else
         if (!Core14 && !vk.TryGetDeviceExtension(Instance, Device, out pushKhr)) throw new Exception("VK_KHR_push_descriptor entry points");
+#endif
     }
     public static void Check(Result r) { if (r != Result.Success) throw new Exception("Vulkan " + r); }
 
@@ -83,13 +94,26 @@ unsafe sealed class Gpu {
     public void BeginSlot(int slot, CommandBuffer cmd) {
         Slot = slot; Cmd = Frame = cmd; passesUsed = 0; recording[slot] = true;
         if (passPools[slot].Handle != 0) Check(vk.ResetCommandPool(Device, passPools[slot], 0));
+#if ENGINE_ANDROID_DIAGNOSTICS
+        descriptors[slot].Reset(this);
+#endif
         if (staging[slot] == null) {
             staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
             uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
-            var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = QueryCount };
-            QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
+            // Timestamps are optional on mobile queues. The frame fence still
+            // retires every resource when the queue cannot measure GPU time.
+#if ENGINE_ANDROID
+            if (Renderer.RecorderTimestamps)
+#endif
+            {
+                var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = QueryCount };
+                QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
+            }
         }
         Generation++;
+#if ENGINE_ANDROID
+        if (queries[slot].Handle == 0) return;
+#endif
         vk.CmdResetQueryPool(cmd, queries[slot], 0, QueryCount);
         vk.CmdWriteTimestamp(cmd, PipelineStageFlags.TopOfPipeBit, queries[slot], 0);
         marks[slot].Clear();
@@ -97,6 +121,9 @@ unsafe sealed class Gpu {
     public void Mark(string label) {
         if (Labels != null && Slot >= 0) Labels.Section(Cmd, label);
         if (!Timing || Slot < 0) return;
+#if ENGINE_ANDROID
+        if (queries[Slot].Handle == 0) return;
+#endif
         var m = marks[Slot];
         if (m.Count >= MaxMarks) return;
         vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], (uint)(2 + m.Count));
@@ -104,8 +131,13 @@ unsafe sealed class Gpu {
     }
     public void EndSlot() {
         Labels?.EndFrame(Cmd);
-        vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
-        queried[Slot] = true;
+#if ENGINE_ANDROID
+        if (queries[Slot].Handle != 0)
+#endif
+        {
+            vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
+            queried[Slot] = true;
+        }
         Slot = -1; Cmd = Frame = default;
     }
     // The engine fence of this slot's frame completed: read its GPU time, release retired objects, rewind its rings.
@@ -208,9 +240,13 @@ unsafe sealed class Gpu {
     }
     // Released while recording slot k: freed when slot k's engine fence completes. Outside a frame: immediately (device idle).
     public void Later(Action a) { if (Slot >= 0) garbage[Slot].Add(a); else a(); }
-    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
+    public void PushDescriptors(PipelineLayout layout, DescriptorSetLayout set, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
+#if ENGINE_ANDROID_DIAGNOSTICS
+        descriptors[Slot].Bind(this, layout, set, count, writes, point);
+#else
         if (Core14) vk.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
         else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
+#endif
     }
     public double PipelineMs; public bool UsesDriverCache;
     /// <summary>Pipelines can be made in parts (ProgramParts).</summary>
@@ -279,6 +315,9 @@ unsafe sealed class Gpu {
             staging[s]?.Dispose(); uniforms[s]?.Dispose();
             if (passPools[s].Handle != 0) vk.DestroyCommandPool(Device, passPools[s], null);
             if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);
+#if ENGINE_ANDROID_DIAGNOSTICS
+            descriptors[s].Destroy(this);
+#endif
         }
         blocks.Dispose();
     }

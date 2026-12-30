@@ -26,7 +26,7 @@ public static class RenderTargetCatalog
     public static RenderTargetDescriptor[] All=>entries.ToArray();
     public static RenderTargetDescriptor Get(string target)=>entries.SingleOrDefault(e=>e.Target==target)
         ??throw new RenderContractException("TARGET_UNKNOWN: "+target);
-    public static string CurrentHostTarget=>OperatingSystem.IsAndroid()?"android":OperatingSystem.IsIOS()?"ios":
+    public static string CurrentHostTarget=>AndroidHost.IsCurrent||OperatingSystem.IsAndroid()?"android":OperatingSystem.IsIOS()?"ios":
         OperatingSystem.IsWindows()?"windows":OperatingSystem.IsMacOS()?"macos":OperatingSystem.IsLinux()?"linux":"unknown-host";
     public static RenderTargetProfile Profile(string target,bool standard=false)
     {

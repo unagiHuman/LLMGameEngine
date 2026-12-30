@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Buffers.Binary;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
@@ -453,7 +454,7 @@ public sealed unsafe partial class ForwardRenderer
         bool attributeOffsets=material.UsePremultipliedAttributeOffsets;
         if(_materialBlendHashes.TryGetValue(material.Id,out var old)&&old.NativeInputHash==hash&&old.Blend==material.Blend&&old.AttributeOffsets==attributeOffsets)return old.Hash;
         string blendIdentity=hash+"\nforward-material-blend="+material.Blend+(attributeOffsets?"\nattribute-offsets-v1":"");
-        string blendHash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(blendIdentity)));
+        string blendHash=Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(blendIdentity)));
         if(_materialBlendHashes.ContainsKey(material.Id)||_materialBlendHashes.Count<_materialHashes.Capacity)
             _materialBlendHashes[material.Id]=new(hash,material.Blend,attributeOffsets,blendHash);
         return blendHash;

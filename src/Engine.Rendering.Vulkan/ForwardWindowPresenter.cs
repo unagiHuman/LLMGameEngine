@@ -114,6 +114,22 @@ public sealed unsafe partial class ForwardRenderer
 
 internal static unsafe partial class LocalWindowNative
 {
+#if ENGINE_ANDROID
+    // The Java host retains one ANativeWindow reference until the renderer and
+    // presenter have been disposed. Only the renderer thread touches Vulkan.
+    [System.Runtime.InteropServices.LibraryImport("libandroid.so", EntryPoint="ANativeWindow_getWidth")]
+    private static partial int AndroidWidth(nint window);
+    [System.Runtime.InteropServices.LibraryImport("libandroid.so", EntryPoint="ANativeWindow_getHeight")]
+    private static partial int AndroidHeight(nint window);
+    internal static (int Width, int Height) ClientSize(nint window) => (AndroidWidth(window), AndroidHeight(window));
+    internal static int IsWindow(nint window) => window != 0 ? 1 : 0;
+    internal static uint WindowThread(nint window, out uint process)
+    {
+        process = (uint)Environment.ProcessId;
+        return CurrentThread();
+    }
+    internal static uint CurrentThread() => (uint)Environment.CurrentManagedThreadId;
+#else
     [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetClientRect")] private static partial int GetClientRect(nint window, int* rect);
     // macOS and iOS: the handle is the window's CAMetalLayer, owned by the creating thread; its pixel size is bounds x contentsScale.
     private const string ObjC = "/usr/lib/libobjc.A.dylib";
@@ -139,6 +155,7 @@ internal static unsafe partial class LocalWindowNative
     }
     [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] private static partial uint NativeCurrentThread();
     internal static uint CurrentThread() => AppleHost.IsCurrent ? (uint)Environment.CurrentManagedThreadId : NativeCurrentThread();
+#endif
 }
 
 /// <summary>Local-window presentation. Ordinary frames never read an image into CPU memory.</summary>
