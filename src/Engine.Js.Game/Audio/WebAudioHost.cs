@@ -15,7 +15,9 @@ internal sealed class WebAudioHost : IDisposable
     private sealed class Context
     {
         public WebAudioGraph Graph;
+        // An offline context after its sound: the graph goes, the time and the params' values stay readable (node -1: the listener).
         public double FinalTime;
+        public Dictionary<(int Node, int Param), double> FinalParams;
         public WasapiOutput Output;
         public bool Offline, Closed, Stepped;
         public PcmTap Tap;
@@ -106,7 +108,8 @@ internal sealed class WebAudioHost : IDisposable
         o["time"] = JSValue.CreateFunction("time", a => { var c = contexts[a[0].GetValueInt32()]; return c.Graph?.CurrentTime ?? c.FinalTime; });
         o["param"] = JSValue.CreateFunction("param", a =>
         {
-            var g = contexts[a[0].GetValueInt32()].Graph; int node = a[1].GetValueInt32(), index = a[2].GetValueInt32();
+            var c = contexts[a[0].GetValueInt32()]; var g = c.Graph; int node = a[1].GetValueInt32(), index = a[2].GetValueInt32();
+            if (g == null) return c.FinalParams.GetValueOrDefault((Math.Max(node, -1), index), double.NaN);
             if (node < 0) return g.Listener.All[index].Last;
             var n = g.Find(node);
             return n == null || index >= n.Params.Length ? double.NaN : n.Params[index].Last;
@@ -114,6 +117,7 @@ internal sealed class WebAudioHost : IDisposable
         o["ended"] = JSValue.CreateFunction("ended", a =>
         {
             var g = contexts[a[0].GetValueInt32()].Graph;
+            if (g == null) return JSValue.Null;
             var list = new List<int>();
             while (g.TakeEnded(out int id)) list.Add(id);
             if (list.Count == 0) return JSValue.Null;
@@ -254,7 +258,13 @@ internal sealed class WebAudioHost : IDisposable
     {
         if (c.Closed) return;
         c.Closed = true;
-        if (c.Offline) { c.FinalTime = c.Graph.CurrentTime; c.Graph = null; }
+        if (c.Offline)
+        {
+            c.FinalTime = c.Graph.CurrentTime; c.FinalParams = [];
+            for (int i = 0; i < c.Graph.Listener.All.Length; i++) c.FinalParams[(-1, i)] = c.Graph.Listener.All[i].Last;
+            foreach (var (id, n) in c.Graph.ById) for (int i = 0; i < n.Params.Length; i++) c.FinalParams[(id, i)] = n.Params[i].Last;
+            c.Graph = null;
+        }
         c.Output?.Dispose();
         c.Tap?.Dispose();
     }

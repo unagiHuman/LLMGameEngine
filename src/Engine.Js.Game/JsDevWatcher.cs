@@ -37,6 +37,7 @@ internal sealed partial class JsDevWatcher : IDisposable
     private long lastEvent;
     private bool dirty, overflow, retry;
     private long lastScan;
+    private Task scan;
     private readonly string entry;
     private readonly HashSet<string> hints = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, (long Size, long Modified)> stamps = new(StringComparer.OrdinalIgnoreCase);
@@ -62,15 +63,6 @@ internal sealed partial class JsDevWatcher : IDisposable
         foreach (var f in Directory.EnumerateFiles(control)) File.Delete(f);
         entry = Path.GetRelativePath(mirror, Path.GetFullPath(Path.Combine(productDir, html)));
         watcher = new FileSystemWatcher(source) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
-        void Mark(string name)
-        {
-            lock (gate)
-            {
-                if (name == null) overflow = true;
-                else hints.Add(name);
-                dirty = true; lastEvent = Stopwatch.GetTimestamp();
-            }
-        }
         FileSystemEventHandler on = (_, e) => Mark(e.Name);
         watcher.Changed += on; watcher.Created += on; watcher.Deleted += on;
         watcher.Renamed += (_, e) => { Mark(e.OldName); Mark(e.Name); };
@@ -88,6 +80,34 @@ internal sealed partial class JsDevWatcher : IDisposable
 
     public void RetryRead() { SourceError = "JS_GAME_DEV_READ"; retry = true; }
 
+    private void Mark(string name)
+    {
+        lock (gate)
+        {
+            if (name == null) overflow = true;
+            else hints.Add(name);
+            dirty = true; lastEvent = Stopwatch.GetTimestamp();
+        }
+    }
+
+    // What the last mirror pass did not see. The dictionary is never changed after that pass, so another thread may read it.
+    private void Reconcile(Dictionary<string, (long Size, long Modified)> known)
+    {
+        try
+        {
+            var gone = new HashSet<string>(known.Keys, known.Comparer);
+            foreach (var file in new DirectoryInfo(source).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(source, file.FullName);
+                gone.Remove(rel);
+                bool compute = rel.EndsWith(JsCompute.Extension, StringComparison.OrdinalIgnoreCase); // one that does not convert has no file in the mirror
+                if (known.GetValueOrDefault(rel) != (file.Length, file.LastWriteTimeUtc.Ticks) || !compute && !File.Exists(Path.Combine(mirror, rel))) Mark(rel);
+            }
+            foreach (string rel in gone) Mark(rel);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a file in the middle of a save: the next look sees it
+    }
+
     /// <summary>A settled change (no new event for 100 ms): mirror it and return the changed files.</summary>
     public bool Changed(out IReadOnlyList<string> changed)
     {
@@ -96,9 +116,17 @@ internal sealed partial class JsDevWatcher : IDisposable
         bool full;
         lock (gate)
         {
-            // Even without a notification, reconcile sizes, times and missing files.
             if (dirty ? Stopwatch.GetElapsedTime(lastEvent).TotalMilliseconds < 100 :
                 Stopwatch.GetElapsedTime(lastScan).TotalMilliseconds < (retry ? 400 : 1500)) return false;
+            // Even without a notification, reconcile sizes, times and missing files: away from the frame, which a large src would hold up.
+            if (!dirty && !retry)
+            {
+                if (scan is { IsCompleted: false }) return false;
+                lastScan = Stopwatch.GetTimestamp();
+                var known = stamps;
+                scan = Task.Run(() => Reconcile(known));
+                return false;
+            }
             paths = new(hints, hints.Comparer); hints.Clear();
             full = overflow; overflow = dirty = false;
             lastScan = Stopwatch.GetTimestamp();
@@ -129,7 +157,6 @@ internal sealed partial class JsDevWatcher : IDisposable
         var next = new Dictionary<string, (long, long)>(stamps.Comparer);
         var seen = new HashSet<string>(stamps.Comparer);
         var updates = new List<(string Name, byte[] Data)>();
-        bool computeChanged = false;
         foreach (var file in new DirectoryInfo(source).EnumerateFiles("*", SearchOption.AllDirectories))
         {
             string rel = Path.GetRelativePath(source, file.FullName);
@@ -139,7 +166,6 @@ internal sealed partial class JsDevWatcher : IDisposable
             {
                 string generated = rel[..^3] + ".js";
                 seen.Add(generated);
-                computeChanged |= stamps.GetValueOrDefault(rel) != stamp || !File.Exists(Path.Combine(mirror, generated));
                 continue;
             }
             seen.Add(rel);
@@ -173,7 +199,6 @@ internal sealed partial class JsDevWatcher : IDisposable
                 File.Delete(file);
                 changed.Add(rel.Replace('\\', '/') + " (deleted)");
             }
-        if (!full && !retry && paths.Count == 0 && changed.Count == 0 && !computeChanged) return changed;
         SourceError = null;
         try { CheckModules(); }
         catch (Exception e) when (e is IOException or JsonException or JsGameException)
