@@ -46,7 +46,10 @@ internal sealed class PhoneWindow(InputActionMap actions) : IDisposable
         {
             if (s.Kind == PointerEventKind.CancelAll) { finger = null; waiting.Add(s); continue; }
             if (s.Kind == PointerEventKind.Down && finger is null) finger = s.Pointer; else if (s.Pointer != finger && !Both) continue;
-            var own = s with { Position = Vector2.Clamp(s.Position - corner, Vector2.Zero, new(wide - 1, high - 1)), SurfaceWidth = (int)wide, SurfaceHeight = (int)high };
+            var at = s.Position - corner;
+            var kind = MeatFlank.Socket && s.Kind == PointerEventKind.Up &&
+                (at.X < 0 || at.X >= wide || at.Y < 0 || at.Y >= high) ? PointerEventKind.Cancel : s.Kind;
+            var own = s with { Kind = kind, Position = Vector2.Clamp(at, Vector2.Zero, new(wide - 1, high - 1)), SurfaceWidth = (int)wide, SurfaceHeight = (int)high };
             if (s.Kind == PointerEventKind.Down) waiting.Add(own with { Kind = PointerEventKind.Move }); // the place is known before the press, as with a mouse
             waiting.Add(own); if (s.Kind is PointerEventKind.Up or PointerEventKind.Cancel && s.Pointer == finger) finger = null;
         }

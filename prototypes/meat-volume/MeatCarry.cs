@@ -90,6 +90,10 @@ public sealed partial class MeatSoft
     // shared nodes only once, including when a fresh cut is moved off the rim.
     private void Slide(int piece, Vector3 by)
     {
+        // The hand can nudge a neighbouring piece or shrink the plate.
+        // Reverse these translations too if the gesture is interrupted.
+        if (origin is { } start && !start.Includes(piece))
+            start.Nudges[piece] = start.Nudges.GetValueOrDefault(piece) + by;
         bool asleep = cells[piece].Asleep;
         for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece)
             for (int k = 0; k < 8; k++)

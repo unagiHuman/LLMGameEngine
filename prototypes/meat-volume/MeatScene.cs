@@ -581,7 +581,9 @@ internal sealed partial class MeatScene
                 }
                 vertices[n] = new(p, normal, uv);
             }
-        }); moving.Clear(); drawnAt++; Took[4] = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        });
+        if (moving.Count != 0) foodPicture?.Invalidate();
+        moving.Clear(); drawnAt++; Took[4] = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
     }
     internal static Vector3 Lift(bool leg) => leg ? new(0, .0045f, .016f) : new(.001f, -.0015f, .013f);
     private const int Bundle = 2048;
@@ -903,6 +905,7 @@ internal sealed partial class MeatScene
     internal float RackScale = 1;
     public ForwardFrameInput Frame(int tick, (Vector3 A, Vector3 B, Vector3 Along)? blade = null, bool meat = true)
     {
+        if (Soft.Pole != null) shownSteel = blade;
         long bytes = 0; var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         bool pool = Soft.Pole != null;
         var asked = new List<(ForwardMesh Mesh, int Material, Matrix4x4 World, bool Shadow)>();

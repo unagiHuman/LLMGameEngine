@@ -209,6 +209,9 @@ public sealed partial class MeatHeat
             if (Bitten && wounds.Count > 0 && mouths++ % 11 != 0) wounds[^1] = (wounds[^1].Site, wounds[^1].Grams + grams); else wounds.Add((new(f.Grain, f.Axis, f.Way, f.Depth), grams));
         }
         if (cut) Bitten = false; watched.Clear(); foreach (int i in grains) watched[i] = true; byPiece.Clear();
+        // The previous vents contain indices into the previous array. A transfer
+        // between grate and shaft can shrink it before the next pass finishes.
+        if (soft.Pole != null) Vents = [];
         active = [.. grains]; near = [.. links]; faces = [.. open]; for (int n = 0; n < faces.Length; n++) { int piece = soft.PieceOf(faces[n].Grain); if (!byPiece.TryGetValue(piece, out var own)) byPiece[piece] = own = []; own.Add(n); } Ease((float)volume.H); Version++;
     }
 

@@ -96,15 +96,15 @@ internal sealed partial class MeatWords
             float bottom = r.Y + r.Height;
             canvas.AddPanel(new(r.X, bottom - 68, r.Width, 68), new(.026f, .018f, .01f, .83f));
             if (selected) canvas.AddPanel(new(r.X, bottom - 4, r.Width, 4), new(Gold, 1));
-            var label = Text(saw ? "のこぎり" : "包丁", saw ? 32 : MeatThumb.Main);
+            var label = Text(saw ? "弓のこ" : "包丁", MeatThumb.Main);
             Put(canvas, label, x - label.Width / 2f, bottom - 66, selected ? Gold : Pale, 1);
         }
         else
         {
             canvas.AddPanel(new(x - 55, 714, 110, 40), new(.026f, .018f, .01f, .83f));
-            canvas.AddPanel(new(x - 55, 753, 110, 4), new(Gold, 1));
+            if (selected) canvas.AddPanel(new(x - 55, 753, 110, 4), new(Gold, 1));
             string name = saw ? "のこぎり" : "包丁";
-            Put(canvas, Side(name, 24), x - name.Length * 12, 714, Pale, 1);
+            Put(canvas, Side(name, 24), x - name.Length * 12, 714, selected ? Gold : Pale, 1);
         }
         return mark = canvas.Build();
     }
@@ -152,10 +152,30 @@ internal sealed partial class MeatWords
     /// <summary>A shining line through places of the picture.</summary>
     public UiLayer Shine(IReadOnlyList<Vector2> way, bool closed, float strong = 1, float thick = 4)
     {
+        way = Fewer(way, closed);
         var canvas = new UiCanvas(Width, Height); var full = new Vector2(Width, Height);
         foreach (var (wide, alpha, colour) in new[] { (thick * 3.2f, .20f, Gold), (thick, .95f, new Vector3(1, .80f, .42f)) })
             for (int n = closed ? 0 : 1; n < way.Count; n++) { Vector2 a = way[(n + way.Count - 1) % way.Count] * full, b = way[n] * full, d = b - a; float l = d.Length(); if (l < .5f) continue; d /= l; var s = new Vector2(-d.Y, d.X) * (wide / 2); if (wide == thick) { a -= d * .5f; b += d * .5f; } canvas.AddImageQuad(White, new(a - s, b - s, b + s, a + s), new(colour, alpha * strong)); }
         return canvas.Build();
+    }
+    // A picture holds 512 patches. Every edge takes two of them, and two outlines, the labels
+    // and the buttons can be in it at once: the corners that bend an outline least are left out.
+    private static IReadOnlyList<Vector2> Fewer(IReadOnlyList<Vector2> way, bool closed, int most = 52)
+    {
+        if (way.Count <= most) return way;
+        var left = way.ToList();
+        while (left.Count > most)
+        {
+            int at = -1; float least = float.MaxValue;
+            for (int n = closed ? 0 : 1; n < left.Count - (closed ? 0 : 1); n++)
+            {
+                Vector2 a = left[(n + left.Count - 1) % left.Count], b = left[n], c = left[(n + 1) % left.Count];
+                float size = Math.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X));
+                if (size < least) (least, at) = (size, n);
+            }
+            left.RemoveAt(at);
+        }
+        return left;
     }
     /// <summary>The line the finger draws, with a dot at either end; bright where meat will part, and the weight of either side.</summary>
     public UiLayer Cut(Vector2 a, Vector2 b, IReadOnlyList<(Vector2 A, Vector2 B)> marks, IReadOnlyList<(int Grams, Vector2 At)> weights)
@@ -269,7 +289,7 @@ internal sealed partial class MeatWords
         for (int n = 0; n < 5; n++) Put(canvas, Side(n < v.Stars ? "★" : "☆", 46), 60 + n * 54, 962, n < v.Stars ? Gold : Pale, 1);
         return canvas.Build();
     }
-    internal UiLayer Over(Vector2 pointer, bool dished = false, MeatVerdict? verdict = null, int age = 999)
+    internal UiLayer Over(Vector2 pointer, bool dished = false, MeatVerdict? verdict = null, int age = 999, IReadOnlyList<MeatControl>? controls = null)
     {
         if (dished)
         {
@@ -296,9 +316,12 @@ internal sealed partial class MeatWords
                 }
                 else Put(page, Side(v.Words, 28), left + 40, 700, Gold, 1);
             }
-            foreach (var (key, text, r) in FinishKeys(age >= 0))
+            var buttons = controls == null
+                ? FinishKeys(age >= 0).Select(b => (b.Key == FinishKey.Photo, b.Text, b.Box))
+                : controls.Select(b => (b.Id.Kind == ControlKind.Photo, b.Text, b.At));
+            foreach (var (photo, text, r) in buttons)
             {
-                bool here = Inside(r, pointer), photo = key == FinishKey.Photo;
+                bool here = Inside(r, pointer);
                 Vector3 background = photo ? here ? new(1, .74f, .32f) : Gold :
                     here ? new(.24f, .12f, .034f) : new(.026f, .016f, .010f);
                 page.AddPanel(r, new(background, photo ? 1 : .90f));

@@ -9,7 +9,7 @@ namespace MeatVolumePrototype.Ios
     /// <summary>What the game sees instead of a desktop window, like the one of the iPhone. The page hands in the mouse, the fingers and the keys.</summary>
     internal sealed class PhoneWindow : IDisposable
     {
-        private static readonly List<PointerSample> waiting = []; private static PointerKey? finger; private static InputActionMap? keys; private static PhoneWindow? shown; private static long sequence; private static int buttons;
+        private static readonly List<PointerSample> waiting = []; private static PointerKey? finger; private static InputActionMap? keys; private static PhoneWindow? shown; private static long sequence;
         public static bool Both; public Action? Parking; public nint Handle => 1; public bool IsOpen => true; public event Action<int>? PresentationWheel;
         public PhoneWindow(InputActionMap actions) { keys = actions; shown = this; waiting.Clear(); finger = null; Both = false; }
         public InputActionSnapshot PumpEvents() => keys!.TakeSnapshot();
@@ -22,6 +22,13 @@ namespace MeatVolumePrototype.Ios
         internal static void Pointer(int who, int kind, int down, float x, float y)
         {
             const int wide = 1920, high = 1080; bool mouse = who < 0; var key = mouse ? new PointerKey(InputSource.Mouse, "mouse") : new PointerKey(InputSource.Touch, "touch", who); var what = (PointerEventKind)kind;
+            // Test the original coordinates, before the edge clamp. A missing
+            // mouse-up (reported by the page as down < 0) could be either hand.
+            if (MeatFlank.Socket && what == PointerEventKind.Up)
+            {
+                if (down < 0) what = PointerEventKind.CancelAll;
+                else if (x is < 0 or >= 1 || y is < 0 or >= 1) what = PointerEventKind.Cancel;
+            }
             if (what == PointerEventKind.CancelAll) finger = null; else if (!mouse) { if (what == PointerEventKind.Down && finger is null) finger = key; else if (key != finger && !Both) return; }
             var own = new PointerSample(++sequence, key, what, Vector2.Clamp(new(x * wide, y * high), Vector2.Zero, new(wide - 1, high - 1)), mouse && who == -2 ? PointerButton.Secondary : mouse && who == -3 ? PointerButton.Middle : PointerButton.Primary, wide, high);
             if (what == PointerEventKind.Down) waiting.Add(own with { Kind = PointerEventKind.Move }); // the place is known before the press

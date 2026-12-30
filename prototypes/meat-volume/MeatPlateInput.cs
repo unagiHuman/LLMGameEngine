@@ -11,7 +11,7 @@ public sealed partial class MeatSoft
         internal Serving? Seat;
         internal bool Turning, Moved;
         internal Vector2 Start, Origin, Pivot, Last;
-        internal float Height, Angle, Applied, Heading, Clearance;
+        internal float Height, Angle, Applied, Heading, Clearance, Slop;
         internal Vector2? Pending;
         internal string? Guide;
         internal Vector2 A, B;
@@ -54,15 +54,19 @@ public sealed partial class MeatSoft
         return (pivot, ring / Pixels);
     }
 
-    internal int BeginPlate(MeatScene scene, int selected, Vector2 at, bool finger, Func<Vector3, Vector2> screen)
+    internal int BeginPlate(MeatScene scene, int selected, Vector2 at, bool finger,
+        Func<Vector3, Vector2> screen, (int Grain, Vector3 Point)? hit)
     {
+        // The same visible hit selected the outline. Never pick through it
+        // to a serving below, even if the rotation ring happens to overlap.
+        float slop = (finger ? .022f : .012f) * Pixels.Y;
         int id = PieceOf(selected);
-        if (served.TryGetValue(id, out var seat))
+        if (hit == null && served.TryGetValue(id, out var seat))
         {
             var (pivot, ring) = PlateHandle(id, screen);
             if (((ring - at) * Pixels).Length() <= (ThumbPlate || finger ? MeatThumb.Grip : 47))
             {
-                drag = new() { Seat = seat, Pivot = pivot, Turning = true, Last = at,
+                drag = new() { Seat = seat, Pivot = pivot, Turning = true, Last = at, Slop = slop,
                     Angle = Polar(pivot, at), Heading = seat.Heading };
                 if (Dish!.LongPlate)
                 {
@@ -74,57 +78,10 @@ public sealed partial class MeatSoft
                 return selected;
             }
         }
-        var hit = scene.Pick(at) ?? PickPlateEnd(scene, at, finger);
-        if (hit == null)
-        {
-            float reach = finger ? .038f : .016f;
-            foreach (var (piece, near) in scene.Beside(at, 16f / 9))
-                if (near.Far < reach && served.ContainsKey(piece))
-                {
-                    reach = near.Far; hit = (near.Grain, near.Point);
-                }
-        }
-        if (hit is not { } meat || !served.TryGetValue(PieceOf(meat.Grain), out seat)) return -1;
-        drag = new() { Seat = seat, Start = Plane(scene, at, meat.Point.Y), Origin = seat.Middle,
-            Height = meat.Point.Y, Last = at };
+        if (hit is not { } meat || !served.TryGetValue(PieceOf(meat.Grain), out var picked)) return -1;
+        drag = new() { Seat = picked, Start = Plane(scene, at, meat.Point.Y), Origin = picked.Middle,
+            Height = meat.Point.Y, Last = at, Slop = slop };
         return meat.Grain;
-    }
-
-    // The shank, hoof and antlers have separate meshes outside the cuttable
-    // skin. Use their current bone pose when the ray missed the flesh.
-    private (int Grain, Vector3 Point)? PickPlateEnd(MeatScene scene, Vector2 at, bool finger)
-    {
-        var (eye, ray) = scene.Ray(at);
-        float best = float.MaxValue;
-        (int, Vector3)? hit = null;
-        void Test(int grain, Vector3 p, float radius)
-        {
-            float distance = Vector3.Dot(p - eye, ray);
-            if (distance <= 0 || distance >= best) return;
-            var d = p - eye - ray * distance;
-            float reach = radius + distance * (finger ? .017f : .008f);
-            if (d.LengthSquared() > reach * reach) return;
-            best = distance;
-            hit = (grain, p);
-        }
-        for (int leg = 0; leg < scene.Kitchen!.LegCount; leg++)
-        {
-            if (!FootOff(leg) || !IsServed(PieceOf(FootGrain(leg)))) continue;
-            var pose = scene.FootPose(leg);
-            for (int j = 0; j <= 24; j++)
-            {
-                var (p, r) = scene.Kitchen.LegAt(leg, j / 24f);
-                Test(FootGrain(leg), Vector3.Transform(p, pose), r);
-            }
-        }
-        if (FacePoints is { } face)
-            for (int i = 0; i < face.Length; i++)
-            {
-                int grain = FaceGrain(i);
-                if (!IsServed(PieceOf(grain)) || BoneOf(grain) is not { } bone) continue;
-                foreach (var v in face[i]) Test(grain, bone.ToWorld(v), .003f);
-            }
-        return hit;
     }
 
     private static float Ease(float t)
@@ -260,7 +217,14 @@ public sealed partial class MeatSoft
     {
         if (drag.Seat is not { } seat) return;
         if (!done) { drag.Pending = at; return; }
-        if (!cancelled) UpdatePlate(scene, at);
+        if (cancelled)
+        {
+            drag = default;
+            CancelCarry();
+            return;
+        }
+        UpdatePlate(scene, at);
+        CommitCarry();
         bool turned = drag.Moved && drag.Turning;
         if (drag.Moved) FinishArrangement(seat);
         drag = default;
@@ -360,6 +324,12 @@ public sealed partial class MeatSoft
     private void UpdatePlate(MeatScene scene, Vector2 at)
     {
         if (drag.Seat is not { } seat) return;
+        if (drag.Slop > 0)
+        {
+            if (((at - drag.Last) * Pixels).Length() <= drag.Slop) return;
+            drag.Slop = 0;
+            RememberPose(served.First(q => q.Value == seat).Key);
+        }
         if (at != drag.Last)
         {
             drag.Guide = null;

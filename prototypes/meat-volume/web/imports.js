@@ -14,6 +14,8 @@ mergeInto(LibraryManager.library, {
   web_draw: function (view, items, many, lamps, lit, corners, points, runs, count) { Module['page'].draw(HEAPU8, HEAP32, HEAPF32, view, items, many, lamps, lit, corners, points, runs, count); },
   web_photo__deps: ['$webText'],
   web_photo: function (text, length) { Module['page'].photo(webText(text, length)); },
+  // Logical size of the 16:9 play area, independent of DPR and render resolution.
+  web_css_height: function () { return Math.floor(parseFloat(Module['page'].canvas.style.height) || 390); },
   web_thumb: function () { return Module['page'].thumb ? 1 : 0; },
   web_album: function () { Module['page'].album?.all(); },
   web_read: function (rgba) { Module['page'].read(HEAPU8.subarray(rgba, rgba + 1920 * 1080 * 4)); },

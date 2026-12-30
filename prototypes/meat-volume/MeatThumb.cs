@@ -8,14 +8,6 @@ internal static class MeatThumb
     internal const int Main = 40, Detail = 34, Grip = 64;
     private const int Tall = 128, Step = Tall + 24;
 
-    // The last two actions on a dish are stand/lay and join/separate.
-    // Four rows leave space for comments on the left, five fit on the right.
-    internal static UiBounds Menu(int index, int count)
-    {
-        int primary = Math.Min(count, count > 8 ? 5 : 4);
-        return index < primary ? Rail(true, index, primary) : Rail(false, index - primary, count - primary);
-    }
-
     internal static UiBounds Cut(int index, int count, bool right) => Rail(right, index, count);
 
     private static UiBounds Rail(bool right, int index, int count) =>

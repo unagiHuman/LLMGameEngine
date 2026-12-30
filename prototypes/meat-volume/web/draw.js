@@ -205,8 +205,14 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     this.renew = renew; const c = this.canvas, kinds = { Move: 0, Down: 1, Up: 2, Cancel: 3, CancelAll: 4 }, at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; }, fingers = new Map();
     const finger = e => { if (e.pointerType === 'mouse') return; e.preventDefault(); const kind = { pointerdown: 1, pointermove: 0, pointerup: 2, pointercancel: 3 }[e.type]; if (kind === 1) { let n = 0; while ([...fingers.values()].includes(n)) n++; fingers.set(e.pointerId, n); try { c.setPointerCapture(e.pointerId); } catch {} } const who = fingers.get(e.pointerId); if (who === undefined) return; pointer(who, kind, 0, ...at(e)); if (kind > 1) fingers.delete(e.pointerId); };
     for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) c.addEventListener(k, finger, { passive: false });
+    c.addEventListener('lostpointercapture', e => {
+      const who = fingers.get(e.pointerId);
+      if (who === undefined) return; // normal pointerup already consumed it
+      fingers.delete(e.pointerId);
+      pointer(who, kinds.Cancel, 0, ...at(e));
+    });
     const button = e => e.button === 2 ? -2 : e.button === 1 ? -3 : -1; let held = 0, touched = 0; addEventListener('touchstart', () => touched = performance.now(), { passive: true }); const real = () => performance.now() - touched > 1000; // a finger is followed by an invented mouse
-    c.addEventListener('mousedown', e => { if (!real()) return; e.preventDefault(); held++; focus(); pointer(button(e), 1, 0, ...at(e)); }); addEventListener('mouseup', e => { if (!held) return; held--; pointer(button(e), 2, 0, ...at(e)); }); addEventListener('mousemove', e => { if (held && !e.buttons) { held = 0; pointer(-1, 2, 0, ...at(e)); } /* let go outside the frame of the page */ if (real()) pointer(-1, 0, 0, ...at(e)); });
+    c.addEventListener('mousedown', e => { if (!real()) return; e.preventDefault(); held++; focus(); pointer(button(e), 1, 0, ...at(e)); }); addEventListener('mouseup', e => { if (!held) return; held--; pointer(button(e), 2, 0, ...at(e)); }); addEventListener('mousemove', e => { if (held && !e.buttons) { held = 0; pointer(-1, 2, -1, ...at(e)); } /* let go outside the frame of the page */ if (real()) pointer(-1, 0, 0, ...at(e)); });
     c.addEventListener('contextmenu', e => e.preventDefault()); c.addEventListener('wheel', e => { e.preventDefault(); wheel(-e.deltaY * (e.deltaMode ? 30 : 1)); }, { passive: false }); addEventListener('blur', () => { held = 0; fingers.clear(); pointer(-1, 4, 0, 0, 0); });
     const names = ['Escape', 'KeyR', 'KeyF', 'KeyM', 'Space', 'Enter', 'KeyT', 'KeyQ', 'KeyE']; for (const [type, down] of [['keydown', 1], ['keyup', 0]]) addEventListener(type, e => { const n = names.indexOf(e.code); if (n >= 0 && !e.repeat && !e.metaKey && !e.ctrlKey) { e.preventDefault(); key(n, down); } });
     this.times = []; let before = 0; const round = this.round = now => {

@@ -129,12 +129,12 @@ internal sealed partial class MeatPole(MeatScene scene)
         Between(Limit);
         return centre;
     }
-    internal bool Mount(int grain, bool tie, bool fromTree, float want)
+    internal bool Mount(int grain, bool tie, bool fromTree, float want, bool checkOnly = false)
     {
         int piece = soft.PieceOf(grain);
         if (piece < 0 || Busy || On(piece) != null) return false;
         var kitchen = scene.Kitchen!;
-        if (fromTree)
+        if (fromTree && !checkOnly)
         {
             soft.FindEnds();
             scene.PrepareFace();
@@ -155,6 +155,7 @@ internal sealed partial class MeatPole(MeatScene scene)
         var (outerLo, outerHi) = soft.BoundsOf(piece, turn, p);
         float width = Math.Max(.05f, outerHi.X - outerLo.X + (body ? .056f : .024f));
         if (Space(width, want) is not { } at) return false;
+        if (checkOnly) return true;
         var mid = (lo + hi) * .5f;
         mid.X = (outerLo.X + outerHi.X) * .5f;
         if (body)
