@@ -37,7 +37,7 @@ jobs:
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free, Used
       - name: Prepare the locked tools, packages and libnode
         run: |
-          pwsh -NoProfile -File C:\e\eng\engine.ps1 sdk setup
+          pwsh -NoProfile -File C:\e\eng\engine.ps1 sdk setup --browser
           exit $LASTEXITCODE
       - name: Build and verify the SDK
         # Surface SDK cooking declares the Windows target offline. No GPU is needed here.

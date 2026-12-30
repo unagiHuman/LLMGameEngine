@@ -1,16 +1,17 @@
 #Requires -Version 7.0
-# Human entry point: eng/engine.ps1 sdk setup|build [--browser] [--output <new-sdk-directory>]
+# Human entry point: eng/engine.ps1 sdk setup [--browser] | build [--browser] [--output <new-sdk-directory>]
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 function Show-SdkHelp {
     Write-Output @'
 SDK setup and engine DLL build (Windows x64)
-  pwsh -File eng/engine.ps1 sdk setup
+  pwsh -File eng/engine.ps1 sdk setup [--browser]
   pwsh -File eng/engine.ps1 sdk build [--browser] [--output <new-directory>]
 
 setup prepares the locked .NET SDK, Shader compiler, the engine's libnode and dependency packages.
 build compiles/reuses the Gravity/Physics/Scene/Scene-Window engine DLLs and exports a Windows SDK.
-Add --browser for browser templates, Wasm and browser-surface presets (including SSGI and nature).
+Add --browser to both for browser templates, Wasm and browser-surface presets (including SSGI and nature).
+setup --browser also gets the pinned NativeAOT-LLVM compiler from Microsoft's dotnet-experimental feed.
 Without --output, build reuses the last fully verified SDK when inputs match.
 Use --output for a fresh directory. Treat exported SDK files as immutable.
 The final line prints the SDK's absolute path. Existing SDKs are never replaced.
@@ -36,7 +37,8 @@ try {
         & (Join-Path $PSScriptRoot 'export-binary-sdk.ps1') @taskExport
         exit 0
     }
-    if($args.Count -ne 1){throw 'sdk setup does not take options.'}
+    $taskBrowser=$args.Count -eq 2 -and $args[1] -ceq '--browser'
+    if($args.Count -ne 1 -and !$taskBrowser){throw 'Use sdk setup [--browser].'}
     $taskPwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     foreach($taskBootstrap in @('bootstrap.ps1','bootstrap-shaders.ps1','libnode/fetch-libnode.ps1')){
         & $taskPwsh -NoProfile -File (Join-Path $PSScriptRoot $taskBootstrap)
@@ -62,23 +64,43 @@ try {
         if($taskPackage.name -cnotmatch '^microsoft\.(netcore|windowsdesktop|aspnetcore)\.app\.runtime(\.nativeaot)?\.win-x64$' -or $taskPackage.version -cne '10.0.14' -or $taskPackages.ContainsKey($taskPackage.name)){throw 'Invalid or duplicate framework package.'}
         $taskPackages[$taskPackage.name]=$taskPackage.version
     }
+    # Precompiles the development DLLs (private/export-development-readytorun.ps1). Without it the export falls back to IL.
+    $taskPackages['microsoft.netcore.app.crossgen2.win-x64']=[string]$taskDownloads.packages[0].version
+    # The Wasm compiler is not on nuget.org. Only these packages may come from the experimental feed;
+    # the exporter checks their contentHash against the same lock.
+    $taskLlvm=@{}
+    if($taskBrowser){
+        $taskData=Get-Content -LiteralPath (Join-Path $taskRoot 'examples/BrowserHostStarter/packages.host-Wasm.lock.json') -Raw | ConvertFrom-Json -AsHashtable
+        foreach($taskTarget in $taskData.dependencies.Values){foreach($taskEntry in $taskTarget.GetEnumerator()){
+            if($taskEntry.Key -match '\.ilcompiler\.llvm$'){$taskLlvm[([string]$taskEntry.Key).ToLowerInvariant()]=[string]$taskEntry.Value.resolved}
+        }}
+        if($taskLlvm.Count -ne 3){throw 'Unexpected NativeAOT-LLVM package lock.'}
+    }
     . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
     $taskPrepare=Join-Path $taskRoot ('.cache/sdk-setup/'+[Guid]::NewGuid().ToString('N'))
     Assert-EngineBuildDirectory $taskPrepare $taskRoot -SkipSubtree
     $null=[IO.Directory]::CreateDirectory($taskPrepare)
     $taskUtf8=[Text.UTF8Encoding]::new($false)
     foreach($taskAnchor in @('Directory.Build.props','Directory.Build.targets')){[IO.File]::WriteAllText((Join-Path $taskPrepare $taskAnchor),'<Project />',$taskUtf8)}
-    $taskItems=($taskPackages.GetEnumerator() | Sort-Object Key | ForEach-Object {'<PackageDownload Include="'+$_.Key+'" Version="['+$_.Value+']" />'}) -join "`n"
-    $taskProject=Join-Path $taskPrepare 'SdkDependencies.csproj'
-    [IO.File]::WriteAllText($taskProject,('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup>'+$taskItems+'</ItemGroup></Project>'),$taskUtf8)
+    function Write-SdkDownloadProject([string]$Name,[hashtable]$Packages){
+        $taskItems=($Packages.GetEnumerator() | Sort-Object Key | ForEach-Object {'<PackageDownload Include="'+$_.Key+'" Version="['+$_.Value+']" />'}) -join "`n"
+        $taskDirectory=Join-Path $taskPrepare $Name;$null=[IO.Directory]::CreateDirectory($taskDirectory)
+        $taskProject=Join-Path $taskDirectory "$Name.csproj"
+        [IO.File]::WriteAllText($taskProject,('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup>'+$taskItems+'</ItemGroup></Project>'),$taskUtf8)
+        return $taskProject
+    }
+    $taskRestores=@(,@((Write-SdkDownloadProject 'SdkDependencies' $taskPackages),'NuGet.Config'))
+    if($taskLlvm.Count){$taskRestores+=,@((Write-SdkDownloadProject 'WasmCompiler' $taskLlvm),'src/Engine.Gameplay.Browser/NuGet.Config')}
     $taskEnvironment=@{}
     try {
         foreach($taskName in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH')){$taskEnvironment[$taskName]=[Environment]::GetEnvironmentVariable($taskName,'Process')}
         $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
         $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
         $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
-        & (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') restore $taskProject --configfile (Join-Path $taskRoot 'NuGet.Config')
-        if($LASTEXITCODE -ne 0){throw 'Fixed SDK package preparation failed. Existing SDK exports remain available.'}
+        foreach($taskRestore in $taskRestores){
+            & (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') restore $taskRestore[0] --configfile (Join-Path $taskRoot $taskRestore[1])
+            if($LASTEXITCODE -ne 0){throw 'Fixed SDK package preparation failed. Existing SDK exports remain available.'}
+        }
     } finally {foreach($taskName in $taskEnvironment.Keys){[Environment]::SetEnvironmentVariable($taskName,$taskEnvironment[$taskName],'Process')}}
     Write-Output ('SDK prerequisites ready: '+$taskRoot)
     exit 0

@@ -59,7 +59,7 @@
 
 `.github/workflows/sdk-release.yml` を手で起動すると、GitHub の Windows で次を順に行う。
 
-1. `engine` の先端を短いフォルダに取得し、`sdk setup`、`publish-engine-sdk.ps1 -Destination C:\s -Browser`、`package-engine-sdk.ps1` で配布物を作る。`surface-sdk` の Windows 用見本は WindowsDeferred の最低限の能力（StandardHalf 3 面と ID、D32、tone）を宣言して Cook する。実行時は選択した GPU を照会する。
+1. `engine` の先端を短いフォルダに取得し、`sdk setup --browser`、`publish-engine-sdk.ps1 -Destination C:\s -Browser`、`package-engine-sdk.ps1` で配布物を作る。`surface-sdk` の Windows 用見本は WindowsDeferred の最低限の能力（StandardHalf 3 面と ID、D32、tone）を宣言して Cook する。実行時は選択した GPU を照会する。
 2. 別の、repository を持たない Windows で、ZIP の SHA-256 を照合し、`install.bat -Yes`、二回目の導入、js-three のゲームの作成、CoreCLR の build、部品追加、NativeAOT の build、`engine web`、C# と C# Web 部品の導入、削除を行う。
 3. 両方が通り、下書き作成を選んだときだけ、**下書き**の Release に本体と追加 4 ZIP、`SHA256SUMS.txt` を置く。公開は人が内容を見て行う。
 
