@@ -18,6 +18,7 @@
     "notices/microsoft.windows.sdk.cpp*/**", "notices/*ilcompiler-*/**", "notices/microsoft.netcore.app.runtime.nativeaot.*/**",
     "lib/scene-window/nativeaot/*.dll", "lib/js/nativeaot/Engine.Rendering.WebGL2.dll", "lib/js/nativeaot/Engine.Js.dll", "lib/js/nativeaot/Engine.Js.Ecs.dll", "lib/js/nativeaot/Engine.Js.Game.dll"
   ],
+  "platforms/android-arm64": ["platforms/android-arm64/**"],
   "platforms/web-js": ["publish-js-web.ps1", "web-js.json"],
   "platforms/web": ["components/web/**", "templates/browser-host/**", "templates/browser-scene/**", "build/browser-host.props", "build/browser-scene.props", "build/profiles/browser-host-*.props", "build/profiles/browser-scene-*.props"],
   "platforms/web-wasm": ["components/browser-wasm/**", "publish-browser-game.ps1", "webgpu-*", "notices/*ilcompiler.llvm-*/**"],

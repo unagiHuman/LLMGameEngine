@@ -88,7 +88,8 @@ function checkSources() {
     }
     // Check the wrapper inputs before the expensive compiler and cache lookup.
     for (const name of files(path.join(root, 'eng/binary-sdk'))) {
-        if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
+        if (name.startsWith('android/')) ownerOf('platforms/android-arm64/' + name.slice('android/'.length));
+        else if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
         else if (name.startsWith('dev-skeleton-')) ownerOf('tools/skeleton-development/' + name);
         else if (/^verify-browser-(game|scene|surface)\.cjs$/.test(name)) {
             const target = name.slice('verify-browser-'.length, -4);
@@ -171,7 +172,8 @@ function catalog(sdk) {
     for (const {path: file} of manifest.files) {
         const owner = ownerOf(file);
         let pack = 'core';
-        if (owner.startsWith('addons/') || ['authoring/js','authoring/effect-preview'].includes(owner)) pack = 'addons';
+        if (owner === 'platforms/android-arm64') pack = 'android-arm64';
+        else if (owner.startsWith('addons/') || ['authoring/js','authoring/effect-preview'].includes(owner)) pack = 'addons';
         else if (manifest.browser && (['platforms/web','platforms/web-wasm','authoring/web-check'].includes(owner) ||
             /^(templates\/browser-|build\/(profiles\/)?browser-|shaders\/browser-|publish-browser-|webgpu-)/.test(file))) pack = 'csharp-web';
         else if (owner.startsWith('authoring/') || owner === 'platforms/web-wasm') pack = 'csharp';
