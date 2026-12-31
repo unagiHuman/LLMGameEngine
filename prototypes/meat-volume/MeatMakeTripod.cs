@@ -8,11 +8,14 @@ internal sealed partial class MeatMake
     private static bool InStand(MakePart p, MakePart cut) =>
         Math.Abs(p.At.X-cut.At.X) < .138f+p.Half.X && Math.Abs(p.At.Z-cut.At.Z) < .138f+p.Half.Z;
 
+    internal static bool FitsStand(MakePart cut) =>
+        cut.Half.Y <= .058f && Math.Max(cut.Half.X, cut.Half.Z) <= .138f;
+
     internal bool CanHang
     {
         get
         {
-            if (Meat is not { Wrap:false } cut || cut.Half.Y > .058f ||
+            if (Meat is not { Wrap:false } cut || !FitsStand(cut) ||
                 Math.Abs(cut.At.X-Center.X) > RadiusX-.14f || Math.Abs(cut.At.Z-Center.Z) > RadiusZ-.14f) return false;
             int free = 0;
             foreach (var p in Parts)

@@ -23,6 +23,7 @@ internal sealed partial class MeatMake
             if (creating == value) return;
             if (beforeDig != null) EndDig(false);
             if (Held != -1) FinishPreview();
+            CancelPlacement();
             Peek(false);
             Deselect();
             creating = value;
@@ -183,8 +184,65 @@ internal sealed partial class MeatMake
         return true;
     }
 
+    // During positioning the piece stays on the rock until the player confirms.
+    private MakePart? pending;
+    private Vector3 aim;
+    internal int PlacingGrain { get; private set; } = -1;
+    internal MakePart? Landing { get; private set; }
+    internal void StartPlacement(int grain)
+    {
+        ForgetSize();
+        var half = SizeFor(grain);
+        if (half.X <= 0) return;
+        PlacingGrain = grain;
+        pending = Parts[^1].Copy();
+        pending.Half = half;
+        pending.Angle = 0;
+        aim = Hottest?.At ?? Parts.Find(p => OnBed(p) && p.Kind == Slab)?.At ?? Center;
+        Landing = Seat(pending, aim, true);
+        if (Landing == null) RotatePlacement();
+    }
+    private void CancelPlacement()
+    {
+        PlacingGrain = -1;
+        pending = Landing = null;
+        previewShape = null;
+        previewLayer = null;
+    }
+    internal void RotatePlacement()
+    {
+        if (pending == null) return;
+        pending.Angle = (pending.Angle + 1) % 4;
+        (pending.Half.X, pending.Half.Z) = (pending.Half.Z, pending.Half.X);
+        Landing = Seat(pending, aim, true);
+    }
+    internal void AimPlacement(Vector2 at)
+    {
+        if (pending == null) return;
+        aim = Level(at, Center.Y);
+        Landing = MeatCookingUi.InWorkspace(at) ? BelowPointer(pending, at) : null;
+        if (Landing != null) aim = Landing.At;
+    }
+
+    private MakePart? FoodSnap(MakePart source, Vector2 at)
+    {
+        MakePart? best = null;
+        float nearest = .075f * .075f;
+        foreach (var host in Parts)
+        {
+            if (!OnBed(host) || !(host.Kind == Slab || host.Kind == Coal && host.Heat > 0)) continue;
+            var delta = Level(at, host.Top) - host.At;
+            float d = delta.X * delta.X + delta.Z * delta.Z;
+            if (d >= nearest || Seat(source, host.At, true) is not { } spot) continue;
+            best = spot;
+            nearest = d;
+        }
+        return best;
+    }
+
     private MakePart? BelowPointer(MakePart source, Vector2 at)
     {
+        if (Wild && source.Kind == Food && FoodSnap(source, at) is { } snap) return snap;
         var contact = First(at,source.Id);
         var point = Level(at, Center.Y);
         if (!Wild && source.Kind == Coal && Vector3.Distance(Level(at,Fire.Y),Fire)<.156f)
@@ -295,8 +353,10 @@ internal sealed partial class MeatMake
         if (Creating && !MeatCookingUi.InWorkspace(at)) return -1;
         if (!moved)
         {
-            if (original.Kind == Food) return Grain;
-            Selected = original.Id; sound?.Button(); return -1;
+            if (original.Kind == Food && !Creating) return Grain;
+            Selected = original.Kind == Food && original.Wrap
+                ? Parts.FindIndex(p => p.Kind == Leaf && p.Wrap) : original.Id;
+            sound?.Button(); return -1;
         }
         if (original.Wrap)
         {
@@ -308,7 +368,7 @@ internal sealed partial class MeatMake
         Remember();
         Parts[seat.Id] = seat;
         Changed();
-        if (Creating && seat.Kind != Food) Selected = seat.Id;
+        if (Creating) Selected = seat.Id;
         if (seat.Wrap) chat.Earth(MeatChat.About.Wrap,tick,sound);
         else if (seat.Kind == Stone && seat.Bottom > Center.Y+.045f) chat.Tell(MeatChat.About.Stack,tick);
         else if (seat.Kind == Slab && seat.Bottom > Center.Y+.10f) chat.Tell(MeatChat.About.Roof,tick);

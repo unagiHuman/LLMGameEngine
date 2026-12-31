@@ -172,9 +172,10 @@ internal sealed partial class MeatMake
 
     private Vector3 rockBase;
     private Vector3? lastBase;
+    private int appliedAngle;
     private void ReturnCut()
     {
-        Scene.Soft.LayOnLeaf(Grain, rockBase, false);
+        Scene.Soft.LayOnBed(Grain, rockBase, -appliedAngle, Wild);
         Scene.Soft.LiftFromLeaf();
         Grain = -1; turnedOver = false;
     }
@@ -205,8 +206,17 @@ internal sealed partial class MeatMake
         int id = soft.PieceOf(grain);
         if (id < 0 || Meat != null) return default;
         if (cut is { } c && c.Piece == id && c.Version == soft.Version && c.Motion == Revision) return c.Half;
-        bool fits = soft.LeafFit(id, false, out _, out var bottom, out var size);
-        var half = fits && size.Y <= .18f ? size * .5f : default;
+        var (lo, hi) = soft.BedBounds(id, Quaternion.Identity, Wild);
+        var bottom = ((lo + hi) * .5f) with { Y = lo.Y };
+        var size = hi - lo;
+        var half = size * .5f;
+        if (Wild)
+        {
+            // A cut may fit only after a quarter turn. Seat checks its actual support height.
+            if (size.Y > .36f || Math.Max(half.X, half.Z) > RadiusX ||
+                Math.Min(half.X, half.Z) > RadiusZ) half = default;
+        }
+        else if (size.X > .24f || size.Z > .16f || size.Y > .18f) half = default;
         cut = (id, soft.Version, Revision, half, bottom);
         return half;
     }
@@ -247,10 +257,11 @@ internal sealed partial class MeatMake
                     leg.Placed = Wild;
                 }
         Settle();
-        if (Meat is not { } food) { lastBase = null; return; }
+        if (Meat is not { } food) { lastBase = null; appliedAngle = 0; return; }
         var at = food.At with { Y = food.Bottom };
-        if (at == lastBase) return;
-        Scene.Soft.LayOnLeaf(Grain, at, false);
+        if (at == lastBase && appliedAngle == food.Angle) return;
+        Scene.Soft.LayOnBed(Grain, at, food.Angle - appliedAngle, Wild);
+        appliedAngle = food.Angle;
         lastBase = at;
     }
 }

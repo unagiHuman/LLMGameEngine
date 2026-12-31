@@ -119,6 +119,9 @@ internal sealed partial class MeatMake
         return true;
     }
 
+    internal static bool FitsLeaf(MakePart meat) => meat.Half.Y <= .09f &&
+        Math.Max(meat.Half.X, meat.Half.Z) <= .12f && Math.Min(meat.Half.X, meat.Half.Z) <= .08f;
+
     private int previewRevision = -1, previewId = -1;
     private readonly List<MakePart> supports = [];
     private MakePart? Seat(MakePart source, Vector3 at, bool exact = false)
@@ -133,6 +136,7 @@ internal sealed partial class MeatMake
                 b.Order > meat.Order && b.Id != p.Id && Overlaps(meat,b)) && Math.Abs(at.X-meat.At.X) < meat.Half.X+.033f &&
                 Math.Abs(at.Z-meat.At.Z) < meat.Half.Z+.033f)
             {
+                if (!FitsLeaf(meat)) return null;
                 p.Wrap = true;
                 p.At = meat.At;
                 p.Half = new(meat.Half.X+.012f,.006f,meat.Half.Z+.012f);
@@ -205,17 +209,24 @@ internal sealed partial class MeatMake
         Parts[Selected].HomeAgain();
         Changed();
     }
+    // A long cut can still be turned end for end without changing its supports.
+    internal bool HalfTurn => Selected >= 0 && Parts[Selected] is { Kind: Food } p &&
+        (p.Half.X > RadiusZ || p.Half.Z > RadiusX);
     internal void Turn()
     {
         if (Selected < 0) return;
         var part = Parts[Selected];
         var p = part.Copy();
-        p.Angle = (p.Angle+1)%4;
-        (p.Half.X,p.Half.Z) = (p.Half.Z,p.Half.X);
-        if (p.Placed && !p.InFire && !p.OnPlate)
+        if (HalfTurn) p.Angle = (p.Angle+2)%4;
+        else
         {
-            p = Seat(p, p.At, true);
-            if (p == null) return;
+            p.Angle = (p.Angle+1)%4;
+            (p.Half.X,p.Half.Z) = (p.Half.Z,p.Half.X);
+            if (p.Placed && !p.InFire && !p.OnPlate)
+            {
+                p = Seat(p, p.At, true);
+                if (p == null) { MissedPlacement = Creating; return; }
+            }
         }
         Scene.CookOn(true);
         Remember(); Parts[p.Id] = p;

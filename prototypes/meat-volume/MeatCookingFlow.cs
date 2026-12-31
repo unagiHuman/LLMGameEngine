@@ -29,9 +29,10 @@ internal static class MeatCookingFlow
             var part = yard.Parts[yard.Selected];
             if (part.Wrap) yield return new(CookingAction.Open, part.Id);
             else if (yard.Roof(part)) yield return new(CookingAction.Peek, part.Id);
-            else if (!part.OnPlate && part.Kind is MakeKind.Slab or MakeKind.Leaf or MakeKind.Branch or MakeKind.Stone)
+            else if (!part.OnPlate && part.Suspension == 0 && part.Kind is MakeKind.Slab or MakeKind.Leaf or MakeKind.Branch or MakeKind.Stone or MakeKind.Food)
                 yield return new(CookingAction.Rotate, part.Id);
-            yield return new(part.Kind == MakeKind.Coal && part.Placed && !yard.Wild ? CookingAction.Replace : CookingAction.Return, part.Id);
+            if (part.Kind != MakeKind.Food)
+                yield return new(part.Kind == MakeKind.Coal && part.Placed && !yard.Wild ? CookingAction.Replace : CookingAction.Return, part.Id);
             if (!yard.Creating) yield break;
         }
         if (editing) yield return new(yard.Digging ? CookingAction.StopDig : CookingAction.Dig);

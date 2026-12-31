@@ -22,8 +22,18 @@ internal readonly partial record struct MeatCookingUi
     };
 
     internal void Workshop(List<MeatControl> controls, MeatMake yard, int view, bool side,
-        Action finish, Action<CookingChoice> apply)
+        Action finish, Action<CookingChoice> apply, Action place)
     {
+        if (yard.PlacingGrain is >= 0 and var grain)
+        {
+            controls.Add(new(new(ControlKind.MakeDone, grain, view, -1), "キャンセル",
+                new(Margin, 20, Rail, 128), finish));
+            controls.Add(new(new(ControlKind.MakePlace, grain, view, -1), "ここに置く",
+                RightSlot(0), place, ControlStyle.Main, yard.Landing == null ? "置けません" : null));
+            controls.Add(new(new(ControlKind.MakeTurn, grain, view, -1), "90°回す",
+                RightSlot(1), yard.RotatePlacement));
+            return;
+        }
         void Material(MakeKind kind, UiBounds box)
         {
             int left = yard.Available(kind);
@@ -55,7 +65,7 @@ internal readonly partial record struct MeatCookingUi
             };
             string label = choice.Action switch
             {
-                CookingAction.Rotate => "90°回す",
+                CookingAction.Rotate => yard.HalfTurn ? "180°回す" : "90°回す",
                 CookingAction.Return => "素材に戻す",
                 CookingAction.StopDig => "掘るのをやめる",
                 CookingAction.Dig => "穴を掘る",
@@ -120,6 +130,11 @@ internal sealed partial class MeatMake
     private (Vector3 Point, Matrix4x4 View, UiLayer? Ring) guide;
     internal void DrawGuide(List<UiLayer> layers, MeatWords words)
     {
+        if (pending != null)
+        {
+            DrawPlacement(layers, words);
+            return;
+        }
         if (Suggestion() is not { } point) return;
         point.Y = Floor(point.X, point.Z) + .004f;
         if (Ghost != null && Vector3.DistanceSquared(Ghost.At, point) < .0064f) return;
@@ -153,11 +168,16 @@ internal sealed partial class MeatMake
 
     internal string CreateHint()
     {
+        if (pending != null) return Landing == null
+            ? "置けません　枠の中をタップするか回転"
+            : "緑は焼く部分　タップで位置を調整";
         if (KindleId >= 0) return FireHint(true)!;
         if (Digging) return "土をなぞって掘る　掘った土は右の「土」から";
         if (MovingPart)
         {
             if (HeldPart.Wrap) return "離して葉を開く";
+            if (HeldPart.Kind == MakeKind.Leaf && Meat is { } cut && !FitsLeaf(cut) && Ghost == null)
+                return "包むには肉を小さく切り分けよう";
             if (Ghost is not { } ghost) return "枠の中へ移動　枠の外で離すとキャンセル";
             if (ghost.Wrap) return "離して肉を葉で包む";
             if (ghost.Bottom > Center.Y + .025f) return "離して上に重ねる";
@@ -185,10 +205,13 @@ internal sealed partial class MeatMake
                 if (Meat == null) return "長い枝がそろった！「完了」で肉を取りに行こう";
                 if (Meat.Suspension > 0) return "肉は吊るし焼き中　地面をタップで高さ調整へ";
                 if (Meat.Wrap) return "吊るすには先に葉を開こう";
-                if (Meat.Half.Y > .058f) return "吊るすには肉を薄く切り分けよう";
+                if (!FitsStand(Meat)) return "吊るすには肉を小さく切り分けよう";
                 if (CanHang) return "空いた地面をタップして「枝で吊るす」";
                 return "肉を中央に寄せ、周りの石をどけよう";
             }
+            if (part.Kind == MakeKind.Food && !part.Wrap) return part.Suspension > 0
+                ? "地面をタップして吊るす高さを調整" : HalfTurn ? "縦には収まらないので、前後を入れ替えます"
+                : "肉をドラッグで移動　「90°回す」で向きを調整";
             if (part.Wrap) return "葉包みを選択中　「葉を開く」で中を確認";
             if (part.Kind == MakeKind.Stone)
             {

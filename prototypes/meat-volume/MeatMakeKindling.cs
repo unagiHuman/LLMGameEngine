@@ -35,6 +35,7 @@ internal sealed partial class MeatMake
         if (Meat is { Suspension: > 0 } or { Wrap: true }) return null;
         if (Meat != null && HeatLevel < .035f) return "火の近くに肉を移そう";
         if (Meat == null) return Scene.PlateOut ? "岩の肉を選んで「火の上へ」" : "「鹿を切る」で肉を切り出そう";
+        if (!FitsStand(Meat)) return Creating ? "肉をタップして回転　ドラッグで移動" : null;
         if (CanHang) return null;
         int carried = 0;
         foreach (var p in Parts) if (p.Kind == MakeKind.Branch && p.Placed) carried++;

@@ -2796,6 +2796,13 @@ void Selection13(List<MeatControl> all)
             var yard = scene.Make!;
             Add(ControlKind.MakePlace, wild ? yard.Hottest != null ? "火の上へ" : "土の上へ" : "作った場所へ", () =>
             {
+                if (wild)
+                {
+                    Cook7(new(CookingAction.Clearing));
+                    yard.StartPlacement(grain);
+                    sound?.PickMeat();
+                    return;
+                }
                 if (!yard.Put(grain)) { sound?.Cannot(); return; }
                 asked7 = -1; up5 = false; progress.Offer(false);
                 gauge?.Forget([piece]); lying6 = null;
@@ -3982,7 +3989,14 @@ List<MeatControl> Buttons7()
     if (scene.Make is { Creating:true } editor)
     {
         ui.Workshop(all, editor, seenAt, (glide == null ? scene.Pitch : glideTo.Pitch) < .61f,
-            () => Travel7(Work5), Cook7);
+            () => Travel7(Work5), Cook7, () =>
+            {
+                if (editor.Landing is not { } target || !editor.Put(editor.PlacingGrain, target))
+                { sound?.Cannot(); return; }
+                gauge?.Forget([editor.Piece]); lying6 = null;
+                sound?.Button();
+                Travel7(Work5);
+            });
         return all;
     }
     foreach (var (kind, label, box) in Route7())
@@ -4115,6 +4129,12 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
     if (Flow6() && kind != PointerEventKind.Down)
     {
         if (done) down13 = -1;
+        if (scene.Make is { PlacingGrain: >= 0 } placing && pressed13 == null)
+        {
+            if (MeatCookingUi.InWorkspace(hand.Began) && (!done || lifted)) placing.AimPlacement(at);
+            hand.Spent = !done;
+            return;
+        }
         if (scene.Make is { Dragging:true, Held: not -2 } maker)
         {
             hand.Last = at; hand.Spent = !done;
@@ -4190,7 +4210,11 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         if (scene.Make is { Creating:true } editor)
         {
             // Empty space deselects. Orbit and zoom use two contacts (or right drag and wheel).
-            if (MeatCookingUi.InWorkspace(at)) editor.Begin(at, Screen, finger, false);
+            if (MeatCookingUi.InWorkspace(at))
+            {
+                if (editor.PlacingGrain >= 0) editor.AimPlacement(at);
+                else editor.Begin(at, Screen, finger, false);
+            }
             hand.Spent = true;
             return;
         }

@@ -5,9 +5,9 @@ namespace MeatVolumePrototype;
 public sealed partial class MeatSoft
 {
     // Carry the real nodes, face samples and grain temperatures through the turn.
-    internal void TurnOnStone(int piece)
+    internal void TurnOnStone(int piece, bool wild)
     {
-        var (low,high) = BoundsOf(piece, Quaternion.Identity, default);
+        var (low,high) = BedBounds(piece, Quaternion.Identity, wild);
         var center = (low + high) * .5f;
         Move(Take(piece,center), Quaternion.CreateFromAxisAngle(Vector3.UnitX,MathF.PI), center);
         for (int n = 0; n < cellCount; n++)
@@ -54,7 +54,7 @@ internal sealed partial class MeatMake
 
     private void RollCut()
     {
-        Scene.Soft.TurnOnStone(Piece);
+        Scene.Soft.TurnOnStone(Piece, Wild);
         turnedOver = !turnedOver;
         (BrownBottom,BrownTop) = (BrownTop,BrownBottom);
     }

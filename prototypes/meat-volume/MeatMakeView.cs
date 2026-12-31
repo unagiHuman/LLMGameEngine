@@ -112,6 +112,12 @@ internal sealed class MeatMakeView(MeatMake site)
             if (q.W <= .02f) continue;
             points.Add(new(.5f + .5f * q.X / q.W, .5f + .5f * q.Y / q.W));
         }
+        contour = (mesh, id, view, ConvexOutline(points));
+        return contour.Edge;
+    }
+
+    internal static Vector2[] ConvexOutline(List<Vector2> points)
+    {
         if (points.Count < 3) return [];
         points.Sort(static (a,b) => a.X != b.X ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y));
         var hull = new List<Vector2>(32);
@@ -130,8 +136,7 @@ internal sealed class MeatMakeView(MeatMake site)
         int corner = hull.Count - 1;
         for (int i = points.Count - 2; i >= 0; i--) Add(points[i], corner);
         hull.RemoveAt(hull.Count - 1);
-        contour = (mesh, id, view, hull.ToArray());
-        return contour.Edge;
+        return hull.ToArray();
     }
 
     // Once at press time, resolve the actual foreground triangle. A hidden

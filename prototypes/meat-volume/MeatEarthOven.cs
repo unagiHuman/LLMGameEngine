@@ -21,14 +21,33 @@ public sealed partial class MeatSoft
     {
         int piece = PieceOf(grain);
         if (!LeafFit(piece, quarter, out var turn, out var offset, out var size)) return default;
+        PlaceCut(grain, piece, turn, bottom - offset);
+        return size;
+    }
+    // Aim the heat at the edible volume. Projecting feet and antlers can hang
+    // over the edge and must not shift the centre of the cut away from the fire.
+    internal (Vector3 Low, Vector3 High) BedBounds(int piece, Quaternion turn, bool wild)
+    {
+        var box = BoundsOf(piece, turn, default, drawn: !wild);
+        return box.High.X >= box.Low.X ? box : BoundsOf(piece, turn, default);
+    }
+    internal void LayOnBed(int grain, Vector3 bottom, int quarters, bool wild)
+    {
+        int piece = PieceOf(grain);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, quarters * (MathF.PI / 2));
+        var (lo, hi) = BedBounds(piece, turn, wild);
+        var offset = ((lo + hi) * .5f) with { Y = lo.Y };
+        PlaceCut(grain, piece, turn, bottom - offset);
+    }
+    private void PlaceCut(int grain, int piece, Quaternion turn, Vector3 translation)
+    {
         if (leafAnchor < 0) rigidBeforeLeaf = Solid(piece);
         leafAnchor = grain;
         solid.Add(piece);
-        Move(Take(piece, default), turn, bottom - offset);
+        Move(Take(piece, default), turn, translation);
         for (int n = 0; n < cellCount; n++)
             if (cells[n].Alive && cells[n].Piece == piece) cells[n].Asleep = true;
         Schedule();
-        return size;
     }
     internal void LiftFromLeaf()
     {
