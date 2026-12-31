@@ -181,6 +181,16 @@ function Get-AndroidPackInputs {
     $files.Add('assets/game-files.json',@{ source=$list; bytes=([IO.FileInfo]$list).Length; sha256=(Get-FileHash -LiteralPath $list).Hash })
     $values = @{ APPLICATION_ID=$Config.applicationId; LABEL=$Config.label; VERSION_CODE=$Config.versionCode; VERSION_NAME=$Config.versionName }
     if (!$template) { throw 'Missing runtime manifest.' }
+    if ($Config.ContainsKey('internet') -and $Config['internet'] -isnot [bool]) {
+        throw 'Expected internet to be true or false in android.json.'
+    }
+    if ($Config['internet']) {
+        # The runtime hash covers the original template. Insert only this literal at a
+        # fixed location before expanding author values, preserving all source line numbers.
+        $index = $template.IndexOf('<uses-feature ',[StringComparison]::Ordinal)
+        if ($index -lt 0) { throw 'Missing uses-feature in runtime manifest.' }
+        $template = $template.Insert($index,'<uses-permission android:name="android.permission.INTERNET"/>')
+    }
     $manifest = [regex]::Replace($template,'@([A-Z_]+)@',{
         param($m)
         # AAPT2 parses backslash escapes and resource references after XML decoding.
@@ -287,6 +297,25 @@ function Read-AndroidApkFiles {
     } finally { $reader.Dispose(); $zip.Dispose() }
 }
 
+function Read-AndroidApkPermissions {
+    param([hashtable]$Config,[string]$Manifest,[string]$Badging)
+    # Check the complete xmltree element as well as badging. The latter omits
+    # custom permissions and some restrictions, including requiredFeature.
+    $tags = @($Manifest -csplit '(?m)^ *E: ' -cmatch '^(uses-permission|permission)')
+    $requests = @($Badging -split '\r?\n' -cmatch '^uses-(implied-)?permission')
+    if (!$Config['internet']) {
+        if ($tags.Count -or $requests.Count) { throw 'Expected no permissions (internet disabled in android.json).' }
+        return
+    }
+    $name = 'A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.INTERNET" (Raw: "android.permission.INTERNET")'
+    $grant = '^uses-permission \(line=\d+\)\s+' + [regex]::Escape($name) + '\s*$'
+    if ($tags.Count -ne 1 -or $tags[0] -cnotmatch $grant -or
+        $requests.Count -ne 1 -or $requests[0] -cne "uses-permission: name='android.permission.INTERNET'") {
+        throw 'Expected exactly android.permission.INTERNET with no restrictions (internet enabled in android.json).'
+    }
+    return 'android.permission.INTERNET'
+}
+
 function Test-AndroidApk {
     param([string]$RuntimeDir,[string]$GameDir,[string]$Work,[hashtable]$Config,[hashtable]$Tools,[string]$Apk)
     $ErrorActionPreference = 'Stop'
@@ -319,9 +348,10 @@ function Test-AndroidApk {
             if (!$badging.Contains($text)) { throw "Missing APK metadata $text" }
         }
         if ($badging -cnotmatch "(?m)^native-code: 'arm64-v8a'\r?$" -or
-            $manifest -cmatch 'E: (uses-permission|permission|receiver|provider|service|instrumentation)') {
-            throw 'Expected arm64-v8a only and no permissions or extra components.'
+            $manifest -cmatch 'E: (receiver|provider|service|instrumentation)') {
+            throw 'Expected arm64-v8a only and no extra components.'
         }
+        $permissions = @(Read-AndroidApkPermissions $Config $manifest $badging)
         foreach ($text in ':extractNativeLibs.*=false',':exported.*=true',':allowBackup.*=false',':debuggable.*=true',
                 ':required.*=true','android\.intent\.action\.MAIN','android\.intent\.category\.LAUNCHER') {
             if ($manifest -cnotmatch $text) { throw "Missing manifest condition $text" }
@@ -338,7 +368,7 @@ function Test-AndroidApk {
             apkBytes=$lock.Length; target='android-arm64'; deviceRun='not-tested'; abi='arm64-v8a'
             applicationId=$Config.applicationId; label=$Config.label; versionCode=$Config.versionCode; versionName=$Config.versionName
             compileSdk=33; minSdk=33; targetSdk=33; vulkanRequired='1.3'; activity=$activity
-            permissions=@(); debuggable=$true; extractNativeLibs=$false; signatures=@('v2','v3')
+            permissions=$permissions; debuggable=$true; extractNativeLibs=$false; signatures=@('v2','v3')
             zipAlignment=16384; elfLoadAlignments=$payload.loads; gameFiles=$payload.gameCount
             notices=@($files | Where-Object { $_.name.StartsWith('assets/notices/') }).Count; files=$files
         }

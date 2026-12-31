@@ -1,6 +1,6 @@
 # Windows から Android 用 APK を作るモジュール v1
 
-2026-12-31　段 5・画面復帰と姿勢計算の更新 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
+2026-12-31　段 5・ゲームごとの通信許可 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
 
 ## 使い方と確認範囲
 
@@ -18,7 +18,7 @@ engine build -Target android-arm64
 | 何を用意するか | 使っている Windows SDK と同じ版の追加 ZIP。PC には JDK 21、Android SDK Platform 33 と Build-Tools 36.0.0、Node 24、シェーダー収集用の Vulkan GPU が必要。Unity、Android Studio、NDK、Android workload はゲーム作者には不要とする |
 | 何ができるか | 例は `.build/android-arm64/Lake-debug.apk` と検査記録 `inspection.json`。検査前には前回の成功品を置き換えない。端末への転送・起動、ストア用の鍵と AAB は扱わない |
 | どんな端末を狙うか | ARM64、Android 13（API 33）以上、Vulkan 1.3 と[必要な機能](#device)。OS が新しくても対象外の GPU がある |
-| 何を配るか | 配布側で Java の入口、.NET 10 NativeAOT の本体、V8 を含む `libnode.so` を作る。ゲームごとに差し替えるのはアプリ ID、表示名、版、JS、素材、変換済みシェーダー。転送量と端末上の容量は[内訳](#size)を参照 |
+| 何を配るか | 配布側で Java の入口、.NET 10 NativeAOT の本体、V8 を含む `libnode.so` を作る。ゲームごとに差し替えるのはアプリ ID、表示名、版、通信許可、JS、素材、変換済みシェーダー。転送量と端末上の容量は[内訳](#size)を参照 |
 | どこで止まるか | 検出したツールの不足に、必要な版・取得量・設定先を添える。別版の ZIP、未対応の C# 拡張、素材欠品、シェーダー不足、署名失敗を区別する。インストールや許諾への同意は自動化しない |
 
 **段 2 の結論。** Windows と同じ固定ソースから Android ARM64 用 libnode を作り、既存の `Engine.Js` を組み込んだ NativeAOT と合わせて **72,255,125 B** の試験 APK にした。Android 16 の x86_64 エミュレーターで ARM64 コードを変換実行し、初回と追加 5 回のコールド起動で `PASS 42`。V8 の JIT、JS から C# への呼出し、GC 後の外部 ArrayBuffer を確認した。実機での動作と性能は未判定。
@@ -71,6 +71,14 @@ engine build -Target android-arm64
 | 内容 | `ANDROID_UNSUPPORTED` に該当ファイルや import 元と未対応の機能を表示。標準外 C#、動的に確定しない参照、未移植アドオン、ネイティブ拡張 `.node`、無効な組込み機能を検出する。素材のパス重複・大文字小文字の違いも報告 |
 | GPU・シェーダー | `ANDROID_COOK_GPU` は Windows での実行時のエラー、`WEBGL2_SHADER_NOT_PACKAGED` は経路・フレーム・キーを示す。試す場面を追加して再収集。GPU なしでは既知の試験データの梱包検査まで |
 | 鍵・検査 | `ANDROID_SIGN` または `ANDROID_APK_INVALID` に工程・終了値・該当ファイル。パスワードは出さない。復帰方法を `engine explain` にも登録 |
+
+### ゲームごとの通信許可
+
+初回ビルドで作る `android.json` の `"internet": false` を、通信が必要な場合だけ `true` にして作り直す。省略した旧設定も権限なし。重複、未知のキー、大文字小文字の違い、文字列や数値での指定は `ANDROID_CONFIG` で止める。既定の固定 Manifest のハッシュ検査後に、許可したゲームだけ `android.permission.INTERNET` の宣言を一つ加える。署名後に AAPT2 の xmltree と badging で余分な権限・不足・条件付き宣言を拒否し、再生成したバイナリ XML とも照合する。完成表示と `inspection.json` の `internet` に設定を、`verified.permissions` に読戻した配列を出す。
+
+- Windows と同じ Node のクライアントで fetch、WebSocket、XHR、EventSource を使う。部屋に参加する場合は同じ版の追加 ZIP から `engine modules add room --source D:\Downloads` を実行する。サーバーは別に用意する。
+- 通信許可はアプリ全体に及ぶ。HTTPS と WSS を推奨し、証明書の検証を維持する。Node のソケットでは HTTP と WS の平文も通るため、テスト用のデータに限る。Windows 側のシェーダー収集はこの設定にかかわらず実行される。外部へ書き込まない検査用の場面を用意する。
+- 動的な fetch などはローカル読み出しにも使えるため、通信らしい箇所の事前通知だけではビルドを止めない。権限なしの APK では署名対象の `js/engine/android-offline.json` を目印に、ページと Worker が通信前に `JS_FETCH_NETWORK` で設定方法を知らせる。端末上の権限は OS が管理する。再インストール後は新しい一覧の資材が使われる。休止中の接続維持は保証せず、ゲームで失敗や再接続を扱う。
 
 ### 道具を誰が用意するか
 
