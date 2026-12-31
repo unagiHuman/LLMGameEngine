@@ -1,3 +1,5 @@
+2026-12-31：[Android の通信許可と固定部品の更新](../../spec/engine-android-module-v1.md)。ゲームの `android.json` に `"internet": true` と書いた時だけ APK に INTERNET の権限を一つ加え、署名後の権限がちょうど一致することを検査。固定部品を今の C# で作り直し、古い部品での梱包を止める検査を追加。Android は実機未確認の試験版のまま。
+
 2026-12-31：[Android（ARM64）の APK を作るモジュール（実機未確認の試験版）](../../spec/engine-android-module-v1.md)。標準の js-three のゲームから署名済みのデバッグ APK を作る `engine modules add android-arm64`／`engine build -Target android-arm64` を追加。NativeAOT の本体と V8（ICU 入り）を固定した別 ZIP（約 50 MB）で配り、コアの増加は約 2 KB。描画・操作・音・保存・ホームからの復帰はエミュレーターの診断版だけで確認。通常版は、エミュレーターに Vulkan の 2 機能が無いため描画未確認。通信の許可は入っていない。統合時に Windows の保存 IR 280 件、代表画像 6 枚、WebGL2 50 ページが公開中の SDK と一致。Mac・iPhone は再確認が必要。
 
 2026-12-30：[Mac 用 js-three 段 3](../engine-mac-module-stage3-progress.md)。製品部品、NativeAOT と ad hoc 署名、起動検査後の交換を実装。Windows で模擬導入・修復と locked restore を確認。実機での製品確認は未実施。
