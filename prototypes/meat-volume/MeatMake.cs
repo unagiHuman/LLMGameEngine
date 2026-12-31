@@ -15,7 +15,8 @@ internal sealed class MakePart
 {
     internal int Id, Angle, Tilt, Order;
     internal int Suspension;
-    internal bool Lashed;
+    internal bool Lashed, Twigs;
+    internal bool Dry => Twigs && Heat <= 0;
     internal MakeKind Kind;
     internal Vector3 At, Half, Home, Original;
     internal bool Placed, InFire, OnPlate, Wrap;
@@ -27,7 +28,7 @@ internal sealed class MakePart
     internal MakePart Copy() => (MakePart)MemberwiseClone();
     internal string Name => Kind switch
     {
-        MakeKind.Coal => "炭火", MakeKind.Stone => Heat > .42f ? "焼け石" : "石",
+        MakeKind.Coal => Dry ? "枯れ枝" : "炭火", MakeKind.Stone => Heat > .42f ? "焼け石" : "石",
         MakeKind.Slab => "平たい石", MakeKind.Leaf => Wrap ? "葉包み" : "葉",
         MakeKind.Soil => "土", MakeKind.Branch => "枝", _ => "鹿肉"
     };
@@ -35,8 +36,9 @@ internal sealed class MakePart
     {
         Placed = InFire = OnPlate = Wrap = false;
         Suspension = 0; Lashed = false;
-        At = Home; Half = Original; Tilt = Angle = 0;
-        if (Kind == MakeKind.Coal) Heat = 1;
+        At = Home; Half = Original; Tilt = 0;
+        Angle = Kind is MakeKind.Branch or MakeKind.Slab && Half.X < Half.Z ? 1 : 0;
+        if (Kind == MakeKind.Coal) Heat = Twigs ? 0 : 1;
     }
 }
 
@@ -45,8 +47,12 @@ internal sealed partial class MeatMake
     internal MeatScene Scene { get; }
     internal MeatWildSite Site { get; }
     internal float Ground => Scene.Fire!.Ground;
-    internal Vector3 Center => new(1.062f, Ground + .08f, -.220f);
-    private Vector3 SoilHome => new(.862f, Ground, -.583f);
+    internal bool Wild => Scene.Fire!.Wild;
+    internal static readonly Vector2 Clearing = new(1.16f, -.28f);
+    private const float WildStep = .032f;
+    internal static readonly Vector2 ClearingHalf = new(12 * WildStep, 10 * WildStep);
+    internal Vector3 Center => Wild ? new(Clearing.X, Ground, Clearing.Y) : new(1.062f, Ground + .08f, -.220f);
+    private Vector3 SoilHome => Wild ? new(.87f, Ground, -.69f) : new(.862f, Ground, -.583f);
     internal Vector3 Fire => new(Scene.Fire!.Middle.X, Ground + .08f, Scene.Fire.Middle.Y + .09f);
     internal List<MakePart> Parts { get; } = [];
     internal int Revision { get; private set; }
@@ -58,7 +64,9 @@ internal sealed partial class MeatMake
     internal int Selected { get; private set; } = -1;
     internal bool Digging { get; private set; }
     private const int NX = 25, NZ = 21;
-    private const float Step = .025f;
+    internal float Step => Wild ? WildStep : .025f;
+    internal float RadiusX => 12 * Step;
+    internal float RadiusZ => 10 * Step;
     private float[] depth = new float[NX * NZ];
     internal float GridY(int x, int z) => Center.Y - depth[z * NX + x];
     internal float Floor(float x, float z)
@@ -80,16 +88,37 @@ internal sealed partial class MeatMake
             Parts.Add(new() { Id = Parts.Count, Kind = kind, At = home, Home = home, Half = half,
                 Original = half, Heat = kind == MakeKind.Coal ? 1 : 0 });
         }
+        // The clear earth is surrounded by usable materials, not a stock of hot coals.
+        ReadOnlySpan<Vector2> stones = [new(.58f,-.53f), new(1.01f,-.69f), new(1.52f,-.70f),
+            new(1.71f,-.52f), new(.83f,.22f), new(1.68f,.04f), new(1.31f,.19f)];
+        ReadOnlySpan<Vector2> sticks = [new(.66f,-.66f), new(1.34f,-.72f), new(1.72f,-.34f), new(1.05f,.24f)];
+        ReadOnlySpan<Vector2> leaves = [new(.88f,-.84f), new(1.73f,-.71f), new(.94f,.125f), new(1.53f,.22f)];
+        ReadOnlySpan<Vector2> fuel = [new(.67f,-.43f), new(1.14f,-.73f), new(1.65f,-.10f)];
         for (int i = 0; i < 7; i++)
         {
             float radius = ((i + (site.SmallStones ? 1 : 0)) % 3) switch { 0 => .056f, 1 => .048f, _ => .062f };
-            Add(MakeKind.Stone, 1.017f + .129f*i, -.573f, new(radius, .04f, radius * .93f));
+            Add(MakeKind.Stone, Wild ? stones[i].X : 1.017f + .129f*i, Wild ? stones[i].Y : -.573f, new(radius, .04f, radius * .93f));
         }
-        for (int i = 0; i < 2; i++) Add(MakeKind.Slab, 1.545f, -.380f + i*.201f, new(.16f, .016f, .09f));
-        for (int i = 0; i < 4; i++) Add(MakeKind.Branch, 1.533f - .007f*i, -.062f + i*.045f, new(.142f, .014f, .014f));
-        for (int i = 0; i < 4; i++) Add(MakeKind.Leaf, .894f + i*.192f, .165f,
+        if (Wild)
+        {
+            Add(MakeKind.Slab, 1.87f, -.245f, new(.09f, .016f, .16f));
+            Parts[^1].Angle = 1;
+            Add(MakeKind.Slab, 1.31f, .34f, new(.16f, .016f, .09f));
+        }
+        else for (int i = 0; i < 2; i++) Add(MakeKind.Slab, 1.545f, -.380f + i*.201f, new(.16f, .016f, .09f));
+        for (int i = 0; i < 4; i++)
+        {
+            Add(MakeKind.Branch, Wild ? sticks[i].X : 1.533f - .007f*i, Wild ? sticks[i].Y : -.062f + i*.045f,
+                Wild && i == 2 ? new(.014f, .014f, .142f) : new(.142f, .014f, .014f));
+            if (Wild && i == 2) Parts[^1].Angle = 1;
+        }
+        for (int i = 0; i < 4; i++) Add(MakeKind.Leaf, Wild ? leaves[i].X : .894f + i*.192f, Wild ? leaves[i].Y : .165f,
             site.LongLeaf ? new(.095f, .005f, .051f) : new(.09f, .005f, .065f));
-        for (int i = 0; i < 3; i++) Add(MakeKind.Coal, .484f + .116f*i, -.558f, new(.044f, .017f, .044f));
+        for (int i = 0; i < 3; i++)
+        {
+            Add(MakeKind.Coal, Wild ? fuel[i].X : .484f + .116f*i, Wild ? fuel[i].Y : -.558f, new(.044f, .017f, .044f));
+            if (Wild) { Parts[^1].Twigs = true; Parts[^1].Heat = 0; }
+        }
         Add(MakeKind.Soil, SoilHome.X, SoilHome.Z, default);
         Add(MakeKind.Food, 0, 0, default);
     }
@@ -105,8 +134,8 @@ internal sealed partial class MeatMake
     }
     internal bool CanUndo => history.Count != 0 && (history[^1].Grain < 0 || Grain >= 0 ||
         history[^1].Version == Scene.Soft.Version && !Scene.Soft.IsServed(Scene.Soft.PieceOf(history[^1].Grain)));
-    internal void Deselect() { Selected = -1; Digging = false; }
-    internal void Arm() { Selected = -1; Digging = !Digging; }
+    internal void Deselect() { Selected = -1; Digging = false; StopRubbing(); }
+    internal void Arm() { Selected = -1; StopRubbing(); Digging = !Digging; }
     internal void Undo()
     {
         if (!CanUndo) return;
@@ -117,7 +146,7 @@ internal sealed partial class MeatMake
         for (int i = 0; i < Parts.Count; i++)
         {
             var p = state.Items[i];
-            if (p.Kind != MakeKind.Coal || p.Placed == Parts[i].Placed) p.Heat = Parts[i].Heat;
+            if (p.Kind != MakeKind.Coal || p.Placed == Parts[i].Placed && !p.Dry) p.Heat = Parts[i].Heat;
             p.Soot = Parts[i].Soot;
             Parts[i] = p;
         }
@@ -177,7 +206,7 @@ internal sealed partial class MeatMake
         if (half.X == 0) return false;
         var food = Parts[^1].Copy();
         food.Half = half;
-        var place = target ?? Seat(food, Center, true);
+        var place = target ?? Seat(food, Wild ? Hottest?.At ?? Center : Center, true);
         if (place == null) return false;
         Remember();
         rockBase = cut!.Value.Base; Grain = grain;
@@ -199,7 +228,12 @@ internal sealed partial class MeatMake
         Deselect(); Revision++;
         if (OpenLeafId >= 0 && (!OnBed(Parts[OpenLeafId]) || Parts[OpenLeafId].Wrap)) OpenLeafId = -1;
         if (Meat is not { Suspension: > 0 })
-            foreach (var leg in Parts) leg.Lashed = false;
+            foreach (var leg in Parts)
+                if (leg.Lashed)
+                {
+                    leg.Lashed = false;
+                    leg.Placed = Wild;
+                }
         Settle();
         if (Meat is not { } food) { lastBase = null; return; }
         var at = food.At with { Y = food.Bottom };

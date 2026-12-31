@@ -51,6 +51,7 @@ public sealed class MeatFire
     /// <summary>How much of the embers a face sees, 0..1.5, and how firmly a bar presses on it, 0..1.</summary>
     internal (float Glow, float Press) At(Vector3 p, Vector3 way)
     {
+        if (Wild) return default;
         // The flat stone is hot all over: what lies on it browns evenly, without the marks of bars, and its foot is warmed a little.
         if (OnSlab(p, .02f) && p.Y - SlabTop is > -.02f and < .09f and var over2) return (Strength * (way.Y < -.3f ? 1.05f * MathF.Exp(-Math.Max(0, over2 - .0015f) / .0035f) : .16f * MathF.Exp(-Math.Max(0, over2) / .02f)), 0);
         if (Stake)
@@ -74,6 +75,9 @@ public sealed class MeatFire
     private readonly Flare[] flares = new Flare[14]; private int flareCount; private readonly Spark[] sparks = new Spark[70]; private int sparkCount; private readonly Flame[] flames = new Flame[13]; private float time, sparkDue;
     /// <summary>0 = not lit, 1 = burnt down to a good bed of embers.</summary>
     public float Strength { get; set; } = 1;
+    // Keep the legacy hearth cold. The movable fires supply their own heat paths.
+    internal bool Wild { get; init; }
+    internal float WoodFire { get; set; }
     /// <summary>1 while the hands work at the board: firelight thrown back by the people around it reaches the board, 0 while the eye is at the fire.</summary>
     public float AtBoard { get; set; }
     /// <summary>Flames of something else that burns, and its light: where, height, half width, strength 0..1, seed.</summary>
@@ -104,7 +108,8 @@ public sealed class MeatFire
     /// <summary>One step of the fire, in real time.</summary>
     public void Step(float dt)
     {
-        time += dt; if (Heard.Count > 60) Heard.Clear(); if (++beat % 4 == 1) Look(); int left = 0;
+        time += dt; if (Heard.Count > 60) Heard.Clear(); if (Wild) return;
+        if (++beat % 4 == 1) Look(); int left = 0;
         for (int n = 0; n < flareCount; n++)
         {
             ref var f = ref flares[n]; f.Age += dt; f.Fuel -= dt * (.45f + 1.3f * f.Fuel); f.Now += (Math.Min(1, 1.6f * Math.Max(0, f.Fuel)) - f.Now) * Math.Min(1, 16 * dt); if (f.Fuel > 0 || f.Now > .03f) flares[left++] = f;
@@ -221,7 +226,7 @@ public sealed class MeatFire
         foreach (var (_, at, tall, wide, strong, seed) in list)
         {
             // The gas climbs until meat stops it, then runs along its underside and up beside it.
-            var p = at; float free = Spit ? Covered(at.X, at.Z) - at.Y : 0, step = (Spit && free < 1 ? Math.Min(tall, Math.Max(.03f, free)) : tall) / (Rows - 1); var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, eye - at)); float spread = 1, cut = 1;
+            var p = at; float free = Spit && !Wild ? Covered(at.X, at.Z) - at.Y : float.PositiveInfinity, step = (Spit && free < 1 ? Math.Min(tall, Math.Max(.03f, free)) : tall) / (Rows - 1); var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, eye - at)); float spread = 1, cut = 1;
             bool straight = Spit || (soft.Pole != null && at.Z < -1);
             float phase = time * (7 + seed * 4) + seed * 40;
             for (int r = 0; r < Rows; r++)

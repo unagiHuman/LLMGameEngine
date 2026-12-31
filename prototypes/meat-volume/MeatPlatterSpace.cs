@@ -64,7 +64,7 @@ public sealed partial class MeatSoft
     // and every free piece already clear of the wood where the player put them.
     private void SpaceForDish(int except, int only = -1)
     {
-        if (Dish is not { } dish || Pole == null) return;
+        if (Dish is not { } dish || HuntScene == null) return;
         bool lower = spansRim && only < 0;
         if (only < 0)
         {

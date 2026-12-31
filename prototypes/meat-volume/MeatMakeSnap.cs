@@ -64,7 +64,7 @@ internal sealed partial class MeatMake
 
         // For a fixed lengthwise position, each obstacle excludes an
         // interval. The closest free position must lie on one of its ends.
-        float limit = (side == 2 ? .25f : .30f) - p.Half[side];
+        float limit = (side == 2 ? RadiusZ : RadiusX) - p.Half[side];
         float best = float.PositiveInfinity;
         var trial = p.Copy();
         float start = p.At[side];
@@ -114,7 +114,7 @@ internal sealed partial class MeatMake
                 float hi = Math.Min(a.At[along]+a.Half[along],b.At[along]+b.Half[along]);
                 if (lo > hi) continue;
                 at[along] = Math.Clamp(aim[along],lo,hi);
-                if (Math.Abs(at.X-Center.X)+food.Half.X > .30f || Math.Abs(at.Z-Center.Z)+food.Half.Z > .25f) continue;
+                if (Math.Abs(at.X-Center.X)+food.Half.X > RadiusX || Math.Abs(at.Z-Center.Z)+food.Half.Z > RadiusZ) continue;
                 float score = Vector3.DistanceSquared(at, aim);
                 if (score >= best) continue;
                 // A pair with a third stick between them would put a thin

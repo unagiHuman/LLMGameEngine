@@ -93,7 +93,7 @@ internal static unsafe class WebMain
         // The page may also ask for one of the four forests (?woods=1..4), to look at it again.
         int page = Options();
         if ((page & 1) != 0) args = [.. args, "--thumb"];
-        if ((page & 16) != 0 && !args.Contains("--make")) args = [.. args, "--make"];
+        if ((page & 16) == 0) args = [.. args.Where(arg => arg != "--wild")]; // ?make=0 keeps the earlier pit trial
         if ((page & 14) >> 1 is > 0 and int woods && !args.Contains("--woods")) args = [.. args, "--woods", $"{woods}"];
         MeatProgram.Run(args);
         // The stage selects its policy once, including on a restart.

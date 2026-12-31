@@ -4,6 +4,8 @@ namespace MeatVolumePrototype;
 
 public sealed partial class MeatSoft
 {
+    // Plating needs the visible legs and hide even when there is no spit in the scene.
+    internal MeatScene? HuntScene { get; set; }
     // A serving belongs to the plate even when its centre lies beyond the rim.
     // Cache the top of each occupied column. No contact solver runs on a resting pile.
     private sealed partial class Serving(int layer, bool wasSolid, Quaternion unplate)
@@ -86,7 +88,7 @@ public sealed partial class MeatSoft
                 if (cells[n].Alive && cells[n].Piece == piece)
                     for (int j = 0; j < 8; j++) points.Add(x[corners[8 * n + j]]);
         flesh = points.Count;
-        var scene = Pole!.Scene;
+        var scene = HuntScene!;
         if (HasFace(piece))
         {
             scene.PrepareFace();
@@ -379,7 +381,7 @@ public sealed partial class MeatSoft
         return (turn, target);
     }
 
-    private float Clearance(int piece) => Pole!.Scene.Hidden7(piece) ? .003f : .0016f;
+    private float Clearance(int piece) => HuntScene!.Hidden7(piece) ? .003f : .0016f;
     internal void SettleCuts()
     {
         if (!plateCut) return;

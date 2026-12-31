@@ -207,7 +207,7 @@ internal sealed partial class MeatScene
                     Add(part, -1, undo * Steel(steel, scene.RackScale), solid: true);
             }
             if (blade is { } knife) Add(scene.knife, -1, Steel(knife, scene.RackScale), solid: true);
-            if (scene.Dish is { } plate)
+            if (scene.PlateOut && scene.Dish is { } plate)
                 Add(plate.ShadedWood(Hash, soft), -1, Matrix4x4.CreateTranslation(plate.Moved));
             if (pole?.Occupied == true)
                 foreach (var (mesh, pose) in pole.Draw().Take(2))

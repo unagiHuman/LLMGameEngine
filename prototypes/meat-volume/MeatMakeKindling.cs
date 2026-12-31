@@ -1,0 +1,103 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+internal sealed partial class MeatMake
+{
+    internal int KindleId { get; private set; } = -1;
+    private bool rubbing;
+    private float lastRub, left, right;
+    private const float Travel = .17f; // per direction, as a fraction of the screen width
+    private int RubPercent => (int)(50 * (left + right) / Travel);
+    internal MakePart? Tinder => Selected >= 0 ? Parts[Selected] is { Dry:true, Placed:true } selected ? selected : null :
+        Parts.FindLast(p => p.Placed && p.Dry);
+    internal MakePart? Hottest
+    {
+        get
+        {
+            MakePart? best = null;
+            foreach (var p in Parts)
+                if (p.Placed && p.Twigs && p.Heat > (best?.Heat ?? 0)) best = p;
+            return best;
+        }
+    }
+
+    internal string? FireHint(bool near)
+    {
+        if (KindleId >= 0) return RubPercent == 100 ? "指を離して着火" : $"左右にこすって火を起こす　{RubPercent}%";
+        if (Digging) return "土をなぞって穴を掘る";
+        if (Held >= 0) return Ghost == null ? "土の上まで引っぱる" : "ここで離す";
+        if (Held == -2) return "肉を焼きたい所で離す";
+        if (Selected >= 0 && !Parts[Selected].Placed) return "引っぱって土の上に置く";
+        if (Tinder != null) return "「火を起こす」を押して、左右にこする";
+        if (Hottest == null) return near ? "短い枯れ枝を広場の好きな所へ引っぱる" : "「火の準備」で枯れ枝を集めよう";
+        if (Meat is { Suspension: > 0 } or { Wrap: true }) return null;
+        if (Meat != null && HeatLevel < .035f) return "火の近くに肉を移そう";
+        if (Meat == null) return Scene.PlateOut ? "岩の肉を選んで「火の上へ」" : "石や枝を組んで、鹿から肉を切り出そう";
+        if (CanHang) return null;
+        int carried = 0;
+        foreach (var p in Parts) if (p.Kind == MakeKind.Branch && p.Placed) carried++;
+        return carried < 3 ? $"吊るし焼きには長い枝をあと{3 - carried}本" : "吊るすには広場の内側に足場を空けよう";
+    }
+
+    internal void StartRubbing(int id)
+    {
+        if (Tinder?.Id != id) return;
+        Deselect();
+        KindleId = id;
+    }
+    internal void StopRubbing()
+    {
+        KindleId = -1;
+        rubbing = false;
+        left = right = 0;
+    }
+    private void Rub(float x, bool valid, bool done, bool lifted, MeatSound? sound)
+    {
+        if (!valid || done && !lifted) { StopRubbing(); return; }
+        float displacement = x - lastRub;
+        lastRub = x;
+        left = Math.Min(Travel, left + Math.Max(0, -displacement));
+        right = Math.Min(Travel, right + Math.Max(0, displacement));
+        if (!done) return;
+        rubbing = false;
+        if (left < Travel || right < Travel) return;
+        var wood = Parts[KindleId];
+        Scene.CookOn(true);
+        Remember();
+        wood.Heat = 1;
+        Changed();
+        sound?.Button();
+    }
+
+    // The old fixed hearth never warms up. Reuse its animated ribbons, point light
+    // and crackle at the positions of the burning branches. A lid blocks the flame.
+    internal void WoodEffects()
+    {
+        var fire = Scene.Fire!;
+        fire.Extra.Clear();
+        fire.WoodFire = 0;
+        fire.Torch = default;
+        foreach (var p in fuel)
+        {
+            if (p.Heat <= 0 || p.Id == Held) continue;
+            if (p.Heat > fire.WoodFire)
+            {
+                fire.WoodFire = p.Heat;
+                fire.Torch = (p.At + Vector3.UnitY * .065f, .038f * p.Heat);
+            }
+            for (int i = 0; i < 7; i++)
+            {
+                var (sn, cs) = MathF.SinCos(i * 2.4f);
+                float radius = .005f * i;
+                var at = p.At + new Vector3(cs * radius, .008f, sn * radius);
+                float height = (.115f - i * .009f) * p.Heat;
+                foreach (var cover in Parts)
+                    if (OnBed(cover) && cover != p && cover.At.Y > at.Y &&
+                        Math.Abs(cover.At.X - at.X) < cover.Half.X && Math.Abs(cover.At.Z - at.Z) < cover.Half.Z)
+                        height = Math.Min(height, cover.Bottom - at.Y);
+                if (height > .01f) fire.Extra.Add((at, height, .012f, .85f * p.Heat, (i * .23f + p.Id * .31f) % 1));
+            }
+        }
+    }
+}

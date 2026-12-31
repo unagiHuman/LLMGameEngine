@@ -103,6 +103,7 @@ internal sealed partial class MeatScene
     private Vector4 stoneFootprint;
     private ForwardMesh[] HuntWithPlate(ForwardMesh[] parts)
     {
+        if (!PlateOut) return parts;
         var d = Dish!;
         // The slab has very few vertices in its centre. Send the footprint
         // through its existing colour channels and soften the edge per pixel.

@@ -21,7 +21,7 @@ class BrowserUi {
     if (this.total) this.bar.style.width = Math.min(100, this.loaded / this.total * 100) + '%';
   }
 
-  preparing() { this.step.textContent = '焚き火と音の支度をしています'; }
+  preparing() { this.step.textContent = '森と音の準備をしています'; }
 
   readonly note = (text: string) => {
     this.toast.textContent = text;

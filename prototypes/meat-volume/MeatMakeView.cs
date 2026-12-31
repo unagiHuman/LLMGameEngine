@@ -3,6 +3,12 @@ using Engine.Rendering;
 
 namespace MeatVolumePrototype;
 
+internal sealed partial class MeatMake
+{
+    // Terrain with no fixed ash circle or glow. Use the same material on the digging grid.
+    internal static readonly Vector4 ForestFloor = new(0, 0, 0, 1);
+}
+
 internal sealed partial class MeatScene
 {
     private MeatMakeView? workshop;
@@ -316,12 +322,18 @@ internal sealed class MeatMakeView(MeatMake site)
     private void Bank(CampShape s)
     {
         const int nx = 24, nz = 20, ring = 2 * (nx + nz);
-        Vector3 o = site.Center - new Vector3(.30f, 0, .25f);
+        Vector3 o = site.Center - new Vector3(site.RadiusX, 0, site.RadiusZ);
         for (int x = 0; x <= nx; x++)
         for (int z = 0; z <= nz; z++)
         {
             int seed = 111 * x + z;
-            var v = new Vector3(o.X + x * .025f, site.GridY(x, z), o.Z + z * .025f);
+            var v = new Vector3(o.X + x * site.Step, site.GridY(x, z), o.Z + z * site.Step);
+            if (site.Wild)
+            {
+                s.V.Add(new(v, Vector3.UnitY, new(3, 0)));
+                s.C.Add(MeatMake.ForestFloor);
+                continue;
+            }
             float depth = Clamp((o.Y - v.Y) / .075f);
             float h = Noise(seed);
             // Break the straight outer bank into worn shoulders, keeping the inner grid planar.
@@ -354,6 +366,7 @@ internal sealed class MeatMakeView(MeatMake site)
             Vertex(s, v, tint + Orange * Bounce(v), 30);
         }
         Surface(s, 0, nz + 1, nx + 1);
+        if (site.Wild) return;
         int first = s.V.Count;
         for (int j = 0; j <= 3; j++)
         for (int i = ring - 1; i >= 0; i--)
@@ -415,7 +428,8 @@ internal sealed class MeatMakeView(MeatMake site)
                 Blade(s, p, at);
                 break;
             case MakeKind.Coal:
-                Coals(s, p, at);
+                if (p.Dry) Twigs(s, p, at);
+                else Coals(s, p, at);
                 break;
         }
         spans[p.Id] = (start, s.V.Count);
@@ -671,6 +685,20 @@ internal sealed class MeatMakeView(MeatMake site)
         Surface(s, first, across + 1, steps + 1, twoSided: true);
         var stem = s.V[first + across / 2].Position;
         s.Rod(stem - axis * .014f, stem + axis * .018f, .0014f, 5, 5, taper: .57f, colour: new(.29f, .293f, .09f, 1));
+    }
+
+    private static void Twigs(CampShape s, MakePart p, Vector3 at)
+    {
+        // Loose splinters of dry wood, much shorter and paler than the tripod poles.
+        for (int i = 0; i < 7; i++)
+        {
+            float n = Noise(31 * p.Id + i);
+            var (sn, cs) = MathF.SinCos(p.Id * 1.26f + (n - .5f) * 1.7f);
+            var dir = new Vector3(cs, 0, sn) * (.041f + .016f * n);
+            var baseAt = at + new Vector3(-sn * (i % 3 - 1) * .015f, (i - 3) * .004f, cs * (i % 3 - 1) * .015f);
+            s.Rod(baseAt - dir, baseAt + dir, .0055f, 6, 4, .11f, 1, p.Id + i,
+                taper: .70f, colour: new(.58f, .34f, .13f, 1));
+        }
     }
 
     private static void Coals(CampShape s, MakePart p, Vector3 at)

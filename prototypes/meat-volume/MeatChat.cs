@@ -10,7 +10,7 @@ internal sealed class MeatChat(Random random)
     private static readonly Dictionary<About, string[]> words = new()
     {
         [About.Begin] = ["鹿、まるごと一頭だ", "毛並みがきれい", "今日はさばくところから？"],
-        [About.Idle] = ["焚き火の音、落ち着く", "森、静かだね", "ゆっくりで大丈夫", "この時間が好き"],
+        [About.Idle] = ["森の音、落ち着く", "森、静かだね", "ゆっくりで大丈夫", "この時間が好き"],
         [About.Look] = ["近くで見ると迫力ある", "おお、寄った", "毛の一本一本まで見える"],
         [About.Knife] = ["ナイフ、よく切れそう", "お、ナイフ持った", "どこから切るんだろう"],
         [About.Peeling] = ["皮、そうやってはぐのか", "きれいにはがれてく", "べりべりいってる", "この音、くせになる"],

@@ -254,7 +254,7 @@ public sealed partial class MeatHeat
         if (cut) Bitten = false; watched.Clear(); foreach (int i in grains) watched[i] = true; byPiece.Clear();
         // The previous vents contain indices into the previous array. A transfer
         // between grate and shaft can shrink it before the next pass finishes.
-        if (soft.Pole != null) Vents = [];
+        if (soft.HuntScene != null) Vents = [];
         active = [.. grains]; near = [.. links]; faces = [.. open]; for (int n = 0; n < faces.Length; n++) { int piece = soft.PieceOf(faces[n].Grain); if (!byPiece.TryGetValue(piece, out var own)) byPiece[piece] = own = []; own.Add(n); } Ease((float)volume.H); Version++;
         if (changedPacket || steamPiece >= 0) IndexSteam();
         if (changedMake || makePiece >= 0) IndexMake();

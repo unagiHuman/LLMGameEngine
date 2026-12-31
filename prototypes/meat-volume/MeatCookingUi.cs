@@ -22,7 +22,9 @@ internal readonly record struct MeatCookingUi(bool Finger, bool Thumb)
 
     internal CookingButton Button(CookingChoice choice, CookingSite site) => choice.Action switch
     {
-        CookingAction.Visit => new(ControlKind.MakeView, "作る場所へ", Thumb ? new(548, 24, 292, 128) : new(796, 42, 254, 94)),
+        CookingAction.Kindle => new(ControlKind.MakeKindle, "火を起こす", Finger ? new(24, 632, 308, 126) : new(48, 550, 272, 92)),
+        CookingAction.StopKindle => new(ControlKind.MakeKindle, "やめる", Tool),
+        CookingAction.Visit or CookingAction.Clearing => new(ControlKind.MakeView, choice.Action == CookingAction.Clearing ? "火の準備" : "作る場所へ", Thumb ? new(548, 24, 292, 128) : new(796, 42, 254, 94)),
         CookingAction.Side => new(ControlKind.MakeSide, "横から", View),
         CookingAction.Overhead => new(ControlKind.MakeSide, "上から", View),
         CookingAction.Open => new(ControlKind.MakeOpen, "葉を開く", Tool),
@@ -61,11 +63,11 @@ internal readonly record struct MeatCookingUi(bool Finger, bool Thumb)
 // A read-only sample for the label. The thresholds for "ready" and "over"
 // come from the same gauge as the other cooking methods.
 internal readonly record struct CookingReadout(int Suspension, bool Wrapped, bool Inside,
-    float Heat, float Wet, float Enclosed, float Core, float Brown)
+    float Heat, float Wet, float Enclosed, float Core, float Brown, bool Unlit)
 {
     private string Method => Suspension > 0 ? (Suspension == 1 ? "吊るし・低　" : "吊るし・高　") :
         Wrapped ? "葉包み　" : Inside ? "囲いの中　" : "";
-    private string Fire => Heat < .035f ? "火が遠い" : Wet > .4f ? "蒸し焼き" :
+    private string Fire => Heat < .035f ? Unlit ? "火なし" : "火が遠い" : Wet > .4f ? "蒸し焼き" :
         Enclosed > .47f ? "熱がこもる" : Heat > .7f ? "強火" : "弱火";
     private string Status => Brown > .7f ? "焦げ" : Core < 40 ? "生" :
         Core < MeatGauge.Ready ? "火が通りかけ" : Core < MeatGauge.Over ? "そろそろ" : "よく火が通った";

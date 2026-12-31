@@ -19,7 +19,7 @@ internal readonly record struct MeatWildSite(int Number)
     internal string Replay(string[] args)
     {
         // The host carries its own window and audio settings. Leave inspection flags behind.
-        string next = $"{MeatStage.Home} --woods {Number}";
+        string next = $"{(args.Contains("--wild") ? MeatStage.Home : MeatStage.Hunt)} --woods {Number}";
         if (args.Contains("--make")) next += " --make";
 #if !IOS
         // The iOS and web hosts supply the current input options on every launch.

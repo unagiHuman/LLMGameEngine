@@ -13,11 +13,11 @@ internal sealed partial class MeatMake
         get
         {
             if (Meat is not { Wrap:false } cut || cut.Half.Y > .058f ||
-                Math.Abs(cut.At.X-Center.X) > .16f || Math.Abs(cut.At.Z-Center.Z) > .11f) return false;
+                Math.Abs(cut.At.X-Center.X) > RadiusX-.14f || Math.Abs(cut.At.Z-Center.Z) > RadiusZ-.14f) return false;
             int free = 0;
             foreach (var p in Parts)
             {
-                if (p.Kind == Branch && !p.Placed) free++;
+                if (p.Kind == Branch && (Wild ? p.Placed || p.Lashed : !p.Placed)) { free++; continue; }
                 if (p != cut && OnBed(p) && InStand(p,cut) &&
                     (p.Kind != Coal || p.Top > Center.Y+.058f)) return false;
             }
@@ -30,13 +30,17 @@ internal sealed partial class MeatMake
         if (Meat is not { } cut || level > 0 && !CanHang) return;
         Scene.CookOn(true);
         Remember();
-        int needed = level == 0 ? 0 : 3;
-        foreach (var p in Parts)
-            if (p.Kind == Branch && !p.Placed)
-            {
-                p.Lashed = needed > 0;
-                if (p.Lashed) needed--;
-            }
+        if (level > 0 && cut.Suspension == 0)
+        {
+            int needed = 3;
+            foreach (var p in Parts)
+                if (p.Kind == Branch && (Wild ? p.Placed : !p.Placed))
+                {
+                    p.Lashed = true;
+                    p.Placed = false;
+                    if (--needed == 0) break;
+                }
+        }
         cut.Suspension = level;
         Changed();
     }

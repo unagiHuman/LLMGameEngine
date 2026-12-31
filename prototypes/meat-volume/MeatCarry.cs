@@ -295,7 +295,7 @@ public sealed partial class MeatSoft
             var centre = net.Middle - new Vector2(lo.X + hi.X, lo.Z + hi.Z) * .5f;
             Move(block, block.Turn, new(centre.X, PlateTop - lo.Y, centre.Y));
         }
-        else if (Dish is { } dish && Pole == null && dish.Over(block.At) && size.Length() <= 2 * MeatDish.Edge)
+        else if (Dish is { } dish && HuntScene == null && dish.Over(block.At) && size.Length() <= 2 * MeatDish.Edge)
         {
             var centre = dish.Middle - new Vector2(lo.X + hi.X, lo.Z + hi.Z) * .5f;
             Move(block, block.Turn, new(centre.X, dish.Floor - lo.Y, centre.Y));
@@ -338,7 +338,7 @@ public sealed partial class MeatSoft
     internal bool DropStep()
     {
         if (!Dropping) return false;
-        float t = Math.Min(1, ++FallTick / (Pole == null ? 40f : 32f));
+        float t = Math.Min(1, ++FallTick / (HuntScene == null ? 40f : 32f));
         foreach (var block in falling)
         {
             float u = t * t * (3 - 2 * t);

@@ -8,12 +8,12 @@ internal sealed partial class MeatMake
     internal int Held { get; private set; } = -1;
     internal MakePart? Ghost { get; private set; }
     internal Vector3? Hover { get; private set; }
-    internal bool Dragging => Held != -1 || beforeDig != null;
+    internal bool Dragging => Held != -1 || beforeDig != null || rubbing;
     internal int DragRevision { get; private set; }
     private Vector2 start;
     private bool moved;
 
-    internal bool AtBed(Vector3 x) => Math.Abs(x.X-Center.X) <= .30f && Math.Abs(x.Z-Center.Z) <= .25f;
+    internal bool AtBed(Vector3 x) => Math.Abs(x.X-Center.X) <= RadiusX && Math.Abs(x.Z-Center.Z) <= RadiusZ;
     private Vector3 Level(Vector2 at, float y)
     {
         var (eye, ray) = Scene.Ray(at);
@@ -67,6 +67,12 @@ internal sealed partial class MeatMake
     }
     internal bool Begin(Vector2 at, Func<Vector3,Vector2> screen, bool finger, bool blocked)
     {
+        if (KindleId >= 0)
+        {
+            rubbing = true;
+            lastRub = at.X;
+            return true;
+        }
         Selected = -1;
         if (blocked) return false;
         var hit = First(at);
@@ -98,7 +104,7 @@ internal sealed partial class MeatMake
         }
         // Scoop directly from the near edge of the camp fire, or take one
         // of the same three loads waiting alongside it in the closer view.
-        bool scoop = hit == null && Vector3.Distance(Level(at,Fire.Y),Fire) < .092f;
+        bool scoop = !Wild && hit == null && Vector3.Distance(Level(at,Fire.Y),Fire) < .092f;
         if (scoop) hit = Parts.FirstOrDefault(p => p.Kind == Coal && !p.Placed);
         if (hit == null) return false;
         Digging = false;
@@ -110,18 +116,18 @@ internal sealed partial class MeatMake
     {
         var contact = First(at,source.Id);
         var point = Level(at, Center.Y);
-        if (source.Kind == Coal && Vector3.Distance(Level(at,Fire.Y),Fire)<.156f)
+        if (!Wild && source.Kind == Coal && Vector3.Distance(Level(at,Fire.Y),Fire)<.156f)
         {
             var refilled = source.Copy(); refilled.HomeAgain(); return refilled;
         }
-        if (source.Kind is Stone or Slab && Vector3.Distance(Level(at,Fire.Y),Fire)<.168f)
+        if (!Wild && source.Kind is Stone or Slab && Vector3.Distance(Level(at,Fire.Y),Fire)<.168f)
         {
             if (Parts.Any(q => q.InFire && q.Id != source.Id)) return null;
             var hot = source.Copy(); hot.Placed = hot.InFire = true;
             hot.Tilt = 0; hot.Half.Y = hot.Original.Y; hot.At = Fire;
             return hot;
         }
-        if (source.Kind == Leaf && Scene.Dish is { } d && d.Over(Level(at,d.Floor),-.004f))
+        if (source.Kind == Leaf && Scene.PlateOut && Scene.Dish is { } d && d.Over(Level(at,d.Floor),-.004f))
         {
             if (Parts.Any(q=>q.OnPlate && q.Id!=source.Id)) return null;
             var leaf = source.Copy(); leaf.Placed = leaf.OnPlate = true; leaf.Wrap = false;
@@ -182,6 +188,11 @@ internal sealed partial class MeatMake
     internal int Stroke(Vector2 at, bool done, bool lifted, MeatChat chat, int tick, MeatSound? sound)
     {
         bool valid = at.X is > 0 and < 1 && at.Y is > 0 and < 1;
+        if (rubbing)
+        {
+            Rub(at.X, valid, done, lifted, sound);
+            return -1;
+        }
         moved |= ((at-start)*new Vector2(1920,1080)).Length() > 14;
         if (beforeDig != null)
         {

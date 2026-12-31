@@ -170,7 +170,7 @@ public sealed partial class MeatSoft
 
     private void PlateEnds(int id, Serving seat, ref Placement move, bool writing)
     {
-        var scene = Pole!.Scene;
+        var scene = HuntScene!;
         if (FacePoints is { } face)
             for (int i = 0; i < face.Length; i++)
                 if (PieceOf(FaceGrain(i)) == id && BoneOf(FaceGrain(i)) is { } bone)

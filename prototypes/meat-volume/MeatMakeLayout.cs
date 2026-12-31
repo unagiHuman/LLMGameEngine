@@ -108,7 +108,7 @@ internal sealed partial class MeatMake
         var below = new List<MakePart>();
         foreach (var p in Parts.Where(p => p.Placed && !p.OnPlate && !p.InFire).OrderBy(p => p.Order))
         {
-            if (!float.IsFinite(p.At.Y) || p.Bottom < Ground-.001f || p.Half.X <= 0) return false;
+            if (!float.IsFinite(p.At.Y) || p.Bottom < Ground - (Wild ? .076f : .001f) || p.Half.X <= 0) return false;
             var copy = p.Copy();
             Rest(copy, below);
             if (MathF.Abs(copy.Top-p.Top) > .001f || MathF.Abs(copy.Bottom-p.Bottom) > .001f) return false;
@@ -150,8 +150,8 @@ internal sealed partial class MeatMake
                 p.Half.Y *= .39f;
             }
         }
-        float dx = .30f-p.Half.X, dz = .25f-p.Half.Z;
-        if (dx < 0 || dz < 0 || Math.Abs(p.At.X-Center.X) > .32f || Math.Abs(p.At.Z-Center.Z) > .27f) return null;
+        float dx = RadiusX-p.Half.X, dz = RadiusZ-p.Half.Z;
+        if (dx < 0 || dz < 0 || Math.Abs(p.At.X-Center.X) > RadiusX+.02f || Math.Abs(p.At.Z-Center.Z) > RadiusZ+.02f) return null;
         p.At.X = Math.Clamp(p.At.X, Center.X-dx, Center.X+dx);
         p.At.Z = Math.Clamp(p.At.Z, Center.Z-dz, Center.Z+dz);
         if (!exact && p.Kind == Stone)
@@ -194,7 +194,7 @@ internal sealed partial class MeatMake
         if (Meat is { Suspension: > 0 } hanging && p.Kind != Food &&
             InStand(p, hanging) && (p.Kind != Coal || p.Top > hanging.Bottom)) return null;
         if (p.Top > Center.Y+.36f || p.Kind == Stone && p.Top > Center.Y+.282f) return null;
-        if (p.Kind == Coal && !source.Placed) p.Heat = 1;
+        if (p.Kind == Coal && !source.Placed && !Wild) p.Heat = 1;
         return p;
     }
     internal void Back()
@@ -260,8 +260,8 @@ internal sealed partial class MeatMake
             if (!Soil.Placed) Soil.At = Soil.Home;
             else
             {
-                Soil.At.X = Math.Clamp(Soil.At.X,Center.X-.30f+r,Center.X+.30f-r);
-                Soil.At.Z = Math.Clamp(Soil.At.Z,Center.Z-.25f+Soil.Half.Z,Center.Z+.25f-Soil.Half.Z);
+                Soil.At.X = Math.Clamp(Soil.At.X,Center.X-RadiusX+r,Center.X+RadiusX-r);
+                Soil.At.Z = Math.Clamp(Soil.At.Z,Center.Z-RadiusZ+Soil.Half.Z,Center.Z+RadiusZ-Soil.Half.Z);
             }
             Changed();
             Digging = true;

@@ -137,7 +137,7 @@ internal sealed partial class MeatScene
         if (fire) { programs.Remove("iron"); programs.Remove("table"); /* at most eight programs; "camp" draws all that stands around the fire */ programs["camp"] = Lit("camp", MeatCamp.Glsl, "noise"); programs["flame"] = Clear("flame", MeatFire.FlameGlsl, true, "noise"); } return new(programs);
     }
 
-    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false, bool spit = false, bool byHand = false, bool free = false)
+    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false, bool spit = false, bool byHand = false, bool free = false, bool wild = false)
     {
         (this.volume, this.surface, Soft) = (volume, surface, soft); tissue = MeatTissue.For(volume);
         float low = 0; foreach (var p in surface.Patches.Values) foreach (var c in p.Vertices) low = Math.Min(low, c.Position.Y); if (free) low = MeatLeg.Low;
@@ -145,10 +145,13 @@ internal sealed partial class MeatScene
         table = Slab("table", new(-3f, low - .065f, -5f), new(3f, low - .025f, 1.5f));
         walls = [Slab("wall-back", new(-3, low - .03f, -5.1f), new(3, 2.5f, -5)), Slab("wall-front", new(-3, low - .03f, 1.5f), new(3, 2.5f, 1.6f)), Slab("wall-left", new(-3.1f, low - .03f, -5), new(-3, 2.5f, 1.5f)), Slab("wall-right", new(3, low - .03f, -5), new(3.1f, 2.5f, 1.5f))];
         board = Slab("board", new(-.27f, low - .025f, -soft.BoardHalf.Y), new(.27f, low, soft.BoardHalf.Y));
+        if (free && MeatKitchen.Hunt && MeatFlank.Hip) soft.HuntScene = this;
         if (free && MeatKitchen.Hunt) soft.BoardHalf = MeatKitchen.HuntBoard; soft.PlateMiddle = free && MeatKitchen.Hunt ? MeatKitchen.HuntFire : new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; soft.Patient = MeatKitchen.Hunt; if (byHand) soft.Dish = Dish = new(low, low - MeatFire.Deep) { Seat = free && !MeatKitchen.Hunt ? MeatKitchen.On ? MeatKitchen.Guest : new(.530f, .452f) : null }; Heat = new(volume, soft) { Even = MeatKitchen.Hunt }; Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Knife();
-        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand, Net = byHand && (Net || free), Open = free }; if (free) soft.Bed = Fire.Bed; if (Fire.Net) soft.Net = (Fire.NetMiddle, MeatFire.NetHalf); soft.TableTop = Fire.Ground; if (spit && MeatKitchen.Hunt) soft.PlateOpen = true; else if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n) { Eager = free })]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; if (free && Dish is not null) soft.Larder = Fire.Camp.Larder = Larder = new(Fire, Dish); camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (free && MeatKitchen.On) { kitchen = new(Fire); if (MeatKitchen.Hunt) Fire.Hunt = kitchen.HuntLights; Fire.Extra.AddRange(kitchen.Flames()); } if (kindle) Kindle = new(Fire); }
+        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand, Net = !wild && byHand && (Net || free), Open = free && !wild,
+            Wild = wild, Strength = wild ? 0 : 1 };
+            if (free && !wild) soft.Bed = Fire.Bed; if (Fire.Net) soft.Net = (Fire.NetMiddle, MeatFire.NetHalf); soft.TableTop = Fire.Ground; if (spit && MeatKitchen.Hunt) soft.PlateOpen = true; else if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n) { Eager = free })]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; if (free && Dish is not null) soft.Larder = Fire.Camp.Larder = Larder = new(Fire, Dish); camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (free && MeatKitchen.On) { kitchen = new(Fire); if (MeatKitchen.Hunt) Fire.Hunt = kitchen.HuntLights; Fire.Extra.AddRange(kitchen.Flames()); } if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
@@ -623,6 +626,7 @@ internal sealed partial class MeatScene
 
     /// <summary>The wooden plate on its stump, in an evening with the stick.</summary>
     public MeatDish? Dish { get; private set; }
+    internal bool PlateOut => Fire?.Wild != true || Soft.NailedPiece < 0 || Soft.Pieces.Count > 1;
     /// <summary>Mushrooms, herbs and the pot, in the free camp.</summary>
     public MeatLarder? Larder { get; private set; }
     /// <summary>Lets cooking time pass.</summary>
@@ -921,9 +925,9 @@ internal sealed partial class MeatScene
     internal float RackScale = 1;
     public ForwardFrameInput Frame(int tick, (Vector3 A, Vector3 B, Vector3 Along)? blade = null, bool meat = true)
     {
-        if (Soft.Pole != null) shownSteel = blade;
+        if (Soft.HuntScene != null) shownSteel = blade;
         long bytes = 0; var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
-        bool pool = Soft.Pole != null;
+        bool pool = Soft.HuntScene != null;
         var asked = new List<(ForwardMesh Mesh, int Material, Matrix4x4 World, bool Shadow)>();
         void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false)
         {
@@ -966,7 +970,9 @@ internal sealed partial class MeatScene
             if (off0 || InSight(mesh0))
                 Add(mesh0, flesh ? 0 : air0 - 1, off0 ? Soft.Pole?.Leg(leg0, FootPose(leg0)) ?? FootPose(leg0) : Matrix4x4.Identity, off0);
         }
-        else if (part.Id == "hunt-grip") { if (blade is { } own && Matrix4x4.Invert(Steel(kitchen.HuntKnife), out var back)) Add(part, air0 - 1, back * Steel(own, RackScale)); } else if (part.Id.StartsWith("hunt-deer-") && !Faces(part.Id) || part.Id == "hunt-deer-loop" && (Soft.FootOff(0) || Soft.FootGone(0) || Lifted(0)) || part.Id == "hunt-deer-loop-far" && (Soft.FootOff(1) || Soft.FootGone(1) || Lifted(1))) { } else if (part.Id is "hunt-deer-shank" or "hunt-deer-shank-far") { int of = part.Id.EndsWith("far") ? -1 : 1; if (Soft.OffOf(of)) Add(part, air0 - 1, Shank(of), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); } else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); Add(Dish!.ShadedWood(Hash, Soft), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); if (kitchen is not null) foreach (var part in kitchen.Meshes(Hash, Target.X, Distance)) Add(part, air0 - 1, Matrix4x4.Identity); if (kitchen is not null && MathF.Abs(MeatKitchen.Box.X - Target.X) < .30f + Distance * .60f) { var (lid, turned) = kitchen.Lidded(Hash); Add(lid, air0 - 1, turned, true); } Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Dish?.Table(Hash) is { } laid0) Add(laid0, air0 - 1, Matrix4x4.Identity); if (Dish?.Brought(Hash) is { } own0) Add(own0, air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Larder is not null) foreach (var (mesh, world) in Larder.Draw(Hash, Eye)) Add(mesh, air0 - 1, world, true); if (Dish is not null) Add(Dish.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); if (Dish?.Strewing(Hash, Heat) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in MeatKitchen.Hunt ? [] : walls) if (!MeatKitchen.Hunt || w.Vertices.Min(v => v.Position.Z) < 0) Add(w, 3, Matrix4x4.Identity);
+        else if (part.Id == "hunt-grip") { if (blade is { } own && Matrix4x4.Invert(Steel(kitchen.HuntKnife), out var back)) Add(part, air0 - 1, back * Steel(own, RackScale)); } else if (part.Id.StartsWith("hunt-deer-") && !Faces(part.Id) || part.Id == "hunt-deer-loop" && (Soft.FootOff(0) || Soft.FootGone(0) || Lifted(0)) || part.Id == "hunt-deer-loop-far" && (Soft.FootOff(1) || Soft.FootGone(1) || Lifted(1))) { } else if (part.Id is "hunt-deer-shank" or "hunt-deer-shank-far") { int of = part.Id.EndsWith("far") ? -1 : 1; if (Soft.OffOf(of)) Add(part, air0 - 1, Shank(of), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); } else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity);
+            if (!Fire.Wild) Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity);
+            if (PlateOut) Add(Dish!.ShadedWood(Hash, Soft), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); if (kitchen is not null) foreach (var part in kitchen.Meshes(Hash, Target.X, Distance)) Add(part, air0 - 1, Matrix4x4.Identity); if (kitchen is not null && MathF.Abs(MeatKitchen.Box.X - Target.X) < .30f + Distance * .60f) { var (lid, turned) = kitchen.Lidded(Hash); Add(lid, air0 - 1, turned, true); } Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Dish?.Table(Hash) is { } laid0) Add(laid0, air0 - 1, Matrix4x4.Identity); if (Dish?.Brought(Hash) is { } own0) Add(own0, air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Larder is not null) foreach (var (mesh, world) in Larder.Draw(Hash, Eye)) Add(mesh, air0 - 1, world, true); if (Dish is not null) Add(Dish.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); if (Dish?.Strewing(Hash, Heat) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in MeatKitchen.Hunt ? [] : walls) if (!MeatKitchen.Hunt || w.Vertices.Min(v => v.Position.Z) < 0) Add(w, 3, Matrix4x4.Identity);
         if (EarthMesh() is { } earth && !Outside(earth, Camera().ViewProjection))
             Add(earth, air0 - 1, Matrix4x4.Identity, true);
         if (MakeMesh() is { } hearth && !Outside(hearth, Camera().ViewProjection))

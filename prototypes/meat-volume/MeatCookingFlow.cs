@@ -6,7 +6,7 @@ internal enum CookingAction
 {
     None, Visit, Side, Overhead, Dig, StopDig, Undo, Clear, Rotate, Return, Replace,
     Open, Peek, Hang, Raise, Lower, Untie, DigPit, Uncover, StopDigPit, StopUncover,
-    ReturnLeaf, ReturnWrap, TurnLeaf, ToRock, Spin, StopSpin, Fast, Normal
+    ReturnLeaf, ReturnWrap, TurnLeaf, ToRock, Spin, StopSpin, Fast, Normal, Clearing, Kindle, StopKindle
 }
 internal enum CookingSite { Hearth, Yard, Pit }
 
@@ -17,6 +17,12 @@ internal static class MeatCookingFlow
     internal static IEnumerable<CookingChoice> Yard(MeatMake yard, bool side)
     {
         yield return new(side ? CookingAction.Overhead : CookingAction.Side);
+        if (yard.KindleId >= 0)
+        {
+            yield return new(CookingAction.StopKindle, yard.KindleId);
+            yield break;
+        }
+        if (!yard.Digging && yard.Tinder is { } wood) yield return new(CookingAction.Kindle, wood.Id);
         if (yard.Selected >= 0)
         {
             var part = yard.Parts[yard.Selected];
@@ -24,7 +30,7 @@ internal static class MeatCookingFlow
             else if (yard.Roof(part)) yield return new(CookingAction.Peek, part.Id);
             else if (!part.OnPlate && part.Kind is MakeKind.Slab or MakeKind.Leaf or MakeKind.Branch or MakeKind.Stone)
                 yield return new(CookingAction.Rotate, part.Id);
-            yield return new(part.Kind == MakeKind.Coal && part.Placed ? CookingAction.Replace : CookingAction.Return, part.Id);
+            yield return new(part.Kind == MakeKind.Coal && part.Placed && !yard.Wild ? CookingAction.Replace : CookingAction.Return, part.Id);
             yield break;
         }
         yield return new(yard.Digging ? CookingAction.StopDig : CookingAction.Dig);
@@ -37,7 +43,7 @@ internal static class MeatCookingFlow
             if (cut.Suspension > 0) yield return new(CookingAction.Untie, cut.Id);
         }
         if (yard.CanUndo) yield return new(CookingAction.Undo);
-        yield return new(CookingAction.Clear);
+        if (!yard.Wild || yard.Parts.Exists(p => p.Placed) || yard.SoilRevision > 0) yield return new(CookingAction.Clear);
     }
 
     internal static IEnumerable<CookingChoice> Pit(MeatEarthOven pit)
@@ -98,6 +104,8 @@ internal static class MeatCookingFlow
     {
         switch (choice.Action)
         {
+            case CookingAction.Kindle: yard.StartRubbing(choice.Part); break;
+            case CookingAction.StopKindle: yard.StopRubbing(); break;
             case CookingAction.Open: yard.OpenLeaf(choice.Part, chat, tick, sound); return;
             case CookingAction.Peek: yard.Peek(false); return;
             case CookingAction.Dig:

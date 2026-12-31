@@ -5,7 +5,7 @@ namespace MeatVolumePrototype;
 
 /// <summary>
 /// The stage that is only about the deer. A whole deer with its head hangs in the middle,
-/// a flat rock with the knife and a wooden plate stands before it, a fire with a grate behind: what is needed to butcher, to roast and to dish up, and no more.
+/// a flat rock with the knife lies before it. Only the older stages have a ready-made hearth.
 /// The rib loin of the side one sees is no drawing: it is the lump of `MeatRib` in its hide, let into the back of the deer until the knife has gone round it.
 /// The head was made after photographs of sika deer: a long narrow muzzle with a black nose, ears that are pale inside, thin antlers that sweep back.
 /// </summary>
@@ -399,8 +399,8 @@ internal sealed partial class MeatKitchen
             yield return ("deer-ear", s => { int from = s.V.Count; Head(s, 1); Place(s, from, world); }); yield return ("deer-ear-far", s => { int from = s.V.Count; Head(s, -1); Place(s, from, world); });
         }
         else yield return ("deer-head", s => { int from = s.V.Count; Head(s); HeadHair(s, (int)HeadTufts, .0105f); Place(s, from, world); });
-        yield return ("rock", s => { int from = s.V.Count; s.Table(RockWide, RockDeep, RockHigh, 0, new(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1)); Place(s, from, Matrix4x4.CreateRotationY(-.03f) * Matrix4x4.CreateTranslation(RockAt)); });
-        yield return ("grate", s => fire.Camp.Grate(s));
+        yield return ("rock", s => { int from = s.V.Count; s.Table(RockWide, RockDeep, RockHigh, 0, fire.Wild ? MeatMake.ForestFloor : new(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1), natural: fire.Wild); Place(s, from, Matrix4x4.CreateRotationY(-.03f) * Matrix4x4.CreateTranslation(RockAt)); });
+        if (!fire.Wild) yield return ("grate", s => fire.Camp.Grate(s));
         // The grip of the knife: wood, a little thicker than the steel in it.
         yield return ("grip", s => { var (tip0, tip1, back) = HuntKnife; var way = Vector3.Normalize(tip1 - tip0); var c = tip0 + way * .034f - back * .0175f + new Vector3(0, .0014f, 0); Skin(s, 20, 24, (a, b) => { var (sn, cs) = MathF.SinCos(a * MathF.Tau / 20); float t = b / 12f - 1, wide = MathF.Pow(Math.Max(0, 1 - MathF.Pow(MathF.Abs(t), 7)), .5f) * (1 - .10f * MathF.Sin((t + 1) * 2.6f)); return c + way * (t * .0365f) + back * (cs * .0172f * wide) + Vector3.UnitY * (sn * .0088f * wide); }, Gloss(.48f), (_, _, p) => Mix(new(.060f, .028f, .013f), new(.170f, .088f, .042f), Spot(new Vector3(Vector3.Dot(p, way) * 24, Vector3.Dot(p, back) * 330, p.Y * 200))), true, p => p - c); });
         yield return ("ground", Floor); for (int part = 0; part < 3; part++) { int own = part; yield return ($"wood-{part}", s => Wood(s, own)); }
@@ -431,10 +431,23 @@ internal sealed partial class MeatKitchen
     }
     private void Floor(CampShape s)
     {
-        var m = HuntAt; var burns = new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1);
+        var m = HuntAt;
+        var burns = fire.Wild ? MeatMake.ForestFloor : new Vector4(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1);
         void Strip(float a, float b) => s.Face(3, burns, new(m.X - 5, FloorY(a), a), new(m.X - 5, FloorY(b), b),
             new(m.X + 5, FloorY(b), b), new(m.X + 5, FloorY(a), a));
-        if (fire.HasPole)
+        if (fire.Wild)
+        {
+            // The diggable grid replaces this patch of the ground, with no raised platform.
+            var lo = MeatMake.Clearing - MeatMake.ClearingHalf;
+            var hi = MeatMake.Clearing + MeatMake.ClearingHalf;
+            Strip(m.Z - 5, lo.Y);
+            Strip(hi.Y, m.Z + 5);
+            void Flank(float a, float b) => s.Face(3, burns, new(a, ground, lo.Y), new(a, ground, hi.Y),
+                new(b, ground, hi.Y), new(b, ground, lo.Y));
+            Flank(m.X - 5, lo.X);
+            Flank(hi.X, m.X + 5);
+        }
+        else if (fire.HasPole)
         {
             // A soft hollow: lit like level ground, or the slope would show as a dark band.
             int first = s.V.Count;
@@ -444,10 +457,10 @@ internal sealed partial class MeatKitchen
             for (int n = first; n < s.V.Count; n++) s.V[n] = s.V[n] with { Normal = Vector3.UnitY };
         }
         else Strip(m.Z - 5, m.Z + 5);
-        bool Clear(float x, float z) => MathF.Abs(x - RockAt.X) < RockWide * 1.03f && MathF.Abs(z - RockAt.Z) < RockDeep * 1.05f || Vector2.Distance(new(x, z), fire.Middle) < .19f || Vector2.Distance(new(x, z), TreeAt) < .13f;
+        bool Clear(float x, float z) => MathF.Abs(x - RockAt.X) < RockWide * 1.03f && MathF.Abs(z - RockAt.Z) < RockDeep * 1.05f || !fire.Wild && Vector2.Distance(new(x, z), fire.Middle) < .19f || Vector2.Distance(new(x, z), TreeAt) < .13f;
         for (int n = 0; n < 270; n++)
         {
-            float x = m.X + R(-1.9f, 1.9f), z = m.Z + .75f - 3.1f * MathF.Pow(r.NextSingle(), 1.3f); if (Clear(x, z)) continue;
+            float x = m.X + R(-1.9f, 1.9f), z = m.Z + .75f - 3.1f * MathF.Pow(r.NextSingle(), 1.3f); if (Clear(x, z) || fire.Wild && MathF.Abs(x - MeatMake.Clearing.X) < MeatMake.ClearingHalf.X && MathF.Abs(z - MeatMake.Clearing.Y) < MeatMake.ClearingHalf.Y) continue;
             float size = R(.009f, .033f), turn = R(0, 6.28f), curl = R(.08f, .45f), skew = R(.65f, 1.4f), dry = r.NextSingle();
             var at = new Vector3(x, FloorY(z) + R(.0005f, .002f), z);
             var u = new Vector3(MathF.Cos(turn), R(-.12f, .12f), MathF.Sin(turn)) * size;
@@ -466,7 +479,7 @@ internal sealed partial class MeatKitchen
             }
             FallenLeaf(s, at, u, w, size * curl, skew, tone, 4);
         }
-        for (int n = 0; n < 11; n++) { float a = .3f + n * MathF.Tau / 11; s.Stone(new(fire.Middle.X + MathF.Cos(a) * .185f, ground + .010f, fire.Middle.Y + MathF.Sin(a) * .195f), new Vector3(.040f, .028f, .034f) * R(.8f, 1.2f), n, 3.2f); }
+        if (!fire.Wild) for (int n = 0; n < 11; n++) { float a = .3f + n * MathF.Tau / 11; s.Stone(new(fire.Middle.X + MathF.Cos(a) * .185f, ground + .010f, fire.Middle.Y + MathF.Sin(a) * .195f), new Vector3(.040f, .028f, .034f) * R(.8f, 1.2f), n, 3.2f); }
         for (int n = 0; n < 22; n++)
         {
             float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle();

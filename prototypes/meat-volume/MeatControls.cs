@@ -10,7 +10,7 @@ internal enum ControlKind
     Net, Plate, Rock, Pole, Flip, Divide, Peel, Pierce, Tie, Stand, Flatten, Join, Separate,
     More, Return, Finish, Continue, Review, CloseReview, Album, Restart, Resume,
     SameForest, OtherForest, EarthDig, EarthUncover, EarthLeaf, EarthBack, EarthRewrap, EarthTurn,
-    MakeView, MakeDig, MakeUndo, MakeClear, MakeTurn, MakeBack, MakePlace, MakePhoto, MakeOpen, MakePeek, MakeSide, MakeHang, MakeUntie
+    MakeView, MakeDig, MakeUndo, MakeClear, MakeTurn, MakeBack, MakePlace, MakePhoto, MakeOpen, MakePeek, MakeSide, MakeHang, MakeUntie, MakeKindle
 }
 internal enum ControlStyle { Button, Main, Option, Knife, Saw, End }
 internal readonly record struct ControlId(ControlKind Kind, int Grain, int Place, int Piece,

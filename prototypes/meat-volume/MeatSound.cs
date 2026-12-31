@@ -52,7 +52,7 @@ public sealed partial class MeatSound : IDisposable
     /// <summary>The fire burns on its own; every drop that falls into it hisses.</summary>
     public void Burn(MeatFire fire, float dt)
     {
-        blaze ??= Mixer.Play(Camp.Value.Burning, new(Loop: true, GainPermille: 0)); float want = (.90f + .05f * Math.Min(2, fire.Blaze)) * MathF.Sqrt(fire.Strength); roar += (want - roar) * (1 - MathF.Exp(-dt / .12f)); BedGain(blaze.Value, (int)(1000 * Math.Clamp(roar, 0, 1)));
+        blaze ??= Mixer.Play(Camp.Value.Burning, new(Loop: true, GainPermille: 0)); float want = (.90f + .05f * Math.Min(2, fire.Blaze)) * MathF.Sqrt(fire.Wild ? fire.WoodFire : fire.Strength); roar += (want - roar) * (1 - MathF.Exp(-dt / .12f)); BedGain(blaze.Value, (int)(1000 * Math.Clamp(roar, 0, 1)));
         foreach (float grams in fire.Heard) Hit(Camp.Value.Hiss[random.Next(6)], new(GainPermille: (int)(1000 * Math.Min(1, .30f + grams * 14) * (.7f + .3f * random.NextSingle())))); fire.Heard.Clear();
     }
     private AudioVoiceHandle? rub, blow; private float rubs, blows; private MeatKindle.Step heardOf;

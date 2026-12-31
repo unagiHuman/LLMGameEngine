@@ -1576,7 +1576,7 @@ public sealed partial class MeatSoft
     public bool GrabMiddle(int anchor) => GrabMiddle(anchor, transport: false);
     internal bool GrabMiddle(int anchor, bool transport)
     {
-        int piece = PieceOf(anchor); if (piece < 0 || Pole != null && piece == NailedPiece) return false; Place(); Vector3 mean = default; int count = 0; for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) { mean += samples[n].At; count++; }
+        int piece = PieceOf(anchor); if (piece < 0 || HuntScene != null && piece == NailedPiece) return false; Place(); Vector3 mean = default; int count = 0; for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) { mean += samples[n].At; count++; }
         if (count == 0) return false; mean /= count;
         served.TryGetValue(piece, out var seat);
         if (seat != null)
