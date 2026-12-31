@@ -33,8 +33,14 @@ iPhone 16 Pro Max（A18 Pro）
 
 Windows（別のセッションによる確認、`96e03ac8`）
 
-- `check.cjs` と Mac 用の依存表、`verify-js-packages.mjs` 11 件、`verify-js-network-apple.mjs` が合格。`bundle.mjs` の出力は変更前と全バイト一致。公開 SDK の作成はまだ試していない。
+- `check.cjs` と Mac 用の依存表、`verify-js-packages.mjs` 11 件、`verify-js-network-apple.mjs` が合格。`bundle.mjs` の出力は変更前と全バイト一致。統合後の `f66b957f` から Windows の公開 SDK も作れた。
 - 指摘を受けて、製品のフォルダーが入れ替わることと、npm が使えないことを README に足した。npm を import するゲームは `JS_BUNDLE_RESOLVE` で署名の前に止まる。
+
+配布の下書き（`f66b957f`、SDK `20261231-001505-f66b957`）
+
+- GitHub に非公開の下書き `sdk-20261231-001505-f66b957-macos-arm64` を作った。本体 63.5 MB、追加機能 0.7 MB、Mac 製品 93.9 MB、iPhone 28.4 MB。
+- 下書きから落とし直し、`com.apple.quarantine` を付け、空の HOME に導入。Mac 用の .app の作成と自己検査、iPhone 用の `-CheckOnly` まで合格。.NET と PowerShell は手元の取得済みの物を使った。
+- 配る ZIP は、名前の入らない場所（`/Users/Shared/…`）を `--out` にして作る。ホームの下で作ると、エンジンの DLL 33 個の PDB の場所に利用者名が残る。ビルドの側で消す直しは未着手。
 
 まだ確かめていないこと
 
