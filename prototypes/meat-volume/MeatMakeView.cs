@@ -291,6 +291,7 @@ internal sealed class MeatMakeView(MeatMake site)
             float score = h + r * .42f;
             if (score < best) { best = score; vent = new(x, h + .002f, z); }
         }
+        if (hot != null && site.SmokeExit(hot, out var exit)) vent = exit;
         if (site.Peeking && site.Meat is { } cut)
             smoke.Wisp(cut.At with { Y = cut.Top }, .85f * strength, .13f);
         if (site.Wet > .4f) smoke.Steam(vent, (.54f + .5f * site.Enclosed) * strength);

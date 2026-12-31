@@ -56,6 +56,7 @@ public sealed partial class MeatHeat
                 // Scale uptake and diffusion together by volume / exposed area.
                 // Surface drying and colour still follow the time over the fire.
                 makePace = Math.Clamp(.57f + deep * 1.10f, 1.25f, 2);
+                if (layout is { Wild: true }) makePace *= Math.Clamp(deep,1,1.5f);
                 return makePace * Math.Clamp(side * 1500, 3, 6);
             }
             return steamPiece >= 0 && m.Key == steamPiece ? Math.Clamp(side * 2000, 4, 7) : Math.Clamp(deep * deep, 1, Quickest);
@@ -349,7 +350,7 @@ public sealed partial class MeatHeat
                 ref var f = ref faces[n]; int i = f.Grain; float dt = whole * Slow(i), inner = Conductivity / (f.Depth * h), t = now[i], skin, crust = 0, dryBefore = f.Dry;
                 if (Bath is { } bath) { skin = (PlateContact * bath + inner * t) / (PlateContact + inner); }
                 else if (f.Glow == InLeaf) skin = SteamSkin(ref f, dt, inner, h, t);
-                else if (f.Glow == InMake) skin = MakeSkin(ref f, dt, inner, h, t, out crust);
+                else if (f.Glow == InMake) skin = MakeSkin(n, ref f, dt, inner, h, t, out crust);
                 else if (Fire is not null && f.Glow < 0) { skin = (700 * f.Gap + inner * t) / (700 + inner); f.Dry = Math.Max(0, f.Dry - dt * .02f); f.Press = 0; } // in water: as hot as that, always wet, and never brown
                 else if (Fire is not null)
                 {

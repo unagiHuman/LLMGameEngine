@@ -86,23 +86,23 @@ internal sealed partial class MeatMake
         fire.Torch = default;
         foreach (var p in fuel)
         {
-            if (p.Heat <= 0 || p.Id == Held) continue;
-            if (p.Heat > fire.WoodFire)
+            if (p.Output <= 0 || p.Id == Held) continue;
+            if (p.Output > fire.WoodFire)
             {
-                fire.WoodFire = p.Heat;
-                fire.Torch = (p.At + Vector3.UnitY * .065f, .038f * p.Heat);
+                fire.WoodFire = p.Output;
+                fire.Torch = (p.At + Vector3.UnitY * .065f, .038f * p.Output);
             }
             for (int i = 0; i < 7; i++)
             {
                 var (sn, cs) = MathF.SinCos(i * 2.4f);
                 float radius = .005f * i;
                 var at = p.At + new Vector3(cs * radius, .008f, sn * radius);
-                float height = (.115f - i * .009f) * p.Heat;
+                float height = (.115f - i * .009f) * p.Output;
                 foreach (var cover in Parts)
                     if (OnBed(cover) && cover != p && cover.At.Y > at.Y &&
                         Math.Abs(cover.At.X - at.X) < cover.Half.X && Math.Abs(cover.At.Z - at.Z) < cover.Half.Z)
                         height = Math.Min(height, cover.Bottom - at.Y);
-                if (height > .01f) fire.Extra.Add((at, height, .012f, .85f * p.Heat, (i * .23f + p.Id * .31f) % 1));
+                if (height > .01f) fire.Extra.Add((at, height, .012f, .85f * p.Output, (i * .23f + p.Id * .31f) % 1));
             }
         }
     }

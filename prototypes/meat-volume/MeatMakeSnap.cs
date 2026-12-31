@@ -9,7 +9,7 @@ internal sealed partial class MeatMake
     // their far ends. A ray through that gap can miss both on the floor.
     private Vector3 BridgePoint(MakePart source, Vector2 at, Vector3 point)
     {
-        if (source.Kind is not (Branch or Slab or Food)) return point;
+        if (source.Upright || source.Kind is not (Branch or Slab or Food)) return point;
         var (eye, ray) = Scene.Ray(at);
         if (ray.Y >= -.035f) return point;
         int along = source.Angle % 2 == 0 ? 0 : 2;
@@ -49,7 +49,7 @@ internal sealed partial class MeatMake
     private void Land(MakePart p, List<MakePart> below)
     {
         Rest(p, below);
-        if (!Assist) return;
+        if (!Assist || p.Upright) return;
         if (p.Kind == Food) AcrossBranches(p, below);
         else if (p.Kind is Branch or Slab) Alongside(p, below);
     }
@@ -59,7 +59,7 @@ internal sealed partial class MeatMake
         int side = p.Angle % 2 == 0 ? 2 : 0, along = 2-side;
         MakePart? row = null;
         foreach (var q in below)
-            if (q.Id != p.Id && OnBed(q) && q.Kind == p.Kind && q.Angle%2 == p.Angle%2 &&
+            if (q.Id != p.Id && !q.Upright && OnBed(q) && q.Kind == p.Kind && q.Angle%2 == p.Angle%2 &&
                 q.Tilt == 0 && Overlaps(p,q) && (row == null || q.Top > row.Top)) row = q;
         if (row == null) return;
 

@@ -55,7 +55,7 @@ internal sealed partial class MeatMake
             return y;
         }
         float level = Height(0);
-        if (p.Kind == Slab)
+        if (p.Kind == Slab && !p.Upright)
         {
             // Minimise centre height subject to every contact. Two equal
             // supports stay horizontal, a lone high edge props up one end.
@@ -214,6 +214,20 @@ internal sealed partial class MeatMake
     // A long cut can still be turned end for end without changing its supports.
     internal bool HalfTurn => Selected >= 0 && Parts[Selected] is { Kind: Food } p &&
         (p.Half.X > RadiusZ || p.Half.Z > RadiusX);
+    internal void StandSlab()
+    {
+        if (Selected < 0 || Parts[Selected] is not { Kind: Slab, Placed: true } part) return;
+        var trial = part.Copy();
+        trial.OnEdge(!part.Upright);
+        var seat = Seat(trial, part.At, true);
+        if (seat == null) { MissedPlacement = true; return; }
+        Scene.CookOn(true);
+        Remember();
+        Parts[part.Id] = seat;
+        Changed();
+        Selected = part.Id;
+    }
+
     internal void Turn()
     {
         if (Selected < 0) return;

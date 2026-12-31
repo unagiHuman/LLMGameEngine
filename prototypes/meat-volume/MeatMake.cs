@@ -15,7 +15,18 @@ internal sealed class MakePart
 {
     internal int Id, Angle, Tilt, Order;
     internal int Suspension;
-    internal bool Lashed, Twigs;
+    internal bool Lashed, Twigs, Upright;
+    internal float Draft = 1;
+    internal float Output => Kind == MakeKind.Coal ? Heat * Draft : Heat;
+    internal void OnEdge(bool edge)
+    {
+        if (Kind != MakeKind.Slab || edge == Upright) return;
+        Upright = edge;
+        Tilt = 0;
+        float across = edge ? .016f : .09f;
+        Half = (Angle & 1) == 0 ? new(.16f, edge ? .09f : .016f, across) :
+            new(across, edge ? .09f : .016f, .16f);
+    }
     internal bool Dry => Twigs && Heat <= 0;
     internal MakeKind Kind;
     internal Vector3 At, Half, Home, Original;
@@ -29,12 +40,13 @@ internal sealed class MakePart
     internal string Name => Kind switch
     {
         MakeKind.Coal => Dry ? "枯れ枝" : "炭火", MakeKind.Stone => Heat > .42f ? "焼け石" : "石",
-        MakeKind.Slab => "平たい石", MakeKind.Leaf => Wrap ? "葉包み" : "葉",
+        MakeKind.Slab => Upright ? "石壁" : "平たい石", MakeKind.Leaf => Wrap ? "葉包み" : "葉",
         MakeKind.Soil => "土", MakeKind.Branch => "枝", _ => "鹿肉"
     };
     internal void HomeAgain()
     {
-        Placed = InFire = OnPlate = Wrap = false;
+        Placed = InFire = OnPlate = Wrap = Upright = false;
+        Draft = 1;
         Suspension = 0; Lashed = false;
         At = Home; Half = Original; Tilt = 0;
         Angle = Kind is MakeKind.Branch or MakeKind.Slab && Half.X < Half.Z ? 1 : 0;

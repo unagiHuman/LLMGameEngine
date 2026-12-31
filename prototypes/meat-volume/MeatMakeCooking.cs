@@ -32,13 +32,14 @@ internal sealed partial class MeatMake
 
     internal void StopDigging() => Digging = false;
 
-    internal bool Roof(MakePart p) => p.Kind == MakeKind.Slab && OnBed(p) &&
+    internal bool Roof(MakePart p) => p.Kind == MakeKind.Slab && !p.Upright && OnBed(p) &&
         Meat is { } cut && p.Order > cut.Order && Overlaps(p,cut);
     internal void Peek(bool holding)
     {
         int id = holding && Selected >= 0 && Roof(Parts[Selected]) ? Selected : -1;
         if (id == PeekId) return;
         PeekId = id;
+        if (Wild) Revision++;
         VisualRevision++;
     }
 

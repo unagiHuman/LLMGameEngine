@@ -35,6 +35,7 @@ internal sealed partial class MeatMake
             if (beforeDig != null) EndDig(false);
             if (Held != -1) FinishPreview();
             ClosePlans();
+            ThermalView = 0;
             CancelPlacement();
             Peek(false);
             Deselect();
@@ -208,7 +209,11 @@ internal sealed partial class MeatMake
         // of the same three loads waiting alongside it in the closer view.
         bool scoop = !Wild && hit == null && Vector3.Distance(Level(at,Fire.Y),Fire) < .092f;
         if (scoop) hit = Parts.FirstOrDefault(p => p.Kind == Coal && !p.Placed);
-        if (hit == null) return false;
+        if (hit == null)
+        {
+            if (Creating && ThermalView != 0) ProbeAt(at);
+            return false;
+        }
         Digging = false;
         // Picking up the end of a long branch must not jump its centre to the finger.
         grabOffset = (Creating || Wild && hit.Kind == Food) && hit.Placed ? screen(hit.At) - at : default;
@@ -230,7 +235,7 @@ internal sealed partial class MeatMake
         pending = Parts[^1].Copy();
         pending.Half = half;
         pending.Angle = 0;
-        aim = Hottest?.At ?? Parts.Find(p => OnBed(p) && p.Kind == Slab)?.At ?? Center;
+        aim = Hottest?.At ?? Parts.Find(p => OnBed(p) && p.Kind == Slab && !p.Upright)?.At ?? Center;
         Landing = Seat(pending, aim, true);
         if (Landing == null) RotatePlacement();
     }
@@ -263,7 +268,7 @@ internal sealed partial class MeatMake
         float nearest = reach * reach;
         foreach (var host in Parts)
         {
-            if (!OnBed(host) || !(host.Kind == Slab || host.Kind == Coal && host.Heat > 0)) continue;
+            if (!OnBed(host) || !(host.Kind == Slab && !host.Upright || host.Kind == Coal && host.Heat > 0)) continue;
             var delta = Level(at, host.Top) - host.At;
             float d = delta.X * delta.X + delta.Z * delta.Z;
             if (d >= nearest || Seat(source, host.At, true) is not { } spot) continue;

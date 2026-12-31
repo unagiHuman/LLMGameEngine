@@ -108,9 +108,9 @@ internal sealed partial class MeatMake
         {
             if (p.Kind == MakeKind.Coal) { if (p.Placed && !p.InFire) fuel.Add(p); continue; }
             if (p.Kind is MakeKind.Stone or MakeKind.Slab) rock.Add(p);
-            if (p.Placed && !p.InFire && !p.OnPlate && p.Kind != MakeKind.Food) walls.Add(p);
+            if (p.Placed && (!Wild || p.Id != PeekId) && !p.InFire && !p.OnPlate && p.Kind != MakeKind.Food) walls.Add(p);
         }
-        foreach (var stone in rock)
+        if (!Wild) foreach (var stone in rock)
         {
             if (!stone.Placed || stone.InFire) continue;
             foreach (var coal in fuel)
@@ -123,6 +123,7 @@ internal sealed partial class MeatMake
         }
 
         HeatLevel = Wet = Enclosed = SmokeLevel = shelter = 0;
+        if (Wild) ArrangeThermals();
         if (Meat is not { } food)
         {
             // Lighting a fire inside an empty chamber can already make its seams smoke.
@@ -151,6 +152,13 @@ internal sealed partial class MeatMake
     {
         Scene.Heat.Workshop = this;
         if (thermalRevision != Revision || thermalAnchor != Grain) ArrangeHeat();
+        if (Wild) AdvanceThermals(seconds);
+        else LegacyHeat(seconds);
+        UpdateLevels(seconds);
+    }
+
+    private void LegacyHeat(float seconds)
+    {
         foreach (var coal in fuel) coal.Heat = Math.Max(0, coal.Heat - seconds / 240);
         foreach (var p in rock)
         {
@@ -164,10 +172,14 @@ internal sealed partial class MeatMake
             float rate = input > p.Heat ? p.InFire ? .42f : .33f : .005f;
             p.Heat += (input - p.Heat) * UnitHeat(seconds * rate);
         }
+    }
+
+    private void UpdateLevels(float seconds)
+    {
         float total = 0, around = 0, strong = 0, embers = 0;
         foreach (var source in air)
         {
-            float power = source.Near * source.Part.Heat;
+            float power = source.Near * source.Part.Output;
             total += power;
             around += power * source.Cover;
             strong = Math.Max(strong, power);
@@ -175,7 +187,7 @@ internal sealed partial class MeatMake
         }
         float covered = total > .001f ? around / total : shelter;
         Enclosed = Meat == null ? covered : .65f * shelter + .35f * covered;
-        HeatLevel = UnitHeat(strong + .24f * (total - strong));
+        HeatLevel = Wild && Meat != null ? Delivered() : UnitHeat(strong + .24f * (total - strong));
         // A raised lid vents the hot air, without cooling the supporting
         // stones or interrupting the charcoal's direct radiant heat.
         if (Peeking)
@@ -188,7 +200,10 @@ internal sealed partial class MeatMake
     }
 
     // The expensive visibility work happens just once per exposed face per layout.
-    internal readonly record struct HeatPath(MakePart Source, float Strength);
+    internal readonly record struct HeatPath(MakePart Source, float Strength, MakePart? Reflector = null)
+    {
+        internal float Power => Strength * Source.Output * (Reflector == null ? 1 : Reflectivity(Reflector));
+    }
     internal void Paths(Vector3 point, Vector3 normal, List<HeatPath> paths, out float damp)
     {
         damp = Wet;
@@ -213,6 +228,7 @@ internal sealed partial class MeatMake
                 continue;
             }
             if (distance > .10f || facing <= 0) continue;
+            if (Wild && distance > .005f && Passage(point,delta,p) <= 0) continue;
             float near = .14f / (1 + distance * distance * 1800);
             float contact = .86f * UnitHeat(1 - distance / .005f);
             paths.Add(new(p, (contact + near) * facing));
@@ -220,10 +236,11 @@ internal sealed partial class MeatMake
         foreach (var coal in fuel)
         {
             var ray = coal.At - point;
-            float facing = UnitHeat(.25f + .75f * Vector3.Dot(ray, normal) / Math.Max(.001f, ray.Length()));
+            float facing = normal == default ? 1 : UnitHeat(.25f + .75f * Vector3.Dot(ray, normal) / Math.Max(.001f, ray.Length()));
             float factor = facing * NearSource(coal, point, .115f) * Passage(point, ray);
             if (factor > 0) paths.Add(new(coal, factor));
         }
+        if (Wild) Reflections(point,normal,paths);
     }
 }
 
@@ -240,6 +257,7 @@ public sealed partial class MeatHeat
     internal float SmokedAt(int grain) => smoked is null ? 0 : smoked[grain];
     private readonly List<MeatMake.HeatPath> heatPaths = [];
     private (int Start, int End, float Damp, float Up)[] connections = [];
+    private (int Cell, float Gas, float Contact, float Temperature)[] climate = [];
     private readonly List<int> makeSamples = [];
     private readonly List<float> makePeaks = [];
 
@@ -269,14 +287,17 @@ public sealed partial class MeatHeat
         makeSamples.Clear();
         if (makePiece < 0 || layout == null || !byPiece.TryGetValue(makePiece, out var exposedFaces)) return;
         if (connections.Length < faces.Length) connections = new (int, int, float, float)[faces.Length];
+        if (layout.Wild && climate.Length < faces.Length) climate = new (int,float,float,float)[faces.Length];
         foreach (int n in exposedFaces)
         {
             ref var f = ref faces[n];
             int first = heatPaths.Count;
             float damp = 0, up = 0;
+            if (layout.Wild) climate[n].Cell = -1;
             if (soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at)
             {
                 layout.Paths(at.Point, at.Way, heatPaths, out damp);
+                if (layout.Wild) climate[n].Cell = layout.SurfaceCell(at.Point,at.Way);
                 up = at.Way.Y;
             }
             connections[n] = (first, heatPaths.Count, damp, up);
@@ -290,13 +311,28 @@ public sealed partial class MeatHeat
     private void MeasureMake(int n, ref Face f)
     {
         var path = connections[n];
-        float radiant = 0, stone = 0;
+        float radiant = 0, stone = 0, weight = 0, temp = 0;
         for (int k = path.Start; k < path.End; k++)
         {
             var link = heatPaths[k];
-            float power = link.Strength * link.Source.Heat;
+            float power = link.Power;
             if (link.Source.Kind == MakeKind.Coal) radiant += power;
-            else stone = Math.Max(stone, power);
+            else
+            {
+                stone = Math.Max(stone, power);
+                if (link.Strength > weight)
+                {
+                    weight = link.Strength;
+                    temp = 20 + 260 * link.Source.Heat;
+                }
+            }
+        }
+        if (layout is { Wild: true })
+        {
+            ref var local = ref climate[n];
+            local.Gas = layout.HotAir(local.Cell);
+            local.Contact = weight;
+            local.Temperature = temp;
         }
         f.Glow = InMake;
         f.Press = stone;
@@ -316,38 +352,42 @@ public sealed partial class MeatHeat
 
     // The same boundary condition for every layout. The contact term is largest on
     // a pressed-down face; a wet leaf converts absorbed heat into condensing vapour.
-    private float MakeSkin(ref Face f, float dt, float inner, float h, float t, out float crust)
+    private float MakeSkin(int n, ref Face f, float dt, float inner, float h, float t, out float crust)
     {
         int i = f.Grain;
         float wet = f.Height, dry = 1 - wet, bare = Worn == null ? 1 : 1 - .8f * Worn[i];
-        float contact = 174 * f.Press * dry * bare;
-        float air = AirContact + (12 + 9 * makeEnclosed + 49 * wet) * makeHeat * bare;
-        float gas = Room + makeHeat * (79 + dry * (5 + 12 * makeEnclosed));
+        bool wild = layout is { Wild: true };
+        var local = wild ? climate[n] : default;
+        float heat = wild ? Math.Min(1, local.Gas + .36f * f.Press + .25f * f.Gap
+            + makeHeat * (.23f * makeEnclosed + .86f * wet)) : makeHeat;
+        float contact = 174 * (wild ? local.Contact : f.Press) * dry * bare;
+        float air = AirContact + ((wild ? 12 + 30 * dry : 12) + 9 * makeEnclosed + 49 * wet) * heat * bare;
+        float gas = Room + heat * (79 + dry * (wild ? 117 : 5 + 12 * makeEnclosed));
         // Restricting the draft favours heating by air over direct radiation.
         float light = f.Gap * (1 - .45f * makeEnclosed);
-        float drive = contact * 218 + 21600 * light * dry * bare + air * gas;
+        float drive = contact * (wild ? local.Temperature : 218) + 21600 * light * dry * bare + air * gas;
         float skin = (drive + t * inner) / (contact + air + inner);
         // Drafts cool the upward face of an open grill. A shelter trades
         // this directional heat for a more even, golden crust on all faces.
         float direct = Math.Min(1, 2.08f * light + 1.52f * f.Press);
         float draft = 1 - makeEnclosed;
-        float incident = Math.Min(1, .18f * makeHeat + direct * draft * draft
-            + .62f * makeEnclosed * makeHeat);
+        float incident = Math.Min(1, .18f * heat + direct * draft * draft
+            + .62f * makeEnclosed * heat);
         float evaporating = Math.Max(0, Math.Min(1, (skin - 30) / 70));
-        float mist = evaporating * makeHeat * (.00006f + .00145f * dry * (1 - .5f * makeEnclosed));
+        float mist = evaporating * heat * (.00006f + .00145f * dry * (1 - .5f * makeEnclosed));
         if (Evaporates)
         {
             f.Steam += mist * dt;
             Water[i] = Math.Max(.1f, Water[i] - mist * dt * f.Share / (h * WaterPerVolume * filled[i]));
         }
         float film = dry * incident;
-        f.Dry = Math.Clamp(f.Dry + dt * (film / 48 - wet * makeHeat / 45), 0, 1);
+        f.Dry = Math.Clamp(f.Dry + dt * (film / 48 - wet * heat / 45), 0, 1);
         // The thin exposed fibres lose their redness before the whole
         // 2–3 mm grain turns. Use the same pigment range as the interior.
         // A pale upper face earns no sear, and cannot advance the core.
         if (dry > 0 && bare > .5f)
         {
-            float outer = skin + Math.Max(0, gas - skin) * (.235f + .08f * makeEnclosed) * makeHeat;
+            float outer = skin + Math.Max(0, gas - skin) * (.235f + .08f * makeEnclosed) * heat;
             Cooked[i] = Math.Max(Cooked[i], dry * f.Dry * Ease(52, 74, outer));
         }
         // The unresolved outer crust is hotter than the nearest grain. Surface

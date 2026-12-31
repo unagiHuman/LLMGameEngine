@@ -30,9 +30,20 @@ internal readonly partial record struct MeatCookingUi
             return;
         }
         bool soil = yard.Available(MakeKind.Soil) > 0;
+        bool meter = yard.Wild && yard.KindleId < 0 && yard.PlacingGrain < 0;
+        if (meter)
+        {
+            controls.Add(new(new(ControlKind.MakeThermal,-1,view,-1),
+                yard.ThermalView switch { 0 => "熱を見る", 1 => "放射へ", _ => "閉じる" },
+                new(Margin+147,927,163,128),yard.ToggleThermal,
+                yard.ThermalView == 0 ? ControlStyle.Button : ControlStyle.Main));
+            if (yard.ThermalView != 0 && yard.Selected < 0 && yard.Meat is not { Suspension: > 0 })
+                controls.Add(new(new(ControlKind.MakeHeight,-1,view,-1),$"高さ {yard.HeightCm}cm",
+                    RightSlot(1),yard.ChangeHeight,ControlStyle.Option));
+        }
         if (yard.KindleId < 0)
             controls.Add(new(new(ControlKind.MakeSnap, yard.PlacingGrain, view, -1),
-                yard.Snap ? "吸着 ON" : "吸着 OFF", new(Margin, 927, Rail, 128), yard.ToggleSnap,
+                meter ? yard.Snap ? "吸着入" : "吸着切" : yard.Snap ? "吸着 ON" : "吸着 OFF", new(Margin, 927, meter ? 138 : Rail, 128), yard.ToggleSnap,
                 yard.Snap ? ControlStyle.Option : ControlStyle.Button));
         if (yard.PlacingGrain is >= 0 and var grain)
         {
@@ -66,6 +77,13 @@ internal readonly partial record struct MeatCookingUi
 
         foreach (var choice in MeatCookingFlow.Yard(yard, side))
         {
+            if (yard.Wild && choice.Action == CookingAction.Dig && yard.Selected >= 0 &&
+                yard.Parts[yard.Selected] is { Kind: MakeKind.Slab } slab)
+            {
+                controls.Add(new(new(ControlKind.MakeEdge,-1,view,-1,Part:slab.Id),
+                    slab.Upright ? "寝かせる" : "壁に立てる",RightSlot(2),yard.StandSlab,ControlStyle.Option));
+                continue;
+            }
             var button = Button(choice, CookingSite.Yard);
             UiBounds box = choice.Action switch
             {
@@ -119,7 +137,7 @@ internal sealed partial class MeatMake
         {
             if (!OnBed(p)) continue;
             var delta = p.At - fire.At;
-            if (p.Kind == MakeKind.Slab && Math.Abs(delta.X) < p.Half.X && Math.Abs(delta.Z) < p.Half.Z)
+            if (p.Kind == MakeKind.Slab && !p.Upright && Math.Abs(delta.X) < p.Half.X && Math.Abs(delta.Z) < p.Half.Z)
                 covered = true;
             if (p.Kind != MakeKind.Stone || Math.Abs(delta.Z) > .09f || Math.Abs(delta.X) > .16f + p.Half.X) continue;
             if (delta.X < 0) left = true;
@@ -159,6 +177,11 @@ internal sealed partial class MeatMake
             return;
         }
         if (PlansOpen) return;
+        if (ThermalView != 0 && KindleId < 0 && !MovingPart && !Digging)
+        {
+            DrawThermal(layers);
+            return;
+        }
         Vector3 point;
         if (Learning) point = LessonPoint();
         else if (Suggestion() is { } suggested)
@@ -213,14 +236,15 @@ internal sealed partial class MeatMake
             return "ここで離して置く";
         }
         if (MissedPlacement) return "ここには置けません　枠の内側でもう一度";
+        if (ThermalView != 0 && Palette == null) return ThermalHint();
         if (Palette is { } kind)
             return kind switch
             {
                 MakeKind.Coal => "火を起こしたい場所をタップ",
                 MakeKind.Stone => "火の両側に置く　石の上をタップで積む",
-                MakeKind.Slab => "石と石の間をタップして平石を渡す",
+                MakeKind.Slab => "平石を置いて、天板にするか壁に立てよう",
                 MakeKind.Branch => "地面をタップ　吊るし焼きには長い枝が3本",
-                MakeKind.Leaf => Snap ? "肉をタップして包む　土に置いて敷く" : "葉を敷く場所をタップ　包むときは吸着 ON",
+                MakeKind.Leaf => Snap ? "肉をタップして包む　土に置いて敷く" : "葉を敷く場所をタップ　包むときは吸着入",
                 _ => "土をかぶせたい場所をタップ"
             };
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
@@ -258,7 +282,7 @@ internal sealed partial class MeatMake
                 }
                 return "石をドラッグで移動　上に石を置くと積める";
             }
-            if (part.Kind == MakeKind.Slab) return Scene.Pitch < .61f
+            if (part.Kind == MakeKind.Slab) return part.Upright ? "火に面した壁が熱を反射　空いた地面で選択解除" : Scene.Pitch < .61f
                 ? "平石を動かして火との隙間を調整しよう"
                 : "「横から」で平石の傾きや隙間を確認";
             if (part.Kind == MakeKind.Coal) return "火をドラッグで移動　素材に戻すと消火";

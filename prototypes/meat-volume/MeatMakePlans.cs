@@ -18,7 +18,7 @@ internal sealed partial class MeatMake
     private Plan CapturePlan() => new((float[])depth.Clone(), Parts
         .Where(p => p.Kind != Food && (OnBed(p) || p.Lashed))
         .OrderBy(p => p.Order)
-        .Select(p => new Placement(p.Id, p.Angle, p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
+        .Select(p => new Placement(p.Id, p.Angle | (p.Upright ? 4 : 0), p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
 
     private static string PlanPath(int slot) => Path.Combine(MeatBook.Home + "-layouts", $"{slot}.plan");
     private const int Format = 0x31434C57; // WLC1
@@ -41,7 +41,7 @@ internal sealed partial class MeatMake
         {
             int id = input.ReadByte(), angle = input.ReadByte();
             float x = input.ReadSingle(), z = input.ReadSingle();
-            if (id >= Parts.Count - 1 || !used.Add(id) || angle > 3 ||
+            if (id >= Parts.Count - 1 || !used.Add(id) || angle > (Parts[id].Kind == MakeKind.Slab ? 7 : 3) ||
                 !(Math.Abs(x) <= RadiusX && Math.Abs(z) <= RadiusZ) ||
                 Parts[id].Kind == MakeKind.Soil && !earth.Any(d => d > 0)) return null;
             steps[i] = new(id, angle, x, z);
@@ -118,7 +118,9 @@ internal sealed partial class MeatMake
             var entry = plan.Steps[step - (plan.Pit ? 1 : 0)];
             var p = Parts[entry.Id];
             if (((entry.Angle ^ p.Angle) & 1) != 0) (p.Half.X, p.Half.Z) = (p.Half.Z, p.Half.X);
-            p.Angle = entry.Angle;
+            // The low two bits still read all earlier flat layouts.
+            p.Angle = entry.Angle & 3;
+            p.OnEdge((entry.Angle & 4) != 0);
             float dx = RadiusX - p.Half.X, dz = RadiusZ - p.Half.Z;
             p.At = Center + new Vector3(Math.Clamp(entry.X, -dx, dx), 0, Math.Clamp(entry.Z, -dz, dz));
             p.Order = Revision + 1;
@@ -150,6 +152,7 @@ internal sealed partial class MeatMake
         if (Dragging) return;
         ClosePlans();
         Deselect();
+        ThermalView = 0;
         PlansOpen = true;
         hasBuild = !CapturePlan().Empty;
         for (int i = 0; i < slots.Length; i++)
