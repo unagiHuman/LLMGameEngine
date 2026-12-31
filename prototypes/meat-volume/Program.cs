@@ -288,11 +288,13 @@ void Picture(string name) { scene.Move(); presenter.Present(scene.Frame(tick++, 
     var b = a - .22f * Vector3.UnitX;
     return (a, b, -Vector3.UnitZ);
 }
+// The deer on its stand is away from both the knife and the fire.
+bool OnlyHanging6() => soft.Pieces.Count == 1 && soft.NailedPiece >= 0;
 // What is laid down where the knife lies does not bury it, nor hide it from the eye: the knife then lies on top.
 void Atop6()
 {
     if (!MeatFlank.On || armed || up5 || progress.Done) return;
-    if (pole7 is { Occupied: true } && soft.Pieces.Count == pole7.Loads.Count) { over6To = default; over6 *= .8f; return; }
+    if (OnlyHanging6() || pole7 is { Occupied: true } && soft.Pieces.Count == pole7.Loads.Count) { over6To = default; over6 *= .8f; return; }
     if (tick % 12 == 0)
     {
         var (a, b, _) = RockKnife7(); var way = Vector3.Normalize(b - a); var near = new Vector3(-way.Z, 0, way.X); if (near.Z < 0) near = -near; float half = Vector3.Distance(a, b) / 2 + .01f; var mid = (a + b) / 2; int inHand = held is { } h ? soft.PieceOf(h.Grain) : -1; Span<float> high = stackalloc float[30]; high.Clear(); // the highest meat in strips of a centimetre, from behind the knife towards the eye
@@ -4678,14 +4680,22 @@ void HuntStep(Hand hand)
     if (tick % 15 == 0)
     {
         locations6.Clear();
-        if (pole7 is not { Occupied: true } || soft.Pieces.Count != pole7.Loads.Count)
-        foreach (int i in volume.Some(29)) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p)
+        if (OnlyHanging6())
         {
-            var s = locations6.GetValueOrDefault(p);
-            locations6[p] = (s.At + soft.At(i), s.Many + 1, i);
+            aside.Clear();
+            aside.Add(soft.NailedPiece);
         }
-        if (Flow6()) Recover6(hand);
-        var m = scene.Fire!.Middle; aside = [.. locations6.Where(s => Vector2.Distance(new(s.Value.At.X / s.Value.Many, s.Value.At.Z / s.Value.Many), m) > .25f).Select(s => s.Key)];
+        else
+        {
+            if (pole7 is not { Occupied: true } || soft.Pieces.Count != pole7.Loads.Count)
+            foreach (int i in volume.Some(29)) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var p)
+            {
+                var s = locations6.GetValueOrDefault(p);
+                locations6[p] = (s.At + soft.At(i), s.Many + 1, i);
+            }
+            if (Flow6()) Recover6(hand);
+            var m = scene.Fire!.Middle; aside = [.. locations6.Where(s => Vector2.Distance(new(s.Value.At.X / s.Value.Many, s.Value.At.Z / s.Value.Many), m) > .25f).Select(s => s.Key)];
+        }
         int now = InDeer() ? scene.Skin!.Stuck(soft.NailedPiece) : 0; if (now < stuckWas - 6 && now > 0 && hand.Peeling) chat.Tell(MeatChat.About.Peeling, tick); if (now == 0 && stuckWas > 0) chat.Tell(MeatChat.About.Bare, tick); if (!hand.Peeling || now < stuckWas - 6 || now == 0) stuckWas = now;
         foreach (var g in gauge!.Lumps) if (soft.PieceOf(g.Anchor) == g.Piece) { if (g.Core >= MeatGauge.Ready && browned.Add(g.Anchor)) chat.Tell(MeatChat.About.Browned, tick); if (g.Black > .15f && blackened.Add(g.Anchor)) chat.Tell(MeatChat.About.Burnt, tick); }
     }

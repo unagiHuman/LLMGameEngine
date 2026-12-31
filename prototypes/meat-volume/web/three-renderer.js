@@ -53,54 +53,93 @@ function createThreeRenderer(T, canvas, light) {
       return this.images.get(texture);
     }
 
-    /** @param {MeshUpload} upload */
-    mesh(slot, upload) {
-      const { vertices, colors, indices, tinted } = upload;
-      let m = this.meshes.get(slot);
-      // Three owns its CPU arrays. Grow a whole geometry together so dispose()
-      // also releases the old VAOs, index buffer and interleaved attributes.
-      if (!m || m.vertex.array.length < vertices.length ||
-          (indices && m.index.array.length < indices.length) || !!m.color !== tinted) {
-        const geometry = new T.BufferGeometry();
-        const capacity = Math.max(vertices.length, m?.vertex.array.length ?? 0);
-        const vertex = new T.InterleavedBuffer(new Float32Array(capacity), 8).setUsage(T.DynamicDrawUsage);
-        for (const [name, size, start] of [['position', 3, 0], ['normal', 3, 3], ['uv', 2, 6]]) {
-          geometry.setAttribute(name, new T.InterleavedBufferAttribute(vertex, size, start));
-        }
-        const length = Math.max(indices?.length ?? 0, m?.index.array.length ?? 0);
-        const index = new T.BufferAttribute(new Uint32Array(length), 1);
-        geometry.setIndex(index);
-        const color = tinted ? new T.BufferAttribute(new Float32Array(capacity / 2), 4) : null;
-        if (color) geometry.setAttribute('color', color);
-        if (m) {
-          if (!indices) index.array.set(m.index.array);
-          if (color && !colors && m.color) color.array.set(m.color.array);
-          m.geometry.dispose();
-        }
-        m = { geometry, vertex, color, index };
-        this.meshes.set(slot, m);
-      }
-      this.upload(m.vertex, vertices);
-      if (indices) this.upload(m.index, indices);
-      if (colors && m.color) this.upload(m.color, colors);
+    // The slot owns the WebGL buffers, even before Three sees its first draw.
+    buffer(type, size) {
+      const gl = this.gl, handle = gl.createBuffer();
+      if (!handle && !gl.isContextLost()) throw Error('メッシュ用のバッファを確保できません');
+      return new T.GLBufferAttribute(handle, type, size, 4, 0);
     }
 
-    upload(attribute, source) {
-      attribute.array.set(source);
-      attribute.clearUpdateRanges();
-      attribute.addUpdateRange(0, source.length);
-      attribute.needsUpdate = true;
+    createMesh() {
+      const gl = this.gl, geometry = new T.BufferGeometry();
+      const vertex = this.buffer(gl.FLOAT, 8);
+      // r188 unwraps InterleavedBufferAttribute.data in WebGLAttributes and
+      // uses data.itemSize as the stride for a GLBufferAttribute. Attach data
+      // after construction: there is no CPU array for normalization or picking.
+      for (const [name, size, offset] of [['position', 3, 0], ['normal', 3, 3], ['uv', 2, 6]]) {
+        const view = new T.InterleavedBufferAttribute(undefined, size, offset);
+        view.data = vertex;
+        geometry.setAttribute(name, view);
+      }
+      const index = this.buffer(gl.UNSIGNED_INT, 1);
+      geometry.setIndex(index);
+      return { geometry, vertex, index, color: null };
+    }
+
+    /** @param {MeshUpload} upload */
+    mesh(slot, upload) {
+      const gl = this.gl, { vertices, colors, indices, tinted } = upload;
+      let m = this.meshes.get(slot);
+      if (!m) {
+        m = this.createMesh();
+        this.meshes.set(slot, m);
+      }
+      this.upload(gl.ARRAY_BUFFER, m.vertex, vertices);
+      if (indices) {
+        // Element bindings belong to the current VAO. Leave the pass VAOs alone.
+        gl.bindVertexArray(null);
+        this.upload(gl.ELEMENT_ARRAY_BUFFER, m.index, indices);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+      }
+      if (colors) {
+        m.color ??= this.buffer(gl.FLOAT, 4);
+        this.upload(gl.ARRAY_BUFFER, m.color, colors);
+      }
+      if (tinted && m.color) {
+        if (!m.geometry.hasAttribute('color')) m.geometry.setAttribute('color', m.color);
+      } else if (m.geometry.hasAttribute('color')) m.geometry.deleteAttribute('color');
+    }
+
+    // Consume the WASM view synchronously. Replacing storage on the same
+    // handle keeps the VAOs and the other two streams valid across resizes.
+    upload(target, attribute, source) {
+      const gl = this.gl, count = source.length / attribute.itemSize;
+      gl.bindBuffer(target, attribute.buffer);
+      if (attribute.count === count && count > 0) {
+        gl.bufferSubData(target, 0, source);
+      } else {
+        gl.bufferData(target, source, target === gl.ELEMENT_ARRAY_BUFFER ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
+        attribute.setCount(count);
+      }
     }
 
     freeMesh(slot) {
-      this.meshes.get(slot)?.geometry.dispose();
+      const m = this.meshes.get(slot);
+      if (!m) return;
+      // Three deletes registered attributes on dispose. Detach our buffers
+      // first so drawn, never drawn and temporarily uncoloured slots have one owner.
+      m.geometry.setIndex(null);
+      for (const name of Object.keys(m.geometry.attributes)) m.geometry.deleteAttribute(name);
+      m.geometry.dispose();
+      this.gl.deleteBuffer(m.vertex.buffer);
+      this.gl.deleteBuffer(m.index.buffer);
+      if (m.color) this.gl.deleteBuffer(m.color.buffer);
       this.meshes.delete(slot);
     }
 
     get meshCopyBytes() {
       let total = 0;
-      for (const m of this.meshes.values()) {
-        total += m.vertex.array.byteLength + m.index.array.byteLength + (m.color?.array.byteLength ?? 0);
+      for (const { vertex, index, color } of this.meshes.values()) {
+        total += (vertex.array?.byteLength ?? 0) + (index.array?.byteLength ?? 0) + (color?.array?.byteLength ?? 0);
+      }
+      return total;
+    }
+
+    get meshBufferBytes() {
+      const bytes = a => a.count * a.itemSize * a.elementSize;
+      let total = 0;
+      for (const { vertex, index, color } of this.meshes.values()) {
+        total += bytes(vertex) + bytes(index) + (color ? bytes(color) : 0);
       }
       return total;
     }

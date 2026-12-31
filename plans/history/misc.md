@@ -2,6 +2,10 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-12-31：[ワイルドクッキングのThree.jsメモリ削減](../wild-cooking-meat-volume-progress.md#threejsのメッシュをgpuへ直接転送2026-12-31)。Mac Chrome の3場面で CPU 側の追加メッシュ配列が約18.8〜27.4 MiBから0、中央値16.7 ms。標準は WebGL2。実機は未確認。
+
+2026-12-31：[ワイルドクッキングの全景負荷修正](../wild-cooking-meat-volume-progress.md#ブラウザ全景の初回入力前の負荷修正2026-12-31)。静止判定と鹿・毛皮の再計算を修正。Mac Chrome の初回入力前は両描画方式で中央値16.7 ms、20 ms超は各360回中1回。実機は未確認。
+
 2026-12-31：[ワイルドクッキングの全景負荷調査](../wild-cooking-meat-volume-progress.md#ブラウザ全景の初回入力とメッシュ保持の調査2026-12-31)。Chrome で同じ全景のまま初回入力後に両描画方式とも中央値16.7 ms。音声開始などの寄与は未確定。
 
 2026-12-31：[ワイルドクッキングのThree.js描画比較](../wild-cooking-meat-volume-progress.md#ブラウザ版のthreejs描画比較2026-12-31)。Chrome で近接と吊るし焼きは両方式とも中央値16.7 ms。Three.js はメッシュの保持量が増えたため WebGL2 を標準に維持。実機は未確認。

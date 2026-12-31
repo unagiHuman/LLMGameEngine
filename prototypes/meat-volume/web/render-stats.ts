@@ -29,15 +29,18 @@ class RenderStats {
     const q = (index: number, p = .5) => this.rows.map(row => row[index]).sort((a,b) => a-b)[Math.ceil(this.rows.length * p) - 1];
     const pair = (index: number) => q(index).toFixed(2) + '/' + q(index, .95).toFixed(2);
     const heap = (performance as Performance & {memory?: {usedJSHeapSize: number}}).memory;
+    const buffers = this.renderer.meshBufferBytes;
     const stats = [pair(0), pair(1), pair(2), this.rows.filter(row => row[0] > 20).length,
-      q(3), q(4), this.renderer.meshCopyBytes ?? 0, heap?.usedJSHeapSize ?? '-', page.memory?.() ?? '-'].join(' ');
+      q(3), q(4), this.renderer.meshCopyBytes ?? 0, heap?.usedJSHeapSize ?? '-', page.memory?.() ?? '-'];
+    if (buffers !== undefined) stats.push(buffers);
     this.rows.length = 0;
-    this.history.push(stats);
+    this.history.push(stats.join(' '));
     if (this.history.length > 4) this.history.shift();
     const mode = this.renderer instanceof WebGL2Renderer && this.renderer.constructor === WebGL2Renderer ? 'WebGL2' : 'Three';
     const header = mode + ' ' + page.canvas.width + 'x' + page.canvas.height +
-      ' n=180 p50/p95 ms: RAF frame draw >20 sent items meshCopy heap wasm (B)';
+      ' n=180 p50/p95 ms: RAF frame draw >20 sent items meshCopy heap wasm' +
+      (buffers === undefined ? '' : ' meshBuffer') + ' (B)';
     this.panel.textContent = [header, ...this.history].join('\n');
-    console.info(header, stats);
+    console.info(header, this.history.at(-1));
   }
 }

@@ -74,7 +74,7 @@ Buttons7 は現在の操作一覧を作る。表示と入力が同じ領域を�
 
 [renderer.ts](renderer.ts) の GameRenderer を実装して createRenderer で選ぶ。標準は WebGL2Renderer。比較用の Three.js 版とは入力・HUD・調理判定と GLSL を共有する。
 
-- [Engine.cs](Engine.cs) の ForwardWindowPresenter が渡すアドレスは [render-bridge.ts](render-bridge.ts) で型付き配列に変換する。配列と各描画項目は呼び出し中だけ有効。後のフレームまで使う場合、特に Three.js の BufferAttribute や復元用の画像は描画側が持つ配列へコピーする。
+- [Engine.cs](Engine.cs) の ForwardWindowPresenter が渡すアドレスは [render-bridge.ts](render-bridge.ts) で型付き配列に変換する。配列と各描画項目は呼び出し中だけ有効。メッシュは両方式ともその場で GPU に転送する。復元用の画像など後で CPU から読むものは描画側が持つ配列へコピーする。
 - MeshUpload の頂点は位置3、法線3、UV2。インデックスと頂点色は変化したときだけ届く。色の利用は tinted で切り替える。SceneFrame の各物体の行列は transforms の worldOffset から16要素を使う。オフセットの単位は float。物体や文字の描画順を保つ。
 - 描画が中断したらフレームを止める。復帰時は描画資源を作り直し、C# の Forget でメッシュの再送を予約してから再開する。写真は1920×1080の RGBA で下の行が先頭。アルバム用はそのまま渡し、C# の読み出し用だけ上下を入れ替える。
 
@@ -82,5 +82,8 @@ Buttons7 は現在の操作一覧を作る。表示と入力が同じ領域を�
 
 - 初回は web で再度 `npm ci --ignore-scripts` を実行する。既存の WASM と照明データがある場合は `bash build.sh --page` で更新できる。three.module.js、three.core.js とライセンスを ZIP に同梱する。
 - `?renderer=three` でのみ Three.js 本体を読み込む。[three-renderer.js](three-renderer.js) が影・深度・不透明物・半透明物を描く。2D 画像には ExternalTexture、環境マップには CubeTexture を使う。draw.js が描画先、色調補正、FXAA、文字と写真を受け持つ。
+- メッシュのスロットが WebGLBuffer を所有する。Three.js r188 では WebGLAttributes が InterleavedBufferAttribute の data を参照し、WebGLBindingStates は GLBufferAttribute の itemSize をストライドに使う。位置・法線・UV は同じ8要素のバッファを参照する。CPU 配列を使う法線計算、境界球の計算やレイ判定には使えない。Three.js 更新時はこの解釈と、描画順の並べ替えと視錐台カリングを無効にしていることを確認する。
+- サイズ変更時も同じバッファの記憶領域を更新する。転送のない色とインデックスは保持し、色の有無に合わせて属性を着脱する。解放時は属性とインデックスを外してから geometry.dispose() で VAO を破棄し、スロットが各バッファを1回ずつ削除する。コンテキスト復帰時は C# から全データが再送される。
 - 比較は `?woods=1&thumb=1&rows=390&stats=1` と末尾に `&renderer=three` を追加した URL で行う。rows は上限なので、画面左下の実際の解像度も照合する。通常は計測表示なし。
 - [render-stats.ts](render-stats.ts) は開始時、ポインターを離した時、表示状態やサイズの変更時に計測をリセット。120フレームを除き、180フレームごとに画面とコンソールへ出力。RAF はフレーム間隔、frame は同期処理、draw は mesh と draw 呼び出しの合計。いずれも中央値／p95 の ms。続いて間隔20 ms超の件数、送信バイト数と描画項目数の中央値、登録中の CPU メッシュコピー、JS ヒープ参考値、WASM 確保容量の順に表示する。メモリの単位はバイト。取れない値はハイフン。
+- Three.js の末尾の meshBuffer は登録中の頂点・インデックス・色の WebGL バッファのデータ量。要素数と型から算出し、共有する頂点を1回だけ数える。meshCopy は描画側が保持する CPU 配列。いずれもドライバーの内部確保やプロセス全体の使用量は含まない。

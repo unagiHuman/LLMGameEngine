@@ -35,6 +35,7 @@ interface SceneFrame {
 
 interface GameRenderer {
   readonly meshCopyBytes?: number;
+  readonly meshBufferBytes?: number; // payload of the live WebGL buffers, excluding driver overhead
   onContext(lost: () => void, restored: () => void): void;
   rebuild(): void;
   program(name: string, glsl: string, lit: boolean, lamps: boolean): void;

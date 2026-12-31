@@ -95,6 +95,8 @@ public sealed partial class MeatSoft
     private Cell[] cells = new Cell[4096]; private int[] corners = new int[4096 * 8]; private int cellCount; private readonly Stack<int> free = [];
     private Vector3[] x = [], v = [], before = []; private float[] w = []; private int nodeCount;
     private Vector3[] shown = []; // the nodes as they were at PrepareDrawing: a picture can be made from them while the next step moves the meat
+    private int shownVersion = -1;
+    internal int DrawingRevision { get; private set; }
     private Vector3[] tilt = []; // per node: three columns that turn uncut normals into world normals
     private int[] order = []; private readonly List<(int Start, int End)>[] batches = [.. Enumerable.Range(0, 8).Select(_ => new List<(int, int)>())];
     private readonly Dictionary<int, Sample[]> blockSamples = []; private Sample[] samples = []; private int sampleCount;
@@ -256,8 +258,15 @@ public sealed partial class MeatSoft
     private void Schedule()
     {
         metIn = -1;
-        still = new bool[nodeCount]; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep) for (int k = 0; k < 8; k++) { int c = corners[n * 8 + k]; still[c] = true; v[c] = default; }
-        order = new int[CellCount]; int at = 0;
+        // AllAsleep and Advance use the length of the work list, including when nothing moves.
+        still = new bool[nodeCount];
+        int awake = CellCount;
+        for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep)
+        {
+            awake--;
+            for (int k = 0; k < 8; k++) { int c = corners[n * 8 + k]; still[c] = true; v[c] = default; }
+        }
+        order = new int[awake]; int at = 0;
         for (int colour = 0; colour < 8; colour++)
         {
             batches[colour].Clear(); int start = at;
@@ -1728,6 +1737,12 @@ public sealed partial class MeatSoft
     /// <summary>Call once before <see cref="Deform"/>: keeps the places of the nodes and averages the cells' turning at the corners, so light stays smooth across cells.</summary>
     public void PrepareDrawing()
     {
+        // A sleeping piece can still be carried or turned. Compare the actual nodes
+        // and the topology before reusing the picture and its normal transforms.
+        if (AllAsleep && shownVersion == Version &&
+            MemoryMarshal.AsBytes(shown.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(x.AsSpan()))) return;
+        shownVersion = Version;
+        DrawingRevision++;
         if (shown.Length != nodeCount) shown = new Vector3[nodeCount]; Array.Copy(x, shown, nodeCount); Array.Clear(tilt);
         for (int n = 0; n < cellCount; n++)
         {

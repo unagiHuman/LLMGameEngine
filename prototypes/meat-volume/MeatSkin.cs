@@ -64,9 +64,22 @@ public sealed partial class MeatSkin
 
     private int Add(SurfaceVertex c) { rest.Add(c); x.Add(c.Position); v.Add(default); place.Add(c.Position); up.Add(c.Normal); hooks.Add(default); stuck.Add(true); worn.Add(0); return x.Count - 1; }
 
+    // Only an intact, untouched side of the hanging deer follows the meat exactly.
+    // Direct calls during a cut, a new seam or a change of pose invalidate this shortcut.
+    private int followed = -1, followedKnit;
+    internal void FollowPrepared()
+    {
+        bool fixedSide = SkinFirst && !off && soft.Nailed && soft.AllAsleep && !Holding &&
+            raised7.Length == 0 && dry.Count == 0 && Whole6;
+        if (fixedSide && followed == soft.DrawingRevision && followedKnit == knitted) return;
+        Follow();
+        if (fixedSide) { followed = soft.DrawingRevision; followedKnit = knitted; }
+    }
+
     /// <summary>Takes the places on the moved meat. Call after the meat prepared its drawing; stuck points move along at once.</summary>
     public void Follow()
     {
+        followed = -1;
         if (Stripped) return;
         bool hang = version != soft.Version; version = soft.Version;
         var smooth = new Vector3[x.Count]; var on = new Vector3[x.Count];
@@ -1656,7 +1669,7 @@ public sealed partial class MeatSkin
     /// <summary>Both sides of the sheet. uv.x: 0 stuck to 1 loose; uv.y: 0 outside, 1 the side that lay on the meat; the colour carries the place in the uncut shape.</summary>
     /// <summary>Makes the picture of the hide right after its step, beside the drawing of the last one. Hide that still sticks moves on with the meat before the next picture, so there it would be made in vain.</summary>
     /// <summary>Makes the next picture of the hide beside the showing of this one. Whatever is cut or moved before it comes is seen by <see cref="Lies"/>, and then it is made anew.</summary>
-    public void Prepare(string hash) { if (!fur || Stripped) return; if (soft.CellCount > 0 && (held.Count > 0 || stuck.Contains(true))) { soft.PrepareDrawing(); Follow(); } if (Lies) return; Mesh(hash); ready = true; }
+    public void Prepare(string hash) { if (!fur || Stripped) return; if (soft.CellCount > 0 && (held.Count > 0 || stuck.Contains(true))) { soft.PrepareDrawing(); FollowPrepared(); } if (Lies) return; Mesh(hash); ready = true; }
     // Hide that lies as it lay needs nothing new, unless the eye has come so near that smaller movements show.
     // Along the middle of the belly and of the back the two halves of the hide are one: no rim shows there until one of them comes off.
     internal MeatSkin? Twin; internal Vector3 Across6; private bool shutWas;
