@@ -197,6 +197,12 @@ pwsh -NoProfile -File eng/package-engine-sdk.ps1 -Sdk .\build\EngineSdk -Android
 - `prepare-android.ps1` は通常版の記録と実体を照合する。Android を含める梱包では準備済みの実行部でも再検査し、書き出した SDK の `pose-solve.js` の本文と印も照合する。古ければ `PACKAGE_ANDROID_RUNTIME` で止める。Android を付けない SDK や Windows のゲーム作成では実行しない。
 - 実行時は `pose-solve.js` の `MARK` と本体の印が一致し、対応する骨格なら C# を使う。対象外は JavaScript で計算する。実行の確認には診断版の `globalThis.__enginePoses.counts()` を使う。ページ内で計算を完了した人と動物の回数を順に返す。結果の値や印の一致だけでは実行の証拠にならない。
 
+通信許可の回帰検査は、準備した通常版を使って Windows で実行する。AAPT2 で旧設定・無効・有効の Manifest を比較し、別の権限、重複、SDK や端末機能による条件付き宣言などが混じった場合の拒否を確認する。
+
+```powershell
+pwsh -NoProfile -File eng/verify-android-network.ps1 -RuntimeDir runtime -OutputDirectory .\permission-checks
+```
+
 ### 作者の PC で毎回行うこと
 
 1. ゲームの隣の新しい作業領域を使う。承認済みの入力一覧から [AAPT2](https://developer.android.com/tools/aapt2) で Manifest とリソースを作る。launcher Activity は完全修飾名・exported を明示。min/target/compile 33 は今回のローカル用。デバッグ表示、要求する Vulkan 版、不要な権限がないことを確認する。
