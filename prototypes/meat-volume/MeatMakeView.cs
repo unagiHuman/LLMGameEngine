@@ -217,8 +217,9 @@ internal sealed class MeatMakeView(MeatMake site)
             }
             if (p.Kind != MakeKind.Food && p.Half.X > 0)
             {
-                // Clear the projected landing pad and the thumb, preserving the grab point on a tap.
-                if (at != p.At)
+                // In the editor the preview is the exact pose committed on release.
+                if (site.Creating && site.Ghost is { } landing) p = landing;
+                else if (at != p.At)
                 {
                     var away = (site.Scene.Target - site.Scene.Eye) with { Y = 0 };
                     if (away.LengthSquared() > 1e-8f)

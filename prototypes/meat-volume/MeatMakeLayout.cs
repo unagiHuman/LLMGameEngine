@@ -132,7 +132,7 @@ internal sealed partial class MeatMake
         if (p.Kind == Leaf)
         {
             p.Half = (p.Angle&1)==0 ? p.Original : new(p.Original.Z,p.Original.Y,p.Original.X);
-            if (Meat is { } meat && !Parts.Any(b => b.Placed && !b.OnPlate && !b.InFire &&
+            if (Assist && Meat is { } meat && !Parts.Any(b => b.Placed && !b.OnPlate && !b.InFire &&
                 b.Order > meat.Order && b.Id != p.Id && Overlaps(meat,b)) && Math.Abs(at.X-meat.At.X) < meat.Half.X+.033f &&
                 Math.Abs(at.Z-meat.At.Z) < meat.Half.Z+.033f)
             {
@@ -145,7 +145,7 @@ internal sealed partial class MeatMake
         if (p.Kind == MakeKind.Soil)
         {
             p.Half = p.Original;
-            if (Meat is { } food && Overlaps(p,food))
+            if (Assist && Meat is { } food && Overlaps(p,food))
             {
                 p.At = food.At;
                 // The loose heap spreads around the food and packs down.
@@ -158,22 +158,24 @@ internal sealed partial class MeatMake
         if (dx < 0 || dz < 0 || Math.Abs(p.At.X-Center.X) > RadiusX+.02f || Math.Abs(p.At.Z-Center.Z) > RadiusZ+.02f) return null;
         p.At.X = Math.Clamp(p.At.X, Center.X-dx, Center.X+dx);
         p.At.Z = Math.Clamp(p.At.Z, Center.Z-dz, Center.Z+dz);
-        if (!exact && p.Kind == Stone)
+        if (!exact && Assist && p.Kind == Stone)
         {
+            float crown = Creating ? .018f : .039f;
+            float edge = Creating ? .012f : .027f;
             // Aim inside the crown to stack, skim a shoulder to sit alongside.
             foreach (var b in Parts)
             {
                 if (p.Id == b.Id || b.Kind != Stone || !b.Placed || b.InFire) continue;
                 var d = p.At-b.At;
                 float x = Math.Abs(d.X), z = Math.Abs(d.Z);
-                if (x < .039f && z < .039f)
+                if (x < crown && z < crown)
                 {
                     p.At.X = b.At.X; p.At.Z = b.At.Z;
                     break;
                 }
-                if (x > z && z < b.Half.Z + p.Half.Z && Math.Abs(x-b.Half.X-p.Half.X)<.027f)
+                if (x > z && z < b.Half.Z + p.Half.Z && Math.Abs(x-b.Half.X-p.Half.X)<edge)
                     p.At.X = b.At.X + Math.Sign(d.X)*(b.Half.X+p.Half.X);
-                else if (x < b.Half.X + p.Half.X && Math.Abs(z-b.Half.Z-p.Half.Z)<.027f)
+                else if (x < b.Half.X + p.Half.X && Math.Abs(z-b.Half.Z-p.Half.Z)<edge)
                     p.At.Z = b.At.Z + Math.Sign(d.Z)*(b.Half.Z+p.Half.Z);
             }
             if (Math.Abs(p.At.X-Center.X)>dx+.001f || Math.Abs(p.At.Z-Center.Z)>dz+.001f) return null;

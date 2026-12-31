@@ -10,6 +10,17 @@ internal sealed partial class MeatMake
     internal Vector3? Hover { get; private set; }
     internal bool Dragging => Held != -1 || beforeDig != null || rubbing;
     internal int DragRevision { get; private set; }
+    // Keep a nonzero horizontal camera axis for LookAt at the overhead stop.
+    internal const float OverheadPitch = MathF.PI / 2 - .001f;
+    internal bool Snap { get; private set; } = true;
+    private bool Assist => !Creating || Snap;
+    private Vector2 grabOffset;
+    internal void ToggleSnap()
+    {
+        if (Dragging) return;
+        Snap = !Snap;
+        MissedPlacement = false;
+    }
     private Vector2 start;
     private bool moved;
     private bool creating, palettePress;
@@ -68,6 +79,7 @@ internal sealed partial class MeatMake
             (horizontal.Half.X, horizontal.Half.Z) = (stock.Half.Z, stock.Half.X);
             horizontal.Angle = 0;
         }
+        grabOffset = default;
         palettePress = fromButton;
         start = at;
         moved = !fromButton;
@@ -77,8 +89,10 @@ internal sealed partial class MeatMake
     }
     private void PreviewMaterial(MakePart original, Vector2 at)
     {
-        Ghost = !Creating || MeatCookingUi.InWorkspace(at) ? BelowPointer(original,at) : null;
-        Hover = Level(at,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
+        var center = at + grabOffset;
+        Ghost = !Creating || MeatCookingUi.InWorkspace(at) ? BelowPointer(original,center) : null;
+        Hover = Creating && Ghost != null ? Ghost.At :
+            Level(center,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
         DragRevision++;
     }
     internal bool VisiblePart(MakePart p) => !p.Lashed && p.Half.X > 0 && (!Creating || p.Placed);
@@ -180,6 +194,8 @@ internal sealed partial class MeatMake
         if (scoop) hit = Parts.FirstOrDefault(p => p.Kind == Coal && !p.Placed);
         if (hit == null) return false;
         Digging = false;
+        // Picking up the end of a long branch must not jump its centre to the finger.
+        grabOffset = Creating && hit.Placed ? screen(hit.At) - at : default;
         Held = hit.Id; start = at; moved = false; Hover = scoop ? Fire : hit.At; DragRevision++;
         return true;
     }
@@ -227,7 +243,8 @@ internal sealed partial class MeatMake
     private MakePart? FoodSnap(MakePart source, Vector2 at)
     {
         MakePart? best = null;
-        float nearest = .075f * .075f;
+        float reach = Creating ? .045f : .075f;
+        float nearest = reach * reach;
         foreach (var host in Parts)
         {
             if (!OnBed(host) || !(host.Kind == Slab || host.Kind == Coal && host.Heat > 0)) continue;
@@ -242,7 +259,7 @@ internal sealed partial class MeatMake
 
     private MakePart? BelowPointer(MakePart source, Vector2 at)
     {
-        if (Wild && source.Kind == Food && FoodSnap(source, at) is { } snap) return snap;
+        if (Wild && Assist && source.Kind == Food && FoodSnap(source, at) is { } snap) return snap;
         var contact = First(at,source.Id);
         var point = Level(at, Center.Y);
         if (!Wild && source.Kind == Coal && Vector3.Distance(Level(at,Fire.Y),Fire)<.156f)
@@ -273,6 +290,15 @@ internal sealed partial class MeatMake
             point = Level(at,Floor(point.X,point.Z));
         point = BridgePoint(source,at,point);
         var p = Seat(source,point);
+        // Project the visible centre onto the finger ray, including on tall stacks.
+        // At a ledge keep the original contact if the correction would change levels.
+        if (Creating && p != null && !p.Wrap && p.Kind != MakeKind.Soil && p.Tilt == 0)
+        {
+            var centered = Seat(source, Level(at, p.At.Y));
+            if (centered != null && !centered.Wrap && Math.Abs(centered.Bottom - p.Bottom) < .003f)
+                return centered;
+            if (p.Kind is not (Branch or Slab or Food)) return p;
+        }
         // A bridge is released over empty air between two supports. Use its
         // landing plane, not the plane of the ground visible through the gap.
         if (p != null && source.Kind is Branch or Slab or Food &&

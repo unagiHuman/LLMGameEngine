@@ -49,6 +49,7 @@ internal sealed partial class MeatMake
     private void Land(MakePart p, List<MakePart> below)
     {
         Rest(p, below);
+        if (!Assist) return;
         if (p.Kind == Food) AcrossBranches(p, below);
         else if (p.Kind is Branch or Slab) Alongside(p, below);
     }
@@ -65,7 +66,7 @@ internal sealed partial class MeatMake
         // For a fixed lengthwise position, each obstacle excludes an
         // interval. The closest free position must lie on one of its ends.
         float limit = (side == 2 ? RadiusZ : RadiusX) - p.Half[side];
-        float best = float.PositiveInfinity;
+        float best = Creating ? .016f : float.PositiveInfinity;
         var trial = p.Copy();
         float start = p.At[side];
         foreach (var q in below)
@@ -97,7 +98,7 @@ internal sealed partial class MeatMake
         if (!onBranch) return;
         var aim = food.At;
         var result = aim;
-        float best = float.PositiveInfinity;
+        float best = Creating ? .045f * .045f : float.PositiveInfinity;
         MakePart? trial = null;
         foreach (var a in below)
         {

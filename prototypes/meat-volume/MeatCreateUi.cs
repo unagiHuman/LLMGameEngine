@@ -24,6 +24,10 @@ internal readonly partial record struct MeatCookingUi
     internal void Workshop(List<MeatControl> controls, MeatMake yard, int view, bool side,
         Action finish, Action<CookingChoice> apply, Action place)
     {
+        if (yard.KindleId < 0)
+            controls.Add(new(new(ControlKind.MakeSnap, yard.PlacingGrain, view, -1),
+                yard.Snap ? "吸着 ON" : "吸着 OFF", new(Margin, 927, Rail, 128), yard.ToggleSnap,
+                yard.Snap ? ControlStyle.Option : ControlStyle.Button));
         if (yard.PlacingGrain is >= 0 and var grain)
         {
             controls.Add(new(new(ControlKind.MakeDone, grain, view, -1), "キャンセル",
@@ -47,7 +51,7 @@ internal readonly partial record struct MeatCookingUi
         if (yard.KindleId < 0)
         {
             for (int i = 0; i < Materials.Length; i++)
-                Material(Materials[i], new(Margin, 175 + 165 * i, Rail, 150));
+                Material(Materials[i], new(Margin, 172 + 151 * i, Rail, 128));
             if (yard.Available(MakeKind.Soil) > 0) Material(MakeKind.Soil, RightSlot(3));
         }
 
@@ -176,7 +180,7 @@ internal sealed partial class MeatMake
         if (MovingPart)
         {
             if (HeldPart.Wrap) return "離して葉を開く";
-            if (HeldPart.Kind == MakeKind.Leaf && Meat is { } cut && !FitsLeaf(cut) && Ghost == null)
+            if (Snap && HeldPart.Kind == MakeKind.Leaf && Meat is { } cut && !FitsLeaf(cut) && Ghost == null)
                 return "包むには肉を小さく切り分けよう";
             if (Ghost is not { } ghost) return "枠の中へ移動　枠の外で離すとキャンセル";
             if (ghost.Wrap) return "離して肉を葉で包む";
@@ -191,7 +195,7 @@ internal sealed partial class MeatMake
                 MakeKind.Stone => "火の両側に置く　石の上をタップで積む",
                 MakeKind.Slab => "石と石の間をタップして平石を渡す",
                 MakeKind.Branch => "地面をタップ　吊るし焼きには長い枝が3本",
-                MakeKind.Leaf => "肉をタップして包む　土に置いて敷く",
+                MakeKind.Leaf => Snap ? "肉をタップして包む　土に置いて敷く" : "葉を敷く場所をタップ　包むときは吸着 ON",
                 _ => "土をかぶせたい場所をタップ"
             };
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
