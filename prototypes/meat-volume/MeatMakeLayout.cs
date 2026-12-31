@@ -243,39 +243,49 @@ internal sealed partial class MeatMake
         for (int k = 1; k <= trace; k++)
         {
             var v = Vector3.Lerp(lastDig,tip,k/(float)trace) - Center;
-            for (int z = 1; z < NZ-1; z++)
-            for (int x = 1; x < NX-1; x++)
-            {
-                float dx = (x-12)*Step-v.X, dz = (z-10)*Step-v.Z;
-                // A broad floor with a steep bank, rather than a shallow
-                // saucer. Repeating a stroke at the same point costs no soil.
-                float reach = Math.Clamp((.015625f-dx*dx-dz*dz)/.007f,0,1);
-                int i = z*NX+x;
-                depth[i] = Math.Max(depth[i], .075f * reach);
-            }
+            DigAt(depth, v);
         }
         lastDig = tip;
         SoilRevision++;
     }
+    private void DigAt(float[] grid, Vector3 v)
+    {
+        for (int z = 1; z < NZ-1; z++)
+        for (int x = 1; x < NX-1; x++)
+        {
+            float dx = (x-12)*Step-v.X, dz = (z-10)*Step-v.Z;
+            // A broad floor with a steep bank, rather than a shallow
+            // saucer. Repeating a stroke at the same point costs no soil.
+            float reach = Math.Clamp((.015625f-dx*dx-dz*dz)/.007f,0,1);
+            int i = z*NX+x;
+            grid[i] = Math.Max(grid[i], .075f * reach);
+        }
+    }
+
+    private void UpdateSoil()
+    {
+        float volume = depth.Sum()*Step*Step;
+        // Limit the footprint to the space beside the bed. Additional
+        // earth increases the height of the pile even after it fills it.
+        float r = Math.Clamp(MathF.Cbrt(volume*.11f),.062f,.088f);
+        float h = .48f*r + .020f * Math.Clamp((volume-.006f)/.012f,0,1);
+        Soil.Half = Soil.Original = new(r,h,r*.89f);
+        Soil.Home = SoilHome + Vector3.UnitY*h;
+        if (!Soil.Placed) Soil.At = Soil.Home;
+        else
+        {
+            Soil.At.X = Math.Clamp(Soil.At.X,Center.X-RadiusX+r,Center.X+RadiusX-r);
+            Soil.At.Z = Math.Clamp(Soil.At.Z,Center.Z-RadiusZ+Soil.Half.Z,Center.Z+RadiusZ-Soil.Half.Z);
+        }
+    }
+
     private void EndDig(bool accept)
     {
         if (beforeDig == null) return;
         if (accept)
         {
             Remember(beforeDig);
-            float volume = depth.Sum()*Step*Step;
-            // Limit the footprint to the space beside the bed. Additional
-            // earth increases the height of the pile even after it fills it.
-            float r = Math.Clamp(MathF.Cbrt(volume*.11f),.062f,.088f);
-            float h = .48f*r + .020f * Math.Clamp((volume-.006f)/.012f,0,1);
-            Soil.Half = Soil.Original = new(r,h,r*.89f);
-            Soil.Home = SoilHome + Vector3.UnitY*h;
-            if (!Soil.Placed) Soil.At = Soil.Home;
-            else
-            {
-                Soil.At.X = Math.Clamp(Soil.At.X,Center.X-RadiusX+r,Center.X+RadiusX-r);
-                Soil.At.Z = Math.Clamp(Soil.At.Z,Center.Z-RadiusZ+Soil.Half.Z,Center.Z+RadiusZ-Soil.Half.Z);
-            }
+            UpdateSoil();
             Changed();
             Digging = true;
         }

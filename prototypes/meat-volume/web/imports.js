@@ -47,5 +47,6 @@ mergeInto(LibraryManager.library, {
   },
   web_files__deps: ['$FS', '$ENV', '$webText'],
   web_files__postset: "ENV['TZ'] = 'Here'; ENV['TZDIR'] = '/zone';", // see store.js
+  web_keep_layout: function (slot) { return Module['page'].store.keepLayout(slot); },
   web_files: function (folder, length) { Module['page'].files(FS, webText(folder, length)); }
 });

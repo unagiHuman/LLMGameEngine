@@ -21,6 +21,7 @@ public sealed partial class MeatSoft
     internal int FallTick { get; private set; }
     internal Vector3[][]? FacePoints;
     private RigidLoad? carry;
+    private RigidLoad? bedDrag;
     private readonly List<RigidLoad> falling = [];
 
     private bool HasFace(int piece)
@@ -264,6 +265,83 @@ public sealed partial class MeatSoft
         ClearRockByDish(block.Piece);
     }
 
+    // Keep the workshop layout intact until the finger is lifted. Move the same
+    // nodes and bones as a normal carry, without the rock's minimum hand height.
+    internal void MoveFromBed(int piece, Vector3 centre, Vector3 target)
+    {
+        bedDrag ??= Take(piece, centre);
+        Move(bedDrag, Quaternion.Identity, target);
+    }
+
+    internal void EndBedDrag(bool rock)
+    {
+        if (bedDrag is not { } block) return;
+        bedDrag = null;
+        if (rock) RestOnRock(block);
+        else Move(block, Quaternion.Identity, block.Start);
+    }
+
+    // A head stays rigid. Find a nearby stable resting plane rather than
+    // balancing it on the lowest antler or the tip of the muzzle.
+    private Quaternion HeadRest(int piece)
+    {
+        if (HuntScene?.Make is not { Wild:true } || !UsedSaw || SkullGrain < 0 ||
+            PieceOf(SkullGrain) != piece || piece == NailedPiece) return Quaternion.Identity;
+        Vector3 centre = default;
+        int grains = 0;
+        for (int i = 0; i < cellCount; i++)
+        {
+            ref readonly var c = ref cells[i];
+            if (!c.Alive || c.Piece != piece) continue;
+            // A cut including the chest is a whole forequarter.
+            if (Uncut(c.First).X >= -.34f) return Quaternion.Identity;
+            centre += At(c.First) * c.Grains;
+            grains += c.Grains;
+        }
+        if (grains == 0) return Quaternion.Identity;
+        centre /= grains;
+        var points = ServingPoints(piece, out _);
+        // With a horizontal rock the height of the centre of mass is the
+        // largest downward projection relative to it. Minimise that height.
+        var down = -Vector3.UnitY;
+        float height = float.MaxValue;
+        void Try(Vector3 d)
+        {
+            float h = 0;
+            foreach (var p in points)
+            {
+                h = Math.Max(h, Vector3.Dot(p - centre, d));
+                if (h >= height) return;
+            }
+            down = d;
+            height = h;
+        }
+        Try(down);
+        for (float step = .32f; step > .002f; step *= .5f)
+        {
+            var axis = down;
+            for (int j = 0; j < 8; j++)
+            {
+                var (s, c) = MathF.SinCos(j * MathF.PI / 4);
+                Try(Vector3.Normalize(axis + new Vector3(s * step, 0, c * step)));
+            }
+        }
+        return Quaternion.Normalize(new Quaternion(Vector3.Cross(down, -Vector3.UnitY), 1 - down.Y));
+    }
+
+    private void RestOnRock(RigidLoad block, (Vector3 Low, Vector3 High)? bounds = null)
+    {
+        var turn = HeadRest(block.Piece);
+        var (lo, hi) = turn == Quaternion.Identity && bounds.HasValue ? bounds.Value :
+            BoundsOf(block.Piece, turn, block.At);
+        WatchRock(block);
+        var place = FreePlace(block, lo, hi);
+        if (block.FromDish != null && Dish is { LongPlate: false } bowl)
+            place = LeftOfBowl(bowl, place, lo, hi);
+        Move(block, Quaternion.Normalize(turn * block.Turn), place);
+        ClearRockByDish(block.Piece);
+    }
+
     private void SetDown()
     {
         if (carry is not { } block) return;
@@ -302,12 +380,7 @@ public sealed partial class MeatSoft
         }
         else
         {
-            WatchRock(block);
-            var place = FreePlace(block, lo, hi);
-            if (block.FromDish != null && Dish is { LongPlate: false } bowl)
-                place = LeftOfBowl(bowl, place, lo, hi);
-            Move(block, block.Turn, place);
-            ClearRockByDish(block.Piece);
+            RestOnRock(block, (lo, hi));
         }
         carry = null;
         if (block.FromDish != null) FreeSmall(block.Piece);

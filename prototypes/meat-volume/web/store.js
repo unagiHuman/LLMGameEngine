@@ -17,6 +17,18 @@ class MeatStore {
     for (const [path, bytes] of this.found) if (path.startsWith(this.root + '/')) { FS.mkdirTree(path.slice(0, path.lastIndexOf('/'))); FS.writeFile(path, bytes); this.kept.add(path); } this.found.clear();
     for (const list of this.lists()) this.seen.set(list, this.mark(list));
   }
+  // Layouts can be overwritten. Commit just that slot immediately, even if
+  // the player reloads before the next periodic record-book scan.
+  keepLayout(slot) {
+    const path = this.root + '/book-layouts/' + slot + '.plan';
+    try {
+      if (!this.base) return 0;
+      const t = this.base.transaction('files', 'readwrite');
+      t.objectStore('files').put(this.FS.readFile(path), path);
+      t.onabort = () => this.tell('調理場を保存できませんでした。ページを閉じると変更が消えます');
+      return 1;
+    } catch (e) { console.warn('layout was not saved', e); return 0; }
+  }
   lists() { const FS = this.FS; return FS.readdir(this.root).filter(n => n[0] !== '.').map(n => `${this.root}/${n}/book.json`).filter(p => FS.analyzePath(p).exists); }
   mark(path) { const s = this.FS.stat(path); return +s.mtime + ' ' + s.size; }
   // Called with every picture; looks twice a second whether the game has written a page.

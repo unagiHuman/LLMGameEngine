@@ -4276,8 +4276,10 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
             // Empty space deselects. Orbit and zoom use two contacts (or right drag and wheel).
             if (MeatCookingUi.InWorkspace(at))
             {
-                if (editor.PlacingGrain >= 0) editor.AimPlacement(at);
-                else editor.Begin(at, Screen, finger, false);
+                if (editor.PlansOpen || editor.Learning) editor.LessonTap(at, Screen);
+                else if (editor.PlacingGrain >= 0) editor.AimPlacement(at);
+                else editor.Begin(at, Screen, finger, false, editor.Meat != null &&
+                    Pick13(at, true) is { } target && soft.PieceOf(target.Grain) == editor.Piece ? target.Point : null);
             }
             hand.Spent = true;
             return;
@@ -4298,7 +4300,8 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
             var direct = Pick13(at, true);
             if (direct != null) scene.Make?.StopDigging();
             if (scene.Make is { } yard && glide == null && !up5 && plan6 == null && !sure6 &&
-                yard.Begin(at,Screen,finger,direct is { } cut18 && soft.PieceOf(cut18.Grain) != yard.Piece))
+                yard.Begin(at,Screen,finger,direct is { } cut18 && soft.PieceOf(cut18.Grain) != yard.Piece,
+                    wild ? direct?.Point : null))
             {
                 hand.Spent = true; hand.Grain = asked7 = -1; knot7 = false; fast11.Cancel();
                 return;
@@ -4880,6 +4883,14 @@ UiLayer? Timers7(List<MeatControl> controls, bool paint = true)
 {
     if (Flow6())
     {
+        if (scene.Make is { Wild:true, Meat: { } food } yard)
+        {
+            var visible = seenAt != Deer5 && glide == null && InFrame13(food.At) && yard.KindleId < 0;
+            var layer = fire13.DrawYard(words, yard, controls.Select(c => c.At),
+                visible ? Screen(food.At) : default, visible, paint);
+            timersAt7 = [.. fire13.Cards.Select(c => c.Card)];
+            return layer;
+        }
         fire13.Refresh(scene, pole7, gauge, tick, held?.Grain ?? -1);
         var ui = fire13.Draw(words, tick, down13 >= 0 ? down13 : asked7, controls.Select(c => c.At), seenAt == Deer5, seenAt is Work5 or All5, paint);
         timersAt7 = [.. fire13.Cards.Select(c => c.Card)];
@@ -5052,7 +5063,7 @@ UiLayer? HuntOverlay()
         if (!Flow6() && Lesson() is { } show) { all.Add(words.Cut(Seen(show.From), Seen(show.To), [], [])); all.Add(words.Dot(Seen(show.To), (tick - taken) / 60f % 2.4f is > .15f and < 1.6f)); }
     }
     // What lies over the fire says how far it is and how long it still takes, also while one is busy at the deer.
-    if (progress.Ending < 0 && !creating)
+    if (progress.Ending < 0 && (!creating || scene.Make is { Wild:true, Meat:not null }))
     {
 #if WEB
         if (Flow6())
@@ -5067,7 +5078,7 @@ UiLayer? HuntOverlay()
     if (progress.Ending < 0 && scene.Make is { } yard && glide == null && seenAt != Deer5)
     {
         int part = yard.Held >= 0 ? yard.Held : yard.KindleId >= 0 ? yard.KindleId : yard.Selected;
-        if (part < 0 && !creating && wild && yard.Hottest == null && !yard.Digging && asked7 < 0 && held == null &&
+        if (part < 0 && !creating && wild && yard.Meat == null && yard.Hottest == null && !yard.Digging && asked7 < 0 && held == null &&
             Vector3.Distance(scene.Target, yard.Center) < .34f)
             part = yard.Tinder?.Id ?? yard.Parts.Find(p => p.Dry)?.Id ?? -1;
         if (part >= 0)
@@ -5075,9 +5086,9 @@ UiLayer? HuntOverlay()
             if (scene.MakeOutline(part) is { Length: > 2 } edge19) all.Add(words.Shine(edge19,true,1,3));
             var item = yard.Parts[part];
             var tag = yard.Hover ?? (item.At + (yard.Peeking ? .105f*Vector3.UnitY : default));
-            if (!creating && InFrame13(tag)) Tag(item.Name, Screen(tag)-new Vector2(0,.10f));
+            if (!creating && InFrame13(tag)) Tag(yard.OverRock ? "離して岩に戻す" : item.Name, Screen(tag)-new Vector2(0,.10f));
         }
-        else if (!yard.Dragging && yard.Palette == null && yard.Meat is { } cooking18 && InFrame13(cooking18.At) && asked7 < 0)
+        else if (!wild && !yard.Dragging && yard.Palette == null && yard.Meat is { } cooking18 && InFrame13(cooking18.At) && asked7 < 0)
         {
             var at = Screen(cooking18.At);
             var mark = at-new Vector2(0,.125f);

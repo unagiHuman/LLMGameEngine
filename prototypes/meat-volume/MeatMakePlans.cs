@@ -1,0 +1,200 @@
+using System.Numerics;
+using static MeatVolumePrototype.MakeKind;
+
+namespace MeatVolumePrototype;
+
+internal sealed partial class MeatMake
+{
+    // A plan describes construction, never a particular animal, fire or forest.
+    // The array order is the stacking order. Heights are solved again on use.
+    private readonly record struct Placement(int Id, int Angle, float X, float Z);
+    private sealed record Plan(float[] Earth, Placement[] Steps)
+    {
+        internal bool Pit { get; } = Earth.Any(d => d > 0);
+        internal int Count => Steps.Length + (Pit ? 1 : 0);
+        internal bool Empty => Steps.Length == 0 && !Pit;
+    }
+
+    private Plan CapturePlan() => new((float[])depth.Clone(), Parts
+        .Where(p => p.Kind != Food && (OnBed(p) || p.Lashed))
+        .OrderBy(p => p.Order)
+        .Select(p => new Placement(p.Id, p.Angle, p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
+
+    private static string PlanPath(int slot) => Path.Combine(MeatBook.Home + "-layouts", $"{slot}.plan");
+    private const int Format = 0x31434C57; // WLC1
+    private Plan? ReadPlan(int slot)
+    {
+        using var input = new BinaryReader(File.OpenRead(PlanPath(slot)));
+        if (input.ReadInt32() != Format) return null;
+        var earth = new float[NX * NZ];
+        for (int i = 0; i < earth.Length; i++)
+        {
+            float d = input.ReadSingle();
+            if (!(d is >= 0 and <= .075f)) return null;
+            earth[i] = d;
+        }
+        int count = input.ReadByte();
+        if (count >= Parts.Count) return null;
+        var steps = new Placement[count];
+        var used = new HashSet<int>();
+        for (int i = 0; i < count; i++)
+        {
+            int id = input.ReadByte(), angle = input.ReadByte();
+            float x = input.ReadSingle(), z = input.ReadSingle();
+            if (id >= Parts.Count - 1 || !used.Add(id) || angle > 3 ||
+                !(Math.Abs(x) <= RadiusX && Math.Abs(z) <= RadiusZ) ||
+                Parts[id].Kind == MakeKind.Soil && !earth.Any(d => d > 0)) return null;
+            steps[i] = new(id, angle, x, z);
+        }
+        var plan = new Plan(earth, steps);
+        return input.BaseStream.Position == input.BaseStream.Length && !plan.Empty ? plan : null;
+    }
+
+#if WEB
+    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "web_keep_layout")]
+    private static extern int KeepLayout(int slot);
+#endif
+    private void SavePlan(int slot)
+    {
+        var plan = CapturePlan();
+        if (plan.Empty) return;
+        string file = PlanPath(slot);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            using (var output = new BinaryWriter(File.Create(file + ".new")))
+            {
+                output.Write(Format);
+                foreach (float d in plan.Earth) output.Write(d);
+                output.Write((byte)plan.Steps.Length);
+                foreach (var p in plan.Steps)
+                {
+                    output.Write((byte)p.Id);
+                    output.Write((byte)p.Angle);
+                    output.Write(p.X);
+                    output.Write(p.Z);
+                }
+            }
+            File.Move(file + ".new", file, true);
+            OpenPlans();
+            planMessage = $"保存{slot + 1}に記録しました　次は「呼び出す」で使えます";
+#if WEB
+            if (KeepLayout(slot) == 0) planMessage = "端末に保存できません　このページ内だけで使えます";
+#endif
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            planMessage = "保存できません　端末の空き容量を確認してください";
+        }
+    }
+
+    private static readonly string[] Examples = ["石のかまど", "吊るし焼き", "穴焼き"];
+    private Plan Example(int index)
+    {
+        Placement Item(MakeKind kind, int n, float x, float z, int angle = 0) =>
+            new(Parts.Where(p => p.Kind == kind).ElementAt(n).Id, angle, x, z);
+        var wood = Item(Coal, 0, 0, 0);
+        var earth = new float[NX * NZ];
+        if (index == 0) return new(earth, [wood, Item(Stone, 0, -.13f, 0),
+            Item(Stone, 1, .13f, 0), Item(Slab, 0, 0, 0)]);
+        if (index == 1) return new(earth, [wood, Item(Branch, 0, -.225f, 0, 1),
+            Item(Branch, 1, .225f, 0, 1), Item(Branch, 2, 0, -.215f)]);
+        DigAt(earth, Vector3.Zero);
+        return new(earth, [wood]);
+    }
+
+    // Reuse the material in this forest. A different forest can have larger
+    // stones or longer leaves, so recheck the edge before settling each one.
+    private void BuildStep(Plan plan, int step)
+    {
+        if (plan.Pit && step == 0)
+        {
+            depth = (float[])plan.Earth.Clone();
+            UpdateSoil();
+            SoilRevision++;
+        }
+        else
+        {
+            var entry = plan.Steps[step - (plan.Pit ? 1 : 0)];
+            var p = Parts[entry.Id];
+            if (((entry.Angle ^ p.Angle) & 1) != 0) (p.Half.X, p.Half.Z) = (p.Half.Z, p.Half.X);
+            p.Angle = entry.Angle;
+            float dx = RadiusX - p.Half.X, dz = RadiusZ - p.Half.Z;
+            p.At = Center + new Vector3(Math.Clamp(entry.X, -dx, dx), 0, Math.Clamp(entry.Z, -dz, dz));
+            p.Order = Revision + 1;
+            p.Placed = true;
+        }
+        Changed();
+    }
+
+    private readonly Plan?[] slots = new Plan?[3];
+    private readonly bool[] occupied = new bool[3];
+    private string? planMessage;
+    private Plan? lesson;
+    private int lessonStep;
+    private int selectedExample = -1, selectedSlot = -1;
+    private bool hasBuild, overwrite;
+    internal bool PlansOpen { get; private set; }
+    internal bool Learning => lesson != null;
+    internal void ClosePlans()
+    {
+        PlansOpen = false;
+        lesson = null;
+        selectedSlot = selectedExample = -1;
+        planMessage = null;
+        overwrite = false;
+    }
+
+    internal void OpenPlans()
+    {
+        if (Dragging) return;
+        ClosePlans();
+        Deselect();
+        PlansOpen = true;
+        hasBuild = !CapturePlan().Empty;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            slots[i] = null;
+            occupied[i] = File.Exists(PlanPath(i));
+            if (!occupied[i]) continue;
+            try { slots[i] = ReadPlan(i); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private void UsePlan(Plan plan, bool guided)
+    {
+        if (Meat != null || Dragging) return;
+        ClosePlans();
+        Clear(); // one undo restores the previous construction
+        if (guided)
+        {
+            lesson = plan;
+            lessonStep = 0;
+            return;
+        }
+        for (int i = 0; i < plan.Count; i++) BuildStep(plan, i);
+    }
+
+    private Placement? NextItem => lesson == null || lesson.Pit && lessonStep == 0
+        ? null : lesson.Steps[lessonStep - (lesson.Pit ? 1 : 0)];
+    private Vector3 LessonPoint()
+    {
+        if (NextItem is not { } step) return Center;
+        var at = Center + new Vector3(step.X, 0, step.Z);
+        return at with { Y = Parts[step.Id].Kind == Slab ? Center.Y + .08f : Floor(at.X, at.Z) };
+    }
+
+    private void NextStep()
+    {
+        if (lesson == null) return;
+        BuildStep(lesson, lessonStep++);
+        if (lessonStep == lesson.Count) ClosePlans();
+    }
+
+    internal void LessonTap(Vector2 at, Func<Vector3, Vector2> screen)
+    {
+        if (Learning && ((screen(LessonPoint()) - at) * new Vector2(1920, 1080)).Length() < 116)
+            NextStep();
+    }
+}

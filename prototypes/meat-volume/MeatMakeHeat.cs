@@ -16,6 +16,34 @@ internal sealed partial class MeatMake
     internal float HeatLevel { get; private set; }
     internal float Enclosed { get; private set; }
     internal float Wet { get; private set; }
+    internal bool Heating => Meat != null && HeatLevel > .035f && !MovingFood;
+    internal float Elapsed { get; private set; }
+    internal float Remaining { get; private set; } = -1;
+    private float lastTime, lastCore, rise;
+
+    private void ResetEstimate()
+    {
+        lastTime = Elapsed;
+        lastCore = Core;
+        rise = 0;
+        Remaining = -1;
+    }
+
+    // Use normal-speed game seconds, including both ticks of fast-forward.
+    // The coldest quarter can lag well behind the seared surface of a head.
+    private void TimeCooking(float seconds)
+    {
+        if (!Heating) { ResetEstimate(); return; }
+        Elapsed += seconds;
+        if (Core >= MeatGauge.Ready) { Remaining = 0; return; }
+        float interval = Elapsed - lastTime;
+        if (interval < 1) return;
+        float rate = (Core - lastCore) / interval;
+        rise = rise <= 0 ? rate : float.Lerp(rise, rate, .35f);
+        lastTime = Elapsed;
+        lastCore = Core;
+        Remaining = rate > .005f && rise > .025f && Core > 21 ? (MeatGauge.Ready - Core) / rise : -1;
+    }
 
     private readonly List<MakePart> fuel = [], rock = [], walls = [];
     private readonly List<(MakePart Rock, MakePart Coal, float Factor)> fires = [];
@@ -71,8 +99,10 @@ internal sealed partial class MeatMake
         if (thermalAnchor != Grain)
         {
             thermalAnchor = Grain;
+            Elapsed = 0;
             Core = 20; Spread = Brown = BrownTop = BrownBottom = 0; Water = 1;
         }
+        ResetEstimate();
         rock.Clear(); walls.Clear(); fuel.Clear(); fires.Clear(); air.Clear();
         foreach (var p in Parts)
         {
@@ -154,6 +184,7 @@ internal sealed partial class MeatMake
             Enclosed *= .56f;
         }
         SmokeLevel = UnitHeat(embers + .15f * strong) * (.05f + .95f * Enclosed);
+        if (Wild && Meat != null) TimeCooking(seconds);
     }
 
     // The expensive visibility work happens just once per exposed face per layout.
@@ -214,7 +245,7 @@ public sealed partial class MeatHeat
 
     private bool ChooseMake()
     {
-        int nextPiece = Workshop?.Piece ?? -1;
+        int nextPiece = Workshop is { Wild:true, MovingFood:true } ? -1 : Workshop?.Piece ?? -1;
         bool changed = nextPiece != makePiece || nextPiece >= 0 &&
             (layout != Workshop || makeRevision != Workshop!.Revision);
         layout = Workshop;

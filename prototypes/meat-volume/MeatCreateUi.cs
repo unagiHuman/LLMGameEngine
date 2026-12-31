@@ -24,6 +24,12 @@ internal readonly partial record struct MeatCookingUi
     internal void Workshop(List<MeatControl> controls, MeatMake yard, int view, bool side,
         Action finish, Action<CookingChoice> apply, Action place)
     {
+        if (yard.PlansOpen || yard.Learning)
+        {
+            yard.PlanControls(controls, view);
+            return;
+        }
+        bool soil = yard.Available(MakeKind.Soil) > 0;
         if (yard.KindleId < 0)
             controls.Add(new(new(ControlKind.MakeSnap, yard.PlacingGrain, view, -1),
                 yard.Snap ? "吸着 ON" : "吸着 OFF", new(Margin, 927, Rail, 128), yard.ToggleSnap,
@@ -52,7 +58,10 @@ internal readonly partial record struct MeatCookingUi
         {
             for (int i = 0; i < Materials.Length; i++)
                 Material(Materials[i], new(Margin, 172 + 151 * i, Rail, 128));
-            if (yard.Available(MakeKind.Soil) > 0) Material(MakeKind.Soil, RightSlot(3));
+            if (soil) Material(MakeKind.Soil, RightSlot(3));
+            if (yard.Wild)
+                controls.Add(new(new(ControlKind.MakePlan, -1, view, -1), "保存・見本",
+                    RightSlot(soil ? 4 : 3), yard.OpenPlans, ControlStyle.Option));
         }
 
         foreach (var choice in MeatCookingFlow.Yard(yard, side))
@@ -76,6 +85,12 @@ internal readonly partial record struct MeatCookingUi
                 CookingAction.Clear => "全部片づける",
                 _ => button.Text
             };
+            if (yard.Wild && soil && choice.Action is CookingAction.Undo or CookingAction.Clear)
+            {
+                bool undo = choice.Action == CookingAction.Undo;
+                box = new(Right + (undo ? 0 : 162), RightSlot(5).Y, 148, 128);
+                label = undo ? "戻す" : "片づけ";
+            }
             var id = new ControlId(button.Kind, -1, view, -1, choice.Action, choice.Part);
             controls.Add(new(id, label, box, () => apply(choice),
                 choice.Action is CookingAction.Kindle or CookingAction.Hang or CookingAction.StopDig
@@ -113,6 +128,9 @@ internal sealed partial class MeatMake
         return ((left ? 1 : 0) + (right ? 1 : 0), covered);
     }
 
+    private bool InPit(MakePart fire) => fire.Bottom < Center.Y - .02f;
+    private bool ThreeBranches => Parts.Count(p => p.Kind == MakeKind.Branch && p.Placed) >= 3;
+
     private Vector3? Suggestion()
     {
         if (Digging || KindleId >= 0 || Held >= 0 && Parts[Held].Placed) return null;
@@ -120,6 +138,7 @@ internal sealed partial class MeatMake
         if (Hottest is not { } fire)
             return (kind == MakeKind.Coal || kind == null && Selected < 0) && Tinder == null &&
                 SpaceAt(Center, .05f) ? Center : null;
+        if (kind == null && (InPit(fire) || ThreeBranches)) return null;
         if (kind != MakeKind.Stone && !(kind == null && Meat == null && Available(MakeKind.Stone) > 0 &&
             (Selected < 0 || Parts[Selected].Kind == MakeKind.Stone))) return null;
         if (HearthAt(fire).Covered) return null;
@@ -139,8 +158,13 @@ internal sealed partial class MeatMake
             DrawPlacement(layers, words);
             return;
         }
-        if (Suggestion() is not { } point) return;
-        point.Y = Floor(point.X, point.Z) + .004f;
+        if (PlansOpen) return;
+        Vector3 point;
+        if (Learning) point = LessonPoint();
+        else if (Suggestion() is { } suggested)
+            point = suggested with { Y = Floor(suggested.X, suggested.Z) };
+        else return;
+        point.Y += .004f;
         if (Ghost != null && Vector3.DistanceSquared(Ghost.At, point) < .0064f) return;
         var view = Scene.Camera().ViewProjection;
         if (guide.Point == point && guide.View == view && guide.Ring != null)
@@ -172,6 +196,7 @@ internal sealed partial class MeatMake
 
     internal string CreateHint()
     {
+        if (PlansOpen || Learning) return PlansHint();
         if (pending != null) return Landing == null
             ? "置けません　枠の中をタップするか回転"
             : "緑は焼く部分　タップで位置を調整";
@@ -199,6 +224,13 @@ internal sealed partial class MeatMake
                 _ => "土をかぶせたい場所をタップ"
             };
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
+        if (Hottest is { } ember && InPit(ember) && Meat is { } roast && Overlaps(roast, ember) &&
+            (Selected < 0 || Selected == Soil.Id || Selected == roast.Id))
+        {
+            if (OnBed(Soil) && Soil.Order > roast.Order && Overlaps(Soil, roast))
+                return "穴焼き　土を動かすと肉を取り出せます";
+            return OnBed(Soil) ? "穴焼き　土を肉の上に移そう" : "穴焼き　右の「土」を肉にかぶせよう";
+        }
         if (Selected >= 0)
         {
             var part = Parts[Selected];
@@ -232,17 +264,103 @@ internal sealed partial class MeatMake
             if (part.Kind == MakeKind.Coal) return "火をドラッグで移動　素材に戻すと消火";
             return "ドラッグで移動　空いた地面をタップで選択解除";
         }
-        if (Hottest is not { } heat) return "左の枯れ枝を枠の中にドラッグしよう";
+        if (Hottest is not { } heat) return "左の枯れ枝を置こう　迷ったら「保存・見本」";
         if (Meat == null)
         {
             var hearth = HearthAt(heat);
-            if (hearth.Covered || Parts.Count(p => p.Kind == MakeKind.Branch && p.Placed) >= 3)
-                return "「完了」で肉を取りに行こう　あとから再編集できます";
+            if (hearth.Covered) return "「完了」で岩に戻り、肉を選んで「火の上へ」";
+            if (InPit(heat)) return "「完了」で小さな肉を取り、穴の火にのせよう";
+            if (ThreeBranches) return "「完了」で肉を火にのせ、ここで「枝で吊るす」";
             if (hearth.Sides == 2 && Available(MakeKind.Slab) > 0) return "石の間に平石を渡すか「完了」で肉を取りに行こう";
             return "火の両側に石を置くか「完了」で肉を取りに行こう";
         }
         if (Meat.Suspension > 0) return "肉の高さを変えて火加減を調整";
         if (CanHang) return "「枝で吊るす」で肉を火から離す";
+        if (HearthAt(heat).Covered) return "石のかまど　焼き加減を見て「完了」で岩へ戻ろう";
+        if (ThreeBranches && !FitsStand(Meat)) return "吊るすには肉を小さく切り分けよう";
         return FireHint(true) ?? "素材をタップで選択　ドラッグで移動";
+    }
+
+    private string SlotLabel(int n)
+    {
+        if (slots[n] is not { } plan) return occupied[n] ? "読込不可" : "空き";
+        int branches = 0;
+        bool slab = false;
+        foreach (var step in plan.Steps)
+        {
+            var kind = Parts[step.Id].Kind;
+            if (kind == MakeKind.Branch) branches++;
+            if (kind == MakeKind.Slab) slab = true;
+        }
+        string type = plan.Pit ? "穴" : slab ? "平石" : branches >= 3 ? "枝" : "素材";
+        return $"{type}・{plan.Steps.Length}点";
+    }
+
+    private string StepName => NextItem is { } item ? Parts[item.Id].Kind switch
+    {
+        MakeKind.Coal => "枯れ枝を置く", MakeKind.Stone => item.X < 0 ? "左に石を置く" : "右に石を置く",
+        MakeKind.Slab => "平石を渡す", _ => "長い枝を置く"
+    } : "穴を掘る";
+
+    private string PlansHint()
+    {
+        if (lesson != null)
+            return $"{lessonStep + 1}/{lesson.Count}　{StepName}　光る輪をタップ";
+        if (planMessage != null) return planMessage;
+        if (selectedSlot < 0 && selectedExample < 0)
+            return "左は見本　右は自分の調理場を保存・呼び出し";
+        if (overwrite) return $"保存{selectedSlot + 1}を今の調理場で上書きしますか？";
+        if (Meat != null) return "配置だけ保存できます　入れ替える前に肉を岩へ戻そう";
+        if (selectedExample >= 0) return selectedExample switch
+        {
+            0 => "石のかまど　枯れ枝の両側に石を置き、平石を渡す",
+            1 => "吊るし焼き　長い枝3本を用意し、火の上に肉を吊るす",
+            _ => "穴焼き　穴の底に火を起こし、肉を入れて土をかぶせる"
+        };
+        if (slots[selectedSlot] is not { } plan) return occupied[selectedSlot] ?
+            "この保存は読み込めません" : hasBuild ? "今の配置と穴を保存します　肉と火は含みません" : "素材を置くか、穴を掘ってから保存しよう";
+        return $"保存{selectedSlot + 1}　素材{plan.Steps.Length}点{(plan.Pit ? "・穴あり" : "")}　火は起こし直します";
+    }
+
+    internal void PlanControls(List<MeatControl> controls, int view)
+    {
+        void Button(int key, string text, float x, float y, Action action, bool main = false, string? why = null) =>
+            controls.Add(new(new(ControlKind.MakePlan, -1, view, -1, Part: key), text,
+                new(x, y, 408, 128), action, main ? ControlStyle.Main : ControlStyle.Button, why));
+        const int left = 24, right = 1488;
+        if (Learning)
+        {
+            Button(1, "ガイドを終了", left, 180, ClosePlans);
+            Button(2, StepName, right, 180, NextStep, true);
+            return;
+        }
+        if (selectedExample < 0 && selectedSlot < 0)
+        {
+            Button(3, "閉じる", left, 180, ClosePlans);
+            for (int i = 0; i < 3; i++)
+            {
+                int n = i, y = 360 + i * 178;
+                Button(10+i, Examples[i], left, y, () => { selectedExample = n; planMessage = null; }, true);
+                Button(20+i, $"保存{i+1}　{SlotLabel(i)}", right, y, () => { selectedSlot = n; planMessage = null; });
+            }
+            return;
+        }
+        Button(4, "一覧に戻る", left, 180, OpenPlans);
+        string? blocked = Meat == null ? null : "肉を岩へ戻そう";
+        if (selectedExample >= 0)
+        {
+            Button(5, "見本を使う", right, 360, () => UsePlan(Example(selectedExample), false), true, blocked);
+            Button(6, "一緒に作る", right, 538, () => UsePlan(Example(selectedExample), true), false, blocked);
+        }
+        else if (overwrite)
+            Button(7, "上書きする", right, 360, () => SavePlan(selectedSlot), true);
+        else
+        {
+            if (slots[selectedSlot] is { } plan)
+                Button(8, "呼び出す", right, 360, () => UsePlan(plan, false), true, blocked);
+            Button(9, occupied[selectedSlot] ? "上書き保存" : "ここに保存", right, 538,
+                () => { if (occupied[selectedSlot]) overwrite = true; else SavePlan(selectedSlot); },
+                !occupied[selectedSlot], hasBuild ? null : "配置が空です");
+        }
     }
 }

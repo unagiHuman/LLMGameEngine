@@ -34,6 +34,7 @@ internal sealed partial class MeatMake
             if (creating == value) return;
             if (beforeDig != null) EndDig(false);
             if (Held != -1) FinishPreview();
+            ClosePlans();
             CancelPlacement();
             Peek(false);
             Deselect();
@@ -43,6 +44,8 @@ internal sealed partial class MeatMake
     }
     internal MakeKind? Palette { get; private set; }
     internal bool MovingPart => Held >= 0 && moved;
+    internal bool MovingFood => MovingPart && HeldPart.Kind == Food && !HeldPart.Wrap;
+    internal bool OverRock { get; private set; }
     internal bool MissedPlacement { get; private set; }
 
     // The palette borrows the real loose pieces. A preview never removes an
@@ -91,7 +94,17 @@ internal sealed partial class MeatMake
     {
         var center = at + grabOffset;
         Ghost = !Creating || MeatCookingUi.InWorkspace(at) ? BelowPointer(original,center) : null;
-        Hover = Creating && Ghost != null ? Ghost.At :
+        if (Wild && MovingFood)
+        {
+            var rock = Level(at, Scene.BoardTop);
+            OverRock = !Creating && Ghost == null && Math.Abs(rock.X) <= Scene.Soft.BoardHalf.X + .03f &&
+                Math.Abs(rock.Z) <= Scene.Soft.BoardHalf.Y + .03f;
+            var target = Ghost?.At ?? Level(center, Math.Max(original.At.Y, Scene.BoardTop + original.Half.Y + .025f));
+            if (OverRock) target = rock with { Y = Scene.BoardTop + original.Half.Y + .025f };
+            Hover = target;
+            Scene.Soft.MoveFromBed(Piece, original.At, target);
+        }
+        else Hover = Creating && Ghost != null ? Ghost.At :
             Level(center,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
         DragRevision++;
     }
@@ -124,7 +137,7 @@ internal sealed partial class MeatMake
             ? near : float.PositiveInfinity;
     }
 
-    private MakePart? First(Vector2 at, int ignore = -1)
+    private MakePart? First(Vector2 at, int ignore = -1, Vector3? foodPoint = null)
     {
         var (eye, ray) = Scene.Ray(at);
         float distance = float.PositiveInfinity;
@@ -134,6 +147,9 @@ internal sealed partial class MeatMake
             if (Meat is { } food)
             {
                 distance = Intersect(eye,ray,food);
+                // Antlers and the muzzle extend outside the cooking footprint.
+                // Still give a lid in front of the cut priority.
+                if (foodPoint is { } point) distance = Math.Min(distance, Vector3.Distance(eye, point));
                 if (float.IsFinite(distance)) best = food;
             }
             return Scene.FrontPart(eye,ray,best,distance);
@@ -149,7 +165,7 @@ internal sealed partial class MeatMake
         }
         return best;
     }
-    internal bool Begin(Vector2 at, Func<Vector3,Vector2> screen, bool finger, bool blocked)
+    internal bool Begin(Vector2 at, Func<Vector3,Vector2> screen, bool finger, bool blocked, Vector3? foodPoint = null)
     {
         if (KindleId >= 0)
         {
@@ -161,7 +177,7 @@ internal sealed partial class MeatMake
         MissedPlacement = false;
         if (blocked) return false;
         if (Palette is { } kind) return TakeMaterial(kind,at,false);
-        var hit = First(at);
+        var hit = First(at, foodPoint: foodPoint);
         if (Digging && hit == null && Level(at, Center.Y) is var soil && AtBed(soil))
         {
             beforeDig = Snapshot(); lastDig = soil; start = at; moved = false; return true;
@@ -195,7 +211,7 @@ internal sealed partial class MeatMake
         if (hit == null) return false;
         Digging = false;
         // Picking up the end of a long branch must not jump its centre to the finger.
-        grabOffset = Creating && hit.Placed ? screen(hit.At) - at : default;
+        grabOffset = (Creating || Wild && hit.Kind == Food) && hit.Placed ? screen(hit.At) - at : default;
         Held = hit.Id; start = at; moved = false; Hover = scoop ? Fire : hit.At; DragRevision++;
         return true;
     }
@@ -336,6 +352,8 @@ internal sealed partial class MeatMake
     }
     internal MakePart? FinishPreview()
     {
+        if (MovingFood) Scene.Soft.EndBedDrag(false);
+        OverRock = false;
         var candidate = Ghost;
         palettePress = false;
         horizontal = null;
@@ -368,6 +386,14 @@ internal sealed partial class MeatMake
         if (moved && valid && !original.Wrap) PreviewMaterial(original,at);
         if (!done) return -1;
         bool choose = palettePress && !moved;
+        if (MovingFood && OverRock && lifted && valid)
+        {
+            Scene.Soft.EndBedDrag(true);
+            FinishPreview();
+            RemoveFood();
+            sound?.Button();
+            return -1;
+        }
         var seat = FinishPreview();
         if (!lifted || !valid) return -1;
         if (choose)

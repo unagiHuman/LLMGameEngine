@@ -27,14 +27,18 @@ internal sealed partial class MeatMake
     {
         if (KindleId >= 0) return RubPercent == 100 ? "指を離して着火" : $"左右にこすって火を起こす　{RubPercent}%";
         if (Digging) return "土をなぞって穴を掘る";
+        if (Wild && !Creating && Held >= 0 && HeldPart.Kind == MakeKind.Food)
+            return HeldPart.Wrap ? "離して葉を開く" : OverRock ? "ここで離す" :
+                Ghost != null ? "離して置く" : "岩か調理場まで引っぱる";
         if (Held >= 0) return Ghost == null ? "土の上まで引っぱる" : "ここで離す";
         if (Held == -2) return "肉を焼きたい所で離す";
         if (Selected >= 0 && !Parts[Selected].Placed) return "引っぱって土の上に置く";
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
-        if (Hottest == null) return near ? "短い枯れ枝を広場の好きな所へ引っぱる" : "「調理場を作る」で枯れ枝から火を起こそう";
+        if (Hottest == null && !Heating) return near ? "短い枯れ枝を広場の好きな所へ引っぱる" : "「調理場を作る」で枯れ枝から火を起こそう";
         if (Meat is { Suspension: > 0 } or { Wrap: true }) return null;
         if (Meat != null && HeatLevel < .035f) return "火の近くに肉を移そう";
         if (Meat == null) return Scene.PlateOut ? "岩の肉を選んで「火の上へ」" : "「鹿を切る」で肉を切り出そう";
+        if (Wild && !Creating) return "肉を岩までドラッグして戻す";
         if (!FitsStand(Meat)) return Creating ? "肉をタップして回転　ドラッグで移動" : null;
         if (CanHang) return null;
         int carried = 0;

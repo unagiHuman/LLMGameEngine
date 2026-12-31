@@ -127,6 +127,50 @@ internal sealed class MeatFireView
     }
 
     private static readonly float[] Ends = [.40f, .58f, .68f, .84f, 1];
+
+    // The player-built hearth has one cut, which can be completely hidden
+    // under a stone. Its timer follows the thermal samples, not net visibility.
+    internal UiLayer? DrawYard(MeatWords words, MeatMake yard, IEnumerable<UiBounds> buttons,
+        Vector2 at, bool visible, bool draw)
+    {
+        labels.Clear();
+        Notice = null;
+        if (!visible || yard.MovingFood || yard.Meat is not { } food)
+        {
+            previous.Clear();
+            return null;
+        }
+        var soft = yard.Scene.Soft;
+        bool head = soft.SkullGrain >= 0 && soft.PieceOf(soft.SkullGrain) == yard.Piece;
+        float t = yard.Core;
+        bool hot = yard.Heating;
+        string state = yard.Brown > .7f ? "焦げ" : t >= MeatGauge.Over ? "焼きすぎ" :
+            t >= MeatGauge.Ready ? "食べごろ" : !hot ? "生" :
+            yard.BrownBottom > .4f && yard.BrownTop < .16f ? "裏返しどき" :
+            t >= MeatGauge.Rare ? "レア" : yard.Wet > .4f ? "蒸し焼き中" : "加熱中";
+        string name = head ? "頭" : "鹿肉";
+        string method = food.Wrap ? "葉包み" : food.Suspension > 0 ? "吊るし" :
+            yard.Hottest == null && hot ? "余熱" : name;
+        int elapsed = (int)yard.Elapsed;
+        string time = !hot ? yard.Hottest == null ? "火なし" : "火が遠い" :
+            yard.Remaining > 0 && t < MeatGauge.Ready && yard.Brown <= .7f ?
+                $"あと約{(int)MathF.Ceiling(yard.Remaining)}秒" : $"経過{elapsed / 60}:{elapsed % 60:00}";
+        int mood = t >= MeatGauge.Over || yard.Brown > .7f ? 2 : t >= MeatGauge.Ready ? 1 : 0;
+        var card = new MeatWords.Card(name, method + "・" + state, mood, Math.Clamp((t - 25) / 50, 0, 1),
+            Ends, time, false, at, true, false, yard.Grain);
+        var tip = at * new Vector2(1920,1080);
+        keep.Clear();
+        keep.AddRange(buttons);
+        keep.Add(new(0, 0, 1920, 150));
+        var font = words.CardFont;
+        var box = Place(tip - new Vector2(0, 96), yard.Piece, words.Thumb, font, 15);
+        // A cut at the back of the clearing can leave no space above it.
+        if (yard.Creating && box.Y < 150 && box.Width <= 1224)
+            box = box with { X = Math.Clamp(tip.X - box.Width / 2, 348, 1572 - box.Width),
+                Y = Math.Max(158, tip.Y + 84) };
+        labels.Add(new(yard.Piece, default, box, tip, card, time, yard.Selected == food.Id));
+        return draw ? words.CookingCards(labels, null, font) : null;
+    }
     private static (MeatWords.Card Card, string Time) Reading(MeatVisible m, MeatPole.Load? load,
         MeatGauge.Lump? g, Vector2 at, bool brief)
     {
