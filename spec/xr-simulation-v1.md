@@ -12,6 +12,10 @@ Windows の Quest シミュレーターと Android の OpenXR ホストが読み
 6. due のとき、またはボタン操作等を優先するときに simulation.submit(input, transferList) を呼ぶ。受理したときのみ true を返す。実行中は false を返し、入力の所有権は移らない。状態を先送りして溜め込まない。押下・解放と入力の順序の保持はゲームが担当する。
 7. セッションを継続したまま終了する場合は simulation.stop()。ページの破棄でもホストが全 Worker を終了する。受信番号の不一致、転送失敗、タイムアウトは失敗として停止する。起動中なら Promise、実行中なら次の begin で報告する。
 
+## フレーム開始時の受け取り
+
+direct オプションを true にすると、初期要求に専用 MessagePort の port を付ける。起動の返答だけは通常の self.postMessage で返す。以降は受け取った port の onmessage と postMessage で通信する。描画後のイベント処理を待たずに begin がすでに届いたメッセージを1件だけ取り出す。メッセージがまだなければ直前の状態で描く。既定は通常の Worker メッセージ。
+
 ## 確認
 
 node src/Engine.Quest.Simulator/test-simulation.mjs で、初期化、遅延、転送、両眼間の状態保持、旧世代の拒否、異常終了を検査する。表示速度のほか、受理した更新数、同じ状態を再使用した回数、入力から反映までの時間もアプリ側で計測する。

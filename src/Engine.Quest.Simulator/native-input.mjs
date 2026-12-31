@@ -1,3 +1,4 @@
+import {receiveMessageOnPort, MessageChannel} from 'node:worker_threads'
 // Only the native host installs this adapter. Frame scheduling and projections belong to the engine.
 let game
 globalThis.EngineXR = {
@@ -25,12 +26,12 @@ globalThis.engineStats = () => JSON.stringify(game.stats ?? null)
 // Opt-in, one producer per simulation. The worker echoes {id, value} or
 // {id, error}. Only boot waits. After boot a reply is committed at begin(),
 // never from an event handler between views. Delta snapshots cannot be dropped.
-export function createSimulation(worker, {hz = 36, apply, timeoutMs = 30000} = {}) {
+export function createSimulation(worker, {hz = 36, apply, direct = false, timeoutMs = 30000} = {}) {
   if (!(Number.isFinite(hz) && hz > 0 && Number.isFinite(timeoutMs) && timeoutMs > 0) ||
       typeof apply !== 'function' || typeof worker?.postMessage !== 'function')
     throw TypeError('Invalid XR simulation configuration')
   const interval = 1000 / hz
-  let id = 0, pending, completed, error, boot, timer, stopped = false
+  let port, id = 0, pending, completed, error, boot, timer, stopped = false
   let applied = -1, sampleTime, committed, next, last
   function stop(reason = Error('XR simulation closed')) {
     if (stopped) return
@@ -40,6 +41,7 @@ export function createSimulation(worker, {hz = 36, apply, timeoutMs = 30000} = {
     if (boot) boot.reject(error)
     boot = pending = completed = undefined
     worker.onmessage = worker.onmessageerror = worker.onerror = null
+    port?.close()
     worker.terminate()
   }
   worker.onmessageerror = () => stop(Error('XR simulation could not deserialize a snapshot'))
@@ -69,7 +71,14 @@ export function createSimulation(worker, {hz = 36, apply, timeoutMs = 30000} = {
   }
   function send(time, value, transfer) {
     pending = {id: id++, time, started: performance.now()}
-    try { worker.postMessage({id:pending.id, time, value}, transfer) }
+    try {
+      const request = {id:pending.id, time, value}
+      if (direct && pending.id === 0) {
+        const {port1, port2} = new MessageChannel()
+        port = port1
+        worker.postMessage({...request, port:port2}, [...transfer, port2])
+      } else (port ?? worker).postMessage(request, transfer)
+    }
     catch (e) { stop(e); throw e }
   }
   return {
@@ -87,6 +96,13 @@ export function createSimulation(worker, {hz = 36, apply, timeoutMs = 30000} = {
       // A new session can have a different display time origin.
       if (time < last) { next = undefined; committed = sampleTime = undefined }
       last = time
+      // The native host pumps its event loop after rendering. Collect an
+      // already completed transfer now, without waiting an extra XR frame.
+      if (port && pending && !completed) {
+        const reply = receiveMessageOnPort(port)
+        if (reply) worker.onmessage({data:reply.message})
+        if (stopped) throw error
+      }
       const fresh = !!completed
       if (fresh) {
         try { commit(time) } catch (e) { stop(e); throw e }
