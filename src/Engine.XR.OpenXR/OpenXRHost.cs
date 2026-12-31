@@ -20,6 +20,7 @@ public sealed unsafe partial class OpenXRHost
         Silk.NET.Core.PfnVoidFunction p; Check(x.GetInstanceProcAddr(inst, name, &p), name);
         return *(nint*)&p;
     }
+    static string[] instanceExtensions = [];
     static int busy;
     public static void Run(IXRApplication application, string shaders, int frames, string scenario = "live")
     {
@@ -31,7 +32,14 @@ public sealed unsafe partial class OpenXRHost
         {
             mode = scenario; limit = frames; requested = [];
             Console.WriteLine($"Native OpenXR, mode={mode}");
+#if ENGINE_ANDROID
+            limit = int.MaxValue;
+            using var api = new Silk.NET.OpenXR.XR(new AndroidLoader());
+            x = api;
+            InitializeLoader();
+#else
             using var api = Silk.NET.OpenXR.XR.GetApi(); x = api;
+#endif
             uint count;
             Check(x.EnumerateInstanceExtensionProperties((byte*)null, 0, &count, null), "enumerate");
             var extensions = stackalloc ExtensionProperties[(int)count];
@@ -46,6 +54,13 @@ public sealed unsafe partial class OpenXRHost
             if (!names.Contains("XR_KHR_vulkan_enable")) throw new NotSupportedException("no XR_KHR_vulkan_enable");
             ConfigureQuality(names, application);
             string[] enabled = meta ? ["XR_KHR_vulkan_enable", ..FoveationExtensions] : ["XR_KHR_vulkan_enable"];
+#if ENGINE_ANDROID
+            if (!names.Contains("XR_KHR_android_create_instance")) throw new NotSupportedException("XR_KHR_android_create_instance");
+            enabled = [..enabled, "XR_KHR_android_create_instance"];
+            var android = new InstanceCreateInfoAndroidKHR { Type = T.InstanceCreateInfoAndroidKhr,
+                ApplicationVM = (void*)vm, ApplicationActivity = (void*)activity };
+            ci.Next = &android;
+#endif
             byte** utf8 = stackalloc byte*[enabled.Length];
             int allocated = 0;
             try
@@ -74,7 +89,9 @@ public sealed unsafe partial class OpenXRHost
                 {
                     var f = (delegate* unmanaged<Instance, ulong, uint, uint*, byte*, Result>)Fn("xrGetVulkan" + kind + "ExtensionsKHR");
                     byte[] b = new byte[8192];
-                    fixed (byte* p = b) { Check(f(inst, system, 8192, &count, p), kind); Console.WriteLine(kind + ": " + Str(p)); if (kind == "Device") requested = Str(p).Split(' ', StringSplitOptions.RemoveEmptyEntries); }
+                    fixed (byte* p = b) { Check(f(inst, system, 8192, &count, p), kind); Console.WriteLine(kind + ": " + Str(p)); var required = Str(p).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (kind == "Device") requested = required;
+                        else instanceExtensions = required; }
                 }
                 Frame(shaders, application);
             }

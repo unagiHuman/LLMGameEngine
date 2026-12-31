@@ -1,0 +1,39 @@
+name: Quest ARM64 NativeAOT host
+on:
+  push:
+    branches: [codex/quest-arm64]
+    paths:
+      - .github/workflows/quest-host.yml
+      - eng/quest/build-host.sh
+      - eng/quest/quest.c
+      - eng/quest/host.targets
+      - src/Engine.Js.Quest.Android/**
+      - src/Engine.Quest.Simulator/Page.cs
+      - src/Engine.XR.OpenXR/**
+      - src/Engine.Rendering.Vulkan/**
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 1
+      NUGET_PACKAGES: ${{ github.workspace }}/.quest-nuget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          global-json-file: global.json
+      - name: Cross-compile and verify JNI exports
+        shell: bash
+        run: bash eng/quest/build-host.sh "$RUNNER_TEMP/runtime"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: quest-host-arm64
+          path: ${{ runner.temp }}/runtime
+          if-no-files-found: error
+          retention-days: 14
