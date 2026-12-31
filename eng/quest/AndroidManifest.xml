@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="APPLICATION_ID" android:versionCode="1" android:versionName="1.0-debug">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="34"/>
+    <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="true"/>
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00403000" android:required="true"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR"/>
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM"/>
+    <queries>
+        <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker"/>
+        <intent><action android:name="org.khronos.openxr.OpenXRRuntimeService"/></intent>
+        <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService"/></intent>
+    </queries>
+    <application android:label="GAME_NAME" android:debuggable="true" android:allowBackup="false"
+                 android:extractNativeLibs="false" android:resizeableActivity="false">
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest3"/>
+        <meta-data android:name="com.oculus.vr.focusaware" android:value="true"/>
+        <activity android:name="org.llmgameengine.android.GameActivity" android:exported="true"
+                  android:launchMode="singleTask" android:screenOrientation="landscape"
+                  android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+                  android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode|density|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="com.oculus.intent.category.VR"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
