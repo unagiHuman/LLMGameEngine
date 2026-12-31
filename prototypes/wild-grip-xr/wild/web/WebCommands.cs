@@ -1,0 +1,82 @@
+using MeatVolumePrototype;
+
+// The browser can name a discrete action. It cannot choose a grain, force an
+// unavailable action or simulate a held gesture. Bit positions match progress.ts.
+internal sealed class WebCommands(Func<List<MeatControl>> controls)
+{
+    private ControlId? pending;
+
+    internal static int Bit(ControlId id) => id.Cooking switch
+    {
+        CookingAction.Visit => 1 << 0,
+        CookingAction.Side => 1 << 1,
+        CookingAction.Overhead => 1 << 2,
+        CookingAction.Hang => 1 << 3,
+        CookingAction.Raise => 1 << 4,
+        CookingAction.Lower => 1 << 5,
+        CookingAction.Untie => 1 << 6,
+        CookingAction.Undo => 1 << 7,
+        CookingAction.Fast => 1 << 8,
+        CookingAction.Normal => 1 << 9,
+        CookingAction.None => id.Kind switch
+        {
+            ControlKind.Bench => 1 << 10,
+            ControlKind.Deer => 1 << 11,
+            ControlKind.Plate => 1 << 12,
+            ControlKind.Finish => 1 << 13,
+            ControlKind.Continue => 1 << 14,
+            ControlKind.Review => 1 << 15,
+            ControlKind.CloseReview => 1 << 16,
+            ControlKind.Resume => 1 << 17,
+            ControlKind.SameForest => 1 << 18,
+            ControlKind.OtherForest => 1 << 19,
+            ControlKind.Restart => 1 << 20,
+            _ => 0
+        },
+        _ => 0
+    };
+
+    // Zero queries the available actions. A positive request reserves a single
+    // unambiguous target until the next frame. No callbacks escape the frame.
+    internal int Request(int request)
+    {
+        if (request == -1) { pending = null; return 0; }
+        if (pending != null) return 0;
+        if (request < -1)
+        {
+            if (WebHud.Target(request) is not { } id) return 0;
+            foreach (var control in controls())
+                if (control.Id == id && control.Enabled) { pending = id; return 1; }
+            return 0;
+        }
+        int seen = 0, duplicates = 0;
+        ControlId? target = null;
+        foreach (var control in controls())
+        {
+            if (!control.Enabled) continue;
+            int bit = Bit(control.Id);
+            duplicates |= seen & bit;
+            seen |= bit;
+            if (bit == request) target = control.Id;
+        }
+        int available = seen & ~duplicates;
+        if (request == 0) return available;
+        if (target == null || (request & available) == 0) return 0;
+        pending = target;
+        return 1;
+    }
+
+    internal void Dispatch(bool interrupted, MeatMake? yard)
+    {
+        if (pending is not { } id) return;
+        pending = null;
+        if (interrupted) return;
+        foreach (var control in controls())
+            if (control.Enabled && control.Id == id)
+            {
+                if (id.Kind != ControlKind.MakeDig) yard?.StopDigging();
+                control.Do();
+                return;
+            }
+    }
+}

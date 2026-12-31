@@ -1,0 +1,32 @@
+{
+  "A": {
+    "runs": 13,
+    "frames": 25009,
+    "skipped": 3,
+    "over": 3,
+    "p99": 11.072
+  },
+  "B": {
+    "runs": 13,
+    "frames": 25009,
+    "skipped": 13,
+    "over": 11,
+    "p99": 11.7095
+  },
+  "holdA": {
+    "runs": 4,
+    "frames": 12116,
+    "skipped": 3,
+    "over": 3,
+    "p99": 11.1605
+  },
+  "holdB": {
+    "runs": 4,
+    "frames": 12116,
+    "skipped": 6,
+    "over": 5,
+    "p99": 12.0024
+  },
+  "build": "A",
+  "complete": true
+}

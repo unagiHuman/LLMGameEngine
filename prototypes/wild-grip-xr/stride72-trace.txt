@@ -1,0 +1,26 @@
+// Avoid retaining arrays of boxed numbers and their spare capacity
+// throughout a long grip. Serialize to the same rows on final readout.
+function traceRows(width){
+  const storage=new Float64Array(width*TRACE_FRAME_COUNT);
+  let count=0,used=0;
+  const tail={push(...values){
+    if(!count || used+values.length!==width)throw Error('Trace stride');
+    let offset=(count-1)*width+used;
+    for(let v of values)storage[offset++]=v??NaN;
+    used=width;
+  }};
+  return {
+    push(values){
+      if(count && used!==width)throw Error('Missing trace columns');
+      if(count>=TRACE_FRAME_COUNT || values.length>width)throw Error('Trace overflow');
+      let offset=count++*width;
+      for(let v of values)storage[offset++]=v??NaN;
+      used=values.length;
+    },
+    at(index){if(index!==-1)throw Error('Only current trace row');return tail;},
+    toJSON(){
+      return Array.from({length:count},(_,i)=>Array.from(storage.subarray(i*width,(i+1)*width)));
+    }
+  };
+}
+const handRows=traceRows(36), renderRows=traceRows(12);

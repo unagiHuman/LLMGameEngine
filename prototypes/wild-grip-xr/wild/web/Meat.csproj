@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The restaurant in a web page. web/build.sh compiles the game's own files with the few stand-ins of this folder. IOS: the page takes the same turns as the iPhone, because neither compiles shaders with the engine. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DefineConstants>$(DefineConstants);IOS;WEB</DefineConstants>
+    <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <RunAnalyzers>false</RunAnalyzers>
+    <IsAotCompatible>false</IsAotCompatible><EnableTrimAnalyzer>false</EnableTrimAnalyzer><EnableAotAnalyzer>false</EnableAotAnalyzer><EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+    <DebugType>none</DebugType>
+    <LlvmCompilerVersion>10.0.0-rc.1.26357.1</LlvmCompilerVersion>
+    <WasmHtmlTemplate>$(MSBuildProjectDirectory)/shell.html</WasmHtmlTemplate>
+
+    <DefineConstants Condition="'$(FREE_DEER)' == '1'">$(DefineConstants);FREE_DEER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Reference Include="$(VSdk)/lib/scene-window/coreclr/*.dll" Aliases="Published" Private="true" />
+    <Compile Include="../*.cs" Exclude="../Main.cs;../MealChecks.cs;../FireChecks.cs;../KindleChecks.cs;../SoundChecks.cs;../MeatPack.cs;../Team.cs" />
+    <EmbeddedResource Include="../Assets/*.rgba" LogicalName="Assets.%(Filename)%(Extension)" />
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[$(LlvmCompilerVersion)]" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="[$(LlvmCompilerVersion)]" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    <DirectPInvoke Include="__Internal" />
+    <LinkerArg Include="--js-library" /><LinkerArg Include="imports.js" />
+    <LinkerArg Include="-msimd128" /><LinkerArg Include="-ffp-contract=off" />
+    <LinkerArg Include="skin-edges.c" />
+    <LinkerArg Include="skin-apart.c" />
+    <LinkerArg Include="-O3" />
+    <LinkerArg Include="-sMODULARIZE=1" />
+    <LinkerArg Include="-sEXPORT_NAME=createMeat" />
+    <LinkerArg Include="-sALLOW_MEMORY_GROWTH=1" />
+    <!-- What the memory once grew to stays taken, so it grows by a twentieth and not by a fifth. -->
+    <LinkerArg Include="-sMEMORY_GROWTH_GEOMETRIC_STEP=0.05" />
+    <LinkerArg Include="-sENVIRONMENT=shell" /><LinkerArg Include="-sEXPORT_ES6=1" /><LinkerArg Include="-sWASM_ASYNC_COMPILATION=0" />
+    <LinkerArg Include="-sEXIT_RUNTIME=0" />
+  </ItemGroup>
+</Project>
+

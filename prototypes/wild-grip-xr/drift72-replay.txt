@@ -1,0 +1,63 @@
+const n=stats.ticks+1; if(n>=95&&n<160)(stats.prep??=[]).push([stats.updates-1,stats.ticks,stats.sent]);
+left=null;right=null;focused=true;
+function point(x,y,down){
+  const d=scene?.view[55]||2.46;
+  const at=new Vector3(.14,-.16,-.3);
+  const target=new Vector3((x*2-1)*d*tanX,(1-y*2)*d*tanY,-d);
+  const q=new Quaternion().setFromUnitVectors(new Vector3(0,0,-1),target.sub(at).normalize());
+  right={aim:[...at.add(origin??v().fromArray(head)).toArray(),...q.toArray()],trigger:down?1:0,y:0};
+}
+if(n>=5&&n<=9)point(656/1920,89/1080,n<=8);
+if(n>=50&&n<=85)point(.48,.34+Math.min(34,n-50)*.009,n<=84);
+if(n>=99&&n<=102)point(.595,.496,n<=101);
+const label=()=>scene.runs.map(r=>textLabels.get(r.image)).filter(Boolean).join(' ');
+if(n>=160 && stats.begin==null){
+  stats.begin=time;stats.before=label();stats.scenario='SCENARIO';stats.initial=stats.xrGrip?.slice();
+}
+if(stats.begin!=null){
+  const g=stats.xrGrip??[],t=time-stats.begin;
+  const role=stats.scenario, reverse=role==='reverse',drop=role==='drop';
+  const rig=cameraRig(scene.view), inv=rig.clone().invert(), z=new Vector3(0,0,-1);
+  function xr(pt,d,extension,squeeze,trigger){
+    const here=pt.clone().addScaledVector(d,-extension).applyMatrix4(inv).add(origin);
+    const q=new Quaternion().setFromUnitVectors(z,d.clone().transformDirection(inv));
+    const a=[...here.toArray(),...q.toArray()];
+    return {grip:a,aim:a,squeeze,trigger,y:0};
+  }
+  const clamp=f=>Math.max(0,Math.min(1,f));
+  const axis=new Vector3(0,0,1).transformDirection(rig);
+  const pulling=drop?t<475:(reverse?(t<900||t>=1160&&t<2230):t<1740);
+  let d=.077*clamp((t-100)/300);
+  if(reverse)d=t<1000?d*(1-clamp((t-580)/260)):.277*clamp((t-1280)/800);
+  else if(!drop)d+=.202*clamp((t-1050)/590);
+  if(t>=950&&reverse&&!stats.next&&g[26]&&!g[0])stats.next=g.slice(27,30);
+  const at=(reverse&&t>=1160?stats.next:stats.initial?.slice(27,30));
+  const reachable=role==='reach';
+  function fromHand(x,aim,move,squeeze,trigger){
+    const rest=new Vector3(x,-.16,-.32);
+    const dir=aim.clone().applyMatrix4(inv).sub(rest).normalize();
+    const q=new Quaternion().setFromUnitVectors(z,dir);
+    const a=[...rest.add(origin).add(move).toArray(),...q.toArray()];
+    return {grip:a,aim:a,squeeze,trigger,y:0};
+  }
+  if(at){
+    const p=new Vector3().fromArray(at).addScaledVector(axis,d);
+    // Place the near grasp at the physical lip. Left and right are mirrored.
+    const controller=reachable?fromHand(.145,new Vector3().fromArray(at),new Vector3(0,0,d),+pulling,0)
+                              :xr(p,axis.clone().negate(),.055,+pulling,0);
+    if(reverse)left=controller;else right=controller;
+  }
+  if(!reverse&&!drop&&t>485&&g[16]&&!stats.edge)stats.edge=g.slice(17,26);
+  if(!reverse&&!drop&&stats.edge&&t<930){
+    const edge=stats.edge,at=new Vector3().fromArray(edge);
+    const way=new Vector3().fromArray(edge,3),dir=new Vector3().fromArray(edge,6);
+    const position=-.012+.036*clamp((t-570)/260);
+    const travel=way.clone().transformDirection(inv).multiplyScalar(position);
+    left=reachable?fromHand(-.145,at,travel,0,+(t>510&&t<890))
+                  :xr(at.addScaledVector(way,position),dir,.12,0,+(t>510&&t<890));
+  }
+  if(drop&&t>=475&&t<710)focused=false;
+  (stats.path??=[]).push([stats.updates-1,t,stats.ticks,d,stats.physicsMs,stats.ageMs,stats.gripDraws||0,stats.gripHairDraws||0,
+    g[0],g[2],g[3],g[5],g[15],g[30],g[31],stats.solver?.steps,...g.slice(6,15)]);
+  if(!stats.after&&t>(reverse?2490:drop?1000:2050))stats.after=label();
+}

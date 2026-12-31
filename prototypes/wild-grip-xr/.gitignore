@@ -1,0 +1,13 @@
+/Wild-72/
+/Wild-Drift72/
+/traces/
+/quest-host-*/
+/quest-node-runtime/
+/loader.aar
+/WildGripXR-*/
+/wild/web/out/
+**/obj/
+**/bin/
+*.log
+*.apk
+*.zip

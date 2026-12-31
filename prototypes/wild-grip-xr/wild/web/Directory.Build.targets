@@ -1,0 +1,5 @@
+<Project>
+  <!-- Keep ILLink input discovery in this process for offline preflight. -->
+  <UsingTask TaskName="ComputeManagedAssemblies" AssemblyFile="$(ILLinkTasksAssembly)"
+             Condition="'$(BenchPreflight)' == 'true' and '$(ILLinkTasksAssembly)' != ''" Override="true" />
+</Project>
