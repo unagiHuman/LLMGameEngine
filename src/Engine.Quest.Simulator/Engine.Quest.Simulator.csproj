@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <OutputType>Exe</OutputType>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  <IsAotCompatible>false</IsAotCompatible>
+ </PropertyGroup>
+ <ItemGroup>
+  <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
+  <PackageReference Include="Silk.NET.OpenXR" Version="[2.23.0]" />
+  <PackageDownload Include="OpenXR" Version="[1.1.47]" />
+  <None Include="$(NuGetPackageRoot)openxr/1.1.47/native/x64/bin/openxr_loader.dll" Link="openxr_loader.dll" CopyToOutputDirectory="PreserveNewest" />
+  <Content Include="../Samples.ThreeJs/js/page-entry.js;../Samples.ThreeJs/js/png.js" Link="js/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+ </ItemGroup>
+</Project>

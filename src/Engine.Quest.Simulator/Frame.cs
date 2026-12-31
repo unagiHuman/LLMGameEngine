@@ -1,0 +1,175 @@
+using Engine.Rendering.Vulkan;
+using V = Silk.NET.Vulkan;
+using Silk.NET.OpenXR;
+using T = Silk.NET.OpenXR.StructureType;
+
+unsafe partial class Simulator
+{
+    const ViewConfigurationType Stereo = ViewConfigurationType.PrimaryStereo;
+    static partial void Frame(string shaders)
+    {
+        string S(string s) => Path.Combine(shaders, s);
+        var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"));
+        var backend = new Engine.Rendering.WebGL2.WebGl2Backend(new Engine.Rendering.WebGL2.WebGl2BackendOptions { DrawsWholeFrame = true, CanvasWidth = 300, CanvasHeight = 150, GpuMarkers = true, AdditionalDeviceExtensions = requested.Except(new[] { "VK_KHR_external_memory_win32", "VK_KHR_swapchain" }).ToArray() });
+        var renderer = ForwardRenderer.CreateWindowRenderer(paths, 1680, 880, backend, WindowPresentPath.RendererDevice);
+        try
+        {
+            var vi = renderer.RecorderInstance; var pd = renderer.RecorderPhysicalDevice; var d = renderer.RecorderDevice; var q = renderer.RecorderQueue;
+            var info = renderer.DeviceInfo;
+            Console.WriteLine($"engine {typeof(ForwardRenderer).Assembly.Location} {info.Name} {info.ApiVersion} queue={info.QueueFamily}/0 {string.Join(' ', info.EnabledExtensions)}");
+            nint want;
+            Check(((delegate* unmanaged<Instance, ulong, nint, nint*, Result>)Fn("xrGetVulkanGraphicsDeviceKHR"))(inst, system, vi.Handle, &want), "physical");
+            Console.WriteLine($"xr GPU=0x{want:x} engine=0x{pd.Handle:x}");
+            if (mode == "fail-gpu" || want != pd.Handle) throw new Exception("GPU mismatch");
+            var bind = new GraphicsBindingVulkanKHR { Type = T.GraphicsBindingVulkanKhr, Instance = new(vi.Handle), PhysicalDevice = new(pd.Handle), Device = new(d.Handle), QueueFamilyIndex = info.QueueFamily };
+            var ci = new SessionCreateInfo { Type = T.SessionCreateInfo, SystemId = system, Next = &bind };
+            Session session;
+            Check(x.CreateSession(inst, &ci, &session), "xrCreateSession");
+            try
+            {
+                using var paint = new Paint(renderer.RecorderVk, d, q, info.QueueFamily);
+                using var page = new Page(renderer, backend, game);
+                Run(session, paint, page);
+            }
+            finally { Check(x.DestroySession(session), "destroy session"); }
+        }
+        finally { renderer.Dispose(); backend.DisposeCompiler(); Console.WriteLine(renderer.Resources()); }
+    }
+    static void Run(Session s, Paint paint, Page page)
+    {
+        using var hands = new Hands(); hands.Attach(s); bool focused = false; var cfg = stackalloc ViewConfigurationView[2];
+        for (int i = 0; i < 2; i++) cfg[i] = new() { Type = T.ViewConfigurationView };
+        uint n;
+        Check(x.EnumerateViewConfigurationView(inst, system, Stereo, 2, &n, cfg), "view config");
+        if (n != 2) throw new Exception("not stereo");
+        long* formats = stackalloc long[128];
+        Check(x.EnumerateSwapchainFormats(s, 128, &n, formats), "formats");
+        var all = new Span<long>(formats, (int)n).ToArray();
+        Console.WriteLine("formats " + string.Join(' ', all.Select(v => (V.Format)v)));
+        var fmt = new long[] { 43, 50, 37, 44 }.First(all.Contains);
+        var rc = new ReferenceSpaceCreateInfo { Type = T.ReferenceSpaceCreateInfo, ReferenceSpaceType = ReferenceSpaceType.Local, PoseInReferenceSpace = new() { Orientation = new() { W = 1 } } };
+        Space space;
+        Check(x.CreateReferenceSpace(s, &rc, &space), "local space");
+        var chains = new Swapchain[2]; var images = new SwapchainImageVulkanKHR[2][];
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var sc = new SwapchainCreateInfo
+                {
+                    Type = T.SwapchainCreateInfo,
+                    Format = fmt,
+                    UsageFlags = SwapchainUsageFlags.ColorAttachmentBit | SwapchainUsageFlags.TransferDstBit,
+                    Width = cfg[i].RecommendedImageRectWidth,
+                    Height = cfg[i].RecommendedImageRectHeight,
+                    ArraySize = 1,
+                    SampleCount = 1,
+                    MipCount = 1,
+                    FaceCount = 1
+                };
+                Check(x.CreateSwapchain(s, &sc, ref chains[i]), "create swapchain");
+                Check(x.EnumerateSwapchainImages(chains[i], 0, &n, null), "count");
+                images[i] = new SwapchainImageVulkanKHR[n];
+                for (int j = 0; j < n; j++) images[i][j].Type = T.SwapchainImageVulkanKhr;
+                fixed (SwapchainImageVulkanKHR* p = images[i]) Check(x.EnumerateSwapchainImages(chains[i], n, &n, (SwapchainImageBaseHeader*)p), "images");
+                Console.WriteLine($"eye{i} {sc.Width}x{sc.Height} images={n} format={(V.Format)fmt}");
+            }
+            var views = stackalloc View[2]; var pv = stackalloc CompositionLayerProjectionView[2];
+            bool skipped = false; bool running = false; int submitted = 0;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (timer.Elapsed.TotalSeconds < Math.Max(90, limit / 10))
+            {
+                var ev = new EventDataBuffer { Type = T.EventDataBuffer };
+                Result poll;
+                while ((poll = x.PollEvent(inst, &ev)) == Result.Success)
+                {
+                    if (ev.Type == T.EventDataSessionStateChanged)
+                    {
+                        var state = ((EventDataSessionStateChanged*)&ev)->State;
+                        focused = state == SessionState.Focused; Console.WriteLine("state " + state);
+                        if (state == SessionState.Ready)
+                        {
+                            var begin = new SessionBeginInfo { Type = T.SessionBeginInfo, PrimaryViewConfigurationType = Stereo };
+                            Console.WriteLine("calling xrBeginSession"); Check(x.BeginSession(s, &begin), "beginSession"); running = true;
+                        }
+                        if (state == SessionState.Stopping)
+                        {
+                            Check(x.EndSession(s), "endSession");
+                            running = false; if (submitted >= limit) return;
+                        }
+                        if (state is SessionState.LossPending or SessionState.Exiting) throw new Exception("lost");
+                    }
+                    ev = new() { Type = T.EventDataBuffer };
+                }
+                Check(poll, "poll");
+                if (!running || submitted >= limit) { Thread.Sleep(5); continue; }
+                var wait = new FrameWaitInfo { Type = T.FrameWaitInfo }; var fs = new FrameState { Type = T.FrameState };
+                Check(x.WaitFrame(s, &wait, &fs), "wait");
+                var b = new FrameBeginInfo { Type = T.FrameBeginInfo };
+                Check(x.BeginFrame(s, &b), "begin");
+                var end = new FrameEndInfo { Type = T.FrameEndInfo, DisplayTime = fs.PredictedDisplayTime, EnvironmentBlendMode = EnvironmentBlendMode.Opaque };
+                var layer = new CompositionLayerProjection { Type = T.CompositionLayerProjection, Space = space, ViewCount = 2, Views = pv };
+                var ptr = (CompositionLayerBaseHeader*)&layer;
+                bool skip = mode == "exercise" && submitted == 3 && !skipped;
+                if (skip) { skipped = true; Console.WriteLine("exercise: empty frame"); }
+                try
+                {
+                    if (fs.ShouldRender != 0 && !skip)
+                    {
+                        var loc = new ViewLocateInfo { Type = T.ViewLocateInfo, DisplayTime = fs.PredictedDisplayTime, Space = space, ViewConfigurationType = Stereo };
+                        var vs = new ViewState { Type = T.ViewState };
+                        for (int i = 0; i < 2; i++) views[i] = new() { Type = T.View };
+                        Check(x.LocateView(s, &loc, &vs, 2, &n, views), "locate");
+                        if (n == 2 && ((int)vs.ViewStateFlags & 3) == 3)
+                        {
+                            var input = hands.Read(s, space, end.DisplayTime, focused, submitted);
+                            var left = views[0]; var right = views[1];
+                            if (mode == "exercise")
+                            {
+                                float move = .12f * MathF.Sin(submitted * .12f);
+                                left.Pose.Position.X += move; right.Pose.Position.X += move;
+                                if (submitted == 15) Array.Clear(input);
+                            }
+                            Console.WriteLine("hands=" + System.Text.Json.JsonSerializer.Serialize(input)); page.Draw(left, right, end.DisplayTime / 1e6, submitted, input);
+
+                            Console.WriteLine($"time={end.DisplayTime} period={fs.PredictedDisplayPeriod} flags={vs.ViewStateFlags}");
+                            for (int i = 0; i < 2; i++)
+                            {
+                                var a = new SwapchainImageAcquireInfo { Type = T.SwapchainImageAcquireInfo };
+                                var w = new SwapchainImageWaitInfo { Type = T.SwapchainImageWaitInfo, Timeout = long.MaxValue };
+                                var r = new SwapchainImageReleaseInfo { Type = T.SwapchainImageReleaseInfo };
+                                uint idx;
+                                Check(x.AcquireSwapchainImage(chains[i], &a, &idx), "acquire");
+                                var result = x.WaitSwapchainImage(chains[i], &w);
+                                if (result != Result.Success) throw new Exception("wait image " + result);
+                                var im = images[i][idx].Image;
+                                try { if (mode == "fail-eye" && i == 1) throw new InvalidOperationException("Injected right eye failure"); paint.Copy(page.Output, im, i, (int)cfg[i].RecommendedImageRectWidth, (int)cfg[i].RecommendedImageRectHeight); }
+                                finally
+                                {
+                                    Check(x.ReleaseSwapchainImage(chains[i], &r), "release");
+                                }
+                                Console.WriteLine($"eye{i} x={views[i].Pose.Position.X} index={idx} VkImage=0x{im:x} released");
+                                pv[i] = new() { Type = T.CompositionLayerProjectionView, Pose = views[i].Pose, Fov = views[i].Fov, SubImage = new() { Swapchain = chains[i], ImageRect = new() { Extent = new() { Width = (int)cfg[i].RecommendedImageRectWidth, Height = (int)cfg[i].RecommendedImageRectHeight } } } };
+                            }
+                            end.LayerCount = 1; end.Layers = &ptr;
+                        }
+                    }
+                }
+                catch { x.EndFrame(s, &end); throw; }
+                var res = x.EndFrame(s, &end); Check(res, "xrEndFrame");
+                Console.WriteLine($"xrEndFrame layers={end.LayerCount} {res}");
+                if (end.LayerCount > 0 && res == Result.Success)
+                {
+                    submitted++;
+                    if (submitted == limit) { page.Capture(); Check(x.RequestExitSession(s), "requestExit"); }
+                }
+            }
+            throw new Exception("timeout submitted=" + submitted);
+        }
+        finally
+        {
+            foreach (var chain in chains) if (chain.Handle != 0) Check(x.DestroySwapchain(chain), "destroy chain");
+            Check(x.DestroySpace(space), "destroy space");
+        }
+    }
+}
