@@ -8,6 +8,11 @@ globalThis.EngineXR = {
   }
 }
 globalThis.engineReady = () => game ? 'yes' : 'no'
+globalThis.engineStereoReady = () => typeof game?.renderStereo === 'function' ? 'yes' : 'no'
+globalThis.engineStereo = json => {
+  const [left,right]=JSON.parse(json)
+  requestAnimationFrame(()=>game.renderStereo(left,right))
+}
 globalThis.engineUpdate = json => game.update(JSON.parse(json))
 globalThis.engineEye = json => {
   const eye=JSON.parse(json)

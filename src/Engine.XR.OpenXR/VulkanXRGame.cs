@@ -4,10 +4,20 @@ using Silk.NET.Vulkan;
 namespace Engine.XR.OpenXR;
 
 /// <summary>Native Vulkan game. RecordEye runs inside dynamic rendering on the acquired OpenXR image.</summary>
-public abstract class VulkanXRGame : IXRApplication
+public abstract class VulkanXRGame : IXRMultiviewApplication
 {
     int eye = -1;
-    XRCamera camera;
+    XRCamera camera, second;
+    /// <summary>Opt in only with a ViewMask=3 pipeline and per-view shaders using ViewIndex.</summary>
+    public virtual bool SupportsMultiview => false;
+    public virtual void RecordStereo(Vk vk, Device device, CommandBuffer commands, XRCamera left, XRCamera right)
+        => throw new NotSupportedException();
+    void IXRMultiviewApplication.RenderStereo(XRCamera left, XRCamera right)
+    {
+        eye = 0;
+        camera = left;
+        second = right;
+    }
     int frames, draws;
 
     public abstract void Update(XRFrame frame);
@@ -35,11 +45,12 @@ public abstract class VulkanXRGame : IXRApplication
             if (game.eye < 0) return;
             var vk = renderer.RecorderVk;
             var device = renderer.RecorderDevice;
-            var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+            bool stereo = frame.ViewMask == 3;
+            var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, stereo ? 2u : 1u);
             var ci = new ImageViewCreateInfo
             {
                 SType = StructureType.ImageViewCreateInfo,
-                ViewType = ImageViewType.Type2D,
+                ViewType = stereo ? ImageViewType.Type2DArray : ImageViewType.Type2D,
                 Image = frame.Output,
                 Format = frame.Format,
                 SubresourceRange = range
@@ -71,6 +82,7 @@ public abstract class VulkanXRGame : IXRApplication
             {
                 SType = StructureType.RenderingInfo,
                 LayerCount = 1,
+                ViewMask = frame.ViewMask,
                 RenderArea = new(default, new(frame.Width, frame.Height)),
                 ColorAttachmentCount = 1,
                 PColorAttachments = &attachment
@@ -78,9 +90,10 @@ public abstract class VulkanXRGame : IXRApplication
             vk.CmdBeginRendering(frame.Command, &info);
             try
             {
-                game.RecordEye(vk, device, frame.Command, game.eye, game.camera);
+                if (stereo) game.RecordStereo(vk, device, frame.Command, game.camera, game.second);
+                else game.RecordEye(vk, device, frame.Command, game.eye, game.camera);
                 if (game.eye == 0) game.frames++;
-                game.draws++;
+                game.draws += stereo ? 2 : 1;
             }
             finally { vk.CmdEndRendering(frame.Command); game.eye = -1; }
         }

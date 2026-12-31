@@ -13,6 +13,8 @@ public sealed unsafe partial class OpenXRHost
         string S(string s) => Path.Combine(shaders, s);
         var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"));
         var backend = application.CreateRecorder(requested.Except(new[] { "VK_KHR_external_memory_win32", "VK_KHR_swapchain" }).ToArray());
+        backend.RequestXrMultiview = application is IXRMultiviewApplication &&
+            Environment.GetEnvironmentVariable("ENGINE_XR_MULTIVIEW") != "0";
         var renderer = ForwardRenderer.CreateWindowRenderer(paths, 960, 540, backend, WindowPresentPath.RendererDevice);
         try
         {
@@ -80,7 +82,11 @@ public sealed unsafe partial class OpenXRHost
             rc.ReferenceSpaceType = ReferenceSpaceType.View;
             Check(x.CreateReferenceSpace(s, &rc, &head), "head space");
             Console.WriteLine($"owned-spaces={space.Handle:X16},{head.Handle:X16}");
-            for (int i = 0; i < 2; i++)
+            var stereo = application as IXRMultiviewApplication;
+            bool multiview = renderer.XrMultiviewEnabled && stereo?.SupportsMultiview == true &&
+                cfg[0].RecommendedImageRectWidth == cfg[1].RecommendedImageRectWidth &&
+                cfg[0].RecommendedImageRectHeight == cfg[1].RecommendedImageRectHeight;
+            for (int i = 0; i < (multiview ? 1 : 2); i++)
             {
                 var sc = new SwapchainCreateInfo
                 {
@@ -89,18 +95,28 @@ public sealed unsafe partial class OpenXRHost
                     UsageFlags = SwapchainUsageFlags.ColorAttachmentBit | SwapchainUsageFlags.TransferDstBit | SwapchainUsageFlags.TransferSrcBit,
                     Width = cfg[i].RecommendedImageRectWidth,
                     Height = cfg[i].RecommendedImageRectHeight,
-                    ArraySize = 1,
+                    ArraySize = multiview ? 2u : 1u,
                     SampleCount = 1,
                     MipCount = 1,
                     FaceCount = 1
                 };
-                Check(x.CreateSwapchain(s, &sc, ref chains[i]), "create swapchain");
+                var created = x.CreateSwapchain(s, &sc, ref chains[i]);
+                if (multiview && created < 0)
+                {
+                    Console.WriteLine($"Array swapchain failed ({created}), retrying separate eyes");
+                    multiview = false;
+                    sc.ArraySize = 1;
+                    chains[i] = default;
+                    created = x.CreateSwapchain(s, &sc, ref chains[i]);
+                }
+                Check(created, "create swapchain");
                 Check(x.EnumerateSwapchainImages(chains[i], 0, &n, null), "count");
                 images[i] = new SwapchainImageVulkanKHR[n];
                 for (int j = 0; j < n; j++) images[i][j].Type = T.SwapchainImageVulkanKhr;
                 fixed (SwapchainImageVulkanKHR* p = images[i]) Check(x.EnumerateSwapchainImages(chains[i], n, &n, (SwapchainImageBaseHeader*)p), "images");
                 Console.WriteLine($"eye{i} {sc.Width}x{sc.Height} images={n} format={(V.Format)fmt}");
             }
+            Console.WriteLine($"XR multiview={multiview}");
             var views = stackalloc View[2]; var pv = stackalloc CompositionLayerProjectionView[2];
             bool skipped = false; bool running = false; int submitted = 0;
             var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -167,7 +183,7 @@ public sealed unsafe partial class OpenXRHost
                             Console.WriteLine($"head={frame.Head.Position} left={input[0]?.Aim.Position} right={input[1]?.Aim.Position}");
 
                             Console.WriteLine($"time={end.DisplayTime} period={fs.PredictedDisplayPeriod} flags={vs.ViewStateFlags}");
-                            for (int i = 0; i < 2; i++)
+                            for (int i = 0; i < (multiview ? 1 : 2); i++)
                             {
                                 var a = new SwapchainImageAcquireInfo { Type = T.SwapchainImageAcquireInfo };
                                 var w = new SwapchainImageWaitInfo { Type = T.SwapchainImageWaitInfo, Timeout = long.MaxValue };
@@ -179,18 +195,31 @@ public sealed unsafe partial class OpenXRHost
                                 var im = images[i][idx].Image;
                                 try
                                 {
-                                    if (mode == "fail-eye" && i == 1) throw new InvalidOperationException("Injected right eye failure");
+                                    if (mode == "fail-eye" && (multiview || i == 1)) throw new InvalidOperationException("Injected right eye failure");
                                     var camera = i == 0 ? frame.Left : frame.Right;
-                                    application.RenderEye(i, camera);
-                                    byte[]? pixels = renderer.DrawXrEye(new V.Image(im), (uint)camera.Width, (uint)camera.Height, (V.Format)fmt, submitted == limit - 1);
-                                    if (pixels != null) application.Capture(i, camera.Width, camera.Height, pixels);
+                                    if (multiview) stereo!.RenderStereo(frame.Left, frame.Right);
+                                    else application.RenderEye(i, camera);
+                                    byte[]? pixels = renderer.DrawXrEye(new V.Image(im), (uint)camera.Width, (uint)camera.Height, (V.Format)fmt, submitted == limit - 1, multiview);
+                                    if (pixels != null)
+                                    {
+                                        if (multiview)
+                                        {
+                                            int half = pixels.Length / 2;
+                                            application.Capture(0, camera.Width, camera.Height, pixels[..half]);
+                                            application.Capture(1, camera.Width, camera.Height, pixels[half..]);
+                                        }
+                                        else application.Capture(i, camera.Width, camera.Height, pixels);
+                                    }
                                 }
                                 finally
                                 {
                                     Check(x.ReleaseSwapchainImage(chains[i], &r), "release");
                                 }
                                 Console.WriteLine($"eye{i} x={views[i].Pose.Position.X} index={idx} VkImage=0x{im:x} released");
-                                pv[i] = new() { Type = T.CompositionLayerProjectionView, Pose = views[i].Pose, Fov = views[i].Fov, SubImage = new() { Swapchain = chains[i], ImageRect = new() { Extent = new() { Width = (int)cfg[i].RecommendedImageRectWidth, Height = (int)cfg[i].RecommendedImageRectHeight } } } };
+                            }
+                            for (int i = 0; i < 2; i++)
+                            {
+                                pv[i] = new() { Type = T.CompositionLayerProjectionView, Pose = views[i].Pose, Fov = views[i].Fov, SubImage = new() { Swapchain = chains[multiview ? 0 : i], ImageArrayIndex = multiview ? (uint)i : 0u, ImageRect = new() { Extent = new() { Width = (int)cfg[i].RecommendedImageRectWidth, Height = (int)cfg[i].RecommendedImageRectHeight } } } };
                             }
                             end.LayerCount = 1; end.Layers = &ptr;
                         }

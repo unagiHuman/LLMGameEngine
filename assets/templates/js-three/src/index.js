@@ -254,6 +254,67 @@ function startWorkshop() {
       if(h===hands[0])marker.visible=false;
     }
   }
+  // Single-pass Vulkan stereo for the workshop's standard, basic and line materials.
+  // Keep lighting in the left view basis. Translate the right eye origin in that basis,
+  // and put any relative rotation in its off-axis projection.
+  const rightCamera = new THREE.PerspectiveCamera();
+  const rightFrustum = new THREE.Frustum();
+  const rightProject = new THREE.Matrix4();
+  const offset = new V();
+  const prepared = new WeakSet();
+  const restore = [];
+  function prepareStereo(material){
+    if(prepared.has(material))return;
+    prepared.add(material);
+    material.onBeforeCompile = shader => {
+      shader.uniforms.xrOffset = {value:offset};
+      shader.uniforms.xrProject = {value:rightProject};
+      const project = THREE.ShaderChunk.project_vertex.replace(
+        /gl_Position\s*=\s*projectionMatrix\s*\*\s*mvPosition\s*;/,
+        'if(gl_ViewIndex == 1){ mvPosition.xyz += xrOffset * mvPosition.w; gl_Position = xrProject * mvPosition; } else { gl_Position = projectionMatrix * mvPosition; }');
+      if(!project.includes('gl_ViewIndex') || !shader.vertexShader.includes('#include <project_vertex>'))
+        throw Error('Missing stereo projection in workshop shader');
+      shader.vertexShader = '#extension GL_EXT_multiview : require\nuniform vec3 xrOffset;\nuniform mat4 xrProject;\n' +
+        shader.vertexShader.replace('#include <project_vertex>',project);
+    };
+    material.needsUpdate=true;
+  }
+  function setView(node,{pose,projection}){
+    applyPose(node,pose);
+    node.projectionMatrix.fromArray(projection);
+    node.projectionMatrixInverse.copy(node.projectionMatrix).invert();
+  }
+  function draw(left,right){
+    const {width,height}=left;
+    if(renderer.domElement.width!==width||renderer.domElement.height!==height)
+      renderer.setSize(width,height,false);
+    setView(camera,left);
+    if(right){
+      setView(rightCamera,right);
+      if(!rightCamera.parent)rig.add(rightCamera);
+      scene.updateMatrixWorld(true);
+      rightProject.multiplyMatrices(rightCamera.projectionMatrix,rightCamera.matrixWorldInverse);
+      rightFrustum.setFromProjectionMatrix(rightProject);
+      rightProject.multiplyMatrices(rightCamera.matrixWorldInverse,camera.matrixWorld);
+      offset.setFromMatrixPosition(rightCamera.matrixWorld).applyMatrix4(camera.matrixWorldInverse).negate();
+      rightProject.setPosition(0,0,0).premultiply(rightCamera.projectionMatrix);
+      scene.traverseVisible(obj=>{
+        if(!obj.material)return;
+        prepareStereo(obj.material);
+        // Let Three test the left frustum for everything outside the right one.
+        if(obj.frustumCulled && rightFrustum.intersectsObject(obj)){
+          obj.frustumCulled=false;
+          restore.push(obj);
+        }
+      });
+    }
+    try {
+      renderer.render(scene,camera);
+    } finally {
+      for(const obj of restore)obj.frustumCulled=true;
+      restore.length=0;
+    }
+  }
   EngineXR.register({
     stats,
     blur(){for(const h of hands)track(h,null);lastTime=undefined;},
@@ -267,14 +328,8 @@ function startWorkshop() {
       for(const h of hands)input(h,dt);
       simulate(dt);
     },
-    renderEye({width,height,pose,projection}){
-      if(renderer.domElement.width!==width||renderer.domElement.height!==height)
-        renderer.setSize(width,height,false);
-      applyPose(camera,pose);
-      camera.projectionMatrix.fromArray(projection);
-      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-      renderer.render(scene,camera);
-    }
+    renderEye(view){draw(view);},
+    renderStereo(left,right){draw(left,right);}
   });
   document.getElementById('loading')?.remove();
 }

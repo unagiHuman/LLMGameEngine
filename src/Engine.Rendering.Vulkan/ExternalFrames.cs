@@ -18,29 +18,31 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     // The OpenXR runtime owns this image. Only the optional final diagnostic frame is copied to the CPU.
-    internal byte[]? DrawXrEye(Image image, uint width, uint height, Format format, bool capture)
+    internal byte[]? DrawXrEye(Image image, uint width, uint height, Format format, bool capture, bool stereo = false)
     {
         Own();
         if (!RecorderOwnsWholeFrame || HasPendingGpuFrames || image.Handle==0)
             throw new InvalidOperationException("Invalid external eye target");
-        int bytes = checked((int)(width * height * 4));
+        if (stereo && !XrMultiviewEnabled) throw new InvalidOperationException("Multiview was not enabled");
+        uint layers = stereo ? 2u : 1u;
+        int bytes = checked((int)(width * height * 4 * layers));
         var staging = capture ? Buffer((ulong)bytes, BufferUsageFlags.TransferDstBit) : null;
         try
         {
             Begin();
-            _frameRecorder!.Record(this, new ForwardRecorderFrame(_command,-1,image,width,height,format,ImageLayout.Undefined));
+            _frameRecorder!.Record(this, new ForwardRecorderFrame(_command,-1,image,width,height,format,ImageLayout.Undefined,stereo ? 3u : 0u));
             _recorderSynchronousPending=true;
             if(staging!=null)
             {
                 var barrier=new ImageMemoryBarrier {
                     SType=StructureType.ImageMemoryBarrier, Image=image,
-                    SubresourceRange=new(ImageAspectFlags.ColorBit,0,1,0,1),
+                    SubresourceRange=new(ImageAspectFlags.ColorBit,0,1,0,layers),
                     SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,
                     OldLayout=ImageLayout.ColorAttachmentOptimal,NewLayout=ImageLayout.TransferSrcOptimal,
                     SrcAccessMask=AccessFlags.MemoryWriteBit,DstAccessMask=AccessFlags.TransferReadBit
                 };
                 _vk.CmdPipelineBarrier(_command,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,0,0,null,0,null,1,&barrier);
-                var copy=new BufferImageCopy{ ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(width,height,1) };
+                var copy=new BufferImageCopy{ ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,layers),ImageExtent=new(width,height,1) };
                 _vk.CmdCopyImageToBuffer(_command,image,ImageLayout.TransferSrcOptimal,staging.Handle,1,&copy);
                 barrier.OldLayout=ImageLayout.TransferSrcOptimal;
                 barrier.NewLayout=ImageLayout.ColorAttachmentOptimal;
