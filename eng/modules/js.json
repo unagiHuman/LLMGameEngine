@@ -18,6 +18,8 @@
     "media.js",
     "network.js",
     "worker.js",
+    "simulation.mjs",
+    "simulation.d.mts",
     "xml.js",
     "mutations.js",
     "observers.js",

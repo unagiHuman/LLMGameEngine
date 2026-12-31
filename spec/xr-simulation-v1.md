@@ -19,3 +19,11 @@ direct オプションを true にすると、初期要求に専用 MessagePort 
 ## 確認
 
 node src/Engine.Quest.Simulator/test-simulation.mjs で、初期化、遅延、転送、両眼間の状態保持、旧世代の拒否、異常終了を検査する。表示速度のほか、受理した更新数、同じ状態を再使用した回数、入力から反映までの時間もアプリ側で計測する。
+
+## ブラウザと共用する更新処理
+
+[simulation.mjs](../src/Engine.Js/js/simulation.mjs) と [TypeScript 型定義](../src/Engine.Js/js/simulation.d.mts) は Engine.Js のコアに含める。Web ではこのモジュールから createSimulation を読み込み、Worker の起動とゲーム固有のデータ構造を呼び出し側が用意する。Node の依存は OpenXR の native-input.mjs に残す。従来の EngineXR.createSimulation と direct オプションはそのまま使える。Android の Quest パッケージにも同じ js/engine/simulation.mjs を配置する。
+
+- 描画の先頭で begin を呼ぶ。初期化後はここでだけ更新結果を反映する。新しい結果がなくても、最後に受理した状態を再描画できる。入力は submit が受理するまで保持する。予定時刻より少し早い描画には toleranceMs を指定できる。既定は 0.01 ms。
+- Worker は TransferArena に必要な型付き配列の範囲だけをコピーし、buffers をまとめて所有権移動する。WASM ヒープ全体は転送しない。bytes はコピーしたデータ量。reusable は次の要求で返送できるバッファを最大1本選ぶ。既定の上限は 2 MiB。前の状態を再描画する間は返送を待ち、GPU や表示側の参照が残っていないことを確認する。
+- 更新の処理時間、受信した状態の古さ、実際の入力から描画提出までの時間は個別に測る。ageMs の起点は更新に使った表示時刻であり、ユーザーが操作した時刻とは異なる。長い更新中に同じ状態を描いた回数も報告する。
