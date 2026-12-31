@@ -2169,11 +2169,27 @@ void Shift6(Vector2 from, Vector2 to)
 Vector3 Facing6(Vector2 at) { var (eye, way) = scene.Ray(at); var ahead = Vector3.Normalize(scene.Target - eye); return eye + way * (scene.Distance / Math.Max(.2f, Vector3.Dot(way, ahead))); }
 void Zoom6(float by, Vector2 at)
 {
+    if (scene.Make is { Creating:true } editor)
+    {
+        if (editor.Dragging) return;
+        if (glide != null) Arrive7();
+        by = Math.Clamp(scene.Distance * by, .72f, 1.95f) / scene.Distance;
+    }
     glide = null; float next = Math.Clamp(scene.Distance * by, seenAt == Deer5 ? .42f : seenAt is Fire5 or Pole5 ? .11f : .30f, 2.9f); by = next / scene.Distance; var under = Facing6(at); scene.Distance = next; scene.Target += (under - scene.Target) * (1 - by); Stand6();
 }
 // The eye stays out of the rock, the deer and the ground, and one keeps to the clearing. Where one looks says what a press means there.
 void Stand6()
 {
+    if (scene.Make is { Creating:true } editor)
+    {
+        // Pinching or orbiting must never reclassify a build gesture as a trip to the deer.
+        scene.Pitch = Math.Clamp(scene.Pitch, .32f, 1.36f);
+        scene.Distance = Math.Clamp(scene.Distance, .72f, 1.95f);
+        var reach = new Vector3(editor.RadiusX * .67f, .16f, editor.RadiusZ * .67f);
+        scene.Target = Vector3.Clamp(scene.Target, editor.Center - (reach with { Y = 0 }), editor.Center + reach);
+        ClearEye7();
+        return;
+    }
     if (Flow6()) manual13 = true;
     float ground = scene.Fire!.Ground; var deer = scene.Kitchen!.HuntAt; var t = scene.Target; scene.Target = new(Math.Clamp(t.X, -1.15f, pole7 == null ? 1.05f : 1.55f), Math.Clamp(t.Y, ground + .02f - (pole7 == null ? 0 : MeatPole.Lower(t.Z)), ground + 1.50f), Math.Clamp(t.Z, pole7 == null ? -1.15f : pole7.Centre.Z - .36f, .55f));
     if (seenAt == Deer5) { /* near the deer the deer stays in the picture */ var off = new Vector2(scene.Target.X - deer.X, scene.Target.Z - deer.Z); float most = .10f + .06f * scene.Distance; if (off.Length() > most) { off *= most / off.Length(); scene.Target = new(deer.X + off.X, scene.Target.Y, deer.Z + off.Y); } }
@@ -3784,7 +3800,11 @@ void Take5(bool? onDish = null)
 // Giving up the tool also discards any unconfirmed line, never a detached piece.
 void Travel7(int which)
 {
-    scene.Make?.Deselect();
+    if (scene.Make is { } yard)
+    {
+        yard.Creating = false;
+        yard.Deselect();
+    }
     manual13 = false;
     asked7 = -1; knot7 = closed7 = cleared6 = false; progress.Offer(false); twist7 = null;
     armed = up5 = pick5 = ready5 = sure6 = false; before = null; shown = null;
@@ -3911,10 +3931,17 @@ void Cook7(CookingChoice choice)
         case CookingAction.Visit:
         case CookingAction.Side:
         case CookingAction.Overhead:
-            var center = scene.Make!.Center;
-            Travel7(Work5);
-            if (choice.Action == CookingAction.Side) Fly((-.36f, .31f, 1.04f, center + Vector3.UnitY * .10f));
-            else if (wild) Fly((0, 1.05f, 2.16f, center + new Vector3(.045f, .005f, .062f)));
+            var yard = scene.Make!;
+            var center = yard.Center;
+            if (!yard.Creating) Travel7(Work5);
+            if (wild)
+            {
+                yard.Creating = true;
+                Fly(choice.Action == CookingAction.Side
+                    ? (-.24f, .43f, 1.59f, center + Vector3.UnitY * .11f)
+                    : (0, 1.18f, 1.40f, center + new Vector3(0, .028f, -.018f)));
+            }
+            else if (choice.Action == CookingAction.Side) Fly((-.36f, .31f, 1.04f, center + Vector3.UnitY * .10f));
             else Fly((0, 1f, 1.71f, center + new Vector3(.045f, .005f, .031f)));
             if (choice.Action is CookingAction.Visit or CookingAction.Clearing) flightLength7 = 26;
             break;
@@ -3951,6 +3978,13 @@ List<MeatControl> Buttons7()
         return all;
     }
     if (!CanUseControls7()) return all;
+    var ui = new MeatCookingUi(finger, thumb11);
+    if (scene.Make is { Creating:true } editor)
+    {
+        ui.Workshop(all, editor, seenAt, (glide == null ? scene.Pitch : glideTo.Pitch) < .61f,
+            () => Travel7(Work5), Cook7);
+        return all;
+    }
     foreach (var (kind, label, box) in Route7())
         Add(kind, label, box, () => Travel7(kind == ControlKind.Bench ? Work5 : Deer5));
     foreach (var (label, box) in Camera7()) Add(ControlKind.Photo, label, box, () => snap7 = true);
@@ -3967,7 +4001,6 @@ List<MeatControl> Buttons7()
             !pole7.Mount(loin, true, true, 0, checkOnly: true) ? "空きがない" : null;
         Add(kind, label, box, act, loin, reason: why);
     }
-    var ui = new MeatCookingUi(finger, thumb11);
     void Cooking(CookingChoice choice, CookingSite site)
     {
         var button = ui.Button(choice, site);
@@ -4086,7 +4119,7 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
         {
             hand.Last = at; hand.Spent = !done;
             int food18 = maker.Stroke(at,done,lifted,chat,tick,sound);
-            if (food18 >= 0) { asked7 = food18; hand7 = hand; knot7 = false; }
+            if (food18 >= 0 && !maker.Creating) { asked7 = food18; hand7 = hand; knot7 = false; }
             return;
         }
         if (done && !lifted) scene.Make?.FinishPreview();
@@ -4137,8 +4170,15 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
     {
         if (button != PointerButton.Primary) return; shinHand6 = null; hand.Began = hand.Last = at; hand.BeganAt = tick; hand.Still = true; hand.Spent = false; hand.Looking = false; air6 = false; pick5 = false; /* a press that was spent may have left it, and every stroke after would turn the view */ hand.Grain = -1;
         down13 = -1; fromRock18 = false; pressed13 = null; roll13 = null; deerPress13 = reveal13 = false;
+        if (scene.Make is { Creating:true } && glide != null) Arrive7();
         if (Flow6() && MeatControl.Hit(Buttons7(), at) is { } own7)
         {
+            if (own7.Id.Kind == ControlKind.MakeMaterial)
+            {
+                if (own7.Enabled) scene.Make!.BeginPalette((MakeKind)own7.Id.Part, at);
+                hand.Spent = true;
+                return;
+            }
             if (own7.Id.Kind != ControlKind.MakeDig) scene.Make?.StopDigging();
             if (own7.Enabled)
             {
@@ -4146,6 +4186,13 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
                 if (own7.Id.Kind == ControlKind.MakePeek) scene.Make?.Peek(true);
             }
             hand.Spent = true; return;
+        }
+        if (scene.Make is { Creating:true } editor)
+        {
+            // Empty space deselects. Orbit and zoom use two contacts (or right drag and wheel).
+            if (MeatCookingUi.InWorkspace(at)) editor.Begin(at, Screen, finger, false);
+            hand.Spent = true;
+            return;
         }
         if (progress.Ending >= 0)
         {
@@ -4778,10 +4825,11 @@ static void Paint13(List<MeatControl> controls, Action<MeatControl> paint)
 UiLayer? HuntOverlay()
 {
     var controls = Buttons7();
+    bool creating = scene.Make is { Creating:true };
 #if WEB
     if (Flow6())
     {
-        WebHud.Controls(controls, bow6, site16, scene.Make != null);
+        WebHud.Controls(controls, bow6, site16, scene.Make != null, creating);
         if (progress.Done)
         {
             if (progress.Review is { } review) WebHud.Review(review, tick - progress.ReviewAt);
@@ -4792,11 +4840,14 @@ UiLayer? HuntOverlay()
     if (Ended()) return words.Over(pointed, progress.Done, progress.Verdict, progress.ReviewAt < 0 ? -1 : tick - progress.ReviewAt, controls, scene.Earth?.Site ?? scene.Make?.Site, scene.Make != null);
     if (progress.Done) return null;
     var all = new List<UiLayer>();
+    if (!creating)
+    {
 #if WEB
-    if (Flow6()) WebHud.Air(chat.Lines);
-    else
+        if (Flow6()) WebHud.Air(chat.Lines);
+        else
 #endif
-        all.Add(words.Air(chat.Lines));
+            all.Add(words.Air(chat.Lines));
+    }
     void Tag(string text, Vector2 at)
     {
 #if WEB
@@ -4809,10 +4860,16 @@ UiLayer? HuntOverlay()
 #if WEB
         if (Flow6()) { WebHud.Hint(text); return; }
 #endif
-        all.Add(Flow6() ? words.HuntHint(text) : words.Hint(text));
+        all.Add(Flow6() ? words.HuntHint(text, creating) : words.Hint(text));
     }
     void Lit(int grain) { if (grain >= 0 && soft.PieceOf(grain) >= 0 && Shape(grain).Outline is { Length: > 5 } edge) all.Add(words.Shine(edge, true, .9f, 3)); }
-    if (progress.Ending < 0 && playing is { } own)
+    if (creating)
+    {
+        var editor = scene.Make!;
+        Hint(editor.CreateHint());
+        if (glide == null) editor.DrawGuide(all, words);
+    }
+    else if (progress.Ending < 0 && playing is { } own)
     {
         // With the knife in the hand the edge of the loin shines, and a finger's way across it is shown until one has cut.
         if (MeatFlank.On && seenAt == Deer5) { } else if (seenAt == Deer5 && armed && rounding < 0) { var k = scene.Kitchen!; all.Add(words.Shine([.. Enumerable.Range(0, 61).Select(n => Screen(k.Rim(n / 60f)))], true, .55f + .35f * MathF.Sin(tick * .09f), 4)); if (own.Lining && !own.Still) all.Add(words.Cut(own.Began, own.Last, [], [])); else if (tick - taken > 80) { float t = (tick - taken) / 60f % 2.4f; Vector2 a = Screen(k.Rim(0)), b = Screen(k.Rim(.34f)); if (t < 1.9f) all.Add(words.Dot(Vector2.Lerp(a, b, Smooth((t - .3f) / 1.1f)), t is > .15f and < 1.6f)); } }
@@ -4907,7 +4964,7 @@ UiLayer? HuntOverlay()
         if (!Flow6() && Lesson() is { } show) { all.Add(words.Cut(Seen(show.From), Seen(show.To), [], [])); all.Add(words.Dot(Seen(show.To), (tick - taken) / 60f % 2.4f is > .15f and < 1.6f)); }
     }
     // What lies over the fire says how far it is and how long it still takes, also while one is busy at the deer.
-    if (progress.Ending < 0)
+    if (progress.Ending < 0 && !creating)
     {
 #if WEB
         if (Flow6())
@@ -4922,7 +4979,7 @@ UiLayer? HuntOverlay()
     if (progress.Ending < 0 && scene.Make is { } yard && glide == null && seenAt != Deer5)
     {
         int part = yard.Held >= 0 ? yard.Held : yard.KindleId >= 0 ? yard.KindleId : yard.Selected;
-        if (part < 0 && wild && yard.Hottest == null && !yard.Digging && asked7 < 0 && held == null &&
+        if (part < 0 && !creating && wild && yard.Hottest == null && !yard.Digging && asked7 < 0 && held == null &&
             Vector3.Distance(scene.Target, yard.Center) < .34f)
             part = yard.Tinder?.Id ?? yard.Parts.Find(p => p.Dry)?.Id ?? -1;
         if (part >= 0)
@@ -4930,9 +4987,9 @@ UiLayer? HuntOverlay()
             if (scene.MakeOutline(part) is { Length: > 2 } edge19) all.Add(words.Shine(edge19,true,1,3));
             var item = yard.Parts[part];
             var tag = yard.Hover ?? (item.At + (yard.Peeking ? .105f*Vector3.UnitY : default));
-            if (InFrame13(tag)) Tag(item.Name, Screen(tag)-new Vector2(0,.10f));
+            if (!creating && InFrame13(tag)) Tag(item.Name, Screen(tag)-new Vector2(0,.10f));
         }
-        else if (yard.Meat is { } cooking18 && InFrame13(cooking18.At) && asked7 < 0)
+        else if (!yard.Dragging && yard.Palette == null && yard.Meat is { } cooking18 && InFrame13(cooking18.At) && asked7 < 0)
         {
             var at = Screen(cooking18.At);
             var mark = at-new Vector2(0,.125f);

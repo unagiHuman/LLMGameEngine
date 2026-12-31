@@ -1,6 +1,6 @@
 // Browser presentation in the same 1920 x 1080 space as C# food picking.
 // The only interactive surfaces here are real buttons. Strokes, long presses
-// on a lid and dragging food stay on the game canvas.
+// on a lid, picking materials and dragging food stay on the game canvas.
 type HudTimer = {
   box: HTMLDivElement; stem: SVGPathElement; state: HTMLElement; time: HTMLElement;
   bar: HTMLElement; marker: HTMLElement;
@@ -26,6 +26,25 @@ class CookingHud {
     Object.assign(node.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
   }
 
+  private swatch(button: HTMLButtonElement, material: number, title: string, reason: string, selected: boolean) {
+    // MakeKind from MeatMake.cs. Both dragging and tapping use the game's hit test.
+    // The semantic button remains focusable for keyboard activation.
+    const image = ['stone', 'slab', 'branch', 'leaf', 'twigs', 'soil'][material];
+    button.classList.add('material');
+    button.setAttribute('aria-pressed', String(selected));
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 64 64');
+    icon.setAttribute('aria-hidden', 'true');
+    const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    drawing.setAttribute('href', '#art-' + image);
+    icon.append(drawing);
+    const [name, amount] = title.split('×');
+    const label = document.createElement('span'), count = document.createElement('small');
+    label.textContent = name.trim();
+    count.textContent = reason || (amount ? '×' + amount : '');
+    button.append(icon, label, count);
+  }
+
   button(slot: number, action: number, style: number, flags: number, forest: number,
          x: number, y: number, w: number, h: number, title: string, reason: string) {
     // ControlStyle from MeatControls.cs. Flag bits are assigned in WebHud.Controls.
@@ -42,13 +61,19 @@ class CookingHud {
       button.setAttribute('aria-pressed', String(selected));
     }
     if (photo && kind === 'end') button.classList.add('primary');
-    const label = document.createElement('span');
-    label.textContent = name;
-    const base = tool ? (this.thumb ? 40 : 25) :
-      kind === 'end' ? 43 : this.thumb ? 40 : kind === 'route' ? 30 : reason ? 31 : 39;
-    label.style.fontSize = Math.min(base, (w - 12) / name.length) + 'px';
-    button.append(label);
-    if (reason || forest) {
+    const material = !!(flags & 128);
+    if (material) {
+      this.swatch(button, flags >>> 8, title, reason, selected);
+    } else {
+      const label = document.createElement('span');
+      label.textContent = name;
+      const large = this.thumb || this.root.classList.contains('creating');
+      const base = tool ? (this.thumb ? 40 : 25) :
+        kind === 'end' ? 43 : large ? 40 : kind === 'route' ? 30 : reason ? 31 : 39;
+      label.style.fontSize = Math.min(base, (w - 12) / name.length) + 'px';
+      button.append(label);
+    }
+    if (!material && (reason || forest)) {
       const note = document.createElement('small');
       const stones = flags & 16 ? '石7' : flags & 64 ? '小石2' : '大石1';
       note.textContent = reason || '森' + String(forest).padStart(2, '0') + '　' +
@@ -84,14 +109,21 @@ class CookingHud {
   }
 
   label(slot: number, text: string, x: number, y: number, value: number) {
+    if (slot === 9) {
+      this.root.classList.toggle('creating', !!text);
+      this.actions.setAttribute('aria-label', text || 'ゲーム操作');
+      return;
+    }
     const field = this.fields[slot];
     if (field.textContent !== text) field.textContent = text;
     field.hidden = !text;
     if (field.id === 'tag' && text) {
-      const size = Math.min(this.thumb ? 38 : 32, 1800 / Math.max(1, text.length));
+      const creating = this.root.classList.contains('creating');
+      const margin = creating ? 350 : 12;
+      const size = Math.min(this.thumb ? 38 : 32, (creating ? 1172 : 1800) / Math.max(1, text.length));
       field.style.fontSize = size + 'px';
-      const half = Math.min(930, 24 + size * text.length / 2);
-      field.style.left = Math.min(1908 - half, Math.max(12 + half, x * 1920)) + 'px';
+      const half = 24 + size * text.length / 2;
+      field.style.left = Math.min(1920 - margin - half, Math.max(margin + half, x * 1920)) + 'px';
       field.style.top = Math.min(910, Math.max(160, y * 1080 - size - 28)) + 'px';
     }
     if (field.id === 'dish') {

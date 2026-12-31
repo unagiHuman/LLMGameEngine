@@ -11,7 +11,7 @@ internal static unsafe class WebHud
     private readonly record struct Label(string? Text, Vector2 Anchor, int Value);
     private static readonly List<Button> buttons = [];
     private static readonly List<MeatFireView.Label> cards = [];
-    private static readonly Label[] labels = new Label[9];
+    private static readonly Label[] labels = new Label[10];
     private static int count, timers, visible;
     private static int lastFont;
 
@@ -57,8 +57,10 @@ internal static unsafe class WebHud
         return b.Reason == null && b.Id.Kind != ControlKind.MakePeek ? b.Id : null;
     }
 
-    internal static void Controls(List<MeatControl> controls, bool saw, MeatWildSite site, bool making)
+    internal static void Controls(List<MeatControl> controls, bool saw, MeatWildSite site, bool making, bool creating = false)
     {
+        // The workspace remains open while a gesture temporarily hides its controls.
+        Write(9, creating ? "調理場づくり" : null);
         count = 0;
         foreach (var b in controls)
         {
@@ -76,6 +78,8 @@ internal static unsafe class WebHud
                 ControlKind.MakePeek => 2,
                 ControlKind.Photo or ControlKind.MakePhoto => 4,
                 ControlKind.Exact => 8,
+                // Material swatch, selection, and MakeKind in the high byte.
+                ControlKind.MakeMaterial => 128 | (b.Style == ControlStyle.Main ? 1 : 0) | (b.Id.Part << 8),
                 _ => 0
             };
             int forest = preview?.Number ?? 0;

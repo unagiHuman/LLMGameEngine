@@ -122,11 +122,11 @@ internal sealed partial class MeatWords
         return canvas.Build();
     }
     /// <summary>One short line below, on what the finger can do.</summary>
-    public UiLayer Hint(string text)
+    public UiLayer Hint(string text, bool creating = false)
     {
         var canvas = new UiCanvas(Width, Height);
         int size = Thumb ? MeatThumb.Detail : 32;
-        float wide = text.Length * size + 56, y = Thumb ? 986 : 964;
+        float wide = text.Length * size + 56, y = creating ? 51 : Thumb ? 986 : 964;
         canvas.AddPanel(new((Width - wide) / 2, y, wide, 66), new(.012f, .008f, .006f, .72f));
         if (Thumb && text.Length * size > 1000)
         {
@@ -140,11 +140,13 @@ internal sealed partial class MeatWords
     // Keep just the current weight label. A gram value may never be shown again.
     private string? huntText;
     private UiLayer? huntHint;
-    internal UiLayer HuntHint(string text)
+    private bool creatingHint;
+    internal UiLayer HuntHint(string text, bool creating = false)
     {
-        if (text == huntText && huntHint is { } same) return same;
+        if (creatingHint == creating && text == huntText && huntHint is { } same) return same;
         huntText = text;
-        var layer = Hint(text);
+        creatingHint = creating;
+        var layer = Hint(text, creating);
         if (text.EndsWith('g')) made.Remove((text, Thumb ? MeatThumb.Detail : 32));
         huntHint = layer;
         return layer;

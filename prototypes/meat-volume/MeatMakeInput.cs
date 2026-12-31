@@ -12,6 +12,75 @@ internal sealed partial class MeatMake
     internal int DragRevision { get; private set; }
     private Vector2 start;
     private bool moved;
+    private bool creating, palettePress;
+    private MakePart? horizontal;
+    internal MakePart HeldPart => horizontal ?? Parts[Held];
+    internal bool Creating
+    {
+        get => creating;
+        set
+        {
+            if (creating == value) return;
+            if (beforeDig != null) EndDig(false);
+            if (Held != -1) FinishPreview();
+            Peek(false);
+            Deselect();
+            creating = value;
+            VisualRevision++;
+        }
+    }
+    internal MakeKind? Palette { get; private set; }
+    internal bool MovingPart => Held >= 0 && moved;
+    internal bool MissedPlacement { get; private set; }
+
+    // The palette borrows the real loose pieces. A preview never removes an
+    // item from stock, so cancelling, undoing and returning all agree.
+    private static bool InStock(MakePart p, MakeKind kind) =>
+        p.Kind == kind && kind != Food && !p.Placed && !p.Lashed && p.Half.X > 0;
+    internal int Available(MakeKind kind)
+    {
+        int count = 0;
+        foreach (var p in Parts) if (InStock(p,kind)) count++;
+        return count;
+    }
+    internal void Choose(MakeKind kind)
+    {
+        if (!Creating || Dragging || Available(kind) == 0) return;
+        bool arm = Palette != kind;
+        Deselect();
+        if (arm) Palette = kind;
+    }
+
+    internal bool BeginPalette(MakeKind kind, Vector2 at) => TakeMaterial(kind,at,true);
+    private bool TakeMaterial(MakeKind kind, Vector2 at, bool fromButton)
+    {
+        if (!Creating || Dragging || Parts.Find(p => InStock(p,kind)) is not { } stock) return false;
+        Selected = -1;
+        MissedPlacement = Digging = false;
+        StopRubbing();
+        Held = stock.Id;
+        // Loose pieces can lie north/south in the forest. Start a fresh beam
+        // across the two suggested supports, leaving its home pose untouched.
+        if (kind is Slab or Branch && stock.Half.Z > stock.Half.X)
+        {
+            horizontal = stock.Copy();
+            (horizontal.Half.X, horizontal.Half.Z) = (stock.Half.Z, stock.Half.X);
+            horizontal.Angle = 0;
+        }
+        palettePress = fromButton;
+        start = at;
+        moved = !fromButton;
+        if (fromButton) DragRevision++;
+        else PreviewMaterial(HeldPart,at);
+        return true;
+    }
+    private void PreviewMaterial(MakePart original, Vector2 at)
+    {
+        Ghost = !Creating || MeatCookingUi.InWorkspace(at) ? BelowPointer(original,at) : null;
+        Hover = Level(at,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
+        DragRevision++;
+    }
+    internal bool VisiblePart(MakePart p) => !p.Lashed && p.Half.X > 0 && (!Creating || p.Placed);
 
     internal bool AtBed(Vector3 x) => Math.Abs(x.X-Center.X) <= RadiusX && Math.Abs(x.Z-Center.Z) <= RadiusZ;
     private Vector3 Level(Vector2 at, float y)
@@ -56,7 +125,7 @@ internal sealed partial class MeatMake
         }
         foreach (var p in Parts)
         {
-            if (p.Lashed || p.Id == ignore || p.Half.X == 0) continue;
+            if (p.Id == ignore || !VisiblePart(p)) continue;
             float d = Intersect(eye, ray, p);
             if (d >= distance) continue;
             var point = eye + d*ray;
@@ -74,7 +143,9 @@ internal sealed partial class MeatMake
             return true;
         }
         Selected = -1;
+        MissedPlacement = false;
         if (blocked) return false;
+        if (Palette is { } kind) return TakeMaterial(kind,at,false);
         var hit = First(at);
         if (Digging && hit == null && Level(at, Center.Y) is var soil && AtBed(soil))
         {
@@ -85,7 +156,7 @@ internal sealed partial class MeatMake
             float best = 57;
             foreach (var p in Parts)
             {
-                if (p.Lashed || p.Half.X == 0) continue;
+                if (!VisiblePart(p)) continue;
                 var top = screen(p.Kind == Branch ? p.At : p.At + p.Thickness*Vector3.UnitY);
                 // Use the nearest point along the visible stick, including its ends.
                 if (p.Kind == Branch)
@@ -127,7 +198,7 @@ internal sealed partial class MeatMake
             hot.Tilt = 0; hot.Half.Y = hot.Original.Y; hot.At = Fire;
             return hot;
         }
-        if (source.Kind == Leaf && Scene.PlateOut && Scene.Dish is { } d && d.Over(Level(at,d.Floor),-.004f))
+        if (!Creating && source.Kind == Leaf && Scene.PlateOut && Scene.Dish is { } d && d.Over(Level(at,d.Floor),-.004f))
         {
             if (Parts.Any(q=>q.OnPlate && q.Id!=source.Id)) return null;
             var leaf = source.Copy(); leaf.Placed = leaf.OnPlate = true; leaf.Wrap = false;
@@ -182,6 +253,8 @@ internal sealed partial class MeatMake
     internal MakePart? FinishPreview()
     {
         var candidate = Ghost;
+        palettePress = false;
+        horizontal = null;
         Held = -1; Ghost = null; Hover = null; DragRevision++;
         return candidate;
     }
@@ -193,10 +266,11 @@ internal sealed partial class MeatMake
             Rub(at.X, valid, done, lifted, sound);
             return -1;
         }
-        moved |= ((at-start)*new Vector2(1920,1080)).Length() > 14;
+        moved |= ((at-start)*new Vector2(1920,1080)).Length() > (palettePress ? 28 : 14);
         if (beforeDig != null)
         {
             var pos = Level(at, Center.Y);
+            valid &= !Creating || MeatCookingUi.InWorkspace(at);
             if (valid && AtBed(pos) && moved) Dig(pos);
             if (done)
             {
@@ -206,16 +280,19 @@ internal sealed partial class MeatMake
             }
             return -1;
         }
-        var original = Parts[Held];
-        if (moved && valid && !original.Wrap)
-        {
-            Ghost = BelowPointer(original,at);
-            Hover = Level(at,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
-            DragRevision++;
-        }
+        var original = HeldPart;
+        if (moved && valid && !original.Wrap) PreviewMaterial(original,at);
         if (!done) return -1;
+        bool choose = palettePress && !moved;
         var seat = FinishPreview();
         if (!lifted || !valid) return -1;
+        if (choose)
+        {
+            Choose(original.Kind);
+            sound?.Button();
+            return -1;
+        }
+        if (Creating && !MeatCookingUi.InWorkspace(at)) return -1;
         if (!moved)
         {
             if (original.Kind == Food) return Grain;
@@ -226,11 +303,12 @@ internal sealed partial class MeatMake
             OpenLeaf(original.Id,chat,tick,sound);
             return -1;
         }
-        if (seat == null) { sound?.Cannot(); return -1; }
+        if (seat == null) { MissedPlacement = Creating; sound?.Cannot(); return -1; }
         Scene.CookOn(true);
         Remember();
         Parts[seat.Id] = seat;
         Changed();
+        if (Creating && seat.Kind != Food) Selected = seat.Id;
         if (seat.Wrap) chat.Earth(MeatChat.About.Wrap,tick,sound);
         else if (seat.Kind == Stone && seat.Bottom > Center.Y+.045f) chat.Tell(MeatChat.About.Stack,tick);
         else if (seat.Kind == Slab && seat.Bottom > Center.Y+.10f) chat.Tell(MeatChat.About.Roof,tick);

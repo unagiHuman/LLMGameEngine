@@ -8,7 +8,7 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
 
     internal static int Bit(ControlId id) => id.Cooking switch
     {
-        CookingAction.Visit => 1 << 0,
+        CookingAction.Visit or CookingAction.Clearing => 1 << 0,
         CookingAction.Side => 1 << 1,
         CookingAction.Overhead => 1 << 2,
         CookingAction.Hang => 1 << 3,

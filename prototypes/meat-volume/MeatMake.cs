@@ -134,8 +134,20 @@ internal sealed partial class MeatMake
     }
     internal bool CanUndo => history.Count != 0 && (history[^1].Grain < 0 || Grain >= 0 ||
         history[^1].Version == Scene.Soft.Version && !Scene.Soft.IsServed(Scene.Soft.PieceOf(history[^1].Grain)));
-    internal void Deselect() { Selected = -1; Digging = false; StopRubbing(); }
-    internal void Arm() { Selected = -1; StopRubbing(); Digging = !Digging; }
+    internal void Deselect()
+    {
+        Selected = -1;
+        Palette = null;
+        MissedPlacement = false;
+        Digging = false;
+        StopRubbing();
+    }
+    internal void Arm()
+    {
+        bool dig = !Digging;
+        Deselect();
+        Digging = dig;
+    }
     internal void Undo()
     {
         if (!CanUndo) return;

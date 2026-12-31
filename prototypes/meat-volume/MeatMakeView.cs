@@ -82,7 +82,7 @@ internal sealed class MeatMakeView(MeatMake site)
         ranges.Add((s.I.Count, -1));
         foreach (var p in site.Parts)
         {
-            if (p.Lashed || p.Id == held || p.Kind == MakeKind.Food || p.Half.X <= 0) continue;
+            if (p.Id == held || p.Kind == MakeKind.Food || !site.VisiblePart(p)) continue;
             var at = p.At;
             if (p.Id == site.PeekId) at.Y += .105f;
             Part(s, p, at);
@@ -98,7 +98,9 @@ internal sealed class MeatMakeView(MeatMake site)
     internal Vector2[] Outline(int id, Matrix4x4 view)
     {
         if (id < 0 || id >= spans.Length || site.Parts[id].Kind == MakeKind.Food || site.Parts[id].Half.X <= 0) return [];
-        var mesh = id == site.Held && site.Hover != null ? Moving() : Still();
+        bool inHand = id == site.Held && site.Hover != null;
+        if (!inHand && !site.VisiblePart(site.Parts[id])) return [];
+        var mesh = inHand ? Moving() : Still();
         if (mesh == null) return [];
         if (ReferenceEquals(mesh, contour.Mesh) && contour.Id == id && contour.View == view)
             return contour.Edge;
@@ -185,7 +187,7 @@ internal sealed class MeatMakeView(MeatMake site)
         if (drag == site.DragRevision) return foreground;
         drag = site.DragRevision;
         var s = new CampShape();
-        if (site.Ghost is { } next) Footprint(s, next);
+        if (site.Ghost is { } next) Footprint(s, next, site.Creating);
         if (site.Held == -2)
         {
             int marks = 0;
@@ -198,7 +200,16 @@ internal sealed class MeatMakeView(MeatMake site)
         }
         if (site.Hover is { } at && site.Held >= 0)
         {
-            var p = site.Parts[site.Held];
+            var p = site.HeldPart;
+            if (site.Creating && site.MovingPart && site.Ghost == null && !p.Wrap)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    var line = new Vector3(.023f,0,sign*.023f);
+                    var side = new Vector3(-sign*.004f,0,.004f);
+                    s.Face(18.46f, new(1,.096f,.044f,1), at-line-side, at-line+side, at+line+side, at+line-side);
+                }
+            }
             if (p.Kind != MakeKind.Food && p.Half.X > 0)
             {
                 // Clear the projected landing pad and the thumb, preserving the grab point on a tap.
@@ -319,6 +330,33 @@ internal sealed class MeatMakeView(MeatMake site)
 
     private static readonly Vector3 Orange = new(.44f, .094f, .014f);
 
+    // The outer row of soil cannot be dug. Keep the guides on that plane so
+    // their perspective and occlusion follow the actual placement area.
+    private void WorkArea(CampShape s, int nx, int nz)
+    {
+        void Edge(Vector3 step, Vector3 inward, int count, float radius)
+        {
+            Vector3 origin = site.Center + .002f * Vector3.UnitY - step*(count*.5f) - inward*radius;
+            void Mark(float start, float end, float width, Vector4 colour)
+            {
+                var a = origin + step*start;
+                var b = origin + step*end;
+                var v = inward*width;
+                s.Face(18.46f, colour, a, a+v, b+v, b);
+            }
+            Vector4 gold = new(1, .66f, .24f, 1);
+            Mark(0, 1.7f, .006f, gold);
+            Mark(count - 1.7f, count, .006f, gold);
+            for (int i = 3; i <= count-3; i++)
+                Mark(i-.15f, i+.15f, .0035f, new(.58f,.38f,.165f,1));
+        }
+        for (int sign = -1; sign <= 1; sign += 2)
+        {
+            Edge(sign * site.Step * Vector3.UnitX, sign * Vector3.UnitZ, nx, site.RadiusZ);
+            Edge(sign * site.Step * Vector3.UnitZ, -sign * Vector3.UnitX, nz, site.RadiusX);
+        }
+    }
+
     private void Bank(CampShape s)
     {
         const int nx = 24, nz = 20, ring = 2 * (nx + nz);
@@ -328,7 +366,7 @@ internal sealed class MeatMakeView(MeatMake site)
         {
             int seed = 111 * x + z;
             var v = new Vector3(o.X + x * site.Step, site.GridY(x, z), o.Z + z * site.Step);
-            if (site.Wild)
+            if (site.Wild && !site.Creating)
             {
                 s.V.Add(new(v, Vector3.UnitY, new(3, 0)));
                 s.C.Add(MeatMake.ForestFloor);
@@ -336,16 +374,19 @@ internal sealed class MeatMakeView(MeatMake site)
             }
             float depth = Clamp((o.Y - v.Y) / .075f);
             float h = Noise(seed);
-            // Break the straight outer bank into worn shoulders, keeping the inner grid planar.
-            float rimX = Clamp(1 - Math.Min(x, nx - x) * .49f);
-            float rimZ = Clamp(1 - Math.Min(z, nz - z) * .49f);
-            float rim = Math.Max(rimX, rimZ);
-            float corner = rimX * rimZ;
-            float wear = .5f + .5f * MathF.Sin(x * .67f + z * .41f);
-            v.X += Math.Sign(x - 12) * rimX * (.013f * (h - .5f) - .028f * corner + .006f * wear);
-            v.Z += Math.Sign(z - 10) * rimZ * (.015f * (Noise(33 + seed) - .5f) - .028f * corner + .013f * wear);
-            v.Y -= (1 - depth) * rim * rim * (.028f + .014f * wear + .011f * h);
-            v.Y += .002f * (h - .5f);
+            if (!site.Wild)
+            {
+                // Break the straight outer bank into worn shoulders, keeping the inner grid planar.
+                float rimX = Clamp(1 - Math.Min(x, nx - x) * .49f);
+                float rimZ = Clamp(1 - Math.Min(z, nz - z) * .49f);
+                float rim = Math.Max(rimX, rimZ);
+                float corner = rimX * rimZ;
+                float wear = .5f + .5f * MathF.Sin(x * .67f + z * .41f);
+                v.X += Math.Sign(x - 12) * rimX * (.013f * (h - .5f) - .028f * corner + .006f * wear);
+                v.Z += Math.Sign(z - 10) * rimZ * (.015f * (Noise(33 + seed) - .5f) - .028f * corner + .013f * wear);
+                v.Y -= (1 - depth) * rim * rim * (.028f + .014f * wear + .011f * h);
+                v.Y += .002f * (h - .5f);
+            }
             float shadow = 0;
             foreach (var p in site.Parts)
             {
@@ -366,6 +407,7 @@ internal sealed class MeatMakeView(MeatMake site)
             Vertex(s, v, tint + Orange * Bounce(v), 30);
         }
         Surface(s, 0, nz + 1, nx + 1);
+        if (site.Creating) WorkArea(s, nx, nz);
         if (site.Wild) return;
         int first = s.V.Count;
         for (int j = 0; j <= 3; j++)
@@ -744,9 +786,11 @@ internal sealed class MeatMakeView(MeatMake site)
 
     // Broken inner strokes reveal the receiving surface through the shadow.
     // Amber rim and sloped sides describe the final pose without an alpha pass.
-    private static void Footprint(CampShape s, MakePart p)
+    private static void Footprint(CampShape s, MakePart p, bool creating)
     {
-        var light = p.Kind == MakeKind.Food ? new Vector4(.86f, .92f, .36f, 1) : new Vector4(1, .66f, .195f, 1);
+        var light = creating ? new Vector4(.42f, 1, .58f, 1) :
+            p.Kind == MakeKind.Food ? new Vector4(.86f, .92f, .36f, 1) : new Vector4(1, .66f, .195f, 1);
+        float inset = creating ? .84f : .93f;
         var shadow = new Vector4(.042f, .028f, .016f, 1);
         float power = p.Kind is MakeKind.Slab or MakeKind.Branch ? .31f : .77f;
         const int count = 32;
@@ -761,7 +805,7 @@ internal sealed class MeatMakeView(MeatMake site)
         for (int j = 0; j < count; j++)
         {
             s.Face(5, shadow, Point(j, 1.04f, false), Point(j + 1, 1.04f, false), Point(j + 1, .70f, false), Point(j, .70f, false));
-            s.Face(5, light, Point(j, 1, true), Point(j + 1, 1, true), Point(j + 1, .93f, true), Point(j, .93f, true));
+            s.Face(creating ? 18.46f : 5, light, Point(j, 1, true), Point(j + 1, 1, true), Point(j + 1, inset, true), Point(j, inset, true));
             if (j % 4 == 0)
                 s.Face(5, light, Point(j, 1, false), Point(j + 1, 1, false), Point(j + 1, 1, true), Point(j, 1, true));
         }

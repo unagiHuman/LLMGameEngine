@@ -58,6 +58,43 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 #hud.touch #comments{left:24px;bottom:102px;font-size:38px}
 #hud.touch #hint{bottom:30px;font-size:34px}
 #hud.touch #tag,#hud.touch #notice{font-size:38px}
+/* The centre is the build surface. Leave both it and the material rail
+   transparent to pointer input, including when the player starts on an icon. */
+#actions button.material{pointer-events:none}
+#hud.creating #actions button{
+  background:linear-gradient(165deg,#392f23f7,#1b1510f7);color:#fff3d9;
+  border:3px solid #bf986474;border-radius:20px;font-weight:600;
+  box-shadow:inset 0 3px #fff0c10c,0 6px 14px #08040040;
+}
+#hud.creating #actions .primary{
+  background:linear-gradient(165deg,#ffdf92,#e9a749);border-color:#ffda88;
+  color:#31200e;text-shadow:none;
+}
+#hud.creating #actions .material{
+  display:grid;grid-template-columns:114px 1fr;grid-template-rows:54px 44px;
+  gap:0 10px;justify-items:start;align-content:center;padding:0 8px;
+}
+#hud.creating .material svg{
+  grid-row:span 2;width:112px;height:112px;filter:drop-shadow(2px 5px 3px #0d070590)
+}
+#hud.creating .material span{font-size:39px}
+#hud.creating .material small{font-size:36px;font-weight:500;font-variant-numeric:tabular-nums}
+#hud.creating #actions .material[aria-pressed=true]{
+  color:#fff3d9;border-color:#ffcf71;background:linear-gradient(120deg,#78502a,#48301b);
+  box-shadow:inset 0 0 0 3px #ffcf71,0 0 18px #ffbf4926;
+}
+#hud.creating #actions button:disabled{color:#b2aa99;background:#191712ed;border-color:#ac987338}
+#hud.creating .material:disabled svg{filter:grayscale(1);opacity:.55}
+#hud.creating .material:disabled small{color:#aaa497;font-size:32px}
+@media(hover:hover){#hud.creating #actions button:enabled:hover{border-color:#ffe6a6;filter:brightness(1.2)}}
+#hud.creating #hint{
+  bottom:auto;top:84px;transform:translate(-50%,-50%);box-sizing:border-box;
+  width:max-content;max-width:1220px;padding:13px 40px;background:#17130ef0;border:2px solid #e6c38654;
+  box-shadow:0 5px 14px #0003;border-radius:48px;font-size:40px;line-height:1.22;
+}
+#hud.creating #tag{border-radius:10px;border:2px solid #dab06488;color:#ffe6aa}
+/* In a close 16:9 fit, fullscreen otherwise covers the camera switch. */
+@media(max-aspect-ratio:2/1){#hud.creating ~ #wide{display:none}}
 #verdict{position:absolute;right:44px;top:260px;width:650px;box-sizing:border-box;padding:32px 38px;border-left:8px solid var(--gold);background:#171009dc;white-space:normal;font-size:34px;line-height:1.4;border-radius:8px}
 #stars{color:var(--gold);font-size:72px;letter-spacing:10px;line-height:1.45}
 #verdict small{display:block;font-size:.84em;color:#d3c3b1;margin-top:12px}
@@ -73,6 +110,50 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 </style>
 <body>
 <canvas id="game"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="art-stone">
+      <path fill="#80796e" d="M5 36l7-18 19-7 18 6 10 20-8 12-24 5-18-6z"/>
+      <path fill="#d6ccba" d="M5 36l7-18 19-7 18 6-13 12-19 8z"/>
+      <path fill="#b9ae99" d="M17 37l19-8 7 13-16 12-18-6z"/>
+      <path fill="#9f9687" d="M36 29l13-12 10 20-16 5z"/>
+      <path fill="#f7eedc" d="M12 18l19-7 12 4-22 6-12 8z"/>
+    </g>
+    <g id="art-slab">
+      <path fill="#766c63" d="M3 33l21-14 37 6-2 9-27 16-27-8z"/>
+      <path fill="#aaa192" d="M3 33l29 8v9L5 42z"/>
+      <path fill="#d2cabc" d="M3 33l1-4 27-15 30 9v3L32 42z"/>
+      <path fill="#f7ebd1" d="M3 33l1-4 27-15 16 5-17 1-21 12 23 7 18-8-18 11z"/>
+      <path fill="#a89d8f" d="M21 29l9-7 13 1-10 2z"/>
+    </g>
+    <g id="art-branch">
+      <path fill="none" stroke="#8d5128" stroke-width="10" stroke-linecap="round" d="M9 53l21-17 9-12 16-13"/>
+      <path fill="none" stroke="#d69a58" stroke-width="6" stroke-linecap="round" d="M7 51l19-16 10-13L53 9M27 33l-1-15M38 22l15 1"/>
+      <path fill="none" stroke="#f8d596" stroke-width="2.8" stroke-linecap="round" d="M8 49l12-10M31 26l5-6L52 8"/>
+      <ellipse cx="8" cy="52" rx="4" ry="6" transform="rotate(-40 8 52)" fill="#ffe3aa"/>
+    </g>
+    <g id="art-leaf">
+      <path fill="#849b40" d="M10 51C3 32 18 15 56 8 55 38 43 58 10 51"/>
+      <path fill="#bcd865" d="M10 51C3 32 18 15 56 8L36 29z"/>
+      <path fill="#5d772f" d="M10 51C43 58 55 38 56 8 49 33 38 46 10 51"/>
+      <path fill="none" stroke="#e4ea91" stroke-width="2.6" stroke-linecap="round" d="M5 57L48 16M19 43l2-17M19 43l18-2M32 31l2-12M32 31l13-1"/>
+    </g>
+    <g id="art-twigs" fill="none" stroke-linecap="round">
+      <path stroke="#906337" stroke-width="5" d="M10 49l30-36M21 48l36-29M30 53l22-23"/>
+      <path stroke="#e4aa5e" stroke-width="4" d="M5 41l30-31M18 55l32-42M31 34l14-3M21 32l-2-14M39 42l18-3"/>
+      <path stroke="#ffe0a0" stroke-width="3" d="M11 56l24-29M31 29l10-17M25 45l23-18M14 31l-1-10"/>
+      <path stroke="#755130" stroke-width="5" d="M14 31l17 17M17 27l17 18"/>
+      <path stroke="#ebce91" stroke-width="3" d="M13 30l17 17M17 26l17 17"/>
+    </g>
+    <g id="art-soil">
+      <path fill="#96562e" d="M3 44l6-8 8-6 4-8 11-6 8 4 6 10 9 4 6 10-10 5-28 2z"/>
+      <path fill="#c1834b" d="M3 44l6-8 8-6 4-8 11-6 8 4 1 7-9 3-7 9-10 5z"/>
+      <path fill="#e3a566" d="M21 22l11-6 8 4-10 1-8 6-5 3zm-12 14 8-4-5 6-9 6z"/>
+      <path fill="#693b23" d="M30 41l8-6 5 3-5 4zm16 2 5-5 5 5-8 3zm-25-8 2-5 5 2-3 4z"/>
+      <path fill="#cc8e52" d="M4 49l4-3 6 4-5 3zm31 5 6-4 6 3-4 3zm19-24 4-3 3 4-5 1z"/>
+    </g>
+  </defs>
+</svg>
 <div id="hud" hidden>
   <svg id="stems" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
   <div id="live" hidden></div><div id="comments" hidden></div>

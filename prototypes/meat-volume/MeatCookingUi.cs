@@ -5,7 +5,7 @@ namespace MeatVolumePrototype;
 // A layout has no reference to the simulation, sound or command handlers.
 // The same rectangles are used to paint the buttons and to accept a press.
 internal readonly record struct CookingButton(ControlKind Kind, string Text, UiBounds At, string? Reason = null);
-internal readonly record struct MeatCookingUi(bool Finger, bool Thumb)
+internal readonly partial record struct MeatCookingUi(bool Finger, bool Thumb)
 {
     private UiBounds Tool => Finger ? new(1616, 730, 280, 126) : new(1624, 792, 272, 92);
     private UiBounds Back => Thumb ? new(864, 24, 308, 128) : new(1070, 42, 292, 94);
@@ -24,7 +24,7 @@ internal readonly record struct MeatCookingUi(bool Finger, bool Thumb)
     {
         CookingAction.Kindle => new(ControlKind.MakeKindle, "火を起こす", Finger ? new(24, 632, 308, 126) : new(48, 550, 272, 92)),
         CookingAction.StopKindle => new(ControlKind.MakeKindle, "やめる", Tool),
-        CookingAction.Visit or CookingAction.Clearing => new(ControlKind.MakeView, choice.Action == CookingAction.Clearing ? "火の準備" : "作る場所へ", Thumb ? new(548, 24, 292, 128) : new(796, 42, 254, 94)),
+        CookingAction.Visit or CookingAction.Clearing => new(ControlKind.MakeView, choice.Action == CookingAction.Clearing ? "調理場を作る" : "作る場所へ", Thumb ? new(548, 24, 292, 128) : new(796, 42, 254, 94)),
         CookingAction.Side => new(ControlKind.MakeSide, "横から", View),
         CookingAction.Overhead => new(ControlKind.MakeSide, "上から", View),
         CookingAction.Open => new(ControlKind.MakeOpen, "葉を開く", Tool),

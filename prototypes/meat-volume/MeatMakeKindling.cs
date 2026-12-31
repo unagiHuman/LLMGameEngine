@@ -10,6 +10,7 @@ internal sealed partial class MeatMake
     private const float Travel = .17f; // per direction, as a fraction of the screen width
     private int RubPercent => (int)(50 * (left + right) / Travel);
     internal MakePart? Tinder => Selected >= 0 ? Parts[Selected] is { Dry:true, Placed:true } selected ? selected : null :
+        Creating && Hottest != null && (Meat is { Suspension: > 0 } || CanHang) ? null :
         Parts.FindLast(p => p.Placed && p.Dry);
     internal MakePart? Hottest
     {
@@ -30,10 +31,10 @@ internal sealed partial class MeatMake
         if (Held == -2) return "肉を焼きたい所で離す";
         if (Selected >= 0 && !Parts[Selected].Placed) return "引っぱって土の上に置く";
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
-        if (Hottest == null) return near ? "短い枯れ枝を広場の好きな所へ引っぱる" : "「火の準備」で枯れ枝を集めよう";
+        if (Hottest == null) return near ? "短い枯れ枝を広場の好きな所へ引っぱる" : "「調理場を作る」で枯れ枝から火を起こそう";
         if (Meat is { Suspension: > 0 } or { Wrap: true }) return null;
         if (Meat != null && HeatLevel < .035f) return "火の近くに肉を移そう";
-        if (Meat == null) return Scene.PlateOut ? "岩の肉を選んで「火の上へ」" : "石や枝を組んで、鹿から肉を切り出そう";
+        if (Meat == null) return Scene.PlateOut ? "岩の肉を選んで「火の上へ」" : "「鹿を切る」で肉を切り出そう";
         if (CanHang) return null;
         int carried = 0;
         foreach (var p in Parts) if (p.Kind == MakeKind.Branch && p.Placed) carried++;

@@ -16,13 +16,14 @@ internal static class MeatCookingFlow
 {
     internal static IEnumerable<CookingChoice> Yard(MeatMake yard, bool side)
     {
-        yield return new(side ? CookingAction.Overhead : CookingAction.Side);
+        bool editing = !yard.Wild || yard.Creating;
+        if (editing) yield return new(side ? CookingAction.Overhead : CookingAction.Side);
         if (yard.KindleId >= 0)
         {
             yield return new(CookingAction.StopKindle, yard.KindleId);
             yield break;
         }
-        if (!yard.Digging && yard.Tinder is { } wood) yield return new(CookingAction.Kindle, wood.Id);
+        if (!yard.Digging && yard.Palette == null && yard.Tinder is { } wood) yield return new(CookingAction.Kindle, wood.Id);
         if (yard.Selected >= 0)
         {
             var part = yard.Parts[yard.Selected];
@@ -31,10 +32,11 @@ internal static class MeatCookingFlow
             else if (!part.OnPlate && part.Kind is MakeKind.Slab or MakeKind.Leaf or MakeKind.Branch or MakeKind.Stone)
                 yield return new(CookingAction.Rotate, part.Id);
             yield return new(part.Kind == MakeKind.Coal && part.Placed && !yard.Wild ? CookingAction.Replace : CookingAction.Return, part.Id);
-            yield break;
+            if (!yard.Creating) yield break;
         }
-        yield return new(yard.Digging ? CookingAction.StopDig : CookingAction.Dig);
-        if (!yard.Digging && yard.Meat is { } cut && (cut.Suspension > 0 || yard.CanHang))
+        if (editing) yield return new(yard.Digging ? CookingAction.StopDig : CookingAction.Dig);
+        if (!yard.Digging && yard.Selected < 0 && yard.Palette == null && (!yard.Creating || yard.Tinder == null) &&
+            yard.Meat is { } cut && (cut.Suspension > 0 || yard.CanHang))
         {
             yield return new(cut.Suspension switch
             {
@@ -42,8 +44,9 @@ internal static class MeatCookingFlow
             }, cut.Id);
             if (cut.Suspension > 0) yield return new(CookingAction.Untie, cut.Id);
         }
+        if (!editing) yield break;
         if (yard.CanUndo) yield return new(CookingAction.Undo);
-        if (!yard.Wild || yard.Parts.Exists(p => p.Placed) || yard.SoilRevision > 0) yield return new(CookingAction.Clear);
+        if (!yard.Wild || yard.Parts.Exists(p => p.Placed) || yard.Available(MakeKind.Soil) > 0) yield return new(CookingAction.Clear);
     }
 
     internal static IEnumerable<CookingChoice> Pit(MeatEarthOven pit)
