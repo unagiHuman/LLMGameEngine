@@ -44,7 +44,8 @@ withGpuLock('quest-stereo',async()=>{
   const owned=[...log.matchAll(/^owned-spaces=([0-9A-F,]+)/gm)].flatMap(m=>m[1].split(','))
   const destroyed=[...log.matchAll(/^released-space=([0-9A-F]+)/gm)].map(m=>m[1])
   const missing=owned.filter(handle=>{const i=destroyed.indexOf(handle);if(i<0)return true;destroyed.splice(i,1);return false})
-  const summary = {mode,ownedSpaces:owned.length,unconfirmedSpaces:missing,cleanupFailures:log.match(/^XR cleanup failed.*$/gm)||[], frames, runs, closed, xr, submitted:(log.match(/^xrEndFrame layers=1 Success/gm)||[]).length,
+  const multiview = [...log.matchAll(/^XR multiview=(True|False)/gm)].map(m=>m[1]==="True")
+  const summary = {mode,multiview,ownedSpaces:owned.length,unconfirmedSpaces:missing,cleanupFailures:log.match(/^XR cleanup failed.*$/gm)||[], frames, runs, closed, xr, submitted:(log.match(/^xrEndFrame layers=1 Success/gm)||[]).length,
     empty:(log.match(/^xrEndFrame layers=0 Success/gm)||[]).length,
     pulses:log.match(/^pulse .*$/gm)||[], resources:log.match(/^ForwardNativeResources .*$/m)?.[0],
     warnings:log.split('\n').filter(s=>s.includes('[W]')), exit:a.status}
@@ -53,7 +54,9 @@ withGpuLock('quest-stereo',async()=>{
   const state=xr.at(-1)
   console.log("XR",state)
   const actions=state?.workshop
-  const broken=missing.length!==0 || owned.length!==runs*6 || summary.cleanupFailures.length>0 || xr.length!==runs || state?.draws!==2*runs*frames || (mode==="restart" && !native && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
+  const expectedDraws = multiview.reduce((n,m)=>n+frames*(m && !native ? 1 : 2),0)
+  console.log("Multiview",multiview)
+  const broken=missing.length!==0 || owned.length!==runs*6 || summary.cleanupFailures.length>0 || xr.length!==runs || multiview.length!==runs || state?.draws!==expectedDraws || (mode==="restart" && !native && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
     (mode!=='live' && frames>=60 && ['grabs','throws','clicks','teleports'].some(k=>actions[k]<runs)))
   if (broken && !mode.startsWith("fail-")) console.error('Workshop verification failed',state)
   if (broken || a.status!==0 || closed!==runs || summary.submitted!==frames*runs || !summary.resources?.includes('Live = 0,') || !fs.existsSync(path.join(cwd,'stereo.png'))) {

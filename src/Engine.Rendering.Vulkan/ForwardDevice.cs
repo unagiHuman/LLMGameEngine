@@ -131,6 +131,22 @@ public sealed unsafe partial class ForwardRenderer
         PhysicalDeviceVertexAttributeDivisorFeaturesKHR recorderDivisor = default; PhysicalDeviceIndexTypeUint8FeaturesKHR recorderUint8 = default; PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT recorderLibrary = default;
         string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
             extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, &recorderDivisor, &recorderUint8, &recorderLibrary, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+        PhysicalDeviceMultiviewFeatures stereo = new() { SType = StructureType.PhysicalDeviceMultiviewFeatures };
+        if (_frameRecorder?.RequestXrMultiview == true)
+        {
+            var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &stereo };
+            _vk.GetPhysicalDeviceFeatures2(_physical, &features);
+            var limits = new PhysicalDeviceMultiviewProperties { SType = StructureType.PhysicalDeviceMultiviewProperties };
+            var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &limits };
+            _vk.GetPhysicalDeviceProperties2(_physical, &properties);
+            if (stereo.Multiview && limits.MaxMultiviewViewCount >= 2)
+            {
+                stereo.MultiviewGeometryShader = stereo.MultiviewTessellationShader = false;
+                stereo.PNext = deviceCreate.PNext;
+                deviceCreate.PNext = &stereo;
+                XrMultiviewEnabled = true;
+            }
+        }
         // J7: the renderer-device window presenter needs the swapchain and its present fence (maintenance1).
         var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
         string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];

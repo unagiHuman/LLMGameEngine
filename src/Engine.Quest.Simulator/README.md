@@ -21,11 +21,19 @@ node src/Engine.Quest.Simulator/test-stereo.mjs
 
 ## 接続範囲
 
-Engine.XR がカメラ、頭部、左右のコントローラーの型を定義し、Engine.XR.OpenXR が OpenXR のセッション、入力同期、スワップチェーン取得と提出を行う。各眼の Vulkan 画像を sRGB カラーアタッチメントに使う。ゲーム更新は両眼で 1 回。描画は眼ごとに 1 回。座標は右手系、前方 -Z、単位はメートル。基準は LOCAL、頭部は VIEW を予測表示時刻に取得する。
+Engine.XR がカメラ、頭部、左右のコントローラーの型を定義し、Engine.XR.OpenXR が OpenXR のセッション、入力同期、スワップチェーン取得と提出を行う。各眼の Vulkan 画像を sRGB カラーアタッチメントに使う。ゲーム更新は両眼で 1 回。対応ゲームでは両眼をまとめて描画し、非対応時は左右を順に描画する。座標は右手系、前方 -Z、単位はメートル。基準は LOCAL、頭部は VIEW を予測表示時刻に取得する。
 
 C# では VulkanXRGame を継承し Update と RecordEye を実装する。RecordEye は動的レンダリングの中で実行され、コマンドバッファは呼び出し中だけ有効。NativeCheck.cs が JavaScript を起動しない例。ホストをビルドした後、node src/Engine.Quest.Simulator/run.cjs --native 72 live で実行できる。中央と両手のマーカーを左右別々の投影で描く。
 
 JavaScript では EngineXR.register に update、renderEye、必要に応じて blur と stats を渡す。update の left と right は未追跡時に null。aim と grip は位置 xyz と回転 xyzw。trigger、squeeze、x、y、primary、secondary、stickPressed を渡す。renderEye は eye、width、height、pose、projection を受ける。Three.js は通常のカメラで線形色を出力する。旧セッション API を使うゲームは新しいテンプレートに合わせて更新する。
+
+## Vulkan Multiview
+
+新しい作業台は renderStereo(left, right) を登録する。左右とも renderEye と同じカメラ形式。Vulkan が 2 ビュー以上に対応し、左右の推奨サイズが等しく、ランタイムが 2 層スワップチェーンを作成できるとき、1 回のシーン描画と GPU 完了待ちで両眼を提出する。左がレイヤー 0、右が 1。session.json の multiview にセッションごとの選択を記録する。比較時は起動前に $env:ENGINE_XR_MULTIVIEW='0' を設定し、終了後に元に戻す。
+
+作業台は等倍、単一サンプル、直接描画。標準、基本、線のマテリアルの投影を gl_ViewIndex で切り替え、どちらかの眼に見える物体を描く。透明物のソートは左眼基準。独自シェーダー、後処理、MSAA を使うゲームは対応を確認するまで renderEye のみ登録する。renderStereo を登録しない既存ゲームは変更不要。
+
+C# では VulkanXRGame の SupportsMultiview を有効にし、RecordStereo で ViewMask=3 のパイプラインとビュー別の変換を使う。非対応環境用の RecordEye も実装する。NativeCheck は左右別描画の互換性試験。
 
 ## 検証
 

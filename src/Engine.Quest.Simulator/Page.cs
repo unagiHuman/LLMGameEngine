@@ -6,7 +6,7 @@ using Engine.Rendering.WebGL2;
 using System.Text.Json;
 using System.Numerics;
 
-sealed class Page(string html) : IXRApplication, IDisposable
+sealed class Page(string html) : IXRMultiviewApplication, IDisposable
 {
     JsWebGl2Host js = null!;
     WebGl2Backend backend = null!;
@@ -16,6 +16,7 @@ sealed class Page(string html) : IXRApplication, IDisposable
         backend = new WebGl2Backend(new WebGl2BackendOptions
         {
             DrawsWholeFrame = true,
+            WholePasses = false,
             CanvasWidth = 300,
             CanvasHeight = 150,
             GpuMarkers = true,
@@ -70,18 +71,29 @@ sealed class Page(string html) : IXRApplication, IDisposable
         }));
         updates++;
     }
+    static object View(int eye, XRCamera camera) => new
+    {
+        eye,
+        width = camera.Width,
+        height = camera.Height,
+        pose = Pose(camera.Pose),
+        projection = Projection(camera.Projection(.1f, 100, false))
+    };
+    public bool SupportsMultiview => js.Call("engineStereoReady") == "yes";
+    public void RenderStereo(XRCamera left, XRCamera right)
+    {
+        js.Call("engineStereo", JsonSerializer.Serialize(new[] { View(0, left), View(1, right) }));
+        SubmitDraw(true);
+    }
     public void RenderEye(int eye, XRCamera camera)
     {
-        js.Call("engineEye", JsonSerializer.Serialize(new
-        {
-            eye,
-            width = camera.Width,
-            height = camera.Height,
-            pose = Pose(camera.Pose),
-            projection = Projection(camera.Projection(.1f, 100, false))
-        }));
+        js.Call("engineEye", JsonSerializer.Serialize(View(eye, camera)));
+        SubmitDraw(eye == 1);
+    }
+    void SubmitDraw(bool last)
+    {
         backend.Enqueue(js.CallFrame("frame", time, draws++));
-        if (eye == 1) js.RunEventLoop();
+        if (last) js.RunEventLoop();
     }
     public void Capture(int eye, int width, int height, byte[] rgba)
     {
