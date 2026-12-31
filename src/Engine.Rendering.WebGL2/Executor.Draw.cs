@@ -508,7 +508,7 @@ unsafe sealed partial class Executor {
                 ViewMask = ViewMaskFor(drawFb), ColorAttachmentCount = count, PColorAttachments = ca,
                 PDepthAttachment = d.view.Handle != 0 ? &da : null, PStencilAttachment = d.view.Handle != 0 && d.stencil ? &da : null
             };
-            vk.CmdBeginRendering(g.Cmd, &ri);
+            BeginShadedRendering(&ri);
         }
         renderMotion = HasMotion(fb) && (drawMask & 1 << MotionShaders.Slot) != 0; if (renderMotion && !g.WholePasses) Use(fb.Motion);
         inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h); if (drawFb == 0) canvasDrawn = true;
@@ -814,16 +814,16 @@ unsafe sealed partial class Executor {
         if (mode == 2) mode = 3; // a line loop is a strip that ends where it began (Draw)
         int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
                  | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12 | (alphaToCoverage && renderSamples > 1 ? 1 : 0) << 13;
-        var key = new PipeKey(p.Serial, layout, blendBits, st, dr, renderColorFmts, (int)renderDepthFmt, mode, renderSamples, p.MotionOf != null ? (int)(renderExtent.Width << 16 | renderExtent.Height) : renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0, ViewMaskFor(renderFb));
+        var key = new PipeKey(p.Serial, layout, blendBits, st, dr, renderColorFmts, (int)renderDepthFmt, mode, renderSamples, p.MotionOf != null ? (int)(renderExtent.Width << 16 | renderExtent.Height) : renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0, ViewMaskFor(renderFb), ShadingFor(renderFb));
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
         var state = new PipeState(blend, srcRgb, dstRgb, srcA, dstA, eqRgb, eqA, depthTest, depthMask, depthFunc, cull, cullMode, FrontFaceCw, colorMask, polyOffset, alphaToCoverage, renderColorFmts, renderDrawMask, (int)renderDepthFmt, mode, renderSamples, st);
         // The app's own list of pipelines, being made since its start (PipelineList).
-        string name = key.ViewMask == 0 && p.PackageName != null && !renderMotion ? PipelineList.Name(p.PackageName, layoutNames[layout], state, key.FlipHeight != 0) : null;
+        string name = key.ViewMask == 0 && key.Shading == 0 && p.PackageName != null && !renderMotion ? PipelineList.Name(p.PackageName, layoutNames[layout], state, key.FlipHeight != 0) : null;
         if (name != null) PipelineNames?.Add(name);
         if (name != null && Prepared != null) pipe = Prepared.Take(name, key.FlipHeight);
         bool flipped = pipe.Handle != 0 && key.FlipHeight != 0;
-        if (pipe.Handle == 0 && key.ViewMask == 0 && !renderMotion && p.Parts is { Libraries: true }) { pipe = LinkParts(p, key, layouts[layout], state); flipped = key.FlipHeight != 0; }
-        if (pipe.Handle == 0) pipe = MakePipeline(g, p, layouts[layout], state, p.MotionOf == null ? key.FlipHeight : 0, renderExtent, out flipped, renderMotion, true, viewMask: key.ViewMask);
+        if (pipe.Handle == 0 && key.ViewMask == 0 && key.Shading == 0 && !renderMotion && p.Parts is { Libraries: true }) { pipe = LinkParts(p, key, layouts[layout], state); flipped = key.FlipHeight != 0; }
+        if (pipe.Handle == 0) pipe = MakePipeline(g, p, layouts[layout], state, p.MotionOf == null ? key.FlipHeight : 0, renderExtent, out flipped, renderMotion, true, viewMask: key.ViewMask, shadingKind: key.Shading);
         if (flipped) FlippedPipelines++;
         pipelines[key] = pipe; PipelinesCreated++;
         return pipe;
@@ -831,7 +831,7 @@ unsafe sealed partial class Executor {
     /// <summary>The pipelines made before they are needed; the names of those needed, in order, for a list of them.</summary>
     public PipelineList Prepared; public List<string> PipelineNames;
     /// <summary>Any thread. flip: the height of the engine output for the stage that draws straight into it, else 0; counted: the render thread's own time.</summary>
-    internal static Pipeline MakePipeline(Gpu g, GlProgram p, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false, int only = -1, ProgramParts parts = null, uint viewMask = 0) {
+    internal static Pipeline MakePipeline(Gpu g, GlProgram p, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false, int only = -1, ProgramParts parts = null, uint viewMask = 0, byte shadingKind = 0) {
         flipped = false; var depth = (Format)s.DepthFmt; var (bs, at, ds0) = inputs;
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
         stages[0] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = p.Vs, PName = (byte*)Main };
@@ -882,6 +882,16 @@ unsafe sealed partial class Executor {
                 SType = StructureType.GraphicsPipelineCreateInfo, PNext = &rinfo, StageCount = 2, PStages = stages, PVertexInputState = &vi, PInputAssemblyState = &ia,
                 PViewportState = &vp, PRasterizationState = &rs, PMultisampleState = &msaa, PDepthStencilState = &ds, PColorBlendState = &cb, PDynamicState = &dy, Layout = p.Layout
             };
+            var rate = new PipelineFragmentShadingRateStateCreateInfoKHR();
+            if (shadingKind == 1) {
+                ci.Flags |= PipelineCreateFlags.CreateRenderingFragmentShadingRateAttachmentBitKhr;
+                rate.SType = StructureType.PipelineFragmentShadingRateStateCreateInfoKhr;
+                rate.FragmentSize = new(1, 1);
+                rate.CombinerOps.Element0 = FragmentShadingRateCombinerOpKHR.KeepKhr;
+                rate.CombinerOps.Element1 = FragmentShadingRateCombinerOpKHR.ReplaceKhr;
+                rinfo.PNext = &rate;
+            }
+            if (shadingKind == 2) ci.Flags |= PipelineCreateFlags.CreateRenderingFragmentDensityMapAttachmentBitExt;
             if (parts != null) return Linked(g, parts, &ci, flip);
             return g.CreatePipeline(&ci, counted);
         }

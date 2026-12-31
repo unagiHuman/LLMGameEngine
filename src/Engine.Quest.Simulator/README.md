@@ -31,9 +31,27 @@ JavaScript では EngineXR.register に update、renderEye、必要に応じて 
 
 新しい作業台は renderStereo(left, right) を登録する。左右とも renderEye と同じカメラ形式。Vulkan が 2 ビュー以上に対応し、左右の推奨サイズが等しく、ランタイムが 2 層スワップチェーンを作成できるとき、1 回のシーン描画と GPU 完了待ちで両眼を提出する。左がレイヤー 0、右が 1。session.json の multiview にセッションごとの選択を記録する。比較時は起動前に $env:ENGINE_XR_MULTIVIEW='0' を設定し、終了後に元に戻す。
 
-作業台は等倍、単一サンプル、直接描画。標準、基本、線のマテリアルの投影を gl_ViewIndex で切り替え、どちらかの眼に見える物体を描く。透明物のソートは左眼基準。独自シェーダー、後処理、MSAA を使うゲームは対応を確認するまで renderEye のみ登録する。renderStereo を登録しない既存ゲームは変更不要。
+作業台の既定は等倍、単一サンプル、直接描画。標準、基本、線のマテリアルの投影を gl_ViewIndex で切り替え、どちらかの眼に見える物体を描く。透明物のソートは左眼基準。独自シェーダー、後処理、MSAA を使うゲームは対応を確認するまで renderEye のみ登録する。renderStereo を登録しない既存ゲームは変更不要。
 
 C# では VulkanXRGame の SupportsMultiview を有効にし、RecordStereo で ViewMask=3 のパイプラインとビュー別の変換を使う。非対応環境用の RecordEye も実装する。NativeCheck は左右別描画の互換性試験。
+
+## 固定フォービエイテッドレンダリングと動的解像度
+
+開発ホストの既定は FFR 無効、推奨サイズの 100% 固定。新しい PowerShell で設定する例。
+
+```powershell
+$env:ENGINE_XR_FFR='medium'
+$env:ENGINE_XR_DYNAMIC='1'
+$env:ENGINE_XR_GPU_US='8000'
+pwsh -NoProfile -File eng/run-quest-sim.ps1 -Project C:/Games/Workshop -Frames 720
+```
+
+- ENGINE_XR_FFR は off / low / medium / high。直接描画・単一サンプルの Three.js 用。C# マーカー試験では無効。動作経路は session.json の quality.method で確認する。
+- VulkanVRS は VK_KHR_fragment_shading_rate のアタッチメントに 1×1 と 2×2 を指定。両眼とも中央は等倍、楕円の外側でシェーダーの実行頻度を下げる。楕円の半径は各辺の半分の 88 / 70 / 52%。視線追跡は使わない。
+- MetaDensity は [Meta の OpenXR 拡張](https://developers.meta.com/vr/documentation/native/android/os-fixed-foveated-rendering/) と VK_EXT_fragment_density_map、非サブサンプル画像対応を要する。ランタイムから受け取る密度マップと描画領域の中心を保つため、ここでは固定倍率を使う。Simulator 76 ではこの経路と実機の動作は未検証。両経路とも利用できなければ Off。
+- ENGINE_XR_SCALE は 70〜100 の整数。固定時はその倍率でスワップチェーンを作成。ENGINE_XR_DYNAMIC=1 で動的にすると初期倍率になる。推奨サイズの画像の一部に直接描画し、各眼の提出矩形も同時変更する。解像度を戻せるよう、カラー画像の確保サイズは維持する。
+- ENGINE_XR_GPU_US は両眼分の目標 GPU 時間（1000〜13000 µs、既定 8000）。予測周期の 75% を上限とする。最初の24枚と変更後12枚は判定せず、GPU の移動平均が目標の105%を8枚連続で超えたら5ポイント下げ、72%未満が60枚続けば5ポイント上げる。計測値が無い場合は維持。CPU やコンポジターの負荷でフレームが遅れても GPU に余裕があれば下げない。
+- timing.csv はセッション、フレーム、倍率、両眼の GPU 時間、xrWaitFrame 復帰から xrEndFrame 完了までの時間、予測周期。各セッション最後の1枚は画像保存を含むので比較対象から外す。PC での結果は実機の持続性能を示さない。
 
 ## 検証
 

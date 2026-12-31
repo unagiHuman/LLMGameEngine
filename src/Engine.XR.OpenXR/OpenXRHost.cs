@@ -43,12 +43,20 @@ public sealed unsafe partial class OpenXRHost
             var ci = new InstanceCreateInfo { Type = T.InstanceCreateInfo };
             "QuestSimulator\0"u8.CopyTo(new Span<byte>(ci.ApplicationInfo.ApplicationName, 128));
             ci.ApplicationInfo.ApiVersion = 1UL << 48;
-            fixed (byte* ext = "XR_KHR_vulkan_enable\0"u8)
+            if (!names.Contains("XR_KHR_vulkan_enable")) throw new NotSupportedException("no XR_KHR_vulkan_enable");
+            ConfigureQuality(names, application);
+            string[] enabled = meta ? ["XR_KHR_vulkan_enable", ..FoveationExtensions] : ["XR_KHR_vulkan_enable"];
+            byte** utf8 = stackalloc byte*[enabled.Length];
+            int allocated = 0;
+            try
             {
-                byte* name = ext;
-                if (names.Contains("XR_KHR_vulkan_enable")) { ci.EnabledExtensionCount = 1; ci.EnabledExtensionNames = &name; }
+                for (; allocated < enabled.Length; allocated++)
+                    utf8[allocated] = (byte*)Marshal.StringToCoTaskMemUTF8(enabled[allocated]);
+                ci.EnabledExtensionCount = (uint)enabled.Length;
+                ci.EnabledExtensionNames = utf8;
                 Check(x.CreateInstance(&ci, ref inst), "xrCreateInstance");
             }
+            finally { for (int i = 0; i < allocated; ++i) Marshal.FreeCoTaskMem((nint)utf8[i]); }
             try
             {
                 var prop = new InstanceProperties { Type = T.InstanceProperties };
@@ -59,7 +67,6 @@ public sealed unsafe partial class OpenXRHost
                 var sp = new SystemProperties { Type = T.SystemProperties };
                 Check(x.GetSystemProperties(inst, system, &sp), "system");
                 Console.WriteLine($"system {system} {Str(sp.SystemName)}");
-                if (ci.EnabledExtensionCount == 0) throw new Exception("no XR_KHR_vulkan_enable");
                 var req = new GraphicsRequirementsVulkanKHR { Type = T.GraphicsRequirementsVulkanKhr };
                 Check(((delegate* unmanaged<Instance, ulong, GraphicsRequirementsVulkanKHR*, Result>)Fn("xrGetVulkanGraphicsRequirementsKHR"))(inst, system, &req), "requirements");
                 Console.WriteLine($"Vulkan {Version(req.MinApiVersionSupported)}..{Version(req.MaxApiVersionSupported)}");

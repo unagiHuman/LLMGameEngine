@@ -13,6 +13,8 @@ public sealed unsafe partial class OpenXRHost
         string S(string s) => Path.Combine(shaders, s);
         var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"));
         var backend = application.CreateRecorder(requested.Except(new[] { "VK_KHR_external_memory_win32", "VK_KHR_swapchain" }).ToArray());
+        backend.RequestXrFoveation = level != 0 && backend.SupportsXrShading;
+        backend.RequestXrDensity = meta;
         backend.RequestXrMultiview = application is IXRMultiviewApplication &&
             Environment.GetEnvironmentVariable("ENGINE_XR_MULTIVIEW") != "0";
         var renderer = ForwardRenderer.CreateWindowRenderer(paths, 960, 540, backend, WindowPresentPath.RendererDevice);
@@ -52,11 +54,11 @@ public sealed unsafe partial class OpenXRHost
     {
         if (result != Result.Success) Console.Error.WriteLine($"XR cleanup failed {operation}: {result}");
     }
-    static XRCamera Camera(View view, ViewConfigurationView config)
+    static XRCamera Camera(View view, ViewConfigurationView config, ResolutionControl quality)
     {
         var f = view.Fov;
         return new(ToPose(view.Pose), f.AngleLeft, f.AngleRight, f.AngleDown, f.AngleUp,
-            checked((int)config.RecommendedImageRectWidth), checked((int)config.RecommendedImageRectHeight));
+            checked((int)quality.Size(config.RecommendedImageRectWidth)), checked((int)quality.Size(config.RecommendedImageRectHeight)));
     }
     static XRPose ToPose(Posef pose) => new(new(pose.Position.X, pose.Position.Y, pose.Position.Z),
         new(pose.Orientation.X, pose.Orientation.Y, pose.Orientation.Z, pose.Orientation.W));
@@ -82,6 +84,11 @@ public sealed unsafe partial class OpenXRHost
             rc.ReferenceSpaceType = ReferenceSpaceType.View;
             Check(x.CreateReferenceSpace(s, &rc, &head), "head space");
             Console.WriteLine($"owned-spaces={space.Handle:X16},{head.Handle:X16}");
+            bool density = renderer.XrDensityEnabled;
+            var quality = new ResolutionControl(!density && application is not VulkanXRGame);
+            var maps = new SwapchainImageFoveationVulkanFB[2][];
+            var foveation = new SwapchainCreateInfoFoveationFB { Type = T.SwapchainCreateInfoFoveationFB,
+                Flags = SwapchainCreateFoveationFlagsFB.FragmentDensityMapBitFB };
             var stereo = application as IXRMultiviewApplication;
             bool multiview = renderer.XrMultiviewEnabled && stereo?.SupportsMultiview == true &&
                 cfg[0].RecommendedImageRectWidth == cfg[1].RecommendedImageRectWidth &&
@@ -93,8 +100,9 @@ public sealed unsafe partial class OpenXRHost
                     Type = T.SwapchainCreateInfo,
                     Format = fmt,
                     UsageFlags = SwapchainUsageFlags.ColorAttachmentBit | SwapchainUsageFlags.TransferDstBit | SwapchainUsageFlags.TransferSrcBit,
-                    Width = cfg[i].RecommendedImageRectWidth,
-                    Height = cfg[i].RecommendedImageRectHeight,
+                    Next = density ? &foveation : null,
+                    Width = quality.Adaptive ? cfg[i].RecommendedImageRectWidth : quality.Size(cfg[i].RecommendedImageRectWidth),
+                    Height = quality.Adaptive ? cfg[i].RecommendedImageRectHeight : quality.Size(cfg[i].RecommendedImageRectHeight),
                     ArraySize = multiview ? 2u : 1u,
                     SampleCount = 1,
                     MipCount = 1,
@@ -113,10 +121,30 @@ public sealed unsafe partial class OpenXRHost
                 Check(x.EnumerateSwapchainImages(chains[i], 0, &n, null), "count");
                 images[i] = new SwapchainImageVulkanKHR[n];
                 for (int j = 0; j < n; j++) images[i][j].Type = T.SwapchainImageVulkanKhr;
-                fixed (SwapchainImageVulkanKHR* p = images[i]) Check(x.EnumerateSwapchainImages(chains[i], n, &n, (SwapchainImageBaseHeader*)p), "images");
+                maps[i] = new SwapchainImageFoveationVulkanFB[n];
+                fixed (SwapchainImageFoveationVulkanFB* m = maps[i])
+                fixed (SwapchainImageVulkanKHR* p = images[i])
+                {
+                    if (density)
+                        for (int j = 0; j < n; j++)
+                        {
+                            m[j].Type = T.SwapchainImageFoveationVulkanFB;
+                            p[j].Next = m + j;
+                        }
+                    Check(x.EnumerateSwapchainImages(chains[i], n, &n, (SwapchainImageBaseHeader*)p), "images");
+                    for (int j = 0; j < n; j++) p[j].Next = null;
+                }
+                if (density)
+                {
+                    if (maps[i].Any(m => m.Image == 0 || m.Width == 0 || m.Height == 0))
+                        throw new InvalidOperationException("Missing runtime density map");
+                    ApplyProfile(s, chains[i]);
+                }
                 Console.WriteLine($"eye{i} {sc.Width}x{sc.Height} images={n} format={(V.Format)fmt}");
             }
             Console.WriteLine($"XR multiview={multiview}");
+            string source = density ? "MetaDensity" : renderer.XrRateTile.Width != 0 ? "VulkanVRS" : "Off";
+            Console.WriteLine($"XR quality FFR={source} level={level} scale={quality.Percent} dynamic={quality.Adaptive}");
             var views = stackalloc View[2]; var pv = stackalloc CompositionLayerProjectionView[2];
             bool skipped = false; bool running = false; int submitted = 0;
             var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -151,6 +179,8 @@ public sealed unsafe partial class OpenXRHost
                 if (!running || submitted >= limit) { Thread.Sleep(5); continue; }
                 var wait = new FrameWaitInfo { Type = T.FrameWaitInfo }; var fs = new FrameState { Type = T.FrameState };
                 Check(x.WaitFrame(s, &wait, &fs), "wait");
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                double gpu = 0;
                 var b = new FrameBeginInfo { Type = T.FrameBeginInfo };
                 Check(x.BeginFrame(s, &b), "begin");
                 var end = new FrameEndInfo { Type = T.FrameEndInfo, DisplayTime = fs.PredictedDisplayTime, EnvironmentBlendMode = EnvironmentBlendMode.Opaque };
@@ -178,7 +208,7 @@ public sealed unsafe partial class OpenXRHost
                                 location.Pose.Position.X += move; left.Pose.Position.X += move; right.Pose.Position.X += move;
                                 if (submitted == 28) { application.Blur(); Array.Clear(input); }
                             }
-                            var frame = new XRFrame(end.DisplayTime, focused, Camera(left, cfg[0]), Camera(right, cfg[1]), input[0], input[1]) { TrackedHead = ((int)location.LocationFlags & 3) == 3 ? ToPose(location.Pose) : null };
+                            var frame = new XRFrame(end.DisplayTime, focused, Camera(left, cfg[0], quality), Camera(right, cfg[1], quality), input[0], input[1]) { TrackedHead = ((int)location.LocationFlags & 3) == 3 ? ToPose(location.Pose) : null };
                             application.Update(frame);
                             Console.WriteLine($"head={frame.Head.Position} left={input[0]?.Aim.Position} right={input[1]?.Aim.Position}");
 
@@ -199,7 +229,10 @@ public sealed unsafe partial class OpenXRHost
                                     var camera = i == 0 ? frame.Left : frame.Right;
                                     if (multiview) stereo!.RenderStereo(frame.Left, frame.Right);
                                     else application.RenderEye(i, camera);
-                                    byte[]? pixels = renderer.DrawXrEye(new V.Image(im), (uint)camera.Width, (uint)camera.Height, (V.Format)fmt, submitted == limit - 1, multiview);
+                                    byte[]? pixels = renderer.DrawXrEye(new V.Image(im), (uint)camera.Width, (uint)camera.Height, (V.Format)fmt, submitted == limit - 1, multiview,
+                                        new XrShading(level, renderer.XrRateTile, new V.Image(maps[i][idx].Image),
+                                            quality.Adaptive ? new(cfg[i].RecommendedImageRectWidth, cfg[i].RecommendedImageRectHeight) : default));
+                                    gpu += renderer.XrGpuMs;
                                     if (pixels != null)
                                     {
                                         if (multiview)
@@ -219,7 +252,7 @@ public sealed unsafe partial class OpenXRHost
                             }
                             for (int i = 0; i < 2; i++)
                             {
-                                pv[i] = new() { Type = T.CompositionLayerProjectionView, Pose = views[i].Pose, Fov = views[i].Fov, SubImage = new() { Swapchain = chains[multiview ? 0 : i], ImageArrayIndex = multiview ? (uint)i : 0u, ImageRect = new() { Extent = new() { Width = (int)cfg[i].RecommendedImageRectWidth, Height = (int)cfg[i].RecommendedImageRectHeight } } } };
+                                pv[i] = new() { Type = T.CompositionLayerProjectionView, Pose = views[i].Pose, Fov = views[i].Fov, SubImage = new() { Swapchain = chains[multiview ? 0 : i], ImageArrayIndex = multiview ? (uint)i : 0u, ImageRect = new() { Extent = new() { Width = (int)quality.Size(cfg[i].RecommendedImageRectWidth), Height = (int)quality.Size(cfg[i].RecommendedImageRectHeight) } } } };
                             }
                             end.LayerCount = 1; end.Layers = &ptr;
                         }
@@ -227,10 +260,13 @@ public sealed unsafe partial class OpenXRHost
                 }
                 catch { x.EndFrame(s, &end); throw; }
                 var res = x.EndFrame(s, &end); Check(res, "xrEndFrame");
+                double duration = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 Console.WriteLine($"xrEndFrame layers={end.LayerCount} {res}");
                 if (end.LayerCount > 0 && res == Result.Success)
                 {
+                    Console.WriteLine(FormattableString.Invariant($"XR timing frame={submitted} scale={quality.Percent} gpu={gpu:F4} work={duration:F4} period={fs.PredictedDisplayPeriod}"));
                     submitted++;
+                    if (focused && submitted < limit) quality.Observe(gpu, fs.PredictedDisplayPeriod);
                     if (submitted == limit) { Console.WriteLine("xrStatus=" + application.Status()); Check(x.RequestExitSession(s), "requestExit"); }
                 }
             }
