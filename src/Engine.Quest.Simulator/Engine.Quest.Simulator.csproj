@@ -6,6 +6,7 @@
   <IsAotCompatible>false</IsAotCompatible>
  </PropertyGroup>
  <ItemGroup>
+  <Content Include="quest.mjs" Link="js/quest.mjs" CopyToOutputDirectory="PreserveNewest" />
   <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
   <PackageReference Include="Silk.NET.OpenXR" Version="[2.23.0]" />
   <PackageDownload Include="OpenXR" Version="[1.1.47]" />

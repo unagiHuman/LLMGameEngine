@@ -18,7 +18,7 @@ sealed class Page : IDisposable
         js = new(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: 1);
         try
         {
-            var config = JsonSerializer.Serialize(new { html = File.ReadAllText(html), url = new Uri(Path.GetFullPath(html)).AbsoluteUri, width = 1680, height = 880 });
+            var config = JsonSerializer.Serialize(new { html = File.ReadAllText(html), url = new Uri(Path.GetFullPath(html)).AbsoluteUri, preload = Path.Combine(root, "js", "quest.mjs"), width = 1680, height = 880 });
             js.Run(Path.Combine(root, "js", "page-entry.js"), g =>
             {
                 g["__pageConfig"] = config;
@@ -42,5 +42,7 @@ sealed class Page : IDisposable
         js.RunEventLoop();
     }
     public void Capture() => Submit(js.CallFrame("capture", Path.GetFullPath("stereo.png")), true);
-    public void Dispose() => js.Dispose();
+    public void Blur() => js.Call("questBlur");
+    public string Status() => js.Call("questStatus");
+    public void Dispose() { try { js.Call("questStop"); } finally { js.Dispose(); } }
 }

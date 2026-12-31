@@ -24,7 +24,7 @@ unsafe partial class Simulator
         {
             if (args.Length != 4 || !int.TryParse(args[2], out limit) || limit is < 1 or > 7200) throw new ArgumentException("shaders html frames(1..7200) mode");
             mode = args[3];
-            if (mode is not ("live" or "exercise" or "fail-eye" or "fail-gpu")) throw new ArgumentException("unknown mode");
+            if (mode is not ("live" or "exercise" or "restart" or "fail-eye" or "fail-gpu")) throw new ArgumentException("unknown mode");
             game = args[1];
             Console.WriteLine($"mode={mode}");
             using var api = XR.GetApi(); x = api;
