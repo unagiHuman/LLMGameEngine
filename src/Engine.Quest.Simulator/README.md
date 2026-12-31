@@ -1,23 +1,30 @@
-# Quest 3 シミュレーター用ホスト
+# Quest 3 VR 作業台
 
-Windows x64 と Meta XR Simulator 76 用の開発用プログラム。共通リポジトリの公開 SDK、固定 dotnet と gpu-lock を使用する。通常のゲームや SDK の起動には OpenXR を要求しない。APK と WebXR API は未実装。
+Windows x64、PowerShell 7.5+、Node 24、Meta XR Simulator 76、Vulkan を使う開発用ホスト。共通リポジトリの .tools/dotnet、artifacts/gpu-lock と、ホストの作業フォルダにある .tools/libnode-feed が必要。OpenXR Loader はホストにのみ入る。
 
-## 手順
-
-SDK 公開後に公開版 new-game.ps1 で js-three を作り、build-game.ps1 で CoreCLR 版を作る。次の引数はゲームのビルド出力を指定する。以前の標準ページを使う場合は VR 対応の index.js が必要。エンジン側の作業フォルダに固定版 libnode-feed を用意しておく。
+公開済み SDK で作った js-three のフォルダを指定する。既存プロジェクトを自動で VR に書き換える処理はない。今回のテンプレートでは、通常の Windows・Web は従来の箱、シミュレーターでは VR 作業台が開く。
 
 ```powershell
-$common = git rev-parse --path-format=absolute --git-common-dir
-$dotnet = Join-Path (Split-Path $common) '.tools/dotnet/dotnet.exe'
-& $dotnet build src/Engine.Quest.Simulator -r win-x64 -c Release -p:RestoreLockedMode=true
+pwsh -NoProfile -File eng/run-quest-sim.ps1 -Project C:/Games/Workshop -Frames 3600
+pwsh -NoProfile -File eng/run-quest-sim.ps1 -Project C:/Games/Workshop -Mode restart -Frames 72
 node src/Engine.Quest.Simulator/test-stereo.mjs
-node src/Engine.Quest.Simulator/run.cjs C:/Games/.build/QuestStereoBox 3600 live
 ```
 
-最後の引数の後に指定した絶対パスを子プロセスの XR_RUNTIME_JSON に設定できる。信頼するシミュレーターの JSON のみ使用する。既定ではインストール済みの 76 を使用する。PC の既定 runtime は変更しない。
+ゲームの manifest が指す公開済み SDK で CoreCLR 版をビルドし、新しい兄弟フォルダ .build/quest-sim-* を作る。既存の製品には上書きしない。ホストはエンジンの作業フォルダでビルドされる。RuntimeJson は信頼できるシミュレーターの JSON だけを指定する。XR_RUNTIME_JSON は子プロセスのみ有効。
 
-- live は OpenXR の左右の姿勢と非対称視錐台、両手の aim と trigger を使用する。青は左、ピンクは右。押すと箱が緑に変わり、押した側へ振動を要求する。
-- exercise は試験入力。60 フレーム以上で頭と手に移動を加え、左右の押下を重ね、手の消失と空フレームを模擬する。実際の操作の証明には使わない。
-- fail-gpu と fail-eye は GPU 不一致と右目の転送失敗を注入する。非ゼロ終了と Live = 0 を確認し、live を再実行する。
+## 操作
 
-実行ごとに共通 artifacts/engine-quest/stereo-* に session.log と session.json を保存する。正常時の stereo.png は提出前のキャンバスと同じ左右配置を持つ診断画像。各眼 840×880 を推奨解像度へ拡大する。同期転送を使うため性能測定には適さない。短い試験ではシェーダーの準備中に終了することがある。
+- 左右のグリップで近くの箱かレイの先の箱をつかむ。動かして離すと手の速度で飛ぶ。箱の衝突は回転なしの簡易計算で、床・天板・箱同士に対応する。
+- 左スティックを倒すと移動できる場所に緑の輪が出る。離すと移動。箱をつかんでいる間は移動できない。
+- 左右いずれかのレイを右の回転矢印に合わせてトリガーを押すと、箱と立ち位置が戻る。A / X でもリセット。B / Y は立ち位置だけ戻す。
+- ライブ操作はシミュレーター側で Quest 3 の Touch 入力を使用する。物理デバイスでの検証は含まない。
+
+## 接続範囲
+
+quest.mjs は Three.js r174 用の WebXR の一部を提供する。immersive-vr と local に限定し、renderer.xr.setSession、getController、getControllerGrip、setAnimationLoop を利用する。aim と grip は別々に追跡し、grip が無効なら aim を使用する。xr-standard の buttons は 0 がトリガー、1 がグリップ、3 がスティック押下、4 と 5 が A/X と B/Y、axes の 2 と 3 がスティック。セッションは 1 つだけ。ブラウザーの全 WebXR API、ハンドトラッキング、APK は含まない。
+
+## 検証
+
+live は実際のランタイム入力。exercise は 60 フレーム以上で移動・両手の操作・トラッキング消失・空フレームを模擬する。restart は同じゲームと描画デバイスで OpenXR セッションを作り直して同じ試験を 2 回行う。短い試験を繰り返す場合、ビルド済みの出力を指定して node src/Engine.Quest.Simulator/run.cjs GAME_OUTPUT 72 restart を使用できる。fail-gpu と fail-eye は意図的な失敗を起こす診断用で、非ゼロ終了と Live = 0 を確認する。
+
+各回の共通 artifacts/engine-quest/stereo-* に session.log、session.json、正常終了時の stereo.png を記録する。各眼 840×880 から推奨解像度へ拡大する。同期転送を行うため性能評価には使用しない。Simulator 76 は Vulkan enable2 とセッション終了時の空間の警告を出すことがある。アプリの local 空間 1 個と操作空間 4 個はログのハンドルを照合して確認する。

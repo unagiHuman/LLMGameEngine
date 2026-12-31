@@ -23,15 +23,18 @@ unsafe partial class Simulator
             if (mode == "fail-gpu" || want != pd.Handle) throw new Exception("GPU mismatch");
             var bind = new GraphicsBindingVulkanKHR { Type = T.GraphicsBindingVulkanKhr, Instance = new(vi.Handle), PhysicalDevice = new(pd.Handle), Device = new(d.Handle), QueueFamilyIndex = info.QueueFamily };
             var ci = new SessionCreateInfo { Type = T.SessionCreateInfo, SystemId = system, Next = &bind };
-            Session session;
-            Check(x.CreateSession(inst, &ci, &session), "xrCreateSession");
-            try
+            using var paint = new Paint(renderer.RecorderVk, d, q, info.QueueFamily);
+            using var page = new Page(renderer, backend, game);
+            int runs = mode == "restart" ? 2 : 1;
+            for (int i = 0; i < runs; i++)
             {
-                using var paint = new Paint(renderer.RecorderVk, d, q, info.QueueFamily);
-                using var page = new Page(renderer, backend, game);
-                Run(session, paint, page);
+                Session session;
+                Check(x.CreateSession(inst, &ci, &session), "xrCreateSession");
+                Console.WriteLine($"session-start={i}");
+                try { Run(session, paint, page); }
+                finally { Check(x.DestroySession(session), "destroy session"); }
+                Console.WriteLine($"session-closed={i}");
             }
-            finally { Check(x.DestroySession(session), "destroy session"); }
         }
         finally { renderer.Dispose(); backend.DisposeCompiler(); Console.WriteLine(renderer.Resources()); }
     }
@@ -85,14 +88,17 @@ unsafe partial class Simulator
                 {
                     if (ev.Type == T.EventDataSessionStateChanged)
                     {
-                        var state = ((EventDataSessionStateChanged*)&ev)->State;
+                        var change = (EventDataSessionStateChanged*)&ev;
+                        if (change->Session.Handle != s.Handle) { ev = new() { Type = T.EventDataBuffer }; continue; }
+                        var state = change->State;
+                        if (state != SessionState.Focused && focused) page.Blur();
                         focused = state == SessionState.Focused; Console.WriteLine("state " + state);
-                        if (state == SessionState.Ready)
+                        if (state == SessionState.Ready && !running)
                         {
                             var begin = new SessionBeginInfo { Type = T.SessionBeginInfo, PrimaryViewConfigurationType = Stereo };
                             Console.WriteLine("calling xrBeginSession"); Check(x.BeginSession(s, &begin), "beginSession"); running = true;
                         }
-                        if (state == SessionState.Stopping)
+                        if (state == SessionState.Stopping && running)
                         {
                             Check(x.EndSession(s), "endSession");
                             running = false; if (submitted >= limit) return;
@@ -110,7 +116,7 @@ unsafe partial class Simulator
                 var end = new FrameEndInfo { Type = T.FrameEndInfo, DisplayTime = fs.PredictedDisplayTime, EnvironmentBlendMode = EnvironmentBlendMode.Opaque };
                 var layer = new CompositionLayerProjection { Type = T.CompositionLayerProjection, Space = space, ViewCount = 2, Views = pv };
                 var ptr = (CompositionLayerBaseHeader*)&layer;
-                bool skip = mode == "exercise" && submitted == 3 && !skipped;
+                bool skip = (mode is "exercise" or "restart") && submitted == 3 && !skipped;
                 if (skip) { skipped = true; Console.WriteLine("exercise: empty frame"); }
                 try
                 {
@@ -124,11 +130,11 @@ unsafe partial class Simulator
                         {
                             var input = hands.Read(s, space, end.DisplayTime, focused, submitted);
                             var left = views[0]; var right = views[1];
-                            if (mode == "exercise")
+                            if (mode is "exercise" or "restart")
                             {
                                 float move = .12f * MathF.Sin(submitted * .12f);
                                 left.Pose.Position.X += move; right.Pose.Position.X += move;
-                                if (submitted == 15) Array.Clear(input);
+                                if (submitted == 28) { page.Blur(); Array.Clear(input); }
                             }
                             Console.WriteLine("hands=" + System.Text.Json.JsonSerializer.Serialize(input)); page.Draw(left, right, end.DisplayTime / 1e6, submitted, input);
 
@@ -161,7 +167,7 @@ unsafe partial class Simulator
                 if (end.LayerCount > 0 && res == Result.Success)
                 {
                     submitted++;
-                    if (submitted == limit) { page.Capture(); Check(x.RequestExitSession(s), "requestExit"); }
+                    if (submitted == limit) { Console.WriteLine("xrStatus=" + page.Status()); page.Capture(); Check(x.RequestExitSession(s), "requestExit"); }
                 }
             }
             throw new Exception("timeout submitted=" + submitted);
