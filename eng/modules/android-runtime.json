@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "target": "android-arm64",
-  "host": "6c9808ec7a956ea4cc80822cf4c4e69641379d32",
+  "host": "3b2d8e25b542ed476f7d9b4b5c55c535beea537f",
   "source": "https://github.com/unagiHuman/LLMGameEngine",
   "nodeArchive": "https://codeload.github.com/microsoft/v8-jsi/tar.gz/18d5241173e8111c0aeba6d3415cac010a816a7f",
   "nodeSourceSha256": "19f035360123308b470a1f635390531b1147ada646bc5eb7e2652971b4cde071",
@@ -11,7 +11,7 @@
   "nodeApi": 10,
   "three": "0.174.0",
   "registration": "Engine.Js.Game.JsScreenGame",
-  "hostRun": "52784044628",
+  "hostRun": "52862848140",
   "libnodeRun": "52743001607",
   "node": "26.15.0",
   "icu": "78.3",
@@ -62,8 +62,8 @@
     },
     {
       "path": "libengine.so",
-      "bytes": 22531688,
-      "sha256": "b81805743b54ee2919a6cb909b900da0ca62347e844c684c3613407aebd22ccc"
+      "bytes": 22534280,
+      "sha256": "d3788a9cccf2bf26426d756232953c1a47c6c7cd6eb81114770aeb33de2ba82e"
     },
     {
       "path": "libnode.so",
@@ -120,5 +120,28 @@
       "bytes": 1081,
       "sha256": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601"
     }
-  ]
+  ],
+  "hostInputs": {
+    "poseMark": "e4541d876607c4fe",
+    "sources": {
+      "Engine.Assets": "821a28909039b27f7b1923de3c6ffba7ba124b4a4bc6264ef289e51897c8dda5",
+      "Engine.Contracts": "13f25c82d9e9cf16804c0b3b23f501e4b626e18391cb7321bf03624799c08f41",
+      "Engine.Core": "bfe99b8f94b4461e2af35a276736c8d7405e8fe3e83e5fc89107fa8bf8e0dc2e",
+      "Engine.Gameplay": "2973ef9dc8faddf2e612058944423bc954120ddbb21598760bd5948e96928a07",
+      "Engine.Js.Android": "3e57f4ba9a22fe6018e259c76a2da1122e40b6fdf63401dc61a68128dee4ed8b",
+      "Engine.Js.Ecs": "bd6715aae794847fea36c2ba9d3fe08fe7c728b85485816ddf66f737a4fc561c",
+      "Engine.Js.Game": "6ee98695e69d81abd6e097dfbc59d4148131187ff9fbf259cbb80ac62a0f3fc8",
+      "Engine.Js": "d9c40ad72de13e074dadfd7de8dbf467bed6d400cdad91f940e917a57e919b93",
+      "Engine.Physics.Session": "32c1eef2c46af6c0d4d50ccbd0f0c9f33799222841e2428a84e5567c916bdc87",
+      "Engine.Physics": "2a45f29eb3b4aa6c6e672a4693d0ce414c063890d5efa56475ae80fd8d9fa5e7",
+      "Engine.Platform.Windows": "886dff4045c954904c79714781923f2c40bec4383c1f260e90fa6f9032399068",
+      "Engine.Rendering.Vulkan": "c1a6f24737594f65822717a2ec089f4a8f97fce0d275adc9cbae25ecafec7a5a",
+      "Engine.Rendering.WebGL2": "5c297d68313c55470c418c50b9e28fb24d5ed3603c3a2924bd49a68fce343341",
+      "Engine.Rendering": "e34c4b1e32a6e11ac8c612bb277744651040acc99e7acfda8ead7a783926220a",
+      "Engine.Simulation": "34a855ec08bff4875664fbbe828778ce3c7d2489c867901afe49bce242c0a3a9",
+      "platform": "2a680f5ebc6cbdf7a5205ba39813bd75a15a077159220b86e50f2c139dc74c1d"
+    },
+    "libengine.so": "d3788a9cccf2bf26426d756232953c1a47c6c7cd6eb81114770aeb33de2ba82e",
+    "classes.dex": "7e86ab32e4dd4a66be146d42dcedea76916fafe9bf8f83ef4092bcf7236c3457"
+  }
 }

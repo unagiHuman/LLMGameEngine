@@ -1,4 +1,4 @@
-import {displayUrl, displayError} from './network.js';
+import {displayUrl, displayError, offlineReason} from './network.js';
 // Engine.Js (J23): the page's Worker, as in a browser, each on its own thread (Node's worker_threads). Classic and module
 // workers from file:, data: and blob: URLs (three's DRACOLoader and KTX2Loader build theirs from a Blob); postMessage with
 // a transfer list (an array or {transfer}), onmessage / addEventListener, onerror / onmessageerror, terminate(). In the
@@ -87,10 +87,14 @@ function readSync(url) {
   throw new DOMException("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '" + displayUrl(url) + "' failed to load.", 'NetworkError');
 }
 g.importScripts = (...urls) => { for (const s of urls) { const url = new URL(String(s), u); vm.runInThisContext(readSync(url), {filename: url.href}); } };
+if (d.offlineReason && g.WebSocket) g.WebSocket = class WebSocket extends g.WebSocket {
+  constructor() { console.error(d.offlineReason); throw new DOMException(d.offlineReason, 'SecurityError'); }
+};
 const nodeFetch = g.fetch, tls = process.getBuiltinModule('node:tls'); let trusted = false;
 const trust = () => { if (trusted) return; trusted = true; try { tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]); } catch { } };
 g.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), u); url.hash = '';
+  if (d.offlineReason && /^https?:$/.test(url.protocol)) { console.error(d.offlineReason); throw TypeError(d.offlineReason); }
   if (/^https?:$/.test(url.protocol)) { trust(); try { return await nodeFetch(input instanceof Request ? input : url, init); } catch (e) { if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw e; console.error('JS_FETCH_NETWORK ' + url.origin + url.pathname + ' (' + displayError(e.cause?.code ?? e.cause?.message ?? e.message) + ')'); throw TypeError('Failed to fetch', {cause: e}); } }
   let bytes, type = 'application/octet-stream';
   if (url.protocol === 'blob:') {
@@ -159,7 +163,7 @@ export class Worker extends EventTarget {
     resource(url).then(({bytes}) => {
       if (this.#closed) return;
       const node = this.#node = new NodeWorker(BOOT, {eval: true, name, stdout: false, stderr: false,
-        workerData: {engine: new URL('./', import.meta.url).href, port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages, seed: globalThis.__randomSeed ? globalThis.__randomSeed + counts.started : 0}, transferList: [port2]});
+        workerData: {offlineReason, engine: new URL('./', import.meta.url).href, port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages, seed: globalThis.__randomSeed ? globalThis.__randomSeed + counts.started : 0}, transferList: [port2]});
       node.unref();
       node.on('message', m => this.#control(m));
       node.on('error', e => this.#control({error: {message: 'Uncaught ' + (e?.message ?? e), filename: url.href, lineno: 0, colno: 0, stack: e?.stack ?? ''}}));
