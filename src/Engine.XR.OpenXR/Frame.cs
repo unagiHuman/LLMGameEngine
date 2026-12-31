@@ -12,17 +12,27 @@ public sealed unsafe partial class OpenXRHost
     {
         string S(string s) => Path.Combine(shaders, s);
         var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"));
+#if ENGINE_ANDROID
+        var backend = application.CreateRecorder(requested);
+        backend.XrInstanceExtensions = instanceExtensions;
+#else
         var backend = application.CreateRecorder(requested.Except(new[] { "VK_KHR_external_memory_win32", "VK_KHR_swapchain" }).ToArray());
+#endif
         backend.RequestXrFoveation = level != 0 && backend.SupportsXrShading;
         backend.RequestXrDensity = meta;
         backend.RequestXrMultiview = application is IXRMultiviewApplication &&
             Environment.GetEnvironmentVariable("ENGINE_XR_MULTIVIEW") != "0";
+#if ENGINE_ANDROID
+        // The OpenXR compositor owns presentation. No Android Surface or window presenter.
+        var renderer = ForwardRenderer.CreateWindowRenderer(paths, 960, 540, backend, WindowPresentPath.SeparateDevice);
+#else
         var renderer = ForwardRenderer.CreateWindowRenderer(paths, 960, 540, backend, WindowPresentPath.RendererDevice);
+#endif
         try
         {
             var vi = renderer.RecorderInstance; var pd = renderer.RecorderPhysicalDevice; var d = renderer.RecorderDevice;
             var info = renderer.DeviceInfo;
-            Console.WriteLine($"engine {typeof(ForwardRenderer).Assembly.Location} {info.Name} {info.ApiVersion} queue={info.QueueFamily}/0 {string.Join(' ', info.EnabledExtensions)}");
+            Console.WriteLine($"engine {typeof(ForwardRenderer).Assembly.GetName().Name} {info.Name} {info.ApiVersion} queue={info.QueueFamily}/0 {string.Join(' ', info.EnabledExtensions)}");
             nint want;
             Check(((delegate* unmanaged<Instance, ulong, nint, nint*, Result>)Fn("xrGetVulkanGraphicsDeviceKHR"))(inst, system, vi.Handle, &want), "physical");
             Console.WriteLine($"xr GPU=0x{want:x} engine=0x{pd.Handle:x}");
@@ -146,9 +156,17 @@ public sealed unsafe partial class OpenXRHost
             string source = density ? "MetaDensity" : renderer.XrRateTile.Width != 0 ? "VulkanVRS" : "Off";
             Console.WriteLine($"XR quality FFR={source} level={level} scale={quality.Percent} dynamic={quality.Adaptive}");
             var views = stackalloc View[2]; var pv = stackalloc CompositionLayerProjectionView[2];
-            bool skipped = false; bool running = false; int submitted = 0;
+#if !ENGINE_ANDROID
+            bool skipped = false;
+#endif
+            bool running = false; int submitted = 0;
             var timer = System.Diagnostics.Stopwatch.StartNew();
+#if ENGINE_ANDROID
+            bool stopping = false, wasPaused = true;
+            while (!stopping || timer.Elapsed.TotalSeconds < 3)
+#else
             while (timer.Elapsed.TotalSeconds < Math.Max(90, limit / 10))
+#endif
             {
                 var ev = new EventDataBuffer { Type = T.EventDataBuffer };
                 Result poll;
@@ -171,11 +189,28 @@ public sealed unsafe partial class OpenXRHost
                             Check(x.EndSession(s), "endSession");
                             running = false; if (submitted >= limit) return;
                         }
+#if ENGINE_ANDROID
+                        if (state == SessionState.Exiting) return;
+#endif
                         if (state is SessionState.LossPending or SessionState.Exiting) throw new Exception("lost");
                     }
                     ev = new() { Type = T.EventDataBuffer };
                 }
                 Check(poll, "poll");
+#if ENGINE_ANDROID
+                if (Destroyed)
+                {
+                    if (!running) return;
+                    if (!stopping)
+                    {
+                        stopping = true;
+                        timer.Restart();
+                        Check(x.RequestExitSession(s), "requestExit");
+                    }
+                }
+                if (Paused && !wasPaused) application.Blur();
+                wasPaused = Paused;
+#endif
                 if (!running || submitted >= limit) { Thread.Sleep(5); continue; }
                 var wait = new FrameWaitInfo { Type = T.FrameWaitInfo }; var fs = new FrameState { Type = T.FrameState };
                 Check(x.WaitFrame(s, &wait, &fs), "wait");
@@ -186,8 +221,12 @@ public sealed unsafe partial class OpenXRHost
                 var end = new FrameEndInfo { Type = T.FrameEndInfo, DisplayTime = fs.PredictedDisplayTime, EnvironmentBlendMode = EnvironmentBlendMode.Opaque };
                 var layer = new CompositionLayerProjection { Type = T.CompositionLayerProjection, Space = space, ViewCount = 2, Views = pv };
                 var ptr = (CompositionLayerBaseHeader*)&layer;
+#if !ENGINE_ANDROID
                 bool skip = (mode is "exercise" or "restart") && submitted == 3 && !skipped;
                 if (skip) { skipped = true; Console.WriteLine("exercise: empty frame"); }
+#else
+                bool skip = Paused;
+#endif
                 try
                 {
                     if (fs.ShouldRender != 0 && !skip)
@@ -210,9 +249,13 @@ public sealed unsafe partial class OpenXRHost
                             }
                             var frame = new XRFrame(end.DisplayTime, focused, Camera(left, cfg[0], quality), Camera(right, cfg[1], quality), input[0], input[1]) { TrackedHead = ((int)location.LocationFlags & 3) == 3 ? ToPose(location.Pose) : null };
                             application.Update(frame);
+#if !ENGINE_ANDROID
                             Console.WriteLine($"head={frame.Head.Position} left={input[0]?.Aim.Position} right={input[1]?.Aim.Position}");
+#endif
 
+#if !ENGINE_ANDROID
                             Console.WriteLine($"time={end.DisplayTime} period={fs.PredictedDisplayPeriod} flags={vs.ViewStateFlags}");
+#endif
                             for (int i = 0; i < (multiview ? 1 : 2); i++)
                             {
                                 var a = new SwapchainImageAcquireInfo { Type = T.SwapchainImageAcquireInfo };
@@ -248,7 +291,9 @@ public sealed unsafe partial class OpenXRHost
                                 {
                                     Check(x.ReleaseSwapchainImage(chains[i], &r), "release");
                                 }
+#if !ENGINE_ANDROID
                                 Console.WriteLine($"eye{i} x={views[i].Pose.Position.X} index={idx} VkImage=0x{im:x} released");
+#endif
                             }
                             for (int i = 0; i < 2; i++)
                             {
@@ -261,9 +306,14 @@ public sealed unsafe partial class OpenXRHost
                 catch { x.EndFrame(s, &end); throw; }
                 var res = x.EndFrame(s, &end); Check(res, "xrEndFrame");
                 double duration = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+#if !ENGINE_ANDROID
                 Console.WriteLine($"xrEndFrame layers={end.LayerCount} {res}");
+#endif
                 if (end.LayerCount > 0 && res == Result.Success)
                 {
+#if ENGINE_ANDROID
+                    if (submitted % 360 == 0)
+#endif
                     Console.WriteLine(FormattableString.Invariant($"XR timing frame={submitted} scale={quality.Percent} gpu={gpu:F4} work={duration:F4} period={fs.PredictedDisplayPeriod}"));
                     submitted++;
                     if (focused && submitted < limit) quality.Observe(gpu, fs.PredictedDisplayPeriod);

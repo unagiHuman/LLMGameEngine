@@ -17,6 +17,7 @@ namespace Engine.Rendering.Vulkan;
 public abstract class ForwardFrameRecorder
 {
     internal ForwardFrameRecorder() { }
+    internal string[] XrInstanceExtensions { get; set; } = [];
     internal bool RequestXrFoveation { get; set; }
     internal bool RequestXrDensity { get; set; }
     internal virtual bool SupportsXrShading => false;
