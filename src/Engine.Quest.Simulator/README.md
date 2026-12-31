@@ -21,10 +21,14 @@ node src/Engine.Quest.Simulator/test-stereo.mjs
 
 ## 接続範囲
 
-quest.mjs は Three.js r174 用の WebXR の一部を提供する。immersive-vr と local に限定し、renderer.xr.setSession、getController、getControllerGrip、setAnimationLoop を利用する。aim と grip は別々に追跡し、grip が無効なら aim を使用する。xr-standard の buttons は 0 がトリガー、1 がグリップ、3 がスティック押下、4 と 5 が A/X と B/Y、axes の 2 と 3 がスティック。セッションは 1 つだけ。ブラウザーの全 WebXR API、ハンドトラッキング、APK は含まない。
+Engine.XR がカメラ、頭部、左右のコントローラーの型を定義し、Engine.XR.OpenXR が OpenXR のセッション、入力同期、スワップチェーン取得と提出を行う。各眼の Vulkan 画像を sRGB カラーアタッチメントに使う。ゲーム更新は両眼で 1 回。描画は眼ごとに 1 回。座標は右手系、前方 -Z、単位はメートル。基準は LOCAL、頭部は VIEW を予測表示時刻に取得する。
+
+C# では VulkanXRGame を継承し Update と RecordEye を実装する。RecordEye は動的レンダリングの中で実行され、コマンドバッファは呼び出し中だけ有効。NativeCheck.cs が JavaScript を起動しない例。ホストをビルドした後、node src/Engine.Quest.Simulator/run.cjs --native 72 live で実行できる。中央と両手のマーカーを左右別々の投影で描く。
+
+JavaScript では EngineXR.register に update、renderEye、必要に応じて blur と stats を渡す。update の left と right は未追跡時に null。aim と grip は位置 xyz と回転 xyzw。trigger、squeeze、x、y、primary、secondary、stickPressed を渡す。renderEye は eye、width、height、pose、projection を受ける。Three.js は通常のカメラで線形色を出力する。旧セッション API を使うゲームは新しいテンプレートに合わせて更新する。
 
 ## 検証
 
 live は実際のランタイム入力。exercise は 60 フレーム以上で移動・両手の操作・トラッキング消失・空フレームを模擬する。restart は同じゲームと描画デバイスで OpenXR セッションを作り直して同じ試験を 2 回行う。短い試験を繰り返す場合、ビルド済みの出力を指定して node src/Engine.Quest.Simulator/run.cjs GAME_OUTPUT 72 restart を使用できる。fail-gpu と fail-eye は意図的な失敗を起こす診断用で、非ゼロ終了と Live = 0 を確認する。
 
-各回の共通 artifacts/engine-quest/stereo-* に session.log、session.json、正常終了時の stereo.png を記録する。各眼 840×880 から推奨解像度へ拡大する。同期転送を行うため性能評価には使用しない。Simulator 76 は Vulkan enable2 とセッション終了時の空間の警告を出すことがある。アプリの local 空間 1 個と操作空間 4 個はログのハンドルを照合して確認する。
+各回の共通 artifacts/engine-quest/stereo-* に session.log、session.json、正常終了時の stereo.png を記録する。各眼の推奨解像度で描画し、最終フレームだけ画像を読み戻す。同期描画を行うため性能評価には使用しない。Simulator 76 は Vulkan enable2 とセッション終了時の空間の警告を出すことがある。アプリの local 空間 1 個、view 空間 1 個と操作空間 4 個はログのハンドルを照合して確認する。

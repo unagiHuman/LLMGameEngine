@@ -1,48 +1,95 @@
 using Engine.Js;
+using Engine.XR;
+using Engine.XR.OpenXR;
 using Engine.Rendering.Vulkan;
 using Engine.Rendering.WebGL2;
-using Silk.NET.OpenXR;
 using System.Text.Json;
+using System.Numerics;
 
-sealed class Page : IDisposable
+sealed class Page(string html) : IXRApplication, IDisposable
 {
-    readonly JsWebGl2Host js;
-    readonly WebGl2Backend backend;
-    readonly ForwardRenderer renderer;
-    public Silk.NET.Vulkan.Image Output { get; private set; }
-    public Page(ForwardRenderer renderer, WebGl2Backend backend, string html)
+    JsWebGl2Host js = null!;
+    WebGl2Backend backend = null!;
+    ForwardRenderer renderer = null!;
+    int updates, draws;
+    public ForwardFrameRecorder CreateRecorder(string[] deviceExtensions) =>
+        backend = new WebGl2Backend(new WebGl2BackendOptions
+        {
+            DrawsWholeFrame = true,
+            CanvasWidth = 300,
+            CanvasHeight = 150,
+            GpuMarkers = true,
+            AdditionalDeviceExtensions = deviceExtensions
+        });
+    public void Initialize(ForwardRenderer device)
     {
-        this.renderer = renderer;
-        this.backend = backend;
+        renderer = device;
         var root = AppContext.BaseDirectory;
         js = new(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: 1);
-        try
+        var config = JsonSerializer.Serialize(new
         {
-            var config = JsonSerializer.Serialize(new { html = File.ReadAllText(html), url = new Uri(Path.GetFullPath(html)).AbsoluteUri, preload = Path.Combine(root, "js", "quest.mjs"), width = 1680, height = 880 });
-            js.Run(Path.Combine(root, "js", "page-entry.js"), g =>
-            {
-                g["__pageConfig"] = config;
-                g["questSimulator"] = true;
-            });
-        }
-        catch { js.Dispose(); throw; }
+            html = File.ReadAllText(html),
+            url = new Uri(Path.GetFullPath(html)).AbsoluteUri,
+            preload = Path.Combine(root, "js", "native-input.mjs"),
+            width = 960,
+            height = 540
+        });
+        js.Run(Path.Combine(root, "js", "page-entry.js"), g => g["__pageConfig"] = config);
+        if (js.Call("engineReady") != "yes") throw new InvalidOperationException("This game has no EngineXR callbacks");
     }
     void Submit(WebGl2CommandFrame frame, bool wait)
     {
         if (frame != null) backend.Enqueue(frame);
-        Output = renderer.DrawExternalFrame();
+        renderer.DrawExternalFrame();
     }
-    static float[] Eye(View v) => [v.Pose.Position.X,v.Pose.Position.Y,v.Pose.Position.Z,
-        v.Pose.Orientation.X,v.Pose.Orientation.Y,v.Pose.Orientation.Z,v.Pose.Orientation.W,
-        v.Fov.AngleLeft,v.Fov.AngleRight,v.Fov.AngleDown,v.Fov.AngleUp];
-    public void Draw(View left, View right, double time, int index, object hands)
+    static float[] Pose(XRPose p) => [p.Position.X, p.Position.Y, p.Position.Z, p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W];
+    static object? Hand(XRController? c) => c is null ? null : new
     {
-        if (js.Call("questPose", JsonSerializer.Serialize(new { eyes = new[] { Eye(left), Eye(right) }, hands })) != "ready") throw new InvalidOperationException("Missing stereo handler");
-        Submit(js.CallFrame("frame", time, index), true);
-        js.RunEventLoop();
+        aim = Pose(c.Aim),
+        grip = Pose(c.Grip),
+        trigger = c.Trigger,
+        squeeze = c.Squeeze,
+        x = c.Stick.X,
+        y = c.Stick.Y,
+        primary = c.Primary,
+        secondary = c.Secondary,
+        stickPressed = c.StickPressed
+    };
+    static float[] Projection(Matrix4x4 m) => [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
+    double time;
+    public void Update(XRFrame frame)
+    {
+        time = frame.DisplayTimeNs / 1e6;
+        js.Call("engineUpdate", JsonSerializer.Serialize(new
+        {
+            time,
+            focused = frame.Focused,
+            head = Pose(frame.Head),
+            left = Hand(frame.LeftController),
+            right = Hand(frame.RightController)
+        }));
+        updates++;
     }
-    public void Capture() => Submit(js.CallFrame("capture", Path.GetFullPath("stereo.png")), true);
-    public void Blur() => js.Call("questBlur");
-    public string Status() => js.Call("questStatus");
-    public void Dispose() { try { js.Call("questStop"); } finally { js.Dispose(); } }
+    public void RenderEye(int eye, XRCamera camera)
+    {
+        js.Call("engineEye", JsonSerializer.Serialize(new
+        {
+            eye,
+            width = camera.Width,
+            height = camera.Height,
+            pose = Pose(camera.Pose),
+            projection = Projection(camera.Projection(.1f, 100, false))
+        }));
+        backend.Enqueue(js.CallFrame("frame", time, draws++));
+        if (eye == 1) js.RunEventLoop();
+    }
+    public void Capture(int eye, int width, int height, byte[] rgba)
+    {
+        File.WriteAllBytes($"eye{eye}.rgba", rgba);
+        File.WriteAllText($"eye{eye}.json", JsonSerializer.Serialize(new { width, height }));
+    }
+    public void Blur() => js.Call("engineBlur");
+    public string Status() => JsonSerializer.Serialize(new { frames = updates, draws, workshop = JsonSerializer.Deserialize<JsonElement>(js.Call("engineStats")) });
+    public void Shutdown() => js?.Dispose();
+    public void Dispose() => backend?.DisposeCompiler();
 }
