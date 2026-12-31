@@ -49,7 +49,20 @@ internal sealed class JsUploadArena
     }
     /// <summary>What was added so far, for a frame. Stays valid until <see cref="Reset"/>.</summary>
     public ReadOnlyMemory<byte> Share() { if (Used == 0) return default; shared = true; return memory!.Memory[..Used]; }
-    public ReadOnlySpan<byte> Span => Used == 0 ? default : memory!.GetSpan()[..Used];
+    // Between-frame uploads have offsets relative to zero. Hand the whole arena
+    // to the next free ring slot, including its high-water and shrink history.
+    // Only NextPart may reset a slot that has been shared with the renderer.
+    public static void TakePending(ref JsUploadArena slot, ref JsUploadArena pending)
+    {
+        if (pending.Used == 0)
+        {
+            pending.Reset(); // let an idle, formerly large arena shrink
+            return;
+        }
+        if (slot.Used != 0 || slot.shared || pending.shared)
+            throw new InvalidOperationException("JS_UPLOAD_ARENA_IN_USE");
+        (slot, pending) = (pending, slot);
+    }
     /// <summary>Starts again. No frame reads the memory any more.</summary>
     public void Reset()
     {

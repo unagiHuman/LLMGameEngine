@@ -58,3 +58,31 @@ pwsh -NoProfile -File eng/run-quest-sim.ps1 -Project C:/Games/Workshop -Frames 7
 live は実際のランタイム入力。exercise は 60 フレーム以上で移動・両手の操作・トラッキング消失・空フレームを模擬する。restart は同じゲームと描画デバイスで OpenXR セッションを作り直して同じ試験を 2 回行う。短い試験を繰り返す場合、ビルド済みの出力を指定して node src/Engine.Quest.Simulator/run.cjs GAME_OUTPUT 72 restart を使用できる。fail-gpu と fail-eye は意図的な失敗を起こす診断用で、非ゼロ終了と Live = 0 を確認する。
 
 各回の共通 artifacts/engine-quest/stereo-* に session.log、session.json、正常終了時の stereo.png を記録する。各眼の推奨解像度で描画し、最終フレームだけ画像を読み戻す。同期描画を行うため性能評価には使用しない。Simulator 76 は Vulkan enable2 とセッション終了時の空間の警告を出すことがある。アプリの local 空間 1 個、view 空間 1 個と操作空間 4 個はログのハンドルを照合して確認する。
+
+## 差分転送とフレーム間隔の確認
+
+CPUが内容を所有する頂点・索引配列は `EngineXR.createBufferStream` で更新できる。VAOを選んでから `upload` を呼ぶ。更新後も同じバッファーが対象にバインドされる。頂点や索引の有効な個数はゲーム側で管理する。
+
+```js
+const indices = EngineXR.createBufferStream(gl, {
+  target: gl.ELEMENT_ARRAY_BUFFER, reserveBytes: 8192
+})
+// 更新時。新しい配列でも前回と同一ならバッファーへの書き込みは0バイト。
+gl.bindVertexArray(vao)
+const sentBytes = indices.upload(indexArray)
+gl.drawElements(gl.TRIANGLES, indexArray.length, gl.UNSIGNED_INT, 0)
+// このメッシュを破棄するとき
+indices.dispose()
+```
+
+既定は ARRAY_BUFFER と DYNAMIC_DRAW、追加の予約領域は0バイト。入力はTypedArrayまたはDataViewで、関数が戻った後に配列を変更したりワーカーへ返したりできる。バイト単位で前後の一致範囲を除いた連続領域を送る。縮小した後に長さを戻すときは再び有効になる末尾も送信する。比較用メモリの上限は1本あたり maxCacheBytes（既定4 MiB）で、超えた配列は毎回全体を送る。関数は送信したデータのバイト数を返す。buffer は他のコードやGPUから書き換えない。静的データや毎回全体が変わる配列には通常の bufferData が使える。
+
+シミュレーターは timing.csv に加えて cadence.csv にセッション別の予測表示時刻、予測周期、次の予測表示時刻までの差をnsで記録する。各セッションの最後の間隔は空欄。session.json の cadence に全提出（all）と先頭30組・最後の画像保存1組を除いた区間（steady、残りがない場合はnull）の集計が入る。処理時間のP95・P99は切り上げ順位。overBudget はそのフレームの予測周期を超えた処理数、longIntervals は間隔が1.5周期を超えた数、estimatedSkippedPeriods は周期数に四捨五入して1を引いた正の値の合計。submissionsPerSecond は次の時刻がある間隔数をその時間の合計で割った値。予測時刻からの推定で、実機の表示回数ではない。セッションの再開をまたいで差を取らない。
+
+単体確認はリポジトリ直下で次を実行する。
+
+```powershell
+node src/Engine.Quest.Simulator/test-buffer-stream.mjs
+node src/Engine.Quest.Simulator/test-cadence.cjs
+./.tools/dotnet/dotnet.exe run --project tests/JsUploadArena -c Release
+```
