@@ -25,14 +25,21 @@ function New-ProductInputs {
     Copy-Payload "$repo/eng/binary-sdk/game-product.ps1" "$root/game-product.ps1"
     $stage.packages = $downloads
 }
-function New-ProductArchive($D,$Destination) {
-    $root = "$out/product-pack"
-    $relative = 'components/macos-arm64-'+$D.binarySdkJsonSha256.Substring(0,16)
-    $inputs = "$out/product-inputs"
+# eng/ios/module/build-player.sh made these from the same commit, on a Mac with Xcode and the iOS workload.
+function New-IosInputs($Parts) {
+    if (!$Parts) { throw 'No --ios-parts: this SDK is made without an ios-arm64 pack' }
+    $made = Read-Record "$Parts/parts.json"
+    if ($made.changed -or $made.revision -cne $Revision) { throw "SDK_IOS_PARTS: made from $($made.revision)$(if ($made.changed) { ' with changes' }). Run eng/ios/module/build-player.sh at $Revision" }
+    foreach ($file in Get-Payload $Parts) { Copy-Payload "$Parts/$($file.path)" "$out/ios-inputs/$($file.path)" }
+    $stage.parts = $made
+}
+function New-ProductArchive($D,$Destination,$Target,$Inputs) {
+    $root = "$out/$Target-pack"
+    $relative = [IO.Path]::GetRelativePath($root,(Get-ProductRoot $root $D $Target))
     foreach ($file in Get-Payload $inputs) { Copy-Payload "$inputs/$($file.path)" "$root/$relative/$($file.path)" }
-    Save-Json "$root/$relative/module.json" @{id=$D.id;host=$D.host;target=$D.target;pack='macos-arm64';binarySdkJsonSha256=$D.binarySdkJsonSha256}
+    Save-Json "$root/$relative/module.json" @{id=$D.id;host=$D.host;target=$Target;pack=$Target;binarySdkJsonSha256=$D.binarySdkJsonSha256}
     $items = @(Get-Payload $root | Sort-Object path)
-    $name = "macos-arm64-$($D.id).zip"
+    $name = "$Target-$($D.id).zip"
     $path = "$Destination/$name"
     Write-Archive $root $items $path
     $hash = Get-Sha $path

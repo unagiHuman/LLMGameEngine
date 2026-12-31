@@ -2,10 +2,10 @@
 # A fresh directory is the isolation boundary. Never source a shell profile.
 set -eu
 usage() {
-    echo 'usage: /bin/sh eng/mac/verify-core.sh --out <new directory> --material <material-default cooked on a Mac> [--downloads <downloads of an earlier run>] [--fresh-install]' >&2
+    echo 'usage: /bin/sh eng/mac/verify-core.sh --out <new directory> --material <material-default cooked on a Mac> [--downloads <downloads of an earlier run>] [--ios-parts <folder of eng/ios/module/build-player.sh>] [--fresh-install]' >&2
     exit 2
 }
-dest= material= downloads=
+dest= material= downloads= ios=
 fresh=0
 while [ "$#" -gt 0 ]; do
     if [ "$1" = --fresh-install ]; then fresh=1; shift; continue; fi
@@ -14,6 +14,7 @@ while [ "$#" -gt 0 ]; do
         --out) dest=$2 ;;
         --material) material=$2 ;;
         --downloads) downloads=$2 ;;
+        --ios-parts) ios=$2 ;;
         *) usage ;;
     esac
     shift 2
@@ -26,6 +27,7 @@ umask 077
 here=$(cd -P "$(dirname "$0")/probe" && pwd)
 material=$(cd -P "$material" && pwd)
 if [ -n "$downloads" ]; then downloads=$(cd -P "$downloads" && pwd); fi
+if [ -n "$ios" ]; then ios=$(cd -P "$ios" && pwd); fi
 case "$dest" in /*) ;; *) dest=$PWD/$dest ;; esac
 parent=$(cd -P "$(dirname "$dest")" && pwd)
 out=$parent/$(basename "$dest")
@@ -63,4 +65,4 @@ exec /usr/bin/env -i ENGINE_TEST_FRESH="$fresh" PATH="$out/dotnet:$PATH" HOME="$
     CLANG_MODULE_CACHE_PATH="$out/tmp/clang" DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_GENERATE_ASPNET_CERTIFICATE=false \
     DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1 POWERSHELL_TELEMETRY_OPTOUT=1 \
-    POWERSHELL_UPDATECHECK=Off LANG=en_US.UTF-8 /bin/sh "$here/bootstrap.sh" "$here" "$material" "$downloads" core "$revision"
+    POWERSHELL_UPDATECHECK=Off LANG=en_US.UTF-8 /bin/sh "$here/bootstrap.sh" "$here" "$material" "$downloads" core "$revision" "$ios"

@@ -72,14 +72,10 @@ function Invoke-MacModules($Words,$Sdk,$Game,$Manifest,$Distribution,$Folder) {
         }
         return
     }
-    if ($module -ceq 'macos-arm64') {
+    if ($action -in 'add','remove' -and $module -cin $productTargets.Keys) {
         $version = Split-Path $Sdk
-        if ($action -eq 'add') { Install-ProductPack $version $Distribution $Folder $source }
-        elseif ([IO.Directory]::Exists("$version/components")) {
-            Assert-ProductFiles $version $Distribution $Distribution.packs['macos-arm64']
-            [IO.Directory]::Delete("$version/components",$true)
-            'Removed macos-arm64 from this SDK. Existing products and saves remain.'
-        }
+        if ($action -eq 'add') { Install-ProductPack $version $Distribution $Folder $source $module }
+        else { Remove-ProductPack $version $Distribution $module }
         return
     }
     if ($action -eq 'add' -and $module -ceq 'addons') {
@@ -90,7 +86,7 @@ function Invoke-MacModules($Words,$Sdk,$Game,$Manifest,$Distribution,$Folder) {
         switch ($module) {
             { $_ -in 'ecs','ecs-fast' } { throw "SDK_MODULE_UNAVAILABLE: $module requires a C# game bridge outside js-three." }
             { $_ -in 'compute','offload','split','bake','effect','languages','ts2cs' } { throw "SDK_MODULE_UNAVAILABLE: $module authoring tools are not shipped for macOS." }
-            { $_ -in 'windows-native','csharp','csharp-web','macos-arm64','ios-arm64' } { throw "SDK_MODULE_UNAVAILABLE: $module is not a macOS js-three development module." }
+            { $_ -in 'windows-native','csharp','csharp-web' } { throw "SDK_MODULE_UNAVAILABLE: $module is not a macOS js-three development module." }
             default { throw "SDK_MODULE_UNKNOWN: $module. engine modules list" }
         }
     }

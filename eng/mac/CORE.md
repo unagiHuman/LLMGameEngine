@@ -18,3 +18,14 @@ macOS 15 の画面にログインし、arm64 のターミナルで checkout 直�
 返すのは **result.json と logs/**（PNG とエラー原本を含む）、窓の様子。絶対パスの共有範囲に注意。終了値 0 はこの確認に成功、1 は失敗あり、2 は引数・機種等の問題。結果の自動送信はない。ZIP と SHA-256 は出力先直下に残る。製品は手元用の ad hoc 署名まで。公証・一般配布は対象外。
 
 別の Mac で試すときは、信頼する配布元の SHA-256 と ZIP を照合して新規フォルダーに展開し、そこで `/bin/sh ./install.sh` を使う。初回は不足する arm64 の .NET SDK 10.0.403、PowerShell 7.6.6、shaderc 2.23.0 を最大約323 MB 取得する。表示された PATH をその端末に設定し、`engine doctor` → `engine new js-three Lake` → `cd Lake` → `engine dev`。作品で `engine modules list` → `engine add ocean`。`addons-<id>-macos-arm64.zip` は展開せずに導入元かその親に置く。別の場所は `--source` でフォルダーか ZIP を指定する。海を置く例は [sea.js](core/sea.js)（初期ページの `scene.add(ground);` と置換し、描画直前に `sea.update(time / 1000);`）。部品を変更したら `engine dev update`。作品の README に撮影と停止の例がある。[製品の設定](core/README.md)と同じ版の `macos-arm64-<id>.zip` を使い、`engine release` で作成する。削除は `engine uninstall` で対象を確認して `engine uninstall --yes`。
+
+## iPhone 用の部品も試す
+
+作業場が最新のコミットで、変更も未追跡のファイルもない状態で、先に部品を作る。`verify-core.sh` に `--ios-parts` で渡すと、`ios-arm64-<id>.zip` を作り、追加・修復・削除と、署名なしのアプリの組み立てまで試す。iPhone には触れない。Xcode 26.3 で確認した。
+
+```sh
+eng/ios/module/build-player.sh <新しいフォルダー>
+/bin/sh eng/mac/verify-core.sh --out <新しいフォルダー> --material <material-default> --ios-parts <部品のフォルダー>
+```
+
+署名と実機の確認は[作る側の手順](../ios/module/README.md)。

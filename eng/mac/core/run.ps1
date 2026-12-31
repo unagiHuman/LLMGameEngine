@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Material,[Parameter(Mandatory)][string]$Revision)
+param([Parameter(Mandatory)][string]$Material,[Parameter(Mandatory)][string]$Revision,[string]$IosParts)
 $ErrorActionPreference = 'Stop'
 $out = (Get-Location).Path
 $repo = [IO.Path]::GetFullPath("$PSScriptRoot/../../..")
@@ -13,7 +13,7 @@ $result = [ordered]@{schema=1;start=[long](Get-Content "$out/started");id=$id;re
 $libraries = @('molten','node','shaderc')
 $files = @('libMoltenVK.dylib','libnode.dylib','libshaderc_shared.dylib')
 foreach ($part in 'common','build','app','dev') { . "$PSScriptRoot/../probe/$part.ps1" }
-foreach ($part in 'factory','verify','package','exercise','test-modules','product-pack','test-product') { . "$PSScriptRoot/$part.ps1" }
+foreach ($part in 'factory','verify','package','exercise','test-modules','product-pack','test-product','test-ios') { . "$PSScriptRoot/$part.ps1" }
 foreach ($d in 'logs','feed','native','locks') { New-Folder "$out/$d" }
 Invoke-CoreFactory
 $inner = "$out/payload"
@@ -39,10 +39,12 @@ Invoke-Stage validation @('payload') {
     $stage.lockSha256 = Get-Sha "$out/Verify/packages.binary-coreclr.osx-arm64.lock.json"
 }
 Invoke-Stage productInputs @() { New-ProductInputs }
+if ($IosParts) { Invoke-Stage iosInputs @() { New-IosInputs $IosParts } }
 Invoke-Stage package @('validation') {
     New-CoreArchive $inner $outer $id $zipPath
     $stage.addons = (Read-Record "$outer/distribution.json").packs.addons | Select-Object package,packageBytes,packageSha256,unpackedBytes
     $stage.product = (Read-Record "$outer/distribution.json").packs['macos-arm64'] | Select-Object package,packageBytes,packageSha256,unpackedBytes
+    $stage.ios = (Read-Record "$outer/distribution.json").packs['ios-arm64'] | Select-Object package,packageBytes,packageSha256,unpackedBytes
     $stage.archive = [IO.Path]::GetFileName($zipPath)
     $stage.bytes = [IO.FileInfo]::new($zipPath).Length
     $stage.expandedBytes = Get-Bytes $inner

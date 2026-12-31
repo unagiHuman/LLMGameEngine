@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Built by the maker of the ios-arm64 pack only (pack.ps1). What comes out is linked again on the owner's Mac, without .NET. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.2</TargetFramework>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <LangVersion>14.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The concurrent collector keeps tables as large as the spread of its addresses: about 4 GiB on an iPhone, most of what an app may still reserve. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <ApplicationId>dev.llmgameengine.player</ApplicationId>
+    <EnableCodeSigning>false</EnableCodeSigning>
+    <DebugType>none</DebugType>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>packages.ios-arm64-native.lock.json</NuGetLockFilePath>
+    <NuGetAudit>false</NuGetAudit>
+    <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Give room inside the C# heap back instead of keeping it for later: less memory for a little more collection work. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <Compile Include="*.cs" />
+    <Reference Include="lib/*.dll" />
+    <NativeReference Include="MoltenVK.xcframework" Kind="Framework" />
+  </ItemGroup>
+</Project>
