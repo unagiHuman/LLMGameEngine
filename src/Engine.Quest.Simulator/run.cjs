@@ -45,7 +45,21 @@ withGpuLock('quest-stereo',async()=>{
   const destroyed=[...log.matchAll(/^released-space=([0-9A-F]+)/gm)].map(m=>m[1])
   const missing=owned.filter(handle=>{const i=destroyed.indexOf(handle);if(i<0)return true;destroyed.splice(i,1);return false})
   const multiview = [...log.matchAll(/^XR multiview=(True|False)/gm)].map(m=>m[1]==="True")
-  const summary = {mode,multiview,ownedSpaces:owned.length,unconfirmedSpaces:missing,cleanupFailures:log.match(/^XR cleanup failed.*$/gm)||[], frames, runs, closed, xr, submitted:(log.match(/^xrEndFrame layers=1 Success/gm)||[]).length,
+  const quality = [...log.matchAll(/^XR quality FFR=(\w+) level=(\d+) scale=(\d+) dynamic=(True|False)/gm)]
+    .map(([,method,level,scale,dynamic])=>({method,requestedLevel:+level,startPercent:+scale,dynamic:dynamic==='True'}))
+  const timing = [...log.matchAll(/^XR timing frame=(\d+) scale=(\d+) gpu=([\d.]+) work=([\d.]+) period=(\d+)/gm)]
+  let session=-1
+  const rows=timing.map(([,frame,scale,gpu,work,period])=>{
+    if(+frame===0)session++
+    return [session,+frame,+scale,+gpu,+work,+period]
+  })
+  fs.writeFileSync(path.join(cwd,'timing.csv'),['session,frame,percent,gpuMs,workMs,periodNs',...rows.map(row=>row.join(','))].join('\n')+'\n')
+  for(const [i,q] of quality.entries()){
+    const scales=rows.filter(row=>row[0]===i).map(row=>row[2])
+    if(scales.length)Object.assign(q,{minPercent:Math.min(...scales),maxPercent:Math.max(...scales),endPercent:scales.at(-1)})
+  }
+  console.log('XR quality',quality)
+  const summary = {mode,multiview,quality,ownedSpaces:owned.length,unconfirmedSpaces:missing,cleanupFailures:log.match(/^XR cleanup failed.*$/gm)||[], frames, runs, closed, xr, submitted:(log.match(/^xrEndFrame layers=1 Success/gm)||[]).length,
     empty:(log.match(/^xrEndFrame layers=0 Success/gm)||[]).length,
     pulses:log.match(/^pulse .*$/gm)||[], resources:log.match(/^ForwardNativeResources .*$/m)?.[0],
     warnings:log.split('\n').filter(s=>s.includes('[W]')), exit:a.status}
@@ -56,7 +70,10 @@ withGpuLock('quest-stereo',async()=>{
   const actions=state?.workshop
   const expectedDraws = multiview.reduce((n,m)=>n+frames*(m && !native ? 1 : 2),0)
   console.log("Multiview",multiview)
-  const broken=missing.length!==0 || owned.length!==runs*6 || summary.cleanupFailures.length>0 || xr.length!==runs || multiview.length!==runs || state?.draws!==expectedDraws || (mode==="restart" && !native && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
+  const invalidTiming=quality.length!==runs || rows.length!==frames*runs || rows.some(([s,f,k],i)=>
+    s!==Math.floor(i/frames) || f!==i%frames || k<70 || k>100 ||
+    (f===0 || !quality[s].dynamic ? k!==quality[s].startPercent : k - rows[i-1][2] > 5 || rows[i-1][2] - k > 20))
+  const broken=invalidTiming || missing.length!==0 || owned.length!==runs*6 || summary.cleanupFailures.length>0 || xr.length!==runs || multiview.length!==runs || state?.draws!==expectedDraws || (mode==="restart" && !native && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
     (mode!=='live' && frames>=60 && ['grabs','throws','clicks','teleports'].some(k=>actions[k]<runs)))
   if (broken && !mode.startsWith("fail-")) console.error('Workshop verification failed',state)
   if (broken || a.status!==0 || closed!==runs || summary.submitted!==frames*runs || !summary.resources?.includes('Live = 0,') || !fs.existsSync(path.join(cwd,'stereo.png'))) {

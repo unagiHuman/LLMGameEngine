@@ -18,7 +18,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     // The OpenXR runtime owns this image. Only the optional final diagnostic frame is copied to the CPU.
-    internal byte[]? DrawXrEye(Image image, uint width, uint height, Format format, bool capture, bool stereo = false)
+    internal byte[]? DrawXrEye(Image image, uint width, uint height, Format format, bool capture, bool stereo = false, XrShading shading = default)
     {
         Own();
         if (!RecorderOwnsWholeFrame || HasPendingGpuFrames || image.Handle==0)
@@ -30,7 +30,7 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             Begin();
-            _frameRecorder!.Record(this, new ForwardRecorderFrame(_command,-1,image,width,height,format,ImageLayout.Undefined,stereo ? 3u : 0u));
+            _frameRecorder!.Record(this, new ForwardRecorderFrame(_command,-1,image,width,height,format,ImageLayout.Undefined,stereo ? 3u : 0u,shading));
             _recorderSynchronousPending=true;
             if(staging!=null)
             {

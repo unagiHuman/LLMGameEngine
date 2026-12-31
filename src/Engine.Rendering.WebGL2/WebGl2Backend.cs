@@ -409,6 +409,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>The render targets that share memory because the page gives their contents up (gl.invalidateFramebuffer).</summary>
     public SharedTargetMemory SharedTargetMemory => executor?.SharedTargetMemory ?? default;
 
+    internal override bool SupportsXrShading => wholeFrame && !wholePasses && canvasUpscale == CanvasUpscale.Linear;
+    internal override double XrGpuMs => gpu.SlotGpuMs[Gpu.SynchronousSlot];
+
     internal override unsafe void Record(ForwardRenderer renderer, in ForwardRecorderFrame frame)
     {
         long start = Stopwatch.GetTimestamp();
@@ -419,7 +422,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         if (work != null && work.ResetContext) ResetContext(work.Programs);
         if (executor == null) { var own = programs; executor = new Executor(gpu, id => { var p = own[id]; unused.TryRemove(p, out _); return p; }, initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)own).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null }; }
         executor.TakeOptimized(); executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
-        if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout, frame.Format, frame.ViewMask);
+        if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout, frame.Format, frame.ViewMask, frame.Shading.Capacity);
+        if (wholeFrame) executor.SetXrShading(frame.Shading, frame.Width, frame.Height, frame.ViewMask);
         if (work != null)
         {
             work.Slot = slot; work.RecordStartTicks = start;
