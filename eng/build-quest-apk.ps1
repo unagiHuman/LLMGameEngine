@@ -106,7 +106,7 @@ try {
     if($LASTEXITCODE){throw 'SDK build failed'}
     & node $files stage $game $product $bundle
     if($LASTEXITCODE){throw 'Game staging failed'}
-    foreach($name in 'native-input.mjs','page-entry.js','png.js'){
+    foreach($name in 'native-input.mjs','engine/simulation.mjs','page-entry.js','png.js'){
         [IO.File]::Copy("$sim/bin/Release/net10.0/win-x64/js/$name","$bundle/js/$name")
     }
     $replay=@()
