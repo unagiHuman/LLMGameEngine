@@ -56,8 +56,7 @@ public sealed partial class MeatSoft
         foreach (int i in volume.Some(5)) if (volume.Inside[i]) Sample(i);
         if (anchor < 0) foreach (var (id, i) in LiveCells()) if (id == piece) Sample(i);
         if (anchor < 0) return (-1, false); // bone only
-        peaks.Sort();
-        if (peaks.Take(Math.Max(1, peaks.Count / 4)).Average() >= MeatGauge.Ready) return (-1, false);
+        if (MeatSteamHeat.Core(peaks) >= MeatGauge.Ready) return (-1, false);
         var (lo, hi) = BoundsOf(piece, seat.Unplate, At(anchor));
         return (anchor, hi.X - lo.X > 2 * MeatFire.NetHalf.X || hi.Z - lo.Z > 2 * MeatFire.NetHalf.Y);
     }

@@ -406,6 +406,8 @@ public sealed partial class MeatSound : IDisposable
     public void PickMushroom() => Play(Cue.Mushroom);
     public void PickGreens() => Play(Cue.Greens);
     public void OnStone() => Play(Cue.Stone);
+    internal void Dig() { Play(Cue.Meat, 800); Play(Cue.Pepper, 650); }
+    internal void Steam() => Hit(Camp.Value.Hiss[random.Next(6)], new(GainPermille: 920));
     public void OnGrate(bool hot) => Play(hot ? Cue.Hot : Cue.Grate);
     public void OnDish() => Play(Cue.Dish);
     public void Flip() => Play(Cue.Flip);

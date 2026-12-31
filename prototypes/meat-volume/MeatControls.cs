@@ -8,10 +8,13 @@ internal enum ControlKind
     Bench, Deer, Photo, Spin, Stop, Fast, Normal, Knife, Saw, Lay, Whole,
     Back, Belly, Side, Far, Head, Tail, Cut, Hide, Shin, Exact, ChangeSaw,
     Net, Plate, Rock, Pole, Flip, Divide, Peel, Pierce, Tie, Stand, Flatten, Join, Separate,
-    More, Return, Finish, Continue, Review, CloseReview, Album, Restart, Resume
+    More, Return, Finish, Continue, Review, CloseReview, Album, Restart, Resume,
+    SameForest, OtherForest, EarthDig, EarthUncover, EarthLeaf, EarthBack, EarthRewrap, EarthTurn,
+    MakeView, MakeDig, MakeUndo, MakeClear, MakeTurn, MakeBack, MakePlace, MakePhoto, MakeOpen, MakePeek, MakeSide, MakeHang, MakeUntie
 }
 internal enum ControlStyle { Button, Main, Option, Knife, Saw, End }
-internal readonly record struct ControlId(ControlKind Kind, int Grain, int Place, int Piece);
+internal readonly record struct ControlId(ControlKind Kind, int Grain, int Place, int Piece,
+    CookingAction Cooking = CookingAction.None, int Part = -1);
 
 internal readonly record struct MeatControl(ControlId Id, string Text, UiBounds At, Action Do,
     ControlStyle Style = ControlStyle.Button, string? Reason = null)
@@ -122,7 +125,7 @@ internal sealed partial class MeatWords
             var t = Side(text, size);
             Put(c, t, r.X + (r.Width - text.Length * size) / 2, y - t.Height / 2f, colour, 1);
         }
-        string label = button.Text == "線のとおり" ? "描いた線のまま" : button.Text;
+        string label = button.Id.Kind == ControlKind.Exact ? "描いた線のまま" : button.Text;
         Centre(label, r.Y + r.Height * (button.Enabled ? .50f : .28f),
             Thumb ? MeatThumb.Main : Math.Min(button.Enabled ? 40 : 30, (int)((r.Width - 8) / label.Length)),
             button.Enabled ? Pale : new Vector3(.52f));

@@ -229,7 +229,7 @@ namespace Engine.Rendering
         [DllImport("__Internal", EntryPoint = "web_read")] internal static extern void Read(byte* rgba);
         [DllImport("__Internal", EntryPoint = "web_photo")] internal static extern void Photo(char* text, int length);
         [DllImport("__Internal", EntryPoint = "web_album")] internal static extern void Album();
-        [DllImport("__Internal", EntryPoint = "web_run")] internal static extern void Run(delegate* unmanaged<int> frame, delegate* unmanaged<int, int, int, float, float, void> pointer, delegate* unmanaged<int, int, void> key, delegate* unmanaged<float, void> wheel, delegate* unmanaged<void> renew, delegate* unmanaged<int, short*> hear);
+        [DllImport("__Internal", EntryPoint = "web_run")] internal static extern void Run(delegate* unmanaged<int> frame, delegate* unmanaged<int, int, float, float, void> pointer, delegate* unmanaged<int, int, void> key, delegate* unmanaged<float, void> wheel, delegate* unmanaged<void> renew, delegate* unmanaged<int, short*> hear, delegate* unmanaged<int, int> command);
         [DllImport("__Internal", EntryPoint = "web_files")] internal static extern void Files(char* folder, int length);
     }
 }

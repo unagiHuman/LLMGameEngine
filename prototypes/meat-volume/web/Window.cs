@@ -9,30 +9,27 @@ namespace MeatVolumePrototype.Ios
     /// <summary>What the game sees instead of a desktop window, like the one of the iPhone. The page hands in the mouse, the fingers and the keys.</summary>
     internal sealed class PhoneWindow : IDisposable
     {
-        private static readonly List<PointerSample> waiting = []; private static PointerKey? finger; private static InputActionMap? keys; private static PhoneWindow? shown; private static long sequence;
+        private static readonly List<PointerSample> waiting = []; private static InputActionMap? keys; private static PhoneWindow? shown; private static long sequence;
         public static bool Both; public Action? Parking; public nint Handle => 1; public bool IsOpen => true; public event Action<int>? PresentationWheel;
-        public PhoneWindow(InputActionMap actions) { keys = actions; shown = this; waiting.Clear(); finger = null; Both = false; }
+        public PhoneWindow(InputActionMap actions) { keys = actions; shown = this; waiting.Clear(); Both = false; }
         public InputActionSnapshot PumpEvents() => keys!.TakeSnapshot();
         public PointerSample[] TakePointerEvents() { var all = waiting.ToArray(); waiting.Clear(); return all; }
         public void Dispose() { }
 
-        /// <param name="who">Below 0 the mouse with this button (-1 left, -2 right, -3 middle), else the number of a finger.</param>
-        /// <param name="kind">As in PointerEventKind.</param>
+        // BrowserInput owns capture, cancellation and the active fingers.
+        // Only surface coordinates and engine events enter the game.
         [UnmanagedCallersOnly]
-        internal static void Pointer(int who, int kind, int down, float x, float y)
+        internal static void Pointer(int who, int kind, float x, float y)
         {
-            const int wide = 1920, high = 1080; bool mouse = who < 0; var key = mouse ? new PointerKey(InputSource.Mouse, "mouse") : new PointerKey(InputSource.Touch, "touch", who); var what = (PointerEventKind)kind;
-            // Test the original coordinates, before the edge clamp. A missing
-            // mouse-up (reported by the page as down < 0) could be either hand.
-            if (MeatFlank.Socket && what == PointerEventKind.Up)
-            {
-                if (down < 0) what = PointerEventKind.CancelAll;
-                else if (x is < 0 or >= 1 || y is < 0 or >= 1) what = PointerEventKind.Cancel;
-            }
-            if (what == PointerEventKind.CancelAll) finger = null; else if (!mouse) { if (what == PointerEventKind.Down && finger is null) finger = key; else if (key != finger && !Both) return; }
-            var own = new PointerSample(++sequence, key, what, Vector2.Clamp(new(x * wide, y * high), Vector2.Zero, new(wide - 1, high - 1)), mouse && who == -2 ? PointerButton.Secondary : mouse && who == -3 ? PointerButton.Middle : PointerButton.Primary, wide, high);
-            if (what == PointerEventKind.Down) waiting.Add(own with { Kind = PointerEventKind.Move }); // the place is known before the press
-            waiting.Add(own); if (!mouse && what is PointerEventKind.Up or PointerEventKind.Cancel && key == finger) finger = null;
+            const int wide = 1920, high = 1080;
+            var key = who < 0 ? new PointerKey(InputSource.Mouse, "mouse") : new PointerKey(InputSource.Touch, "touch", who);
+            var button = who switch { -2 => PointerButton.Secondary, -3 => PointerButton.Middle, _ => PointerButton.Primary };
+            var position = Vector2.Clamp(new(x * wide, y * high), Vector2.Zero, new(wide - 1, high - 1));
+            var what = (PointerEventKind)kind;
+            var sample = new PointerSample(++sequence, key, what, position, button, wide, high);
+            if (what == PointerEventKind.Down)
+                waiting.Add(sample with { Kind = PointerEventKind.Move });
+            waiting.Add(sample);
         }
         private static readonly string[] names = ["escape", "r", "f", "m", "space", "enter", "t", "q", "e"];
         [UnmanagedCallersOnly] internal static void Key(int which, int down) { if (which >= 0 && which < names.Length) keys?.Key(names[which], down != 0); }
@@ -77,15 +74,30 @@ internal static unsafe class WebMain
 #else
             MeatVolumePrototype.MeatStage.Home.Split(' ')
 #endif
-            ); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear); return 0;
+            ); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear, &Command); return 0;
+    }
+    internal static WebCommands? Commands;
+    [UnmanagedCallersOnly]
+    private static int Command(int request)
+    {
+        try { return Commands?.Request(request) ?? 0; }
+        catch (Exception e) { Console.Error.WriteLine(e); return 0; }
     }
     private static IEnumerator<string>? sounds = MeatVolumePrototype.MeatSound.Prepare().GetEnumerator();
-    [DllImport("__Internal", EntryPoint = "web_thumb")] private static extern int Thumb();
+    [DllImport("__Internal", EntryPoint = "web_options")] private static extern int Options();
+    [DllImport("__Internal", EntryPoint = "web_input_mode")] private static extern void InputMode(int multiTouch, int cancelOutside);
     private static void Start(string[] args)
     {
-        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null;
+        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null; Commands = null;
         // Reapply the page's pointer mode when another deer is started.
-        MeatProgram.Run(Thumb() != 0 ? [.. args, "--thumb"] : args);
+        // The page may also ask for one of the four forests (?woods=1..4), to look at it again.
+        int page = Options();
+        if ((page & 1) != 0) args = [.. args, "--thumb"];
+        if ((page & 16) != 0 && !args.Contains("--make")) args = [.. args, "--make"];
+        if ((page & 14) >> 1 is > 0 and int woods && !args.Contains("--woods")) args = [.. args, "--woods", $"{woods}"];
+        MeatProgram.Run(args);
+        // The stage selects its policy once, including on a restart.
+        InputMode(MeatVolumePrototype.Ios.PhoneWindow.Both ? 1 : 0, MeatVolumePrototype.MeatFlank.Socket ? 1 : 0);
     }
     /// <summary>The graphics were lost and are new: every mesh has to be sent again.</summary>
     [UnmanagedCallersOnly] private static short* Hear(int frames) => Engine.Platform.Windows.WindowsAudioOutput.Hear(frames);
@@ -96,7 +108,19 @@ internal static unsafe class WebMain
     {
         // Before the first picture the sounds are made, a few in every turn, so that the page can show that it is alive.
         if (sounds is not null) try { MeatVolumePrototype.MeatMusic.Hunt = MeatVolumePrototype.MeatStage.Home.StartsWith("hunt"); GC.Collect(); long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 12) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return 2; } catch (Exception e) { sounds = null; Console.WriteLine(e); return 2; }
-        try { if (MeatProgram.Once!()) { Task.Catch(); return 0; } Task.Catch(); Start(MeatProgram.Next is { } next ? next.Split(' ') : MeatVolumePrototype.MeatStage.Home.Split(' ')); return 1; }
+        try
+        {
+            WebHud.Begin();
+            bool running = MeatProgram.Once!();
+            Task.Catch();
+            if (!running)
+            {
+                WebHud.Begin(); // Discard the previous stage's controls.
+                Start(MeatProgram.Next is { } next ? next.Split(' ') : MeatVolumePrototype.MeatStage.Home.Split(' '));
+            }
+            WebHud.End();
+            return running ? 0 : 1;
+        }
         catch (Exception e) { Console.WriteLine("STOPPED " + e); return -1; }
     }
 }

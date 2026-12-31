@@ -108,6 +108,9 @@ internal sealed partial class MeatScene
                 var first = item.Mesh; var second = parts[right].Mesh;
                 item.Mesh = first with
                 {
+                    // If the earth oven came second, keep its food priority
+                    // in the subsequent vertex-budget pass.
+                    Id = second.Id == "hunt-earth" ? second.Id : first.Id,
                     Vertices = [.. first.Vertices, .. second.Vertices],
                     Indices = [.. first.Indices, .. second.Indices.Select(i => i + (uint)first.Vertices.Length)],
                     VertexColors = first.VertexColors == null ? null : [.. first.VertexColors, .. second.VertexColors!]

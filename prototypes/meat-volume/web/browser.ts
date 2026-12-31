@@ -1,0 +1,107 @@
+// Browser scheduling. The game owns the stage, simulation, cooking speed
+// and UI hit targets. The page provides the canvas and frame counters.
+type Hear = (frames: number) => Int16Array;
+interface BrowserPage {
+  canvas: HTMLCanvasElement;
+  gone?: boolean;
+  album: { readonly open: boolean };
+  store: { picture(): void };
+  sound: { picture(hear: Hear): void };
+  stopped(error: unknown): void;
+  first(): void;
+  renew?: () => void;
+  resume?: () => void;
+  round?: FrameRequestCallback;
+  keep?: boolean;
+  times: number[][];
+  making?: number[];
+  sent: number;
+  drawn: number;
+  heard: number;
+  pictures: number;
+  stats?: RenderStats;
+  memory?: () => number;
+}
+
+class MeatBrowser {
+  readonly input = new BrowserInput();
+  progress?: BrowserProgress;
+  readonly hud: CookingHud;
+  readonly options: number;
+  private waiting = false;
+
+  constructor(private canvas: HTMLCanvasElement, readonly ui: BrowserUi) {
+    const asked = new URLSearchParams(location.search);
+    const thumb = matchMedia('(pointer: coarse)').matches || asked.get('thumb') === '1';
+    this.hud = new CookingHud(thumb, action => this.progress?.activate(action));
+    const woods = Math.min(4, Math.max(0, Number(asked.get('woods')) | 0));
+    // WebMain.Start reads touch layout, forest 1..4 and the construction area.
+    this.options = Number(thumb) | (woods << 1) | (asked.get('make') === '0' ? 0 : 16);
+    const most = Number(asked.get('rows')) || (thumb ? 720 : 1080);
+    ui.fit(canvas, most, thumb);
+    for (const kind of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick']) {
+      document.addEventListener(kind, e => {
+        if (!(e.target instanceof Element && e.target.closest('#album'))) e.preventDefault();
+      }, { passive: false });
+    }
+  }
+
+  // Called once by web_run. A new stage resets input without adding listeners.
+  run(page: BrowserPage, frame: () => -1 | 0 | 1 | 2, pointer: SendPointer,
+      key: SendKey, wheel: SendWheel, renew: () => void, command: SendCommand, hear: Hear) {
+    page.renew = renew;
+    let ready = false;
+    const blocked = () => !!page.gone || page.album.open;
+    const progress = this.progress = new BrowserProgress(command,
+      () => !ready || blocked() || document.hidden || this.input.pointing);
+    progress.shortcuts();
+    const cancel = this.input.attach(this.canvas, blocked, pointer, key, wheel, () => progress.cancel());
+    page.times = [];
+    let before = 0, paused = false;
+    const round = (now: number) => {
+      if (page.gone) { this.waiting = true; return; }
+      if (page.album.open) {
+        if (!paused) cancel();
+        paused = true;
+        before = now;
+        requestAnimationFrame(round);
+        return;
+      }
+      paused = false;
+      page.store.picture();
+      const from = performance.now();
+      try {
+        const end = frame();
+        ready = end === 0;
+        this.hud.finishFrame();
+        if (end === 2) { // C# is preparing the sounds before the first picture.
+          (page.making ??= []).push(performance.now() - from);
+          requestAnimationFrame(round);
+          return;
+        }
+        if (end < 0) { page.stopped(Error('ゲームが止まりました')); return; }
+        const started = performance.now();
+        page.sound.picture(hear);
+        page.heard = performance.now() - started;
+      } catch (e) {
+        ready = false;
+        page.stopped(e);
+        throw e;
+      }
+      page.stats?.record(now - before, performance.now() - from, page);
+      if (page.keep) page.times.push([now - before, performance.now() - from, page.sent, page.drawn, page.heard]);
+      before = now;
+      page.sent = 0;
+      if (page.pictures === 1) page.first();
+      requestAnimationFrame(round);
+    };
+    page.round = round;
+    page.resume = () => {
+      if (this.waiting && !page.gone) {
+        this.waiting = false;
+        requestAnimationFrame(round);
+      }
+    };
+    requestAnimationFrame(round);
+  }
+}

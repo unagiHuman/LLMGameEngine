@@ -1,0 +1,273 @@
+using System.Numerics;
+using static MeatVolumePrototype.MakeKind;
+
+namespace MeatVolumePrototype;
+
+internal sealed partial class MeatMake
+{
+    private const float Epsilon = .0002f;
+    private static bool Overlaps(MakePart a, MakePart b) =>
+        MathF.Abs(a.At.X-b.At.X) < a.Half.X+b.Half.X-Epsilon &&
+        MathF.Abs(a.At.Z-b.At.Z) < a.Half.Z+b.Half.Z-Epsilon;
+
+    // The floor of a wide object is held up by the highest bit of its footprint.
+    // This lets a branch span two edges without special sockets or an oven type.
+    private float Bed(MakePart p)
+    {
+        var a = p.At - p.Half; var b = p.At + p.Half;
+        int x0 = Math.Clamp((int)MathF.Ceiling((a.X-Center.X)/Step + 12),0,24);
+        int z0 = Math.Clamp((int)MathF.Ceiling((a.Z-Center.Z)/Step + 10),0,20);
+        int x1 = Math.Clamp((int)MathF.Floor((b.X-Center.X)/Step + 12),0,24);
+        int z1 = Math.Clamp((int)MathF.Floor((b.Z-Center.Z)/Step + 10),0,20);
+        float y = Math.Max(Math.Max(Floor(a.X,a.Z), Floor(b.X,a.Z)), Math.Max(Floor(a.X,b.Z), Floor(b.X,b.Z)));
+        for (int j = z0; j <= z1; j++)
+        for (int i = x0; i <= x1; i++) y = Math.Max(y, GridY(i,j));
+        return y;
+    }
+
+    private static float Long(MakePart p, Vector3 v) => (p.Angle & 1) == 0 ? v.X : v.Z;
+
+    private readonly List<MakePart> settled = [];
+    // The difference of two support planes is linear. Its maximum on their
+    // common footprint occurs at a corner, including at the low end of a slab.
+    private static float Clearance(MakePart p, MakePart b, float slope)
+    {
+        static float Edge(float a, float da, float x, float dx, float u, float v)
+        {
+            float z = v > u ? Math.Min(a+da,x+dx) : Math.Max(a-da,x-dx);
+            return v*(z-x) - u*(z-a);
+        }
+        bool x = (p.Angle&1)==0, bx = (b.Angle&1)==0;
+        float k = b.Slope;
+        return b.At.Y + b.Thickness +
+            Edge(p.At.X,p.Half.X,b.At.X,b.Half.X,x ? slope : 0,bx ? k : 0) +
+            Edge(p.At.Z,p.Half.Z,b.At.Z,b.Half.Z,x ? 0 : slope,bx ? 0 : k);
+    }
+    private void Rest(MakePart p, List<MakePart> below)
+    {
+        float floor = Bed(p);
+        float Height(float slope)
+        {
+            float y = floor + Math.Abs(slope)*Long(p,p.Half);
+            foreach (var b in below)
+                if (b.Id != p.Id && b.Placed && !b.InFire && !b.OnPlate && Overlaps(p,b))
+                    y = Math.Max(y,Clearance(p,b,slope));
+            return y;
+        }
+        float level = Height(0);
+        if (p.Kind == Slab)
+        {
+            // Minimise centre height subject to every contact. Two equal
+            // supports stay horizontal, a lone high edge props up one end.
+            p.Tilt = 0; p.Half.Y = .016f;
+            if (level > floor+.02f)
+            {
+                float lo = -.86f, hi = .86f;
+                for (int i = 0; i < 16; i++)
+                {
+                    float a = (lo*2+hi)/3, b = (lo+hi*2)/3;
+                    if (Height(a) < Height(b)) hi = b; else lo = a;
+                }
+                float k = (lo+hi)*.5f;
+                if (Height(k) < level-.003f)
+                {
+                    p.Tilt = Math.Sign(k);
+                    p.Half.Y += Math.Abs(k)*Long(p,p.Half);
+                    level = Height(k);
+                }
+            }
+        }
+        if (p.Suspension > 0)
+            level = Math.Max(level, Center.Y + (p.Suspension == 1 ? .059f : Math.Min(.142f,.202f-2*p.Half.Y)));
+        p.At.Y = level + p.Thickness;
+    }
+
+    private void Settle()
+    {
+        settled.Clear();
+        var order = Parts.FindAll(p => p.Placed && !p.OnPlate && !p.InFire);
+        order.Sort((a,b) => a.Order.CompareTo(b.Order));
+        if (Meat != null) Meat.Wrap = false;
+        foreach (var p in order)
+        {
+            if (p.Wrap && p.Kind == Leaf)
+            {
+                if (Meat == null || Meat.Order >= p.Order || !Overlaps(Meat,p))
+                {
+                    p.Wrap = false;
+                    p.Half = (p.Angle&1)==0 ? p.Original : new(p.Original.Z,p.Original.Y,p.Original.X);
+                }
+                else Meat.Wrap = true;
+            }
+            Rest(p,settled);
+            settled.Add(p);
+        }
+    }
+    internal bool Stable()
+    {
+        var below = new List<MakePart>();
+        foreach (var p in Parts.Where(p => p.Placed && !p.OnPlate && !p.InFire).OrderBy(p => p.Order))
+        {
+            if (!float.IsFinite(p.At.Y) || p.Bottom < Ground-.001f || p.Half.X <= 0) return false;
+            var copy = p.Copy();
+            Rest(copy, below);
+            if (MathF.Abs(copy.Top-p.Top) > .001f || MathF.Abs(copy.Bottom-p.Bottom) > .001f) return false;
+            foreach (var b in below)
+                if (Overlaps(p,b) && Clearance(p,b,p.Slope) > p.At.Y-p.Thickness+.001f) return false;
+            below.Add(p);
+        }
+        return true;
+    }
+
+    private int previewRevision = -1, previewId = -1;
+    private readonly List<MakePart> supports = [];
+    private MakePart? Seat(MakePart source, Vector3 at, bool exact = false)
+    {
+        var p = source.Copy();
+        p.Suspension = 0; // Moving the cut unties it.
+        p.Order = Revision+1; p.Placed = true; p.InFire = p.Wrap = p.OnPlate = false; p.At = at;
+        if (p.Kind == Leaf)
+        {
+            p.Half = (p.Angle&1)==0 ? p.Original : new(p.Original.Z,p.Original.Y,p.Original.X);
+            if (Meat is { } meat && !Parts.Any(b => b.Placed && !b.OnPlate && !b.InFire &&
+                b.Order > meat.Order && b.Id != p.Id && Overlaps(meat,b)) && Math.Abs(at.X-meat.At.X) < meat.Half.X+.033f &&
+                Math.Abs(at.Z-meat.At.Z) < meat.Half.Z+.033f)
+            {
+                p.Wrap = true;
+                p.At = meat.At;
+                p.Half = new(meat.Half.X+.012f,.006f,meat.Half.Z+.012f);
+            }
+        }
+        if (p.Kind == MakeKind.Soil)
+        {
+            p.Half = p.Original;
+            if (Meat is { } food && Overlaps(p,food))
+            {
+                p.At = food.At;
+                // The loose heap spreads around the food and packs down.
+                p.Half.X = Math.Max(p.Half.X * 1.55f,food.Half.X + .019f);
+                p.Half.Z = Math.Max(p.Half.Z * 1.62f,food.Half.Z + .019f);
+                p.Half.Y *= .39f;
+            }
+        }
+        float dx = .30f-p.Half.X, dz = .25f-p.Half.Z;
+        if (dx < 0 || dz < 0 || Math.Abs(p.At.X-Center.X) > .32f || Math.Abs(p.At.Z-Center.Z) > .27f) return null;
+        p.At.X = Math.Clamp(p.At.X, Center.X-dx, Center.X+dx);
+        p.At.Z = Math.Clamp(p.At.Z, Center.Z-dz, Center.Z+dz);
+        if (!exact && p.Kind == Stone)
+        {
+            // Aim inside the crown to stack, skim a shoulder to sit alongside.
+            foreach (var b in Parts)
+            {
+                if (p.Id == b.Id || b.Kind != Stone || !b.Placed || b.InFire) continue;
+                var d = p.At-b.At;
+                float x = Math.Abs(d.X), z = Math.Abs(d.Z);
+                if (x < .039f && z < .039f)
+                {
+                    p.At.X = b.At.X; p.At.Z = b.At.Z;
+                    break;
+                }
+                if (x > z && z < b.Half.Z + p.Half.Z && Math.Abs(x-b.Half.X-p.Half.X)<.027f)
+                    p.At.X = b.At.X + Math.Sign(d.X)*(b.Half.X+p.Half.X);
+                else if (x < b.Half.X + p.Half.X && Math.Abs(z-b.Half.Z-p.Half.Z)<.027f)
+                    p.At.Z = b.At.Z + Math.Sign(d.Z)*(b.Half.Z+p.Half.Z);
+            }
+            if (Math.Abs(p.At.X-Center.X)>dx+.001f || Math.Abs(p.At.Z-Center.Z)>dz+.001f) return null;
+        }
+        // When moving a support, preview the stack after it has come down.
+        if (source.Placed && !source.OnPlate && !source.InFire)
+        {
+            if (previewRevision != Revision || previewId != source.Id)
+            {
+                previewRevision = Revision; previewId = source.Id;
+                supports.Clear();
+                foreach (var b in Parts.Where(b => b.Id != source.Id && b.Placed && !b.OnPlate && !b.InFire).OrderBy(b => b.Order))
+                {
+                    var copy = b.Copy();
+                    Rest(copy,supports);
+                    supports.Add(copy);
+                }
+            }
+            Land(p, supports);
+        }
+        else Land(p, Parts);
+        if (Meat is { Suspension: > 0 } hanging && p.Kind != Food &&
+            InStand(p, hanging) && (p.Kind != Coal || p.Top > hanging.Bottom)) return null;
+        if (p.Top > Center.Y+.36f || p.Kind == Stone && p.Top > Center.Y+.282f) return null;
+        if (p.Kind == Coal && !source.Placed) p.Heat = 1;
+        return p;
+    }
+    internal void Back()
+    {
+        if (Selected < 0) return;
+        Scene.CookOn(true);
+        Remember();
+        Parts[Selected].HomeAgain();
+        Changed();
+    }
+    internal void Turn()
+    {
+        if (Selected < 0) return;
+        var part = Parts[Selected];
+        var p = part.Copy();
+        p.Angle = (p.Angle+1)%4;
+        (p.Half.X,p.Half.Z) = (p.Half.Z,p.Half.X);
+        if (p.Placed && !p.InFire && !p.OnPlate)
+        {
+            p = Seat(p, p.At, true);
+            if (p == null) return;
+        }
+        Scene.CookOn(true);
+        Remember(); Parts[p.Id] = p;
+        Changed(); Selected = p.Id;
+    }
+
+    private Layout? beforeDig;
+    private Vector3 lastDig;
+    private void Dig(Vector3 tip)
+    {
+        int trace = Math.Clamp((int)(Vector3.Distance(lastDig,tip)/.018f)+1,1,50);
+        for (int k = 1; k <= trace; k++)
+        {
+            var v = Vector3.Lerp(lastDig,tip,k/(float)trace) - Center;
+            for (int z = 1; z < NZ-1; z++)
+            for (int x = 1; x < NX-1; x++)
+            {
+                float dx = (x-12)*Step-v.X, dz = (z-10)*Step-v.Z;
+                // A broad floor with a steep bank, rather than a shallow
+                // saucer. Repeating a stroke at the same point costs no soil.
+                float reach = Math.Clamp((.015625f-dx*dx-dz*dz)/.007f,0,1);
+                int i = z*NX+x;
+                depth[i] = Math.Max(depth[i], .075f * reach);
+            }
+        }
+        lastDig = tip;
+        SoilRevision++;
+    }
+    private void EndDig(bool accept)
+    {
+        if (beforeDig == null) return;
+        if (accept)
+        {
+            Remember(beforeDig);
+            float volume = depth.Sum()*Step*Step;
+            // Limit the footprint to the space beside the bed. Additional
+            // earth increases the height of the pile even after it fills it.
+            float r = Math.Clamp(MathF.Cbrt(volume*.11f),.062f,.088f);
+            float h = .48f*r + .020f * Math.Clamp((volume-.006f)/.012f,0,1);
+            Soil.Half = Soil.Original = new(r,h,r*.89f);
+            Soil.Home = SoilHome + Vector3.UnitY*h;
+            if (!Soil.Placed) Soil.At = Soil.Home;
+            else
+            {
+                Soil.At.X = Math.Clamp(Soil.At.X,Center.X-.30f+r,Center.X+.30f-r);
+                Soil.At.Z = Math.Clamp(Soil.At.Z,Center.Z-.25f+Soil.Half.Z,Center.Z+.25f-Soil.Half.Z);
+            }
+            Changed();
+            Digging = true;
+        }
+        else depth = beforeDig.Depth;
+        SoilRevision++;
+        beforeDig = null;
+    }
+}

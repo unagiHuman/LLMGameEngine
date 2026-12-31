@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "none",
+    "lib": ["ES2022", "DOM"],
+    "types": [],
+    "strict": true,
+    "allowJs": true,
+    "noEmitOnError": true,
+    "noEmit": true
+  },
+  "files": ["input.ts", "ui.ts", "progress.ts", "hud.ts", "browser.ts", "renderer.ts", "render-bridge.ts", "draw.js", "three-renderer.js", "render-stats.ts"]
+}

@@ -1,0 +1,210 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+internal sealed partial class MeatScene
+{
+    internal MeatMake? Make { get; set; }
+}
+
+internal enum MakeKind { Stone, Slab, Branch, Leaf, Coal, Soil, Food }
+
+// At and Half are in world space, including after a turn. A loose item still has
+// a position in the world. The only absent entries are unused soil and food.
+internal sealed class MakePart
+{
+    internal int Id, Angle, Tilt, Order;
+    internal int Suspension;
+    internal bool Lashed;
+    internal MakeKind Kind;
+    internal Vector3 At, Half, Home, Original;
+    internal bool Placed, InFire, OnPlate, Wrap;
+    internal float Heat, Soot;
+    internal float Thickness => Tilt == 0 ? Half.Y : .016f;
+    internal float Slope => Tilt == 0 ? 0 : Tilt*(Half.Y-.016f)/((Angle&1)==0 ? Half.X : Half.Z);
+    internal float Bottom => At.Y - Half.Y;
+    internal float Top => At.Y + Half.Y;
+    internal MakePart Copy() => (MakePart)MemberwiseClone();
+    internal string Name => Kind switch
+    {
+        MakeKind.Coal => "炭火", MakeKind.Stone => Heat > .42f ? "焼け石" : "石",
+        MakeKind.Slab => "平たい石", MakeKind.Leaf => Wrap ? "葉包み" : "葉",
+        MakeKind.Soil => "土", MakeKind.Branch => "枝", _ => "鹿肉"
+    };
+    internal void HomeAgain()
+    {
+        Placed = InFire = OnPlate = Wrap = false;
+        Suspension = 0; Lashed = false;
+        At = Home; Half = Original; Tilt = Angle = 0;
+        if (Kind == MakeKind.Coal) Heat = 1;
+    }
+}
+
+internal sealed partial class MeatMake
+{
+    internal MeatScene Scene { get; }
+    internal MeatWildSite Site { get; }
+    internal float Ground => Scene.Fire!.Ground;
+    internal Vector3 Center => new(1.062f, Ground + .08f, -.220f);
+    private Vector3 SoilHome => new(.862f, Ground, -.583f);
+    internal Vector3 Fire => new(Scene.Fire!.Middle.X, Ground + .08f, Scene.Fire.Middle.Y + .09f);
+    internal List<MakePart> Parts { get; } = [];
+    internal int Revision { get; private set; }
+    internal int SoilRevision { get; private set; }
+    internal int Grain { get; private set; } = -1;
+    internal int Piece => Grain < 0 ? -1 : Scene.Soft.PieceOf(Grain);
+    internal MakePart? Meat => Grain < 0 ? null : Parts[^1];
+    private MakePart Soil => Parts[^2];
+    internal int Selected { get; private set; } = -1;
+    internal bool Digging { get; private set; }
+    private const int NX = 25, NZ = 21;
+    private const float Step = .025f;
+    private float[] depth = new float[NX * NZ];
+    internal float GridY(int x, int z) => Center.Y - depth[z * NX + x];
+    internal float Floor(float x, float z)
+    {
+        float u = (x - Center.X) / Step + 12, v = (z - Center.Z) / Step + 10;
+        if (u < 0 || v < 0 || u > 24 || v > 20) return Ground;
+        int i = Math.Min(23, (int)u), j = Math.Min(19, (int)v);
+        u -= i; v -= j;
+        return (GridY(i,j) * (1-u) + GridY(i+1,j) * u) * (1-v) +
+               (GridY(i,j+1) * (1-u) + GridY(i+1,j+1) * u) * v;
+    }
+
+    internal MeatMake(MeatScene scene, MeatWildSite site)
+    {
+        Scene = scene; Site = site;
+        void Add(MakeKind kind, float x, float z, Vector3 half)
+        {
+            Vector3 home = new(x, Ground + half.Y + (kind is MakeKind.Branch or MakeKind.Slab ? .009f : .003f), z);
+            Parts.Add(new() { Id = Parts.Count, Kind = kind, At = home, Home = home, Half = half,
+                Original = half, Heat = kind == MakeKind.Coal ? 1 : 0 });
+        }
+        for (int i = 0; i < 7; i++)
+        {
+            float radius = ((i + (site.SmallStones ? 1 : 0)) % 3) switch { 0 => .056f, 1 => .048f, _ => .062f };
+            Add(MakeKind.Stone, 1.017f + .129f*i, -.573f, new(radius, .04f, radius * .93f));
+        }
+        for (int i = 0; i < 2; i++) Add(MakeKind.Slab, 1.545f, -.380f + i*.201f, new(.16f, .016f, .09f));
+        for (int i = 0; i < 4; i++) Add(MakeKind.Branch, 1.533f - .007f*i, -.062f + i*.045f, new(.142f, .014f, .014f));
+        for (int i = 0; i < 4; i++) Add(MakeKind.Leaf, .894f + i*.192f, .165f,
+            site.LongLeaf ? new(.095f, .005f, .051f) : new(.09f, .005f, .065f));
+        for (int i = 0; i < 3; i++) Add(MakeKind.Coal, .484f + .116f*i, -.558f, new(.044f, .017f, .044f));
+        Add(MakeKind.Soil, SoilHome.X, SoilHome.Z, default);
+        Add(MakeKind.Food, 0, 0, default);
+    }
+
+    // Undo geometry only. A warm rock keeps its heat and a cut keeps its cooking history.
+    private sealed record Layout(MakePart[] Items, float[] Depth, int Grain, int Version, Vector3 Base, int Leaf, bool Flipped);
+    private readonly List<Layout> history = [];
+    private Layout Snapshot() => new(Parts.ConvertAll(p => p.Copy()).ToArray(), (float[])depth.Clone(), Grain, Scene.Soft.Version, rockBase, OpenLeafId, turnedOver);
+    private void Remember(Layout? previous = null)
+    {
+        if (history.Count >= 32) history.RemoveAt(0);
+        history.Add(previous ?? Snapshot());
+    }
+    internal bool CanUndo => history.Count != 0 && (history[^1].Grain < 0 || Grain >= 0 ||
+        history[^1].Version == Scene.Soft.Version && !Scene.Soft.IsServed(Scene.Soft.PieceOf(history[^1].Grain)));
+    internal void Deselect() { Selected = -1; Digging = false; }
+    internal void Arm() { Selected = -1; Digging = !Digging; }
+    internal void Undo()
+    {
+        if (!CanUndo) return;
+        Scene.CookOn(true);
+        bool onBedBefore = Grain >= 0;
+        var state = history[^1]; history.RemoveAt(history.Count-1);
+        if (state.Grain < 0 && Grain >= 0) ReturnCut();
+        for (int i = 0; i < Parts.Count; i++)
+        {
+            var p = state.Items[i];
+            if (p.Kind != MakeKind.Coal || p.Placed == Parts[i].Placed) p.Heat = Parts[i].Heat;
+            p.Soot = Parts[i].Soot;
+            Parts[i] = p;
+        }
+        depth = state.Depth; Grain = state.Grain; rockBase = state.Base;
+        // Clearing the bench returns the cut to the rock without turning it.
+        if (onBedBefore && turnedOver != state.Flipped && Grain >= 0) RollCut();
+        turnedOver = state.Flipped;
+        OpenLeafId = state.Leaf; Opened = 1;
+        SoilRevision++; Changed();
+    }
+
+    private Vector3 rockBase;
+    private Vector3? lastBase;
+    private void ReturnCut()
+    {
+        Scene.Soft.LayOnLeaf(Grain, rockBase, false);
+        Scene.Soft.LiftFromLeaf();
+        Grain = -1; turnedOver = false;
+    }
+    internal void Clear()
+    {
+        Scene.CookOn(true);
+        Remember();
+        if (Grain >= 0) ReturnCut();
+        foreach (var p in Parts) p.HomeAgain();
+        Soil.Original = Soil.Half = default;
+        Array.Clear(depth); SoilRevision++; Changed();
+    }
+
+    internal void RemoveFood()
+    {
+        Scene.CookOn(true);
+        Scene.Soft.LiftFromLeaf();
+        Grain = -1; lastBase = null; turnedOver = false;
+        Parts[^1].HomeAgain();
+        // After handing a piece back to the game it can be divided, joined or served.
+        history.Clear(); Changed();
+    }
+
+    private (int Piece, int Version, int Motion, Vector3 Half, Vector3 Base)? cut;
+    internal Vector3 SizeFor(int grain)
+    {
+        var soft = Scene.Soft;
+        int id = soft.PieceOf(grain);
+        if (id < 0 || Meat != null) return default;
+        if (cut is { } c && c.Piece == id && c.Version == soft.Version && c.Motion == Revision) return c.Half;
+        bool fits = soft.LeafFit(id, false, out _, out var bottom, out var size);
+        var half = fits && size.Y <= .18f ? size * .5f : default;
+        cut = (id, soft.Version, Revision, half, bottom);
+        return half;
+    }
+    internal void ForgetSize() => cut = null;
+    internal bool Put(int grain, MakePart? target = null)
+    {
+        Scene.CookOn(true);
+        var half = SizeFor(grain);
+        if (half.X == 0) return false;
+        var food = Parts[^1].Copy();
+        food.Half = half;
+        var place = target ?? Seat(food, Center, true);
+        if (place == null) return false;
+        Remember();
+        rockBase = cut!.Value.Base; Grain = grain;
+        turnedOver = false; progress = new();
+        Parts[^1] = place; Changed();
+        return true;
+    }
+    internal void FrameDish()
+    {
+        var dish = Scene.Dish!;
+        var middle = new Vector3(dish.Middle.X,dish.Floor,dish.Middle.Y);
+        Scene.Target = Vector3.Lerp(middle,Center,.49f) + new Vector3(0,.057f,0);
+        Scene.Yaw = -.23f; Scene.Pitch = .53f;
+        Scene.Distance = Math.Max(1.03f, Vector3.Distance(middle,Center)+dish.Half.X+.33f);
+    }
+
+    private void Changed()
+    {
+        Deselect(); Revision++;
+        if (OpenLeafId >= 0 && (!OnBed(Parts[OpenLeafId]) || Parts[OpenLeafId].Wrap)) OpenLeafId = -1;
+        if (Meat is not { Suspension: > 0 })
+            foreach (var leg in Parts) leg.Lashed = false;
+        Settle();
+        if (Meat is not { } food) { lastBase = null; return; }
+        var at = food.At with { Y = food.Bottom };
+        if (at == lastBase) return;
+        Scene.Soft.LayOnLeaf(Grain, at, false);
+        lastBase = at;
+    }
+}

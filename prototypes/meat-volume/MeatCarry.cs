@@ -33,14 +33,14 @@ public sealed partial class MeatSoft
     // Piece numbers change on every cut. Follow the children of a sleeping block.
     private void Refit(int[] weights, int previous, bool board)
     {
-        if (!wholeCuts && Pole?.Occupied != true && served.Count == 0) return;
+        if (!wholeCuts && Pole?.Occupied != true && served.Count == 0 && leafAnchor < 0) return;
         RefitServings(weights);
         var old = solid.ToArray();
         solid.Clear();
         int hanging = NailedPiece;
         foreach (var (piece, was) in cameFrom)
         {
-            if (IsServed(piece) || Pole?.On(piece) != null) { solid.Add(piece); continue; }
+            if (leafAnchor >= 0 && piece == PieceOf(leafAnchor) || IsServed(piece) || Pole?.On(piece) != null) { solid.Add(piece); continue; }
             if (!wholeCuts || piece == hanging || weights[piece] < Crumb) continue;
             if (was != previous && Array.IndexOf(old, was) < 0) continue;
             if (weights[piece] >= 120000 || HasFace(piece)) solid.Add(piece);

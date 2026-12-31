@@ -48,6 +48,7 @@ internal sealed partial class MeatScene
         private readonly Dictionary<int, Portion> portions = [];
         internal readonly List<MeatVisible> Visible = [];
         private bool dirty = true;
+        private int parcel = -1;
         private int version, revision, fitting, nailed;
         private (Vector3 A, Vector3 B, Vector3 Along)? blade;
         private (Vector3 Moved, Vector2 Half) dish;
@@ -116,6 +117,7 @@ internal sealed partial class MeatScene
             uint[]? faces = null, Groups? group = null, bool solid = false)
         {
             int piece = soft.PieceOf(grain);
+            if (piece >= 0 && piece == scene.Parcel) return;
             Portion? food = null;
             if (piece >= 0 && piece != soft.NailedPiece && !portions.TryGetValue(piece, out food))
                 portions.Add(piece, food = new(piece, grain));
@@ -214,6 +216,7 @@ internal sealed partial class MeatScene
 
         internal void Refresh(bool precise, int slack)
         {
+            if (parcel != scene.Parcel) { parcel = scene.Parcel; dirty = true; stale = int.MaxValue; }
             var camera = scene.Camera().ViewProjection;
             var pole = soft.Pole;
             int stamp = pole?.Revision ?? -1, arriving = pole?.Fitting?.Ticks ?? -1;

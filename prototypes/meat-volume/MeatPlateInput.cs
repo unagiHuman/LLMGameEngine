@@ -369,14 +369,14 @@ public sealed partial class MeatSoft
         }
     }
 
-    internal void PlateButtons(int piece, float menuX, List<(string, UiBounds, Action)> list)
+    internal (bool Upright, bool Grouped, bool CanJoin) PlateOptions(int piece)
     {
-        var s = served[piece];
-        float x = menuX < 640 ? 1640 : 40;
-        list.Add((s.Upright ? "倒す" : "立てる", new(x, 440, 250, 92), () => TipPlate(s)));
-        if (s.Group != 0 || neighbour != null)
-            list.Add((s.Group != 0 ? "はずす" : "くっつける", new(x, 550, 250, 92), () => JoinPlate(s)));
+        var seat = served[piece];
+        return (seat.Upright, seat.Group != 0, neighbour != null);
     }
+
+    internal void TipPlate(int piece) => TipPlate(served[piece]);
+    internal void JoinPlate(int piece) => JoinPlate(served[piece]);
 
     private (int Piece, int Group, Matrix4x4 View, UiLayer Layer)? plateOutline;
 

@@ -83,14 +83,16 @@ const WORDS = HEAD + `uniform sampler2D u_from; in vec2 i_uv; in vec4 i_color; o
 const SHOW = HEAD + `uniform sampler2D u_from; uniform vec2 u_size; out vec4 o; vec3 srgb(vec3 l) { return mix(1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, l * 12.92, lessThanEqual(l, vec3(0.0031308))); }
 void main() { vec2 p = gl_FragCoord.xy / u_size; o = vec4(srgb(textureLod(u_from, vec2(p.x, 1.0 - p.y), 0.0).rgb), 1.0); }`;
 
-class MeatPage {
+class WebGL2Renderer {
   constructor(canvas, light) {
     const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); if (!gl) throw Error('WebGL 2 が使えません');
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw Error('この端末では描画に必要な形式が使えません');
-    this.canvas = canvas; this.programs = new Map(); this.materials = []; this.textures = new Map(); this.meshes = new Map(); this.made = new Map(); this.pictures = 0; this.sent = 0; this.drawn = 0; this.light = light; this.sheet = document.createElement('canvas');
+    this.canvas = canvas; this.programs = new Map(); this.materials = []; this.textures = new Map(); this.meshes = new Map(); this.made = new Map(); this.light = light; this.sheet = document.createElement('canvas');
     this.sheet.style.cssText = 'position:fixed;left:-9999px;-webkit-font-smoothing:antialiased'; document.body.append(this.sheet); /* thin letters, as in the engine; it counts only for a canvas on the page */ this.pen = this.sheet.getContext('2d'); this.build();
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gone = true; this.lost?.(); });
-    canvas.addEventListener('webglcontextrestored', () => { this.rebuild(); this.gone = false; this.back?.(); if (this.waiting) { this.waiting = false; requestAnimationFrame(this.round); } });
+  }
+  onContext(lost, restored) {
+    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost(); });
+    this.canvas.addEventListener('webglcontextrestored', restored);
   }
   // Everything that does not depend on the game.
   build() {
@@ -98,15 +100,16 @@ class MeatPage {
     this.empty = gl.createVertexArray(); this.words = gl.createVertexArray(); this.wordList = gl.createBuffer(); gl.bindVertexArray(this.words); gl.bindBuffer(gl.ARRAY_BUFFER, this.wordList);
     for (const [n, size, at] of [[0, 2, 0], [1, 2, 8], [2, 4, 16]]) { gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, size, gl.FLOAT, false, 32, at); }
     this.frame = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, this.frame); gl.bufferData(gl.UNIFORM_BUFFER, 224 + 512, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.frame);
-    this.solid = this.link(DEPTH_VERTEX(false), NOTHING); this.dark = this.link(DEPTH_VERTEX(true), NOTHING); this.tone = this.link(SCREEN, TONE); this.edges = this.link(SCREEN, EDGES); this.word = this.link(WORDS_VERTEX, WORDS); this.show = this.link(SCREEN, SHOW);
+    this.solid = this.sceneProgram(DEPTH_VERTEX(false), NOTHING); this.dark = this.sceneProgram(DEPTH_VERTEX(true), NOTHING); this.tone = this.link(SCREEN, TONE); this.edges = this.link(SCREEN, EDGES); this.word = this.link(WORDS_VERTEX, WORDS); this.show = this.link(SCREEN, SHOW);
     this.texture(0, 1, 1, new Uint8Array([255, 255, 255, 255]), 0, 0, 0); this.night = this.cubes(this.light.night); this.room = this.cubes(this.light.room);
     this.dfg = this.plain(gl.RGBA8, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(this.light.table), gl.LINEAR);
     this.shadow = this.plain(gl.DEPTH_COMPONENT32F, 512, 512, gl.DEPTH_COMPONENT, gl.FLOAT, null, gl.NEAREST); this.shadowInto = this.into([], this.shadow);
   }
   // The graphics card forgot everything: the same programs and images again; the meshes come with the next picture.
   rebuild() {
-    this.meshes.clear(); this.textures.clear(); this.own = this.ways = this.printed = undefined; this.w = this.h = 0; this.build(); for (const [name, p] of this.programs) this.programs.set(name, Object.assign(this.link(p.from[0], p.from[1], name), { glsl: p.glsl })); for (const again of [...this.made.values()]) again(); this.renew?.();
+    this.meshes.clear(); this.textures.clear(); this.own = this.ways = this.printed = undefined; this.w = this.h = 0; this.build(); for (const [name, p] of this.programs) this.programs.set(name, Object.assign(this.sceneProgram(p.from[0], p.from[1], name), { glsl: p.glsl })); for (const again of [...this.made.values()]) again();
   }
+  sceneProgram(vertex, fragment, name) { return this.link(vertex, fragment, name); }
   link(vertex, fragment, name) {
     const gl = this.gl; if (gl.isContextLost()) return { name, at: {}, units: {}, from: [vertex, fragment] }; const p = gl.createProgram(); for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); p[kind] = s; }
     gl.linkProgram(p); p.name = name; p.at = {}; p.from = [vertex, fragment]; return p;
@@ -133,9 +136,10 @@ class MeatPage {
     const behind = lit ? 'vec3 materialBaseColor, materialEmission, materialWorldNormal; float materialRoughness, materialMetallic;\n' : `uniform sampler2D e_solid, e_solidDepth; vec4 e_out;
 vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); float d = texelFetch(e_solidDepth, min(ivec2(clamp(uv, 0.0, 1.0) * vec2(size)), size - 1), 0).r; return vec4(d >= 1.0 ? 1000000.0 : f_depth.y / (d + f_depth.x), 0.0, 0.0, 1.0); }
 `;
-    const p = this.link(VERTEX, HEAD + INPUTS + behind + text + (lit ? LIGHT(lamps) : CLEAR), name); p.glsl = glsl; this.programs.set(name, p);
+    const p = this.sceneProgram(VERTEX, HEAD + INPUTS + behind + text + (lit ? LIGHT(lamps) : CLEAR), name); p.glsl = glsl; this.programs.set(name, p);
   }
-  material(number, line, clear) { const [name, ...pairs] = line.split(' '); this.materials[number] = { name, clear, images: pairs.map(p => p.split('=')).map(([k, v]) => [k, +v]) }; }
+  /** @param {RenderMaterial} value */
+  material(number, value) { this.materials[number] = value; }
   texture(number, w, h, rgba, srgb, mips, repeat) {
     if (!this.made.has(number)) { rgba = rgba.slice(); this.made.set(number, () => this.texture(number, w, h, rgba, srgb, mips, repeat)); }
     const gl = this.gl, t = this.plain(srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba, gl.LINEAR); if (repeat) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT); }
@@ -145,16 +149,18 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
   text(number, text, size, w, h, middle, weight) {
     this.made.set(number, () => this.text(number, text, size, w, h, middle, weight));
     const c = this.sheet, pen = this.pen, gl = this.gl; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else pen.clearRect(0, 0, w, h);
-    pen.font = `${weight - 100} ${size}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans JP","Noto Sans CJK JP",sans-serif`; pen.fillStyle = '#fff'; pen.textAlign = middle ? 'center' : 'left'; pen.textBaseline = 'alphabetic'; pen.fillText(text, middle ? w / 2 : 4, 4 + size * MeatPage.ascent);
+    pen.font = `${weight - 100} ${size}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans JP","Noto Sans CJK JP",sans-serif`; pen.fillStyle = '#fff'; pen.textAlign = middle ? 'center' : 'left'; pen.textBaseline = 'alphabetic'; pen.fillText(text, middle ? w / 2 : 4, 4 + size * WebGL2Renderer.ascent);
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); this.textures.set(number, t);
   }
-  mesh(heap, slot, vertices, count, indices, many, colors, tinted) {
+  /** @param {MeshUpload} upload */
+  mesh(slot, upload) {
+    const { vertices, indices, colors, tinted } = upload;
     const gl = this.gl; let m = this.meshes.get(slot); if (!m) { m = { list: gl.createVertexArray(), v: gl.createBuffer(), c: gl.createBuffer(), i: gl.createBuffer() }; this.meshes.set(slot, m); gl.bindVertexArray(m.list); gl.bindBuffer(gl.ARRAY_BUFFER, m.v); for (const [n, size, at] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, size, gl.FLOAT, false, 32, at); } gl.bindBuffer(gl.ARRAY_BUFFER, m.c); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, 0); }
-    gl.bindVertexArray(m.list); gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.bufferData(gl.ARRAY_BUFFER, heap, gl.DYNAMIC_DRAW, vertices, count * 32); this.sent += count * 32;
-    if (indices) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, heap, gl.STATIC_DRAW, indices, many * 4); this.sent += many * 4; }
-    if (colors) { gl.bindBuffer(gl.ARRAY_BUFFER, m.c); gl.bufferData(gl.ARRAY_BUFFER, heap, gl.DYNAMIC_DRAW, colors, count * 16); this.sent += count * 16; } if (tinted) gl.enableVertexAttribArray(3); else gl.disableVertexAttribArray(3); gl.bindVertexArray(null);
+    gl.bindVertexArray(m.list); gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    if (indices) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW); }
+    if (colors) { gl.bindBuffer(gl.ARRAY_BUFFER, m.c); gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW); } if (tinted) gl.enableVertexAttribArray(3); else gl.disableVertexAttribArray(3); gl.bindVertexArray(null);
   }
-  freeMesh(slot) { const gl = this.gl, m = this.meshes.get(slot); gl.deleteVertexArray(m.list); gl.deleteBuffer(m.v); gl.deleteBuffer(m.c); gl.deleteBuffer(m.i); this.meshes.delete(slot); }
+  freeMesh(slot) { const gl = this.gl, m = this.meshes.get(slot); if (!m) return; gl.deleteVertexArray(m.list); gl.deleteBuffer(m.v); gl.deleteBuffer(m.c); gl.deleteBuffer(m.i); this.meshes.delete(slot); }
 
   // ---- one picture ----
   sized(w, h) {
@@ -163,62 +169,84 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     this.hdr = color(); this.far = depth(); this.copy = color(); this.copyFar = depth(); this.toned = this.plain(gl.RGBA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR); this.final = this.plain(gl.SRGB8_ALPHA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR); this.own = [this.hdr, this.far, this.copy, this.copyFar, this.toned, this.final];
     this.hdrInto = this.into([this.hdr], this.far); this.copyInto = this.into([this.copy], this.copyFar); this.tonedInto = this.into([this.toned]); this.finalInto = this.into([this.final]); this.ways = [this.hdrInto, this.copyInto, this.tonedInto, this.finalInto];
   }
-  draw(heap, ints, floats, view, items, many, lamps, lit, corners, points, runs, count) {
-    if (this.gl.isContextLost()) return;
-    const gl = this.gl, w = this.canvas.width, h = this.canvas.height; this.sized(w, h); this.pictures++; gl.bindBuffer(gl.UNIFORM_BUFFER, this.frame); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, heap, view, 224); if (lit) gl.bufferSubData(gl.UNIFORM_BUFFER, 224, heap, lamps, lit * 32);
-    const all = []; for (let n = 0, at = items >> 2; n < many; n++, at += 20) { const material = this.materials[ints[at + 1]]; all.push({ mesh: this.meshes.get(ints[at]), material, program: this.programs.get(material.name), count: ints[at + 2], shadow: ints[at + 3], world: at + 4 }); } this.drawn = many;
-    const place = (p, one) => { const a = one.world; gl.uniformMatrix4fv(p.at.u_world, false, floats, a, 16); if (p.at.u_turn) gl.uniformMatrix3fv(p.at.u_turn, false, MeatPage.turned(floats, a)); }, put = one => { gl.bindVertexArray(one.mesh.list); gl.drawElements(gl.TRIANGLES, one.count, gl.UNSIGNED_INT, 0); };
+  /** @param {SceneFrame} frame */
+  draw(frame) {
+    if (this.gl.isContextLost()) return false;
+    const gl = this.gl, w = this.canvas.width, h = this.canvas.height;
+    this.sized(w, h);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, this.frame);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame.view);
+    if (frame.lights.length) gl.bufferSubData(gl.UNIFORM_BUFFER, frame.view.byteLength, frame.lights);
+    this.drawScene(frame, w, h);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); this.whole(this.tone, this.hdr, this.tonedInto); this.whole(this.edges, this.toned, this.finalInto);
+    if (frame.corners.length) {
+      const p = this.ready(this.word); gl.useProgram(p); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(this.words); gl.bindBuffer(gl.ARRAY_BUFFER, this.wordList); gl.bufferData(gl.ARRAY_BUFFER, frame.corners, gl.STREAM_DRAW);
+      for (const run of frame.runs) {
+        this.bind(p, 'u_from', this.textures.get(run.image));
+        gl.drawArrays(gl.TRIANGLES, run.first, run.count);
+      }
+      gl.disable(gl.BLEND);
+    }
+    this.whole(this.show, this.final, null); gl.bindVertexArray(null);
+    return true;
+  }
+  copyBackground(w, h) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.hdrInto);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.copyInto);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrInto);
+  }
+  /** @param {SceneFrame} frame */
+  drawScene(frame, w, h) {
+    const gl = this.gl;
+    const solid = [], clear = [], shadow = [], around = frame.night ? this.night : this.room;
+    for (const one of frame.items) {
+      (this.materials[one.material].clear ? clear : solid).push(one);
+      if (one.shadow) shadow.push(one);
+    }
+    const place = (p, one) => {
+      gl.uniformMatrix4fv(p.at.u_world, false, frame.transforms, one.worldOffset, 16);
+      if (p.at.u_turn) gl.uniformMatrix3fv(p.at.u_turn, false, WebGL2Renderer.turned(frame.transforms, one.worldOffset));
+    };
+    const put = one => {
+      gl.bindVertexArray(this.meshes.get(one.slot).list);
+      gl.drawElements(gl.TRIANGLES, one.count, gl.UNSIGNED_INT, 0);
+    };
     const plain = (p, list) => { this.ready(p); gl.useProgram(p); for (const one of list) { place(p, one); put(one); } };
-    const solid = all.filter(o => !o.material.clear), clear = all.filter(o => o.material.clear), around = floats[(view >> 2) + 39] ? this.night : this.room;
     gl.vertexAttrib4f(3, 1, 1, 1, 1); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.colorMask(true, true, true, true);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowInto); gl.viewport(0, 0, 512, 512); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); plain(this.dark, all.filter(o => o.shadow));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowInto); gl.viewport(0, 0, 512, 512); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); plain(this.dark, shadow);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrInto); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); plain(this.solid, solid); gl.colorMask(true, true, true, true);
     gl.depthMask(false); gl.depthFunc(gl.LEQUAL); let last; const use = one => {
-      const p = this.ready(one.program); if (last !== one.material) { last = one.material; gl.useProgram(p); gl.uniform2f(p.at.u_size, w, h); for (const [name, number] of one.material.images) this.bind(p, name, this.textures.get(number)); this.bind(p, 'e_shadow', this.shadow); this.bind(p, 'e_dfg', this.dfg); this.bind(p, 'e_diffuse', around.soft, gl.TEXTURE_CUBE_MAP); this.bind(p, 'e_specular', around.sharp, gl.TEXTURE_CUBE_MAP); this.bind(p, 'e_solid', this.copy); this.bind(p, 'e_solidDepth', this.copyFar); }
+      const material = this.materials[one.material], p = this.ready(this.programs.get(material.name));
+      if (last !== material) { last = material; gl.useProgram(p); gl.uniform2f(p.at.u_size, w, h); for (const [name, number] of material.images) this.bind(p, name, this.textures.get(number)); this.bind(p, 'e_shadow', this.shadow); this.bind(p, 'e_dfg', this.dfg); this.bind(p, 'e_diffuse', around.soft, gl.TEXTURE_CUBE_MAP); this.bind(p, 'e_specular', around.sharp, gl.TEXTURE_CUBE_MAP); this.bind(p, 'e_solid', this.copy); this.bind(p, 'e_solidDepth', this.copyFar); }
       place(p, one); put(one); };
     solid.forEach(use);
     if (clear.length) {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.hdrInto); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.copyInto); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrInto); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); clear.forEach(use);
+      this.copyBackground(w, h); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); clear.forEach(use);
     }
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); this.whole(this.tone, this.hdr, this.tonedInto); this.whole(this.edges, this.toned, this.finalInto);
-    if (points) {
-      const p = this.ready(this.word); gl.useProgram(p); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(this.words); gl.bindBuffer(gl.ARRAY_BUFFER, this.wordList); gl.bufferData(gl.ARRAY_BUFFER, heap, gl.STREAM_DRAW, corners, points * 32);
-      for (let n = 0, at = runs >> 2; n < count; n++, at += 3) { this.bind(p, 'u_from', this.textures.get(ints[at])); gl.drawArrays(gl.TRIANGLES, ints[at + 1], ints[at + 2]); } gl.disable(gl.BLEND);
-    }
-    this.whole(this.show, this.final, null); gl.bindVertexArray(null);
   }
   whole(p, from, to, w = this.w, h = this.h) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h); this.ready(p); gl.useProgram(p); this.bind(p, 'u_from', from); if (p.at.u_size) gl.uniform2f(p.at.u_size, w, h); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); }
-  // The last picture for the book of the evening, 1920 by 1080, upper row first.
-  read(rgba) { const all = this.pixels(); for (let y = 0; y < 1080; y++) rgba.set(all.subarray((1079 - y) * 7680, (1080 - y) * 7680), y * 7680); }
-  photo(text) { const all = this.pixels(), gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(this.printInto); gl.deleteTexture(this.printed); this.printed = this.printInto = null; this.album?.take(all, text); }
-  pixels() {
-    const gl = this.gl; if (!this.printed) { this.printed = this.plain(gl.RGBA8, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR); this.printInto = this.into([this.printed]); } this.whole(this.show, this.final, this.printInto, 1920, 1080); const all = new Uint8Array(1920 * 1080 * 4); gl.readPixels(0, 0, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, all); return all;
+  pixels(release) {
+    const gl = this.gl;
+    if (!this.printed) {
+      this.printed = this.plain(gl.RGBA8, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR);
+      this.printInto = this.into([this.printed]);
+    }
+    this.whole(this.show, this.final, this.printInto, 1920, 1080);
+    const all = new Uint8Array(1920 * 1080 * 4);
+    gl.readPixels(0, 0, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, all);
+    if (release) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(this.printInto);
+      gl.deleteTexture(this.printed);
+      this.printed = this.printInto = null;
+    }
+    return all;
   }
   static turned(m, a) {
-    const x = m[a], y = m[a + 1], z = m[a + 2], b = m[a + 4], c = m[a + 5], d = m[a + 6], e = m[a + 8], f = m[a + 9], g = m[a + 10], t = MeatPage.turn;
+    const x = m[a], y = m[a + 1], z = m[a + 2], b = m[a + 4], c = m[a + 5], d = m[a + 6], e = m[a + 8], f = m[a + 9], g = m[a + 10], t = WebGL2Renderer.turn;
     t[0] = c * g - d * f; t[1] = d * e - b * g; t[2] = b * f - c * e; t[3] = z * f - y * g; t[4] = x * g - z * e; t[5] = y * e - x * f; t[6] = y * d - z * c; t[7] = z * b - x * d; t[8] = x * c - y * b; const det = x * t[0] + y * t[1] + z * t[2]; if (det) for (let n = 0; n < 9; n++) t[n] /= det; return t;
   }
-
-  // ---- the hands and the clock ----
-  run(frame, pointer, key, wheel, renew, hear) {
-    this.renew = renew; const c = this.canvas, kinds = { Move: 0, Down: 1, Up: 2, Cancel: 3, CancelAll: 4 }, at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; }, fingers = new Map();
-    const finger = e => { if (e.pointerType === 'mouse') return; e.preventDefault(); const kind = { pointerdown: 1, pointermove: 0, pointerup: 2, pointercancel: 3 }[e.type]; if (kind === 1) { let n = 0; while ([...fingers.values()].includes(n)) n++; fingers.set(e.pointerId, n); try { c.setPointerCapture(e.pointerId); } catch {} } const who = fingers.get(e.pointerId); if (who === undefined) return; pointer(who, kind, 0, ...at(e)); if (kind > 1) fingers.delete(e.pointerId); };
-    for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) c.addEventListener(k, finger, { passive: false });
-    c.addEventListener('lostpointercapture', e => {
-      const who = fingers.get(e.pointerId);
-      if (who === undefined) return; // normal pointerup already consumed it
-      fingers.delete(e.pointerId);
-      pointer(who, kinds.Cancel, 0, ...at(e));
-    });
-    const button = e => e.button === 2 ? -2 : e.button === 1 ? -3 : -1; let held = 0, touched = 0; addEventListener('touchstart', () => touched = performance.now(), { passive: true }); const real = () => performance.now() - touched > 1000; // a finger is followed by an invented mouse
-    c.addEventListener('mousedown', e => { if (!real()) return; e.preventDefault(); held++; focus(); pointer(button(e), 1, 0, ...at(e)); }); addEventListener('mouseup', e => { if (!held) return; held--; pointer(button(e), 2, 0, ...at(e)); }); addEventListener('mousemove', e => { if (held && !e.buttons) { held = 0; pointer(-1, 2, -1, ...at(e)); } /* let go outside the frame of the page */ if (real()) pointer(-1, 0, 0, ...at(e)); });
-    c.addEventListener('contextmenu', e => e.preventDefault()); c.addEventListener('wheel', e => { e.preventDefault(); wheel(-e.deltaY * (e.deltaMode ? 30 : 1)); }, { passive: false }); addEventListener('blur', () => { held = 0; fingers.clear(); pointer(-1, 4, 0, 0, 0); });
-    const names = ['Escape', 'KeyR', 'KeyF', 'KeyM', 'Space', 'Enter', 'KeyT', 'KeyQ', 'KeyE']; for (const [type, down] of [['keydown', 1], ['keyup', 0]]) addEventListener(type, e => { const n = names.indexOf(e.code); if (n >= 0 && !e.repeat && !e.metaKey && !e.ctrlKey) { e.preventDefault(); key(n, down); } });
-    this.times = []; let before = 0; const round = this.round = now => {
-      if (this.gone) { this.waiting = true; return; } if (this.album?.open) { before = now; requestAnimationFrame(round); return; } this.store.picture();
-      const from = performance.now(); let end; try { end = frame(); this.heard = performance.now(); if (end === 2) { (this.making ??= []).push(performance.now() - from); requestAnimationFrame(this.round); return; } if (end >= 0) this.sound.picture(hear); this.heard = performance.now() - this.heard; } catch (e) { this.stopped?.(e); throw e; } const to = performance.now(); if (this.keep) this.times.push([now - before, to - from, this.sent, this.drawn, this.heard]); before = now; this.sent = 0; if (end < 0) { this.stopped?.(Error('ゲームが止まりました')); return; } if (this.pictures === 1) this.first?.(); requestAnimationFrame(round); };
-    requestAnimationFrame(round);
-  }
 }
-MeatPage.turn = new Float32Array(9); MeatPage.ascent = 1.13; // the line of letters as macOS places it: ascent and half of the gap
+WebGL2Renderer.turn = new Float32Array(9); WebGL2Renderer.ascent = 1.13; // the line of letters as macOS places it: ascent and half of the gap

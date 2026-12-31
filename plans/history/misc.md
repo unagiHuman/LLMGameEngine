@@ -2,6 +2,20 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-12-31：[ワイルドクッキングの全景負荷調査](../wild-cooking-meat-volume-progress.md#ブラウザ全景の初回入力とメッシュ保持の調査2026-12-31)。Chrome で同じ全景のまま初回入力後に両描画方式とも中央値16.7 ms。音声開始などの寄与は未確定。
+
+2026-12-31：[ワイルドクッキングのThree.js描画比較](../wild-cooking-meat-volume-progress.md#ブラウザ版のthreejs描画比較2026-12-31)。Chrome で近接と吊るし焼きは両方式とも中央値16.7 ms。Three.js はメッシュの保持量が増えたため WebGL2 を標準に維持。実機は未確認。
+
+2026-12-31：[ワイルドクッキングの描画分離](../wild-cooking-meat-volume-progress.md#ブラウザ版の描画処理を分離2026-12-31)。TypeScript で描画データを読み、WebGL2 で描画。Chrome の844×390で吊るし焼き・撮影・再開を確認。Three.js は未導入。
+
+2026-12-31：[ワイルドクッキングのブラウザHUD](../wild-cooking-meat-volume-progress.md#ブラウザ版の調理hudをtypescriptに移行2026-12-31)。調理HUDとボタンを TypeScript に移し、Chrome の親指用表示で調理から評価・再開まで確認。実機の指は未確認。
+
+2026-12-31：[ワイルドクッキングのゲーム進行](../wild-cooking-meat-volume-progress.md#ゲーム進行とブラウザ操作の接続2026-12-31)。完成・評価・再開を分離し、TypeScript から操作する入口を追加。Chrome で調理から別の森への移動まで確認。
+
+2026-12-31：[ワイルドクッキングの調理UIと進行](../wild-cooking-meat-volume-progress.md#調理uiとゲーム進行の分離2026-12-31)。調理操作の判定と表示を分け、Web 固有の表示を TypeScript に集約。Mac の既存検査と Chrome の調理から評価・再開までを確認。
+
+2026-12-31：[ワイルドクッキングのブラウザ入力](../wild-cooking-meat-volume-progress.md#ブラウザの操作を-typescript-に分離2026-12-31)。操作・画面調整・フレーム呼び出しを TypeScript に移し、調理判定は C# で共有。Web 版の再生成と Chrome のマウス操作を確認。実機の指は未確認。
+
 2026-11-26：[既知の失敗 6 件](../../artifacts/known-failures/report.md)。既定白は sRGB 丸めの 188、Gravity Gate は 50 Hz で tick 103、開発テクスチャは未対応の版 4 を検査。歩行開発の検証本体だけに実行時間に合う期限を適用。Deferred の CLI と GPU 検査が実レイアウトのフィールドを読み、glTF の拒否は診断のコード・場所・詳細を照合する。再現、負例、比較と公開結果は専用報告を参照。
 
 2026-11-23：[GLSL ノイズ集の GPU 性能](../engine-glsl-notile-perf-progress.md)。Slang の Cook では関数共有を維持し、生成した SPIR-V では SDK ノイズ関数の DontInline を解除。B-9 の textureNoTile 版の forward-pass が 33.34／33.70 ms から 10.52／10.52 ms に短縮した。B-9 の画像は全バイト一致し、未変更版との時間差は 4.34／4.35 ms。

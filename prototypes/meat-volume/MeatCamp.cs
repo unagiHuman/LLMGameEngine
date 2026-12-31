@@ -432,6 +432,47 @@ internal sealed class MeatCamp(MeatFire fire)
                 c = min(vColor.rgb * (0.84 + 0.32 * fine), vec3(0.95)); rough = clamp(2.0 * run, 0.24, 0.95);
                 // They are thin or pale and moist: light goes about in them, so that the side away from the fire is not black.
                 float near = 1.0 / (1.0 + 7.0 * dot(p - vec3(0.425, 0.05, 0.0), p - vec3(0.425, 0.05, 0.0))); e = c * (vec3(0.110, 0.115, 0.110) * (0.45 + 0.55 * n.y) + vec3(0.110, 0.080, 0.050) * near);
+                if (vUv.y > 29.5 && vUv.y < 35.5) {
+                    // Grit and ash follow the existing noise. No ember lattice.
+                    float grit = smoothstep(0.61, 0.80, 0.75 * fine + 0.25 * mid);
+                    if (vUv.y < 31.0) {
+                        c *= 0.66 + 0.43 * mid + 0.26 * fine + 0.39 * grit;
+                        rough = max(rough, 0.83);
+                    } else {
+                        float hot = clamp(vUv.y - 34.0, 0.0, 1.0);
+                        float glow = smoothstep(0.075, 0.32, vColor.r - vColor.g);
+                        c *= 0.74 + 0.52 * fine;
+                        c += vec3(0.24, 0.23, 0.225) * hot * grit * (1.0 - glow);
+                        e += vec3(0.34, 0.062, 0.008) * hot * glow * (0.25 + 0.75 * mid);
+                    }
+                }
+                if (vUv.y > 8.5 && vUv.y < 23.5) {
+                    // A single blade, all the way from the bank through the fold to the plate.
+                    float u = (run - 0.46) / 0.40, v = vUv.y - 10.0;
+                    bool wetLeaf = v > 6.0;
+                    if (wetLeaf) v -= 8.0;
+                    bool reed = v > 2.0;
+                    if (reed) v -= 4.0;
+                    float side = abs(v);
+                    float phase = reed ? v * (5.4 + 0.56 * u) : u * 5.6 - 1.36 * side - 0.66 * side * side + 0.12 * v;
+                    float spine = 1.0 - smoothstep(0.004, 0.026, side);
+                    float branch = (1.0 - smoothstep(0.005, 0.045, abs(fract(phase + 0.5) - 0.5))) * (1.0 - smoothstep(0.75, 1.0, side));
+                    float detail = 1.0 - smoothstep(0.0013, 0.0045, pixel);
+                    float vein = 0.65 * spine + detail * 0.45 * branch;
+                    c *= vec3(1.0) + vec3(1.10, 1.0, 0.87) * vein;
+                    // Thin meniscus. The front advances slightly up the veins.
+                    // A low roughness and the tilt at the edge do most of the work.
+                    float level = vColor.a + 0.13 * vein + 0.085 * (mid - 0.5) + 0.058 * (big - 0.5);
+                    float pool = smoothstep(0.46, 0.54, level);
+                    float bead = 1.0 - smoothstep(0.0, 0.054, abs(level - 0.5));
+                    c *= mix(vec3(1.0), vec3(1.19, 0.83, 0.80), pool);
+                    rough = mix(wetLeaf ? 0.29 : 0.50, 0.145, pool) + 0.075 * (fine - 0.5);
+                    face = normalize(mix(n, vec3(0.0, 1.0, 0.0), pool * 0.72) + vec3(0.09, 0.0, -0.19) * bead);
+                    float rim = 1.0 - smoothstep(0.0, 0.017, 1.0 - side);
+                    float warm = max(0.0, dot(face, normalize(vec3(-0.75, 0.83, -0.55))));
+                    e += c * vec3(0.25, 0.18, 0.086) * (warm + 0.43 * rim);
+                    e += vec3(0.19, 0.16, 0.11) * bead * smoothstep(0.41, 0.68, mid);
+                }
                 if (vUv.y < -1.9 && p.z > -0.48) {
                     float fringe = 1.0 - smoothstep(0.08, 0.49, abs(dot(n, vViewDirection)));
                     float ear = smoothstep(3.91, 3.995, -vUv.y);

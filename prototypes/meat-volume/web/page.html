@@ -29,15 +29,66 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
   #album button{min-height:44px}
   #album .sheet button{font-size:clamp(14px,1.7vh,18px)}
 }
+/* The HUD scales with the play area. Only the action buttons intercept input. */
+#hud{position:fixed;left:50%;top:50%;width:1920px;height:1080px;pointer-events:none;overflow:hidden;white-space:nowrap;color:#fff5e4;font-size:32px;line-height:1.3;--gold:#ffd180;--ink:#1d140de6}
+#actions button{box-sizing:border-box;position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;gap:4px;border:1px solid #ffe9be26;border-bottom:3px solid #efb658b0;border-radius:8px;background:#211910db;color:var(--gold);cursor:pointer;line-height:1.2;touch-action:none;text-shadow:0 1px 2px #140d08}
+#actions button.option,#actions button.end{background:#211910ed;color:#fff6e9}
+#actions button.primary{background:linear-gradient(#ffd981,#eeac45);color:#301e0a;border-color:#ffdb8a;text-shadow:none;font-weight:600}
+#actions button:disabled{cursor:default;color:#c4bfb9;background:#201d1be6;border-color:#8885}
+#actions small{color:var(--gold)}
+#actions :disabled small{color:#ece6de}
+#actions button.hold{pointer-events:none}
+#actions button.tool{justify-content:flex-end;background:transparent;border:0}
+#actions .tool span{background:var(--ink);padding:7px 5px;border-bottom:4px solid transparent;color:#fff5e4}
+#actions .tool[aria-pressed=true] span{border-color:var(--gold);color:var(--gold)}
+#hud.touch .tool{background:#21191036}
+#hud.touch .tool span{width:100%;padding:9px 0}
+@media(hover:hover){#actions button:enabled:not(.tool):hover{background:#70401bee;color:white;border-color:#ffcf72}#actions button.tool:hover span{background:#70401b}}
+#actions button:enabled:active{filter:brightness(1.34)}
+#actions button:focus-visible{outline:5px solid #ffe099;outline-offset:4px}
+#live,#comments,#hint,#tag,#notice{position:absolute;background:#170f09cd;padding:9px 20px;border-radius:6px}
+#live{left:48px;top:44px;font-size:30px}
+#live:before{content:"";display:inline-block;background:#ff604b;width:16px;height:16px;border-radius:50%;margin-right:14px;vertical-align:4px}
+#comments{left:48px;bottom:92px;white-space:pre-line;line-height:1.65;background:#170f09a8}
+#hint,#tag,#notice{transform:translateX(-50%);left:50%}
+#hint{bottom:46px;max-width:1400px;white-space:normal;text-align:center}
+#notice{top:24px;color:var(--gold)}
+#tag{border-left:5px solid var(--gold);background:var(--ink)}
+#hud.touch #live{left:24px;top:24px;font-size:40px}
+#hud.touch #comments{left:24px;bottom:102px;font-size:38px}
+#hud.touch #hint{bottom:30px;font-size:34px}
+#hud.touch #tag,#hud.touch #notice{font-size:38px}
+#verdict{position:absolute;right:44px;top:260px;width:650px;box-sizing:border-box;padding:32px 38px;border-left:8px solid var(--gold);background:#171009dc;white-space:normal;font-size:34px;line-height:1.4;border-radius:8px}
+#stars{color:var(--gold);font-size:72px;letter-spacing:10px;line-height:1.45}
+#verdict small{display:block;font-size:.84em;color:#d3c3b1;margin-top:12px}
+#verdictWords{color:var(--gold);margin-top:32px;font-size:.9em}
+#hud.touch #verdict{width:740px;right:20px;font-size:40px}
+#stems{position:absolute;inset:0;width:100%;height:100%;stroke:#fff2d7cc;stroke-width:3;fill:none}
+#stems .selected{stroke:var(--gold);stroke-width:4}
+.timer{position:absolute;display:flex;white-space:nowrap;align-items:center;box-sizing:border-box;padding:0 10px 14px;background:var(--ink);border-radius:5px;font-variant-numeric:tabular-nums}
+.timer.selected{outline:4px solid var(--gold)}
+.timer>div{position:absolute;bottom:9px;left:10px;right:10px;height:6px}
+.timer i{position:absolute;width:4px;height:14px;top:-4px;margin-left:-2px;background:white}
 [hidden]{display:none!important}
 </style>
 <body>
 <canvas id="game"></canvas>
+<div id="hud" hidden>
+  <svg id="stems" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
+  <div id="live" hidden></div><div id="comments" hidden></div>
+  <div id="hint" hidden></div><div id="tag" hidden></div><div id="notice" role="status" hidden></div>
+  <section id="verdict" aria-label="料理の評価" hidden>
+    <div id="dish"></div><div id="stars"></div>
+    <small>火の通り</small><div id="inside"></div>
+    <small id="outsideTitle" hidden></small><div id="outside"></div><div id="verdictWords"></div>
+  </section>
+  <div id="actions" role="group" aria-label="ゲーム操作"></div>
+</div>
 <div id="turn" hidden>横向きにすると、大きく見えます</div>
 <button id="wide" aria-label="全画面" hidden><svg viewBox="0 0 22 22" fill="none" stroke="#ffc861" stroke-width="2"><path d="M2 8V2h6M14 2h6v6M20 14v6h-6M8 20H2v-6"/></svg></button>
 <div id="say"><h1>ワイルドクッキング</h1><div id="bar"><i></i></div><div id="step">読み込んでいます</div></div>
 <div id="note" hidden></div>
-<script src="draw.js"></script>
+<script src="browser.js"></script>
 <script src="ring.js"></script>
 <script src="sound.js"></script>
 <script src="store.js"></script>
@@ -46,43 +97,29 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 <script>
 'use strict';
 const sizes = /*sizes*/{}/**/; // written by build.sh: a server that packs the files does not tell how long they are
-const $ = id => document.getElementById(id), canvas = $('game'), say = $('say'), wide = $('wide'), turn = $('turn'), asked = new URLSearchParams(location.search), thumb = matchMedia('(pointer: coarse)').matches;
-
-// The picture is 16:9. A phone draws at most 720 rows, a desk 1080; ?rows= asks for another number.
-const most = +asked.get('rows') || (thumb ? 720 : 1080);
-function fit() {
-  const w = innerWidth, h = innerHeight, across = Math.min(w, h * 16 / 9), high = across * 9 / 16; canvas.style.width = across + 'px'; canvas.style.height = high + 'px';
-  const rows = Math.max(180, Math.min(most, Math.round(high * devicePixelRatio))), columns = Math.round(rows * 16 / 9); if (canvas.height !== rows || canvas.width !== columns) { canvas.width = columns; canvas.height = rows; }
-  // The button stands beside or below the picture where there is room, else left of the "?".
-  const left = (w - across) / 2, top = (h - high) / 2; turn.hidden = !thumb || h <= w; turn.style.top = top + high + 18 + 'px';
-  wide.hidden = !document.fullscreenEnabled || !!document.fullscreenElement; const [x, y] = left >= 48 ? [w - 46, h - 56] : top >= 56 ? [w - 52, top + high + 8] : [left + across * (thumb ? 1 : .925) - 56, top + high * .04]; wide.style.left = x + 'px'; wide.style.top = y + 'px';
-}
-addEventListener('resize', fit); document.addEventListener('fullscreenchange', fit); fit();
-wide.onclick = async () => { try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { note('このブラウザでは全画面にできません'); return; } screen.orientation?.lock?.('landscape').catch(() => {}); };
-
-// A finger moves things in the game, never the page.
-for (const kind of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(kind, e => { if (!e.target.closest?.('#album')) e.preventDefault(); }, { passive: false });
-let shut; const note = text => { $('note').textContent = text; $('note').hidden = false; clearTimeout(shut); shut = setTimeout(() => $('note').hidden = true, 9000); };
-const message = (text, again) => { say.className = 'over'; say.textContent = text; say.hidden = false; if (again) { const b = document.createElement('button'); b.textContent = '読み込み直す'; b.onclick = () => location.reload(); say.append(b); } };
-const stopped = e => { console.error(e); message('動かせませんでした\n' + (e?.message ?? e), true); };
-
-const total = Object.values(sizes).reduce((a, b) => a + b, 0); let read = 0; const seen = n => { read += n; if (total) $('bar').firstChild.style.width = Math.min(100, read / total * 100) + '%'; };
+const canvas = document.getElementById('game'), ui = new BrowserUi(sizes);
 async function get(name) {
   const r = await fetch(name); if (!r.ok) throw Error(`${name} を読み込めません (${r.status})`); if (!r.body?.pipeThrough) return r;
-  return new Response(r.body.pipeThrough(new TransformStream({ transform(part, on) { seen(part.length); on.enqueue(part); } })), { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } });
+  return new Response(r.body.pipeThrough(new TransformStream({ transform(part, on) { ui.progress(part.length); on.enqueue(part); } })), { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } });
 }
 (async () => {
   try {
-    const sound = new MeatSounds(), store = new MeatStore(note), bytes = async name => (await get(name)).arrayBuffer(), code = get('Meat.wasm'); code.catch(() => {});
-    const [night, room, table] = await Promise.all([bytes('night.bin'), bytes('room.bin'), bytes('table.bin'), store.open()]), page = window.meatPage = new MeatPage(canvas, { night, room, table });
-    page.thumb = thumb; page.sound = sound; page.store = store; page.album = new MeatAlbum(note); page.files = (FS, home) => store.files(FS, home); page.stopped = stopped;
-    page.first = () => { say.hidden = true; page.began = performance.now(); };
-    let late; page.lost = () => { sound.sleep(); message('画面を描き直しています'); late = setTimeout(() => message('描画が止まりました。ページを読み込み直してください。\n記録帳に書いた料理は残ります', true), 6000); };
-    page.back = () => { clearTimeout(late); say.hidden = true; };
+    const host = new MeatBrowser(canvas, ui);
+    const sound = new MeatSounds(), store = new MeatStore(ui.note), bytes = async name => (await get(name)).arrayBuffer(), code = get('Meat.wasm'); code.catch(() => {});
+    const useThree = new URLSearchParams(location.search).get('renderer') === 'three';
+    const [night, room, table, three] = await Promise.all([
+      bytes('night.bin'), bytes('room.bin'), bytes('table.bin'),
+      useThree ? import('./three.module.js') : undefined, store.open()
+    ]);
+    const page = window.meatPage = new MeatPage(canvas, createRenderer(canvas, { night, room, table }, three));
+    page.host = host; page.sound = sound; page.store = store; page.album = new MeatAlbum(ui.note); page.files = (FS, home) => store.files(FS, home); page.stopped = ui.stopped;
+    page.first = () => { ui.ready(); page.began = performance.now(); };
+    page.lost = () => { sound.sleep(); ui.lost(); };
+    page.back = () => ui.ready();
     for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(kind, () => sound.wake(), { capture: true, passive: true });
     addEventListener('pagehide', () => { if (store.FS) store.look(); });
     await createMeat({ page, print: t => console.log(t), printErr: t => console.warn(t), instantiateWasm: (imports, done) => {
-      (async () => { const r = await code; let made; try { made = await WebAssembly.instantiateStreaming(r, imports); } catch (e) { console.warn(e); made = await WebAssembly.instantiate(await (await fetch('Meat.wasm')).arrayBuffer(), imports); } $('step').textContent = '焚き火と音の支度をしています'; await new Promise(f => setTimeout(f, 30)); done(made.instance, made.module); if (!page.round) throw Error('ゲームが始まりませんでした'); })().catch(stopped); return {}; } });
-  } catch (e) { stopped(e); }
+      (async () => { const r = await code; let made; try { made = await WebAssembly.instantiateStreaming(r, imports); } catch (e) { console.warn(e); made = await WebAssembly.instantiate(await (await fetch('Meat.wasm')).arrayBuffer(), imports); } ui.preparing(); await new Promise(f => setTimeout(f, 30)); done(made.instance, made.module); if (!page.round) throw Error('ゲームが始まりませんでした'); })().catch(ui.stopped); return {}; } });
+  } catch (e) { ui.stopped(e); }
 })();
 </script>

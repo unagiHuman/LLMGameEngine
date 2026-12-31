@@ -65,7 +65,25 @@ internal void Hanging(Action<Vector3, float, float> see)
         }
         foreach (var v in heat.Vents)
         {
-            if (v.Boiling <= 0 || v.Rim.Count == 0) continue; float grams = v.Boiling * .3f * seconds; v.Boiling *= .7f; Received += grams; if (Fire is not null) { if (!wells.TryGetValue(v.Piece, out var under)) wells[v.Piece] = under = new(); under.Skin += grams; continue; }
+            if (v.Boiling <= 0 || v.Rim.Count == 0) continue; float grams = v.Boiling * .3f * seconds; v.Boiling *= .7f; Received += grams; if (heat.Workshop is { Meat: { } cut } yard && yard.Piece == v.Piece)
+            {
+                yard.MarkStone(.6f * grams + .04f * v.Boiling);
+                float force = Math.Clamp(MathF.Sqrt(v.Boiling / .035f),0,1);
+                if (random.NextSingle() < force && spitCount < spits.Length)
+                {
+                    float angle = random.NextSingle() * MathF.Tau;
+                    var outwards = new Vector3(MathF.Sin(angle),0,MathF.Cos(angle));
+                    spits[spitCount++] = new()
+                    {
+                        At = cut.At + outwards * (cut.Half + new Vector3(.002f)) -
+                            Vector3.UnitY * (cut.Half.Y - .003f),
+                        Speed = outwards * (.045f + .12f * random.NextSingle()) +
+                            Vector3.UnitY * (.32f + .38f * random.NextSingle()),
+                        Size = .0006f + .00048f * force, Base = cut.Bottom
+                    };
+                }
+            }
+            if (Fire is not null) { if (!wells.TryGetValue(v.Piece, out var under)) wells[v.Piece] = under = new(); under.Skin += grams; continue; }
             float fierce = Math.Clamp(MathF.Sqrt(v.Boiling / .08f), 0, 1); const int Mouths = 24;
             for (int n = 0; n < Mouths; n++) { if (heat.Mouth(v, true, random) is { } at) { Plate.Add(at.Point + at.Way with { Y = 0 } * (.001f + .005f * random.NextSingle()), grams / Mouths, .25f + .75f * fierce); if (random.NextSingle() < .35f * fierce && spitCount < spits.Length) spits[spitCount++] = new() { At = at.Point + at.Way with { Y = 0 } * .002f, Speed = at.Way with { Y = 0 } * (.15f * random.NextSingle()) + new Vector3(random.NextSingle() - .5f, 0, random.NextSingle() - .5f) * .25f + new Vector3(0, .22f + .65f * MathF.Pow(random.NextSingle(), 2.5f), 0), Size = .00022f + .00032f * random.NextSingle() }; } else Lost += grams / Mouths; }
         }
@@ -96,7 +114,7 @@ internal void Hanging(Action<Vector3, float, float> see)
             float a = Math.Min(w.Skin, w.Skin * dt * 1.6f + .0004f * dt), b = Math.Min(w.Cut, w.Cut * dt * .9f + .0004f * dt); w.Skin -= a; w.Cut -= b; Spring(piece, a, null); Spring(piece, b, w.Wounds);
         }
         int left = 0, running = 0; for (int n = 0; n < count; n++) { if (Move(ref beads[n], dt)) running++; if (beads[n].Grams > 0) beads[left++] = beads[n]; } count = left; Running = running;
-        int stay = 0; for (int n = 0; n < spitCount; n++) { ref var s = ref spits[n]; s.Speed.Y -= 9.81f * dt; s.At += s.Speed * dt; if (s.At.Y > soft.PlateTop + .0004f) spits[stay++] = s; } spitCount = stay;
+        int stay = 0; for (int n = 0; n < spitCount; n++) { ref var s = ref spits[n]; s.Speed.Y -= 9.81f * dt; s.At += s.Speed * dt; if (s.At.Y > (s.Base ?? soft.PlateTop) + .0004f) spits[stay++] = s; } spitCount = stay;
         Join(); Plate.Flow(); Board.Flow(); Dish?.Flow();
     }
 
@@ -251,7 +269,8 @@ internal void Hanging(Action<Vector3, float, float> see)
         return true;
     }
     /// <summary>Specks of fat that hop around the foot of the meat. For the eye only: they carry no weight.</summary>
-    private struct Spit { public Vector3 At, Speed; public float Size; }
+    private struct Spit { public Vector3 At, Speed; public float Size; public float? Base; }
+    internal int Specks => spitCount;
     private readonly Spit[] spits = new Spit[60]; private int spitCount;
     private readonly Bead[] behind = new Bead[32]; private int left2;
 

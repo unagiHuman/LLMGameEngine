@@ -264,18 +264,20 @@ internal sealed partial class MeatWords
     /// <summary>After the broadcast: that it is over, and the way to a new deer.</summary>
     public static readonly UiBounds AgainAt = new(740, 560, 440, 100);
     public static readonly UiBounds OnwardAt = new(200, 902, 480, 128), ReviewAt = new(710, 902, 470, 128),
-        ShootAt = new(1210, 902, 510, 128), AlbumAt = new(525, 50, 390, 128), AnewAt = new(945, 50, 450, 128);
-    internal enum FinishKey { Continue, Review, Photo, Album, Restart }
-    internal readonly record struct FinishButton(FinishKey Key, string Text, UiBounds Box);
+        ShootAt = new(1210, 902, 510, 128), AlbumAt = new(960, 50, 240, 128), AnewAt = new(1230, 50, 370, 128),
+        SameForestAt = new(130, 50, 410, 128), OtherForestAt = new(570, 50, 360, 128);
+    internal readonly record struct FinishButton(ControlKind Key, string Text, UiBounds Box);
     private static FinishButton[] FinishRow(bool review)
     {
-        List<FinishButton> row = [new(FinishKey.Continue, "この鹿を続ける", OnwardAt),
-            new(FinishKey.Review, review ? "評価を閉じる" : "評価を見る", ReviewAt)];
-        if (MeatAlbum.Here) row.Add(new(FinishKey.Photo, "写真を撮る", ShootAt));
+        List<FinishButton> row = [new(ControlKind.Resume, "この鹿を続ける", OnwardAt),
+            new(review ? ControlKind.CloseReview : ControlKind.Review, review ? "評価を閉じる" : "評価を見る", ReviewAt)];
+        if (MeatAlbum.Here) row.Add(new(ControlKind.Photo, "写真を撮る", ShootAt));
+        row.Add(new(ControlKind.SameForest, "同じ森でもう一頭", SameForestAt));
+        row.Add(new(ControlKind.OtherForest, "別の森へ", OtherForestAt));
         if (review)
         {
-            if (MeatAlbum.Here) row.Add(new(FinishKey.Album, "アルバム", AlbumAt));
-            row.Add(new(FinishKey.Restart, "もう一度さばく", AnewAt));
+            if (MeatAlbum.Here) row.Add(new(ControlKind.Album, "アルバム", AlbumAt));
+            row.Add(new(ControlKind.Restart, "もう一度さばく", AnewAt));
         }
         return [.. row];
     }
@@ -289,7 +291,8 @@ internal sealed partial class MeatWords
         for (int n = 0; n < 5; n++) Put(canvas, Side(n < v.Stars ? "★" : "☆", 46), 60 + n * 54, 962, n < v.Stars ? Gold : Pale, 1);
         return canvas.Build();
     }
-    internal UiLayer Over(Vector2 pointer, bool dished = false, MeatVerdict? verdict = null, int age = 999, IReadOnlyList<MeatControl>? controls = null)
+    internal UiLayer Over(Vector2 pointer, bool dished = false, MeatVerdict? verdict = null, int age = 999,
+        IReadOnlyList<MeatControl>? controls = null, MeatWildSite? forest = null, bool making = false)
     {
         if (dished)
         {
@@ -304,7 +307,7 @@ internal sealed partial class MeatWords
                 int lit = Math.Min(v.Stars, Math.Max(0, age / 11));
                 for (int n = 0; n < 5; n++) Put(page, Side(n < lit ? "★" : "☆", 76), left + 36 + n * 92, 336, n < lit ? Gold : Dim * 1.6f, 1);
                 Put(page, Side("火の通り", Thumb ? MeatThumb.Detail : 26), left + 40, 470, Dim * 1.6f, 1); Put(page, Side(v.Inside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 516 : 504, Pale, 1);
-                if (v.Outside.Length > 0) { Put(page, Side("焼き目", Thumb ? MeatThumb.Detail : 26), left + 40, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 620 : 608, Pale, 1); }
+                if (v.Outside.Length > 0) { Put(page, Side(v.Steamed ? "肉汁" : "焼き目", Thumb ? MeatThumb.Detail : 26), left + 40, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 620 : 608, Pale, 1); }
                 if (Thumb)
                 {
                     float y = 696;
@@ -317,9 +320,11 @@ internal sealed partial class MeatWords
                 else Put(page, Side(v.Words, 28), left + 40, 700, Gold, 1);
             }
             var buttons = controls == null
-                ? FinishKeys(age >= 0).Select(b => (b.Key == FinishKey.Photo, b.Text, b.Box))
-                : controls.Select(b => (b.Id.Kind == ControlKind.Photo, b.Text, b.At));
-            foreach (var (photo, text, r) in buttons)
+                ? FinishKeys(age >= 0).Select(b => (b.Key == ControlKind.Photo, b.Text, b.Box,
+                    b.Key == ControlKind.SameForest ? forest : b.Key == ControlKind.OtherForest ? forest?.Other() : null))
+                : controls.Select(b => (b.Id.Kind is ControlKind.Photo or ControlKind.MakePhoto, b.Text, b.At,
+                    b.Id.Kind == ControlKind.SameForest ? forest : b.Id.Kind == ControlKind.OtherForest ? forest?.Other() : null));
+            foreach (var (photo, text, r, site) in buttons)
             {
                 bool here = Inside(r, pointer);
                 Vector3 background = photo ? here ? new(1, .74f, .32f) : Gold :
@@ -328,6 +333,13 @@ internal sealed partial class MeatWords
                 if (!photo) page.AddPanel(new(r.X, r.Y + r.Height - 4, r.Width, 4), new(Gold, .88f));
                 var t = Text(text, photo ? 48 : 42);
                 float x = r.X + (r.Width - t.Width) / 2, y = r.Y + (r.Height - t.Height) / 2;
+                if (site is { } s)
+                {
+                    var stones = making ? "石7" : s.SmallStones ? "小石2" : "大石1";
+                    var preview = Text($"森{s.Number:D2}  {(s.LongLeaf ? "長葉" : "丸葉")}  {stones}", Thumb ? MeatThumb.Detail : 30);
+                    Put(page, preview, r.X + (r.Width - preview.Width) / 2, r.Y + 90 - preview.Height / 2, Gold, 1);
+                    y -= 24;
+                }
                 if (photo) page.AddImage(t, new(x, y, t.Width, t.Height), new(.034f, .014f, .004f, 1));
                 else Put(page, t, x, y, Pale, 1);
             }

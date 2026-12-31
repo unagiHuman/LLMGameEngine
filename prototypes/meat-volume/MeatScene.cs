@@ -480,7 +480,23 @@ internal sealed partial class MeatScene
             var (m, from, color, tissue) = work[at]; int to = Math.Min(color.Length, from + Bundle / 4);
             for (int n = from; n < to; n++)
             {
-                ref readonly var c = ref m.Uncut[n]; int own = Soft.PieceOf(c.Anchor); var (cooked, brown) = own == deer && deer >= 0 && Heat.Cooked[c.Anchor] <= 0 ? default : Heat.Look(c, own); /* what still hangs on the deer is raw */ color[n] = m.Color[n] with { W = (c.IsCut ? .5f : 0) + .49f * Math.Clamp(cooked, 0, 1) };
+                ref readonly var c = ref m.Uncut[n]; int own = Soft.PieceOf(c.Anchor); var (cooked, brown) = own == deer && deer >= 0 && Heat.Cooked[c.Anchor] <= 0 ? default : Heat.Look(c, own); /* what still hangs on the deer is raw */
+                // Steam bleaches the fibres before a dry crust forms. Keep actual
+                // browning and the shaft tag intact. A small negative value on
+                // otherwise unseared faces carries only the film of condensation.
+                if (Heat.SteamedAt(c.Anchor) > 0 && own != deer)
+                {
+                    float pale = Math.Clamp((Heat.PeakAt(c.Anchor) - 36) / (MeatGauge.Ready - 36), 0, 1);
+                    cooked = Math.Max(cooked, pale);
+                    if ((brown == 0 || Make != null && brown < .012f) &&
+                        (c.IsCut || !m.Coarse || !Heat.PoleCell(c.Anchor)))
+                        brown = -.03f * pale * Heat.Water[c.Anchor];
+                }
+                // A smoke tint remains with the surface after plating, but it isn't a sear for scoring.
+                // A trace picked up before wrapping must not erase the condensation tag.
+                if (Heat.SmokedAt(c.Anchor) is > 0 and var smoke && (brown >= 0 || smoke > .035f))
+                    brown = Math.Max(0, brown) + smoke;
+                color[n] = m.Color[n] with { W = (c.IsCut ? .5f : 0) + .49f * Math.Clamp(cooked, 0, 1) };
                 tissue[n] = c.IsCut ? new(c.Saw != 0 ? m.Tissue[n].X : Math.Clamp(m.Tissue[n].X, 0, .02f), brown) :
                     new(brown + (m.Coarse && Heat.PoleCell(c.Anchor) ? 8 : 0), m.Tissue[n].Y);
             }
@@ -628,7 +644,7 @@ internal sealed partial class MeatScene
     }
 
     /// <summary>Moves what floats and flows. Call after the meat moved, in real time.</summary>
-    public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt, Heat, Larder); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); Larder?.Step(Fire, Soft, Smoke, dt); } Smoke.Step(dt, Juice); }
+    public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt, Heat, Larder); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); Larder?.Step(Fire, Soft, Smoke, dt); } Smoke.Step(dt, Juice); ParcelSteam(dt); }
 
     public ForwardCamera Camera()
     {
@@ -715,7 +731,7 @@ internal sealed partial class MeatScene
     private (int Grain, Vector3 Point)? Picked(Vector2 at)
     {
         // One press asks several times for the same place, and most parts of the meat lie nowhere near the line of sight.
-        var (origin, direction) = Ray(at); if (pickedAt != drawnAt) { picked.Clear(); pickedAt = drawnAt; } if (picked.TryGetValue((origin, direction), out var known)) return known;
+        var (origin, direction) = Ray(at); if (pickedAt != drawnAt || parcelPicked != Parcel) { picked.Clear(); pickedAt = drawnAt; parcelPicked = Parcel; } if (picked.TryGetValue((origin, direction), out var known)) return known;
         float best = float.MaxValue; int grain = -1;
         foreach (var m in meshes.Values)
         {
@@ -726,7 +742,7 @@ internal sealed partial class MeatScene
                 Vector3 a = vertices[indices[i]].Position, e1 = vertices[indices[i + 1]].Position - a, e2 = vertices[indices[i + 2]].Position - a;
                 var p = Vector3.Cross(direction, e2); float det = Vector3.Dot(e1, p); if (MathF.Abs(det) < 1e-14f) continue;
                 var s = origin - a; float u = Vector3.Dot(s, p) / det; if (u < 0 || u > 1) continue; var q = Vector3.Cross(s, e1); float v = Vector3.Dot(direction, q) / det; if (v < 0 || u + v > 1) continue;
-                float t = Vector3.Dot(e2, q) / det; if (t > 0 && t < best) { best = t; grain = m.Rest[indices[i]].Anchor; }
+                float t = Vector3.Dot(e2, q) / det; if (t > 0 && t < best && !Wrapped(m.Rest[indices[i]].Anchor)) { best = t; grain = m.Rest[indices[i]].Anchor; }
             }
         }
         return picked[(origin, direction)] = grain < 0 ? null : (grain, origin + direction * best);
@@ -921,6 +937,7 @@ internal sealed partial class MeatScene
         if (MeatFlank.Head && MeatKitchen.FaceOf(part.Id) is >= 0 and var face)
         {
             int anchor = Soft.FaceGrain(face);
+            if (Wrapped(anchor)) continue;
             if (Soft.UsedSaw && anchor >= 0 && Soft.PieceOf(anchor) < 0) continue;
             if ((liftedFace & 1 << face) != 0) Add(part, air0 - 1, Matrix4x4.CreateTranslation(sawShift), true);
             else if (Soft.UsedSaw && Soft.PieceOf(anchor) != Soft.NailedPiece && Soft.BoneOf(anchor) is { } skull)
@@ -932,12 +949,12 @@ internal sealed partial class MeatScene
             MeatKitchen.Sleeved && (part.Id is "hunt-deer-leg-coat" or "hunt-deer-far-legs") && Faces(part.Id)))
         {
             // The tail goes where the end of the back goes.
-            int end = Soft.RumpGrain; if (end < 0 || Soft.PieceOf(end) < 0) continue;
+            int end = Soft.RumpGrain; if (end < 0 || Soft.PieceOf(end) < 0 || Wrapped(end)) continue;
             if (Soft.PieceOf(end) != Soft.NailedPiece && Soft.BoneOf(end) is { } back0) Add(part, air0 - 1, BonePose(back0) * (Soft.Pole?.PoseFor(end) ?? Matrix4x4.Identity), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity);
         }
         else if (MeatKitchen.LegOf(part.Id) is >= 0 and var leg0)
         {
-            if (Soft.FootGone(leg0)) continue;
+            if (Soft.FootGone(leg0) || Parcel >= 0 && Wrapped(Soft.FootGrain(leg0))) continue;
             bool off0 = Soft.FootOff(leg0) || Lifted(leg0), flesh = false;
             var mesh0 = kitchen.LegMesh(leg0, Hash);
             if (Soft.PoleHeat != null) mesh0 = RoastedFoot(leg0, mesh0, out flesh);
@@ -950,6 +967,12 @@ internal sealed partial class MeatScene
                 Add(mesh0, flesh ? 0 : air0 - 1, off0 ? Soft.Pole?.Leg(leg0, FootPose(leg0)) ?? FootPose(leg0) : Matrix4x4.Identity, off0);
         }
         else if (part.Id == "hunt-grip") { if (blade is { } own && Matrix4x4.Invert(Steel(kitchen.HuntKnife), out var back)) Add(part, air0 - 1, back * Steel(own, RackScale)); } else if (part.Id.StartsWith("hunt-deer-") && !Faces(part.Id) || part.Id == "hunt-deer-loop" && (Soft.FootOff(0) || Soft.FootGone(0) || Lifted(0)) || part.Id == "hunt-deer-loop-far" && (Soft.FootOff(1) || Soft.FootGone(1) || Lifted(1))) { } else if (part.Id is "hunt-deer-shank" or "hunt-deer-shank-far") { int of = part.Id.EndsWith("far") ? -1 : 1; if (Soft.OffOf(of)) Add(part, air0 - 1, Shank(of), true); else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); } else if (InSight(part)) Add(part, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); Add(Dish!.ShadedWood(Hash, Soft), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); if (kitchen is not null) foreach (var part in kitchen.Meshes(Hash, Target.X, Distance)) Add(part, air0 - 1, Matrix4x4.Identity); if (kitchen is not null && MathF.Abs(MeatKitchen.Box.X - Target.X) < .30f + Distance * .60f) { var (lid, turned) = kitchen.Lidded(Hash); Add(lid, air0 - 1, turned, true); } Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Dish?.Table(Hash) is { } laid0) Add(laid0, air0 - 1, Matrix4x4.Identity); if (Dish?.Brought(Hash) is { } own0) Add(own0, air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Larder is not null) foreach (var (mesh, world) in Larder.Draw(Hash, Eye)) Add(mesh, air0 - 1, world, true); if (Dish is not null) Add(Dish.Wood(Hash), air0 - 1, Matrix4x4.CreateTranslation(Dish.Moved), true); if (Dish?.Strewing(Hash, Heat) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in MeatKitchen.Hunt ? [] : walls) if (!MeatKitchen.Hunt || w.Vertices.Min(v => v.Position.Z) < 0) Add(w, 3, Matrix4x4.Identity);
+        if (EarthMesh() is { } earth && !Outside(earth, Camera().ViewProjection))
+            Add(earth, air0 - 1, Matrix4x4.Identity, true);
+        if (MakeMesh() is { } hearth && !Outside(hearth, Camera().ViewProjection))
+            Add(hearth, air0 - 1, Matrix4x4.Identity, true);
+        if (MakeGhost() is { } ghost && !Outside(ghost, Camera().ViewProjection))
+            Add(ghost, air0 - 1, Matrix4x4.Identity, true);
         if (Soft.Pole is { } pole) foreach (var (mesh, world) in pole.Draw()) Add(mesh, air0 - 1, world, true);
         if (Bow is { } pose && MeatKitchen.Hunt) Add(kitchen!.BowSaw(Hash), air0 - 1, pose);
         int whole = 0; if (Hides.Length > 1) for (int n = 0; n < 2; n++) if (Hides[n].Whole6) whole |= 1 << n; /* below a hide that nobody has touched the flesh cannot be seen */ if (Hides.Length > 1) Camera(); int bared = 0;
@@ -965,17 +988,17 @@ internal sealed partial class MeatScene
             if ((m.Halves & ~whole) == 0 || Under(m, ref cover) || !Here(m.Drawn, m)) continue;
             if (Hides.Length >= 2 && (!Turned(m.Drawn, m) || !Bared(m, ref bared, ref cover))) continue;
             shared += m.Repeats.Length;
-            PutFood(m.Drawn, 0, Add);
+            if (Unwrapped(m.Drawn, m) is { } visible) PutFood(visible, 0, Add);
         }
         SharedPeak = Math.Max(SharedPeak, shared);
-        if (meat && Skin is not null) foreach (var m in Sheet()) if (Here(m)) PutFood(m, 2, Add);
+        if (meat && Skin is not null) foreach (var m in Sheet()) if (Here(m) && Unwrapped(m) is { } visibleHide) PutFood(visibleHide, 2, Add);
         if (Soft.Pole is not { Occupied: true }) banks = null;
         if (meat) foreach (var own in Every7()) if (own.Falling(tick) is { } fold) Add(fold.Mesh, 2, fold.World);
         if (blade is { } k)
         {
             Add(knife, 3, Steel(k, RackScale), true);
         }
-        var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || juiceHalf != (Dish?.Half ?? default) || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) { juiceHalf = Dish?.Half ?? default; onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); inDish = Dish is not null && (Dish.Out || Larder is not null) ? Juice.Dish!.Mesh("juice-dish", Dish.Floor - Dish.Moved.Y, Hash) : null; } if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (inDish is { } h) Add(h, 7, Matrix4x4.CreateTranslation(Dish!.Moved)); if (meat) { long t = Stopwatch.GetTimestamp(); foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); Took[6] = Stopwatch.GetElapsedTime(t).TotalMilliseconds; } if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
+        var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || juiceHalf != (Dish?.Half ?? default) || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) { juiceHalf = Dish?.Half ?? default; onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); inDish = Dish is not null && (Dish.Out || Larder is not null) ? Juice.Dish!.Mesh("juice-dish", Dish.Floor - Dish.Moved.Y, Hash) : null; } if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (inDish is { } h) Add(h, 7, Matrix4x4.CreateTranslation(Dish!.Moved)); if (meat) { long t = Stopwatch.GetTimestamp(); foreach (var f in Film()) if (Unwrapped(f) is { } film) Add(film, 6, Matrix4x4.Identity); Took[6] = Stopwatch.GetElapsedTime(t).TotalMilliseconds; } if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
         if (!MeatKitchen.Hunt && Larder?.Broth(Hash) is { } broth) Add(broth, 7, Matrix4x4.Identity);
         if (Fire is not null) Add(Fire.Mesh(Eye, Hash, Juice), air0, Matrix4x4.Identity);
         if (ShowsSmoke && Smoke.Mesh(Eye, Target, Hash) is { } air) Add(air, 5, Matrix4x4.Identity);
@@ -1036,7 +1059,7 @@ internal sealed partial class MeatScene
                 static int Rank(string id) => id.StartsWith("film-") ? 0 : id.StartsWith("hair") ? 1 :
                     id is "smoke" or "hunt-deer-tree" or "hunt-deer-trunk" || id.StartsWith("juice-") ? 2 :
                     id.StartsWith("meat-") || id.StartsWith("pole-") || id.StartsWith("hunt-leg-") || MeatKitchen.FaceOf(id) >= 0 ||
-                    id is "knife" or "hunt-bow-saw" ? 4 : 3;
+                    id is "knife" or "hunt-bow-saw" or "hunt-earth" or "hunt-make" or "hunt-make-ghost" ? 4 : 3;
                 foreach (var item in asked.OrderBy(q => Rank(q.Mesh.Id)).ThenByDescending(q => q.Mesh.Vertices.Length).ToArray())
                 {
                     if (asked.Count <= limit && corners <= CornersMost) break;
@@ -1191,6 +1214,7 @@ internal static class MeatGlsl
             vec3 p = (vColor.rgb - 0.5) * 0.4;
             float cut = step(0.4975, vColor.a), cooked = clamp((vColor.a - 0.5 * cut) / 0.49, 0.0, 1.0);
             float brown = cut > 0.5 ? vUv.y : vUv.x, membrane = cut > 0.5 ? 0.0 : vUv.y;
+            float dew = cooked > 0.02 && brown > -0.04 ? smoothstep(0.0, 0.025, -brown) : 0.0;
             // Raw meat carries its own membrane value on a cut face, which is not a crust.
             if (cooked < 0.02) brown = 0.0; brown *= smoothstep(0.02, 0.2, cooked);
             vec3 n = normalize(vNormal);
@@ -1265,6 +1289,8 @@ internal static class MeatGlsl
                 // Heat tightens the fibres: the smooth face becomes pebbled long before it browns.
                 float pebble = fast(q * vec3(95.0, 250.0, 250.0) + 71.0); dome += cooked * (0.0010 * pebble + 0.0006 * weave + 0.0002 * fast(q * vec3(420.0, 760.0, 760.0) + 5.0)); light *= mix(1.0, 0.70 + 0.45 * smoothstep(0.15, 0.65, pebble), cooked);
                 vec3 pink = mix(vec3(0.360, 0.128, 0.100), vec3(0.440, 0.098, 0.086), cut), grey = mix(vec3(0.300, 0.150, 0.085), vec3(0.330, 0.185, 0.118), 0.35 * cut + 0.45 * blotch);
+                grey = mix(grey, vec3(0.45, 0.325, 0.24) * (0.93 + 0.14 * weave), dew);
+                light = mix(light, 0.48 + 0.75 * light, dew);
                 vec3 done = cooked < 0.5 ? mix(color, pink * light, smoothstep(0.0, 0.5, cooked)) : mix(pink, grey, smoothstep(0.5, 0.95, cooked)) * light;
                 color = mix(done, vec3(0.52, 0.40, 0.25) * (0.7 + 0.5 * uneven), fat * cooked * 0.7);
                 float spots = 0.6 * fast(q * vec3(130.0, 210.0, 210.0) + 31.0) + 0.4 * uneven; crust = max(0.0, brown * (0.45 + 1.1 * spots));
@@ -1298,6 +1324,7 @@ internal static class MeatGlsl
             materialWorldNormal = normalize(n - lean);
             float rough = mix(mix(0.40, 0.24, film), mix(0.31, 0.38, seam), cut) + 0.10 * (cloud - 0.5);
             rough = mix(rough, 0.40, cooked * (1.0 - smoothstep(0.1, 0.8, crust))); rough = mix(rough, 0.29, smoothstep(0.2, 0.9, crust)); rough = mix(rough, 0.75, smoothstep(1.9, 3.2, crust));
+            rough = mix(rough, 0.235 + 0.05 * cloud, dew);
             materialRoughness = clamp(sqrt(rough * rough + 0.045 * (1.0 - near) + 0.02 * (1.0 - mid)), 0.16, 0.8);
             // The engine multiplies by the vertex colour, which carries the position here; undo that.
             materialBaseColor = color / max(vColor.rgb, vec3(0.05));
@@ -1558,7 +1585,7 @@ internal static class MeatGlsl
             bool rack = vColor.g
             """.TrimEnd())
             .Replace("materialBaseColor = color /", """
-                float groove = smoothstep(0.0, 0.95, -vUv.y);
+                float groove = dew > 0.0 ? 0.0 : smoothstep(0.0, 0.95, -vUv.y);
                 color = mix(color, vec3(0.019, 0.0016, 0.003) * (0.65 + 0.6 * bundle), groove);
                 materialRoughness = mix(materialRoughness, 0.63, groove);
                 // The apron left above the rib ends stays flesh coloured.

@@ -11,20 +11,15 @@ internal sealed partial class MeatWords
     private int lastCardFont;
 
 #if WEB
-    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "web_css_height")]
-    private static extern int CssHeight();
-#endif
-
+    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "web_card_font")]
+    private static extern int BrowserCardFont();
+    internal int CardFont => Thumb ? BrowserCardFont() : 30;
+#else
     internal static int TimerFont(bool thumb, int height) =>
         thumb ? Math.Max(38, (13 * 1080 + height - 1) / height) : 30;
 
-    internal int CardFont => TimerFont(Thumb,
-#if WEB
-        Thumb ? Math.Max(1, CssHeight()) : 390
-#else
-        390
+    internal int CardFont => TimerFont(Thumb, 390);
 #endif
-    );
 
     // Row reuses the glyph textures in MeatWords. Moving a label only
     // changes quad positions, not the cooked text or WebGL images.

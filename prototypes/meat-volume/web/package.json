@@ -1,0 +1,13 @@
+{
+  "name": "wild-cooking-web",
+  "private": true,
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}

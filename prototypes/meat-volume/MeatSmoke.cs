@@ -48,19 +48,19 @@ public sealed class MeatSmoke(MeatHeat heat)
 {
     /// <summary>Clouds in the air when much is frying. Every cloud is drawn over the others, which is what smoke costs.</summary>
     public const int Plenty = 95, Most = 200;
-    private struct Puff { public Vector3 At, Speed; public float Age, Life, Size, Grow, Thick, Seed, Smoke; }
+    private struct Puff { public Vector3 At, Speed; public float Age, Life, Size, Grow, Thick, Seed, Smoke; public byte Vent; }
     private readonly Puff[] puffs = new Puff[Most]; private int count; private readonly Dictionary<(int Piece, bool AtPlate), float> owed = []; private readonly Random random = new(5); private float time;
     public int Count => count;
     // Negative seeds distinguish the few stationary, rising ribbons in the same
     // cloud budget. They need neither a second emitter nor their own mesh.
     internal int PlateWisps
     {
-        get { int k = 0; for (int n = 0; n < count; n++) if (puffs[n].Seed < 0) k++; return k; }
+        get { int k = 0; for (int n = 0; n < count; n++) if (puffs[n].Seed < 0 && puffs[n].Vent == 0) k++; return k; }
     }
     internal void ClearPlateSteam()
     {
         int left = 0;
-        for (int n = 0; n < count; n++) if (puffs[n].Seed >= 0) puffs[left++] = puffs[n];
+        for (int n = 0; n < count; n++) if (puffs[n].Seed >= 0 || puffs[n].Vent != 0) puffs[left++] = puffs[n];
         count = left;
     }
     internal void PlateSteam(MeatSoft soft, float core)
@@ -122,6 +122,56 @@ public sealed class MeatSmoke(MeatHeat heat)
         if (count < Most) puffs[count++] = new() { At = at, Speed = new((random.NextSingle() - .5f) * .05f, .06f + .08f * random.NextSingle(), (random.NextSingle() - .5f) * .05f), Life = .8f + .8f * random.NextSingle(), Size = .012f, Grow = .045f, Thick = thick, Seed = random.NextSingle() };
     }
 
+    // Reserve no permanent capacity. If a fire has filled the entire pool,
+    // replace one of its oldest fading clouds, never another steam ribbon.
+    private int SteamSlot()
+    {
+        if (count < Most) return count++;
+        int slot = -1;
+        float age = 0;
+        for (int i = 0; i < count; i++)
+        {
+            ref readonly var p = ref puffs[i];
+            if (p.Smoke <= 0 || p.Age <= age * p.Life) continue;
+            age = p.Age / p.Life;
+            slot = i;
+        }
+        return slot;
+    }
+
+    internal void SoilSteam(MeatEarthOven pit, float strength)
+    {
+        int seen = 0;
+        for (int k = 0; k < count; k++)
+        {
+            ref var p = ref puffs[k];
+            if (p.Seed >= 0 || p.Vent == 0) continue;
+            if (strength <= 0) { p.Age = p.Life; p.Thick = 0; continue; }
+            int i = p.Vent - 1;
+            seen |= 1 << i;
+            p.At = MeatEarthView.Vent(pit, i);
+            p.Thick = (.54f + .065f * i) * strength;
+        }
+        if (strength <= 0) return;
+        for (int i = 0; i < 3; i++)
+        {
+            if ((seen & (1 << i)) != 0) continue;
+            int slot = SteamSlot();
+            if (slot < 0) break;
+            puffs[slot] = new() { Vent = (byte)(i + 1), At = MeatEarthView.Vent(pit, i),
+                Seed = -.17f - .37f * i, Size = .024f + .004f * i, Life = 7 + i * 1.8f };
+        }
+    }
+
+    internal void Unfurl(Vector3 at, Vector3 drift, float strength)
+    {
+        int slot = SteamSlot();
+        if (slot < 0) return;
+        puffs[slot] = new() { Vent = 4, At = at, Speed = drift,
+            Size = .023f + .013f * random.NextSingle(), Grow = .065f + .024f * random.NextSingle(),
+            Life = .85f + .47f * random.NextSingle(), Thick = strength, Seed = random.NextSingle() };
+    }
+
     /// <summary>A drop that burns in the embers.</summary>
     internal void Burst(Vector3 at, float thick)
     {
@@ -166,7 +216,7 @@ public sealed class MeatSmoke(MeatHeat heat)
             var centre = p.Seed < 0 ? p.At + Vector3.UnitY * height : p.At;
             // The same gas spread over a larger plate is thinner.
             float thick = p.Seed < 0 ? p.Thick * Math.Min(1, p.Age * 3) * Math.Min(1, (1 - t) * 2)
-                : p.Thick * Math.Min(1, t * 9) * (1 - t) * Math.Min(1, MathF.Pow(.0125f / p.Size, .8f));
+                : p.Thick * Math.Min(1, t * 9) * (1 - t) * Math.Min(1, MathF.Pow((p.Vent == 4 ? .034f : .0125f) / p.Size, .8f));
             // Blended materials get no vertex colours. Age and density travel in the normal, seed and kind in whole steps of the picture coordinates.
             float x = .6f * (t * 2 - 1), y = .6f * (Math.Clamp(thick, 0, 1) * 2 - 1); var packed = new Vector3(x, y, MathF.Sqrt(1 - x * x - y * y)); float seed = 4 * (int)(p.Seed * 63.9f), kind = 4 * ((int)(p.Smoke * 3.99f) + 4 * ((int)(time * 60) & 2047));
             // Rising clouds are a little taller than wide.
