@@ -102,7 +102,11 @@ public sealed partial class MeatHeat
     {
         if (Saved(grain).Peak <= 0) return 0;
         var f = soft.RoastAt(colours, soft.CellOf(grain), at);
-        return Math.Clamp(f.Z / Math.Max(.06f, f.W), 0, 1);
+        float surface = Math.Max(.06f, f.W);
+        // Singed fur darkens first. On a raised spit reserve the darkest
+        // tones for actual browning of the underlying surface.
+        float stain = Fire is { Wild:true } ? .42f * f.Z + .48f * f.Y : f.Z;
+        return Math.Clamp(stain / surface, 0, 1);
     }
     internal float LegColour(int grain, out float brown)
     {
@@ -141,6 +145,8 @@ public sealed partial class MeatHeat
         Version++;
         return result;
     }
+    // A second trip to the rack must retain the thermal clock of the first one.
+    private float wholeRoastTime;
     internal sealed class Roast
     {
         private struct Node
@@ -151,6 +157,11 @@ public sealed partial class MeatHeat
         }
         private readonly MeatHeat heat;
         private readonly MeatPole.Load meat;
+        private readonly MeatMake? yard;
+        // Calibrate the game's clock against a typical lit rack. A weak fire
+        // should take longer, not compensate by speeding up the simulation.
+        private const float ReferencePower = .70f;
+        private float relativePower = 1;
         private Node[] nodes = [];
         private (int A, int B, float Transfer)[] joins = [];
         private float[] flux = [];
@@ -171,7 +182,10 @@ public sealed partial class MeatHeat
         internal float TurnWeight { get; private set; }
         internal int Count => nodes.Length;
         internal int Links => joins.Length;
-        internal float Tempo => expected / goal / 10;
+        internal bool OnRack => yard != null;
+        internal bool HasFire => relativePower > 0;
+        internal float Tempo => yard != null && heat.wholeRoastTime > 0
+            ? heat.wholeRoastTime / goal / 10 : expected / goal / 10;
         internal float Elapsed => elapsed;
         internal float Liquid { get; private set; }
         internal int Drops { get; private set; }
@@ -184,6 +198,7 @@ public sealed partial class MeatHeat
         internal Roast(MeatHeat heat, MeatPole.Load item, Vector3 centre)
         {
             this.heat = heat; meat = item; this.centre = centre;
+            if (heat.Fire is { Wild: true }) yard = heat.soft.Pole!.Scene.Make!;
         }
 
         // Surface samples are stored at angle zero. Undo the roll on the ray.
@@ -250,7 +265,7 @@ public sealed partial class MeatHeat
                 ref var q = ref nodes[n];
                 if (q.Area == 0) continue;
                 q.Area = Math.Min(side * side * 2, q.Area * .88f);
-                q.Fuel = .72f + .35f * MeatPole.Fuel(q.Local.X);
+                if (yard == null) q.Fuel = .72f + .35f * MeatPole.Fuel(q.Local.X);
                 area += q.Area;
                 var radial = q.Local with { X = 0 };
                 if (item.Body)
@@ -285,15 +300,31 @@ public sealed partial class MeatHeat
             goal = item.Whole || item.Body && item.Mass > 3500 ? 420 : item.Ankles.Count > 0 ? 210 :
                 Math.Clamp(22 + 6 * MathF.Sqrt(item.Mass), 32, 300);
             expected = goal * 2;
-            item.Card.Left = goal;
+            if (yard != null) goal = 78;
+            item.Card.Left = yard == null ? goal : -1;
             lastVersion = soft.Version;
+        }
+
+        // Sample the player's actual fire line once per thermal interval. The
+        // shaft turns about X, so every surface sample keeps its place along it.
+        private float SampleFire(MeatMake site)
+        {
+            float sum = 0, area = 0;
+            foreach (ref var q in nodes.AsSpan())
+            {
+                if (q.Area <= 0) continue;
+                q.Fuel = site.RoastPower(q.Local.X);
+                sum += q.Area * q.Fuel;
+                area += q.Area;
+            }
+            return sum / Math.Max(.0001f, area * ReferencePower);
         }
 
         // Predict a turning roast on a private copy, with the same heat step as play.
         internal void Forecast()
         {
             if (trial == null) return;
-            float dt = Math.Min(goal < 120 ? 1.25f : 4, .65f * HeatPerVolume * side * side / (6 * Conductivity * eased));
+            float dt = Math.Min(goal < 120 && !meat.Whole ? 1.25f : 4, .65f * HeatPerVolume * side * side / (6 * Conductivity * eased));
             int parts = nodes.Length > 4200 ? 4 : nodes.Length > 1800 ? 2 : 1;
             for (int n = 0; n < (parts == 1 ? 3 : 1) && trial != null; n++)
             {
@@ -304,6 +335,7 @@ public sealed partial class MeatHeat
                 if (turn % 4 != 0) continue;
                 if (Core(trial) < MeatGauge.Ready && preview < 3600) continue;
                 expected = Math.Max(dt, preview - dt * 1.5f);
+                if (yard != null && heat.wholeRoastTime == 0) heat.wholeRoastTime = expected;
                 trial = null;
                 forecastFlux = null;
             }
@@ -342,8 +374,12 @@ public sealed partial class MeatHeat
                 {
                     float y = q.Local.Y * cos - q.Local.Z * sin, face = q.Way.Y * cos - q.Way.Z * sin;
                     // A small piece sees a broad bed of embers from both sides.
+                    float fuel = !actual && yard != null ? ReferencePower : q.Fuel;
                     float glow = (meat.Body ? Math.Clamp(.17f - .82f * face - 1.6f * y, 0, 1.2f)
-                        : Math.Clamp(.18f - .87f * face - .16f * y, 0, 1.06f)) * q.Fuel;
+                        : Math.Clamp(.18f - .87f * face - .16f * y, 0, 1.06f)) * fuel;
+                    // Raised above three small bundles, the spit sees a smaller
+                    // radiant source and some diffuse heat on the far side.
+                    if (yard != null) glow = .78f * glow + .036f * fuel;
                     float hide = meat.Hair ? .48f * (1 - r.Char * .55f) : 0;
                     Face f = new() { Glow = glow, Dry = r.Dry, Skin = r.Skin };
                     r.Skin = heat.FireSkin(ref f, dt, inner, r.T, r.T, hide, room, out float crust, out float mist);
@@ -351,7 +387,7 @@ public sealed partial class MeatHeat
                     r.Dry = f.Dry;
                     float m = Math.Min(q.Area / (side * side * side), q.Fill * 2 / side);
                     delta += (r.Skin - r.T) * inner * m * dt / HeatPerVolume;
-                    if (meat.Hair) r.Char = Math.Min(1, r.Char + glow * dt / 34);
+                    if (meat.Hair) r.Char = Math.Min(1, r.Char + glow * dt / (yard == null ? 34 : 260));
                     if (crust > 115) r.Brown = Math.Min(4, r.Brown + Crust(1, f.Dry, dt, crust));
                     r.Water = Math.Max(.1f, r.Water - mist * m * dt / (q.Fill * WaterPerVolume));
                 }
@@ -439,11 +475,15 @@ public sealed partial class MeatHeat
             float rate = (card.Core - lastCore) / dt;
             coreRate += (rate - coreRate) * Math.Min(1, dt / 8);
             lastCore = card.Core; card.Rate = coreRate;
-            float left = (expected - physical) * realSeconds / Math.Max(.001f, heatSeconds);
+            float left = (expected - physical) * realSeconds / Math.Max(.001f, heatSeconds * relativePower);
             Sizzle = Math.Min(.24f, vapor / Math.Max(.01f, heatSeconds));
             float measured = (MeatGauge.Ready - card.Core) / Math.Max(.001f, coreRate);
             if (card.Core > 43 || left < 1) left = float.Lerp(Math.Max(0, left), measured, Ease(43, 51, card.Core));
-            card.Left = card.Core >= MeatGauge.Ready ? -1 : Math.Max(1, left);
+            // While calibrating or with a fading fire, report elapsed time
+            // instead of a countdown that may grow by minutes each second.
+            bool uncertain = yard != null && (trial != null || relativePower < .38f ||
+                left > 175 || left < 1 && card.Core < MeatGauge.Ready - 1);
+            card.Left = card.Core >= MeatGauge.Ready || uncertain ? -1 : Math.Max(1, left);
         }
         const int Frames = 20;
         private int Parts(float speed) => Math.Max(1, (int)MathF.Ceiling(Frames / 60f * speed * Tempo / 3));
@@ -470,6 +510,19 @@ public sealed partial class MeatHeat
             }
             if (meat.Ticks < MeatPole.FixFrames || speed <= 0) return;
 
+            if (yard != null)
+            {
+                if (yard.Hottest == null) relativePower = 0;
+                else if (tick == 0 || relativePower == 0) relativePower = SampleFire(yard);
+                if (relativePower <= .01f)
+                {
+                    relativePower = 0;
+                    Sizzle = meat.Card.Rate = coreRate = 0;
+                    meat.Card.Left = -1;
+                    return;
+                }
+            }
+
             if (tick == 0)
             {
                 realSeconds = Frames / 60f;
@@ -492,7 +545,7 @@ public sealed partial class MeatHeat
             }
             tick += ticks;
             if (tick < Frames) return;
-            tick = 0; physical += heatSeconds; elapsed += realSeconds;
+            tick = 0; physical += heatSeconds * relativePower; elapsed += realSeconds;
             Read(realSeconds); heat.Version++;
         }
         // A pendant stays on its own surface point as the load rolls.

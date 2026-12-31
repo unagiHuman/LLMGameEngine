@@ -166,7 +166,7 @@ public sealed class MeatFire
             void Lamp(string id, Vector3 at, Vector3 c, float power, float range) { float near = Seen is { } x ? Math.Clamp((1.15f - MathF.Abs(at.X - x)) / .40f, 0, 1) : 1; near *= near * (3 - 2 * near); if (near > .002f) lights.Add(RenderLight.Point(id, at, c, power * near, range)); }
             var h = MeatKitchen.Hearth; Lamp("hearth", new(h.X, Ground + .055f, h.Y + .060f), warm, .030f * g, 1.6f); Lamp("hearth-front", new(h.X - .02f, Ground + .150f, h.Y + .230f), new(1, .60f, .30f), .020f * f, 2); Lamp("lantern-box", new(MeatKitchen.Box.X + .10f, Top + .45f, MeatKitchen.Box.Y + .26f), new(1, .93f, .80f), .16f, 2); Lamp("lantern-tree", new(MeatKitchen.Tree.X + .42f, Ground + .55f, MeatKitchen.Tree.Y + .80f), new(1, .90f, .74f), MeatKitchen.Deer > 0 ? 7f : 1.5f, 4f); Lamp("lantern-guest", new(MeatKitchen.Guest.X - .22f, Ground + .60f, MeatKitchen.Guest.Y + .12f), new(1, .88f, .70f), 1.1f, 4f);
         }
-        if (soft.Pole is { } pole)
+        if (!Wild && soft.Pole is { } pole)
             for (int i = -1; i <= 1; i += 2)
                 lights.Add(RenderLight.Point(i < 0 ? "pole-a" : "pole-b", pole.Coal + new Vector3(i * .28f, .105f, .03f), new(1, .46f, .16f), i < 0 ? .35f * f : .32f * g, 2.65f));
         if (AtBoard > .01f) lights.Add(P("board", -.34f, Top + .50f, .30f, new(1, .82f, .64f), .115f * AtBoard * (.92f + .08f * f) * Math.Max(.35f, Strength)));
@@ -178,7 +178,9 @@ public sealed class MeatFire
 
     // ---- drawing ------------------------------------------------------------------------------------------------------
     private const int Rows = 9, Sparks = 70, Falling = 48;
-    internal bool HasPole => soft.Pole != null;
+    // The fixed terrace, extra lights and flame slots belong only to the old
+    // hearth. Keep the cached flame indices stable while a wild rack comes and goes.
+    internal bool HasPole => !Wild && soft.Pole != null;
     private static ReadOnlySpan<float> Fires => [-.565f, -.287f, -.095f, .083f, .269f, .534f];
     private static ReadOnlySpan<int> Tips => [4, 6, 3, 4, 5, 4];
     internal IEnumerable<(Vector3 At, float Tall, float Wide, float Strong, float Seed)> PoleFlames(MeatPole pole)
@@ -197,7 +199,7 @@ public sealed class MeatFire
             yield return (at, tall, wide, .45f + power * .48f, (i * 23 % 61) / 61f);
         }
     }
-    private int Tongues => soft.Pole == null ? 32 : 58;
+    private int Tongues => HasPole ? 58 : 32;
     private uint[]? corners;
     private uint[] Corners => corners ??= [.. Enumerable.Range(0, Tongues).SelectMany(n => Enumerable.Range(0, Rows - 1).SelectMany(r => new[] { 0, 1, 3, 0, 3, 2 }.Select(k => (uint)(n * Rows * 2 + r * 2 + k)))), .. Enumerable.Range(0, Sparks + Falling).SelectMany(n => new[] { 0, 1, 2, 0, 2, 3 }.Select(k => (uint)(Tongues * Rows * 2 + n * 4 + k)))];
     /// <summary>All flames as bent ribbons that face the camera, far ones first, then the sparks.</summary>
@@ -207,7 +209,7 @@ public sealed class MeatFire
         for (int n = 0; n < flames.Length; n++) { ref readonly var f = ref flames[n]; float t = f.Age / f.Life, s = Math.Min(1, 5 * t) * Math.Min(1, 3.5f * (1 - t)) * MathF.Sqrt(Strength); var at = new Vector3(f.At.X, Embers(f.At.X, f.At.Y) - .012f, f.At.Y); if (s > .02f) list.Add((Vector3.Distance(at, eye), at, f.Tall * (.15f + .85f * s) * (Spit ? 1.10f : 1), f.Wide * (Spit ? 1.35f : 1), s * .8f, f.Seed)); }
         for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; var at = f.At - new Vector3(0, .008f, 0); list.Add((Vector3.Distance(at, eye), at, .06f + .16f * f.Now, .010f + .011f * f.Now, Math.Min(1, f.Now * 2.2f), f.Seed)); }
         foreach (var e in Extra) if (list.Count < Tongues) list.Add((Vector3.Distance(e.At, eye), e.At, e.Tall, e.Wide, e.Strong, e.Seed));
-        if (soft.Pole is { } pole)
+        if (!Wild && soft.Pole is { } pole)
         {
             foreach (var f in PoleFlames(pole))
             {

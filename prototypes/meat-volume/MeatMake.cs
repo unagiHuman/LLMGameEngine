@@ -15,9 +15,10 @@ internal sealed class MakePart
 {
     internal int Id, Angle, Tilt, Order;
     internal int Suspension;
-    internal bool Lashed, Twigs, Upright;
+    internal bool Lashed, Twigs, Upright, Rack;
     internal float Draft = 1;
-    internal float Output => Kind == MakeKind.Coal ? Heat * Draft : Heat;
+    internal bool InRow;
+    internal float Output => Kind == MakeKind.Coal ? Math.Min(1, Heat * (InRow ? 2.5f : 1)) * Draft : Heat;
     internal void OnEdge(bool edge)
     {
         if (Kind != MakeKind.Slab || edge == Upright) return;
@@ -45,7 +46,7 @@ internal sealed class MakePart
     };
     internal void HomeAgain()
     {
-        Placed = InFire = OnPlate = Wrap = Upright = false;
+        Placed = InFire = OnPlate = Wrap = Upright = Rack = InRow = false;
         Draft = 1;
         Suspension = 0; Lashed = false;
         At = Home; Half = Original; Tilt = 0;
@@ -236,13 +237,15 @@ internal sealed partial class MeatMake
     internal bool Put(int grain, MakePart? target = null)
     {
         Scene.CookOn(true);
+        if (RackBuilt) return false;
         var half = SizeFor(grain);
         if (half.X == 0) return false;
         var food = Parts[^1].Copy();
         food.Half = half;
-        var place = target ?? Seat(food, Wild ? Hottest?.At ?? Center : Center, true);
+        var place = TripodPlan ? TripodSeat(target ?? food) : target ?? Seat(food, Wild ? Hottest?.At ?? Center : Center, true);
         if (place == null) return false;
         Remember();
+        if (place.Suspension > 0) LashTripod();
         rockBase = cut!.Value.Base; Grain = grain;
         turnedOver = false; progress = new();
         Parts[^1] = place; Changed();
@@ -263,11 +266,12 @@ internal sealed partial class MeatMake
         if (OpenLeafId >= 0 && (!OnBed(Parts[OpenLeafId]) || Parts[OpenLeafId].Wrap)) OpenLeafId = -1;
         if (Meat is not { Suspension: > 0 })
             foreach (var leg in Parts)
-                if (leg.Lashed)
+                if (leg.Lashed && !leg.Rack)
                 {
                     leg.Lashed = false;
                     leg.Placed = Wild;
                 }
+        RefreshFrame();
         Settle();
         if (Meat is not { } food) { lastBase = null; appliedAngle = 0; return; }
         var at = food.At with { Y = food.Bottom };

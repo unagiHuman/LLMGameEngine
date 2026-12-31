@@ -18,7 +18,7 @@ internal sealed partial class MeatMake
     private Plan CapturePlan() => new((float[])depth.Clone(), Parts
         .Where(p => p.Kind != Food && (OnBed(p) || p.Lashed))
         .OrderBy(p => p.Order)
-        .Select(p => new Placement(p.Id, p.Angle | (p.Upright ? 4 : 0), p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
+        .Select(p => new Placement(p.Id, p.Angle | (p.Upright || p.Rack ? 4 : 0), p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
 
     private static string PlanPath(int slot) => Path.Combine(MeatBook.Home + "-layouts", $"{slot}.plan");
     private const int Format = 0x31434C57; // WLC1
@@ -41,11 +41,12 @@ internal sealed partial class MeatMake
         {
             int id = input.ReadByte(), angle = input.ReadByte();
             float x = input.ReadSingle(), z = input.ReadSingle();
-            if (id >= Parts.Count - 1 || !used.Add(id) || angle > (Parts[id].Kind == MakeKind.Slab ? 7 : 3) ||
+            if (id >= Parts.Count - 1 || !used.Add(id) || angle > (Parts[id].Kind is Slab or Branch ? 7 : 3) ||
                 !(Math.Abs(x) <= RadiusX && Math.Abs(z) <= RadiusZ) ||
                 Parts[id].Kind == MakeKind.Soil && !earth.Any(d => d > 0)) return null;
             steps[i] = new(id, angle, x, z);
         }
+        if (steps.Count(s => FramePart(s)) is not (0 or 3)) return null;
         var plan = new Plan(earth, steps);
         return input.BaseStream.Position == input.BaseStream.Length && !plan.Empty ? plan : null;
     }
@@ -88,7 +89,9 @@ internal sealed partial class MeatMake
         }
     }
 
-    private static readonly string[] Examples = ["石のかまど", "吊るし焼き", "穴焼き"];
+    private bool FramePart(Placement step) => (step.Angle & 4) != 0 && Parts[step.Id].Kind == Branch;
+    private const int WholeExample = 3;
+    private static readonly string[] Examples = ["石のかまど", "小肉の吊るし焼き", "穴焼き", "鹿の丸焼き"];
     private Plan Example(int index)
     {
         Placement Item(MakeKind kind, int n, float x, float z, int angle = 0) =>
@@ -97,8 +100,12 @@ internal sealed partial class MeatMake
         var earth = new float[NX * NZ];
         if (index == 0) return new(earth, [wood, Item(Stone, 0, -.13f, 0),
             Item(Stone, 1, .13f, 0), Item(Slab, 0, 0, 0)]);
-        if (index == 1) return new(earth, [wood, Item(Branch, 0, -.225f, 0, 1),
-            Item(Branch, 1, .225f, 0, 1), Item(Branch, 2, 0, -.215f)]);
+        if (index == 1) return new(earth, [wood, Item(Branch, 0, -TripodSide, 0, 1),
+            Item(Branch, 1, TripodSide, 0, 1), Item(Branch, 2, 0, -TripodBack)]);
+        if (index == WholeExample) return new(earth, [
+            Item(Coal, 0, -.29f, RackZ), Item(Coal, 1, 0, RackZ), Item(Coal, 2, .29f, RackZ),
+            Item(Branch, 0, -.29f, .06f, 5), Item(Branch, 1, .29f, .06f, 5),
+            Item(Branch, 2, 0, .1f, 4)]);
         DigAt(earth, Vector3.Zero);
         return new(earth, [wood]);
     }
@@ -118,7 +125,7 @@ internal sealed partial class MeatMake
             var entry = plan.Steps[step - (plan.Pit ? 1 : 0)];
             var p = Parts[entry.Id];
             if (((entry.Angle ^ p.Angle) & 1) != 0) (p.Half.X, p.Half.Z) = (p.Half.Z, p.Half.X);
-            // The low two bits still read all earlier flat layouts.
+            // Bit 2 means on edge for slabs and assembled into a spit for branches.
             p.Angle = entry.Angle & 3;
             p.OnEdge((entry.Angle & 4) != 0);
             float dx = RadiusX - p.Half.X, dz = RadiusZ - p.Half.Z;
@@ -126,6 +133,8 @@ internal sealed partial class MeatMake
             p.Order = Revision + 1;
             p.Placed = true;
         }
+        if (step == plan.Count-1 && plan.Steps.Any(FramePart))
+            MakeFrame(plan.Steps.Where(FramePart).Select(s => Parts[s.Id]));
         Changed();
     }
 

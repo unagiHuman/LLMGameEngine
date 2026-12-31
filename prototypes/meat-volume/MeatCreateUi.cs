@@ -22,7 +22,7 @@ internal readonly partial record struct MeatCookingUi
     };
 
     internal void Workshop(List<MeatControl> controls, MeatMake yard, int view, bool side,
-        Action finish, Action<CookingChoice> apply, Action place)
+        Action finish, Action<CookingChoice> apply, Action place, Action roast)
     {
         if (yard.PlansOpen || yard.Learning)
         {
@@ -49,7 +49,7 @@ internal readonly partial record struct MeatCookingUi
         {
             controls.Add(new(new(ControlKind.MakeDone, grain, view, -1), "キャンセル",
                 new(Margin, 20, Rail, 128), finish));
-            controls.Add(new(new(ControlKind.MakePlace, grain, view, -1), "ここに置く",
+            controls.Add(new(new(ControlKind.MakePlace, grain, view, -1), yard.TripodPlan ? "枝に吊るす" : "ここに置く",
                 RightSlot(0), place, ControlStyle.Main, yard.Landing == null ? "置けません" : null));
             controls.Add(new(new(ControlKind.MakeTurn, grain, view, -1), "90°回す",
                 RightSlot(1), yard.RotatePlacement));
@@ -70,6 +70,15 @@ internal readonly partial record struct MeatCookingUi
             for (int i = 0; i < Materials.Length; i++)
                 Material(Materials[i], new(Margin, 172 + 151 * i, Rail, 128));
             if (soil) Material(MakeKind.Soil, RightSlot(3));
+            if (yard.Selected < 0 && !yard.Digging && yard.Palette == null && yard.ThermalView == 0)
+            {
+                if (yard.RackBuilt)
+                    controls.Add(new(new(ControlKind.Whole,-1,view,-1), "鹿をくくる", RightSlot(1),
+                        roast, ControlStyle.Main, yard.RackBlock));
+                else if (yard.CanBuildRack)
+                    controls.Add(new(new(ControlKind.MakeRack,-1,view,-1), "竿を組む", RightSlot(1),
+                        yard.ToggleRack, ControlStyle.Option));
+            }
             if (yard.Wild)
                 controls.Add(new(new(ControlKind.MakePlan, -1, view, -1), "保存・見本",
                     RightSlot(soil ? 4 : 3), yard.OpenPlans, ControlStyle.Option));
@@ -77,6 +86,11 @@ internal readonly partial record struct MeatCookingUi
 
         foreach (var choice in MeatCookingFlow.Yard(yard, side))
         {
+            if (yard.RackBuilt && choice.Action == CookingAction.Dig && yard.Selected < 0)
+            {
+                controls.Add(new(new(ControlKind.MakeRack,-1,view,-1), "竿を解く", RightSlot(2),yard.ToggleRack));
+                continue;
+            }
             if (yard.Wild && choice.Action == CookingAction.Dig && yard.Selected >= 0 &&
                 yard.Parts[yard.Selected] is { Kind: MakeKind.Slab } slab)
             {
@@ -151,7 +165,7 @@ internal sealed partial class MeatMake
 
     private Vector3? Suggestion()
     {
-        if (Digging || KindleId >= 0 || Held >= 0 && Parts[Held].Placed) return null;
+        if (RackBuilt || Digging || KindleId >= 0 || Held >= 0 && Parts[Held].Placed) return null;
         var kind = Held >= 0 ? Parts[Held].Kind : Palette;
         if (Hottest is not { } fire)
             return (kind == MakeKind.Coal || kind == null && Selected < 0) && Tinder == null &&
@@ -220,6 +234,8 @@ internal sealed partial class MeatMake
     internal string CreateHint()
     {
         if (PlansOpen || Learning) return PlansHint();
+        if (pending != null && TripodPlan) return Landing == null ?
+            "広場の中央をタップして吊り位置に戻す" : "火から離して固定します　「枝に吊るす」で決定";
         if (pending != null) return Landing == null
             ? "置けません　枠の中をタップするか回転"
             : "緑は焼く部分　タップで位置を調整";
@@ -247,6 +263,7 @@ internal sealed partial class MeatMake
                 MakeKind.Leaf => Snap ? "肉をタップして包む　土に置いて敷く" : "葉を敷く場所をタップ　包むときは吸着入",
                 _ => "土をかぶせたい場所をタップ"
             };
+        if (RackBuilt && Selected < 0) return RackHint();
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
         if (Hottest is { } ember && InPit(ember) && Meat is { } roast && Overlaps(roast, ember) &&
             (Selected < 0 || Selected == Soil.Id || Selected == roast.Id))
@@ -262,7 +279,8 @@ internal sealed partial class MeatMake
             {
                 int sticks = Parts.Count(p => p.Kind == MakeKind.Branch && p.Placed);
                 if (sticks < 3) return $"吊るし焼き　長い枝 {sticks}/3本　あと{3-sticks}本置こう";
-                if (Meat == null) return "長い枝がそろった！「完了」で肉を取りに行こう";
+                if (TripodPlan) return "小肉用の三脚　「完了」で肉を取りに行こう";
+                if (Meat == null) return "空いた地面をタップ　丸焼きなら「竿を組む」";
                 if (Meat.Suspension > 0) return "肉は吊るし焼き中　地面をタップで高さ調整へ";
                 if (Meat.Wrap) return "吊るすには先に葉を開こう";
                 if (!FitsStand(Meat)) return "吊るすには肉を小さく切り分けよう";
@@ -294,7 +312,8 @@ internal sealed partial class MeatMake
             var hearth = HearthAt(heat);
             if (hearth.Covered) return "「完了」で岩に戻り、肉を選んで「火の上へ」";
             if (InPit(heat)) return "「完了」で小さな肉を取り、穴の火にのせよう";
-            if (ThreeBranches) return "「完了」で肉を火にのせ、ここで「枝で吊るす」";
+            if (TripodPlan) return "「完了」→ 岩で小さな肉を選択 →「枝に吊るす」";
+            if (ThreeBranches) return "丸焼きは「竿を組む」　小さな肉は「完了」で取りに行く";
             if (hearth.Sides == 2 && Available(MakeKind.Slab) > 0) return "石の間に平石を渡すか「完了」で肉を取りに行こう";
             return "火の両側に石を置くか「完了」で肉を取りに行こう";
         }
@@ -316,14 +335,16 @@ internal sealed partial class MeatMake
             if (kind == MakeKind.Branch) branches++;
             if (kind == MakeKind.Slab) slab = true;
         }
-        string type = plan.Pit ? "穴" : slab ? "平石" : branches >= 3 ? "枝" : "素材";
+        string type = plan.Steps.Any(FramePart) ? "丸焼き" : plan.Pit ? "穴" : slab ? "平石" : branches >= 3 ? "枝" : "素材";
         return $"{type}・{plan.Steps.Length}点";
     }
 
     private string StepName => NextItem is { } item ? Parts[item.Id].Kind switch
     {
         MakeKind.Coal => "枯れ枝を置く", MakeKind.Stone => item.X < 0 ? "左に石を置く" : "右に石を置く",
-        MakeKind.Slab => "平石を渡す", _ => "長い枝を置く"
+        MakeKind.Slab => "平石を渡す",
+        MakeKind.Branch when FramePart(item) => item.X == 0 ? "竿を渡して結ぶ" : item.X < 0 ? "左の支柱を用意" : "右の支柱を用意",
+        _ => "長い枝を置く"
     } : "穴を掘る";
 
     private string PlansHint()
@@ -338,7 +359,8 @@ internal sealed partial class MeatMake
         if (selectedExample >= 0) return selectedExample switch
         {
             0 => "石のかまど　枯れ枝の両側に石を置き、平石を渡す",
-            1 => "吊るし焼き　長い枝3本を用意し、火の上に肉を吊るす",
+            1 => "小肉用　岩で肉を選び「枝に吊るす」で固定",
+            WholeExample => WholeAvailable ? "鹿を切らずに火を起こし、胴と脚を竿にくくる" : "丸焼きは鹿を切る前に選んでください",
             _ => "穴焼き　穴の底に火を起こし、肉を入れて土をかぶせる"
         };
         if (slots[selectedSlot] is not { } plan) return occupied[selectedSlot] ?
@@ -361,11 +383,11 @@ internal sealed partial class MeatMake
         if (selectedExample < 0 && selectedSlot < 0)
         {
             Button(3, "閉じる", left, 180, ClosePlans);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < Examples.Length; i++)
             {
-                int n = i, y = 360 + i * 178;
+                int n = i, y = 346 + i * 167;
                 Button(10+i, Examples[i], left, y, () => { selectedExample = n; planMessage = null; }, true);
-                Button(20+i, $"保存{i+1}　{SlotLabel(i)}", right, y, () => { selectedSlot = n; planMessage = null; });
+                if (i < slots.Length) Button(20+i, $"保存{i+1}　{SlotLabel(i)}", right, y, () => { selectedSlot = n; planMessage = null; });
             }
             return;
         }
@@ -373,6 +395,7 @@ internal sealed partial class MeatMake
         string? blocked = Meat == null ? null : "肉を岩へ戻そう";
         if (selectedExample >= 0)
         {
+            if (selectedExample == WholeExample && !WholeAvailable) blocked = "切る前の鹿が必要";
             Button(5, "見本を使う", right, 360, () => UsePlan(Example(selectedExample), false), true, blocked);
             Button(6, "一緒に作る", right, 538, () => UsePlan(Example(selectedExample), true), false, blocked);
         }

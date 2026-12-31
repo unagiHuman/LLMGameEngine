@@ -167,6 +167,7 @@ ControlKind deerFocus = ControlKind.DeerFull;
 bool low6 = false; List<MeatLine.Lump>? lying6 = null; int lyingAt6 = 0, lyingIn6 = -1; MeatControl? pressed13 = null;
 bool deerPress13 = false, reveal13 = false, extra13 = false, manual13 = false;
 int down13 = -1; bool fromRock18 = false;
+MeatPole? framedRack18 = null;
 (float Angle, bool Auto)? roll13 = null;
 var fire13 = new MeatFireView();
 (int Grain, int Revision, int Version, bool Tie, bool Pierce)? fit13 = null;
@@ -2192,7 +2193,7 @@ void Stand6()
         return;
     }
     if (Flow6()) manual13 = true;
-    float ground = scene.Fire!.Ground; var deer = scene.Kitchen!.HuntAt; var t = scene.Target; scene.Target = new(Math.Clamp(t.X, -1.15f, pole7 == null ? 1.05f : 1.55f), Math.Clamp(t.Y, ground + .02f - (pole7 == null ? 0 : MeatPole.Lower(t.Z)), ground + 1.50f), Math.Clamp(t.Z, pole7 == null ? -1.15f : pole7.Centre.Z - .36f, .55f));
+    float ground = scene.Fire!.Ground; var deer = scene.Kitchen!.HuntAt; var t = scene.Target; scene.Target = new(Math.Clamp(t.X, -1.15f, pole7 == null ? 1.05f : 1.55f), Math.Clamp(t.Y, ground + .02f - (wild || pole7 == null ? 0 : MeatPole.Lower(t.Z)), ground + 1.50f), Math.Clamp(t.Z, pole7 == null ? -1.15f : pole7.Centre.Z - .36f, .55f));
     if (seenAt == Deer5) { /* near the deer the deer stays in the picture */ var off = new Vector2(scene.Target.X - deer.X, scene.Target.Z - deer.Z); float most = .10f + .06f * scene.Distance; if (off.Length() > most) { off *= most / off.Length(); scene.Target = new(deer.X + off.X, scene.Target.Y, deer.Z + off.Y); } }
     ClearEye7();
     if (up5 || ready5 || armed) return; int now = Place6(); if (now == seenAt) { if (seenAt == Deer5) side6 = scene.Yaw; return; }
@@ -2205,7 +2206,7 @@ void ClearEye7()
     var deer = scene.Kitchen!.HuntAt; var (stem, thick) = scene.Kitchen.Stem;
     for (int n = 0; n < 90; n++)
     {
-        scene.Camera(); var e = scene.Eye; bool low = e.Y < ground + .09f - (pole7 == null ? 0 : MeatPole.Lower(e.Z)), stone = MathF.Abs(e.X) < .84f && MathF.Abs(e.Z) < .44f && e.Y < rock + .10f, body = InDeer() && Vector2.Distance(new(e.X, e.Z), new(deer.X, deer.Z)) < .30f && e.Y < deer.Y + 1.55f, wood = Vector2.Distance(new(e.X, e.Z), stem) < thick + .10f, fire = !wild && Vector2.Distance(new(e.X, e.Z), scene.Fire.Middle) < .24f &&
+        scene.Camera(); var e = scene.Eye; bool low = e.Y < ground + .09f - (wild || pole7 == null ? 0 : MeatPole.Lower(e.Z)), stone = MathF.Abs(e.X) < .84f && MathF.Abs(e.Z) < .44f && e.Y < rock + .10f, body = InDeer() && Vector2.Distance(new(e.X, e.Z), new(deer.X, deer.Z)) < .30f && e.Y < deer.Y + 1.55f, wood = Vector2.Distance(new(e.X, e.Z), stem) < thick + .10f, fire = !wild && Vector2.Distance(new(e.X, e.Z), scene.Fire.Middle) < .24f &&
             e.Y < scene.Fire.Top + (seenAt == Fire5 && Flow6() ? .075f : .20f);
         if (low || stone) scene.Pitch = Math.Min(1.35f, scene.Pitch + .02f); else if (body || wood || fire) scene.Distance += .02f; else break;
     }
@@ -2214,7 +2215,7 @@ bool Headward6() => scene.Target.Y < scene.Kitchen!.LoinSet.To.Y - .20f; // the 
 int Place6()
 {
     var t = scene.Target; var deer = scene.Kitchen!.HuntAt; float d = scene.Distance, beside = Vector2.Distance(new(t.X, t.Z), new(deer.X, deer.Z)); bool high = t.Y > (MeatFlank.Head && seenAt == Deer5 ? scene.Fire!.Ground + .30f : scene.BoardTop + .12f);
-    if (pole7 != null && t.Z < -1.12f) return Pole5;
+    if (pole7 != null && (wild ? Vector3.DistanceSquared(t,pole7.Centre) < .35f * .35f : t.Z < -1.12f)) return Pole5;
     if (seenAt == Dish5 && scene.Dish is { LongPlate: true } serving && serving.Over(t, .018f)
         && d <= DishView7().Distance + .20f) return Dish5;
     // The full-length view is further away than the roaming camera. Orbiting
@@ -2668,6 +2669,23 @@ bool NetCard11(MeatGauge.Lump g) => g.Piece >= 0 && soft.PieceOf(g.Anchor) == g.
     !soft.IsServed(g.Piece) && pole7?.On(g.Piece) == null &&
     !(held is { } h && soft.PieceOf(h.Grain) == g.Piece) &&
     scene.Fire!.OnNet(g.Top with { Y = scene.Fire.Top }, .025f);
+void BindDeer()
+{
+    if (scene.Make is not { RoastFrame: { } frame, RackBlock: null } yard || pole7 != null) return;
+    manual13 = false;
+    yard.Creating = false;
+    yard.Deselect();
+    pole7 = soft.Pole = frame;
+    if (!Mount7(loin, true, soft.Nailed))
+    {
+        pole7 = soft.Pole = null;
+        return;
+    }
+    yard.RememberWhole();
+    // The crank starts only when the last rope is fastened.
+    frame.Auto = true;
+}
+
 bool Mount7(int grain, bool tie, bool tree = false, float want = 0)
 {
     asked7 = -1; knot7 = false;
@@ -2692,13 +2710,14 @@ void DownPole7(MeatPole.Load load, bool plate)
     asked7 = -1; knot7 = false;
     if (pole7 == null || pole7.Busy) return;
     pole7.Remove(load, plate);
+    if (wild && !pole7.Occupied) pole7 = soft.Pole = null;
     lying6 = null; timers7 = null; progress.Offer(plate);
     if (plate) { Serve7(load.Grain, load.Card.Core >= MeatGauge.Ready); return; }
-    sound?.Rock(); if (!InFrame13(Mid5(soft.PieceOf(load.Grain)))) Go5(Work5);
+    sound?.Rock(); if (wild || !InFrame13(Mid5(soft.PieceOf(load.Grain)))) Go5(Work5);
 }
 bool WantsPole7(Vector2 at)
 {
-    if (pole7 == null || seenAt != Work5) return false;
+    if (wild || pole7 == null || seenAt != Work5) return false;
     if (fresh7 ? ByDish5(at) : ToDish7(at)) return false;
     if (ByGrate(at)) return NoGrate13();
     if (!fresh7 && ToFire7(at))
@@ -2759,7 +2778,7 @@ void Selection13(List<MeatControl> all)
     });
     void Pole()
     {
-        if (pole7 == null) return;
+        if (wild || pole7 == null) return;
         bool tie = FitsPole13(grain), straight = FitsPole13(grain, true);
         Add(ControlKind.Pole, "竿で焼く", () =>
         {
@@ -2825,10 +2844,12 @@ void Selection13(List<MeatControl> all)
             Add(ControlKind.Finish, "これで完成", () => { asked7 = -1; Finish7(); });
             if (!wild) Net();
         }
-        if (makePlace)
+        if (here is Rock or Plate && scene.Make is { RackBuilt:true, WholeAvailable:true } frame)
+            Add(ControlKind.Whole, "もう一度くくる", BindDeer, frame.RackBlock);
+        else if (makePlace)
         {
             var yard = scene.Make!;
-            Add(ControlKind.MakePlace, wild ? yard.Hottest != null ? "火の上へ" : "土の上へ" : "作った場所へ", () =>
+            Add(ControlKind.MakePlace, yard.RackBuilt ? "丸焼き専用" : yard.TripodPlan ? "枝に吊るす" : wild ? yard.Hottest != null ? "火の上へ" : "土の上へ" : "作った場所へ", () =>
             {
                 if (wild)
                 {
@@ -2841,7 +2862,7 @@ void Selection13(List<MeatControl> all)
                 asked7 = -1; up5 = false; progress.Offer(false);
                 gauge?.Forget([piece]); lying6 = null;
                 sound?.PickMeat();
-            }, yard.SizeFor(grain).X > 0 ? null : "大きすぎる");
+            }, yard.RackBuilt ? "竿を解こう" : yard.TripodBlock(grain) ?? (yard.SizeFor(grain).X > 0 ? null : "大きすぎる"));
         }
         if (here == Rock && vacant)
         {
@@ -2882,8 +2903,13 @@ void Selection13(List<MeatControl> all)
             }
         }
     }
-    MeatControl.Arrange(menu, thumb11 || finger && (here == -16 || here == Rock && (vacant || makePlace)), here == PoleSpot, food,
-        all.Select(b => b.At).Append(new UiBounds(24, 24, 200, 90)).Append(new UiBounds(24, 822, 480, 174)));
+    var reserved = all.Select(b => b.At).Append(new UiBounds(24, 24, 200, 90)).Append(new UiBounds(24, 822, 480, 174));
+    // With a whole deer the projected bounds vary as the antlers turn.
+    // Reserve the sweep so a button cannot move out from under a finger.
+    if (wild && here == PoleSpot)
+        MeatControl.Arrange(menu, thumb11, true, [], reserved.Append(new UiBounds(0, 330, 1920, 396)));
+    else
+        MeatControl.Arrange(menu, thumb11 || finger && (here == -16 || here == Rock && (vacant || makePlace)), here == PoleSpot, food, reserved);
     all.AddRange(menu);
 }
 // A flexible joint needs the original gradual turn in the hand. Automatic
@@ -3723,6 +3749,13 @@ string? Hint6()
 {
     if (fast11.Reason is { } milestone) return "早送りを停止　" + milestone;
     if (snapped7 is { } kept7 && tick - kept7.Tick < 240) return kept7.Text;
+    if (wild && scene.Make is { RackLoaded:true } spit && progress.Ending < 0 && asked7 < 0 && !PlateOffered7())
+    {
+        if (spit.KindleId >= 0) return spit.FireHint(true);
+        if (pole7 is { Busy:true }) return "鹿の胴と脚を竿にくくっています";
+        if (seenAt != Pole5 || !spit.RackHot) return spit.RackHint();
+        if (pole7 is { Auto:true }) return "回転中　鹿をタップして岩か皿へ";
+    }
     if (scene.Make is { } yard && seenAt is Work5 or Rock5 or All5 && !up5 && !ready5 && plan6 == null)
         return wild && glide == null && !PlateOffered7() && progress.Ending < 0 ? yard.FireHint(Vector3.Distance(scene.Target, yard.Center) < .34f) : null;
     if (pole7 != null && progress.Ending < 0)
@@ -3958,7 +3991,10 @@ List<(ControlKind Kind, string Text, UiBounds At, Action Do)> BuildSides6()
         Preset(ControlKind.Tail, "腰に寄る", 2);
     }
     else if (MeatFlank.Head) { bool under = glide == null ? Headward6() : low6; list.Add((under ? ControlKind.Tail : ControlKind.Head, under ? "お尻側へ" : "頭側へ", thumb11 ? new(RackShift6() == 0 ? 1646 : freeSide, 632, 250, 128) : RackShift6() == 0 ? new(1560, 616, 200, 92) : new(1660, 150, 200, 92), () => { low6 = !under; side6 = heading; Fly(View5(Deer5)); sound?.Button(); })); }
-    if (pole7 is { Busy: false } && shinCut6 == null && shinHand6 == null && pullSaw6 == null &&
+    if (wild && scene.Make is { RackBuilt:true, WholeAvailable:true } && !sure6 && !bow6 &&
+        rip6 == null && fold6 == null && solving6 == null && raised6.Count == 0 && !ready5)
+        list.Add((ControlKind.Whole, "鹿をくくる", new(toolsAtLeft ? 1596 : 24, 176, 300, 128), BindDeer));
+    else if (!wild && pole7 is { Busy: false } && shinCut6 == null && shinHand6 == null && pullSaw6 == null &&
         rip6 == null && fold6 == null && solving6 == null && raised6.Count == 0 && !ready5)
         list.Add((ControlKind.Whole, "丸焼きにする", thumb11 ? new(toolsAtLeft ? 1596 : 24, 176, 300, 128) : new(48, 158, 288, 96), () => Mount7(loin, true, true)));
     return list;
@@ -4002,7 +4038,9 @@ void Cook7(CookingChoice choice)
             if (wild)
             {
                 yard.Creating = true;
-                Fly(choice.Action == CookingAction.Side
+                Fly(yard.RackBuilt && choice.Action != CookingAction.Overhead
+                    ? (0, .38f, 2.85f, yard.RoastCentre - Vector3.UnitY * .18f)
+                    : choice.Action == CookingAction.Side
                     ? (-.24f, .43f, 1.59f, center + Vector3.UnitY * .11f)
                     : (0, MeatMake.OverheadPitch, 1.48f, center - Vector3.UnitZ * .046f));
             }
@@ -4054,7 +4092,7 @@ List<MeatControl> Buttons7()
                 gauge?.Forget([editor.Piece]); lying6 = null;
                 sound?.Button();
                 Travel7(Work5);
-            });
+            }, BindDeer);
         return all;
     }
     foreach (var (kind, label, box) in Route7())
@@ -4077,6 +4115,7 @@ List<MeatControl> Buttons7()
     {
         string? why = kind == ControlKind.Whole && pole7 is { Occupied: true } &&
             !pole7.Mount(loin, true, true, 0, checkOnly: true) ? "空きがない" : null;
+        if (wild && kind == ControlKind.Whole) why = scene.Make!.RackBlock;
         Add(kind, label, box, act, loin, reason: why);
     }
     void Cooking(CookingChoice choice, CookingSite site)
@@ -4089,11 +4128,22 @@ List<MeatControl> Buttons7()
     if (scene.Make is { Dragging: false } maker && asked7 < 0 && !ready5 && !up5 &&
         !armed && !sure6 && plan6 == null && glide == null && !soft.Holding)
     {
-        Cooking(new(wild ? CookingAction.Clearing : CookingAction.Visit), CookingSite.Yard);
-        if (seenAt is Work5 or All5 or Rock5 && InFrame13(maker.Center) && !PlateOffered7())
+        if (maker.RackLoaded)
         {
-            bool side = scene.Pitch < .61f && Vector3.Distance(scene.Target, maker.Center) < .29f;
-            foreach (var choice in MeatCookingFlow.Yard(maker, side)) Cooking(choice, CookingSite.Yard);
+            if (seenAt != Pole5)
+                Add(ControlKind.RoastView, "竿を見る", ui.Button(new(CookingAction.Clearing), CookingSite.Yard).At, () => Travel7(Pole5));
+            if (maker.KindleId >= 0) Cooking(new(CookingAction.StopKindle, maker.KindleId), CookingSite.Yard);
+            else if (maker.Tinder is { } wood)
+                Cooking(new(CookingAction.Kindle, wood.Id), CookingSite.Yard);
+        }
+        else
+        {
+            Cooking(new(wild ? CookingAction.Clearing : CookingAction.Visit), CookingSite.Yard);
+            if (seenAt is Work5 or All5 or Rock5 && InFrame13(maker.Center) && !PlateOffered7())
+            {
+                bool side = scene.Pitch < .61f && Vector3.Distance(scene.Target, maker.Center) < .29f;
+                foreach (var choice in MeatCookingFlow.Yard(maker, side)) Cooking(choice, CookingSite.Yard);
+            }
         }
     }
     if (asked7 < 0 && AtOven16() && scene.Earth is { Dragging: false } pit)
@@ -4166,7 +4216,7 @@ bool FireReady13()
         asked7 >= 0 || down13 >= 0 || twist7 != null || playing is { Lining: true } ||
         (seenAt is Deer5 or Work5 or Rock5 or Dish5 && !AtMakeFire()) || PlateOffered7()) return false;
     if (AtMakeFire()) return true;
-    if (wild) return false;
+    if (wild && scene.Make is not { RackLoaded:true, RackHot:true, KindleId:<0 }) return false;
     fire13.Refresh(scene, pole7, gauge, tick, held?.Grain ?? -1);
     return fire13.NetFaced || fire13.PoleFaced;
 }
@@ -4354,7 +4404,7 @@ void HuntTouch(Hand hand, PointerEventKind kind, PointerButton button, Vector2 a
                 else
                 {
                     hand.Grain = down13 = grain;
-                    fromRock18 = scene.Make is { Meat:null } && Where7(soft.PieceOf(grain)) == Rock;
+                    fromRock18 = scene.Make is { Meat:null, RackBuilt:false } && Where7(soft.PieceOf(grain)) == Rock;
                 }
                 asked7 = -1; knot7 = false;
                 if (!handle) fast11.Cancel();
@@ -8317,8 +8367,12 @@ void Live(ManualResetEventSlim? gathered = null)
         int grateTicks11 = Math.Min(ticks11, 2);
         if (scene.Make is { } yard)
         {
+            // On assembly, fit both posts between the two control rails once.
+            if (yard.Creating && yard.RackBuilt && framedRack18 != yard.RoastFrame)
+                Cook7(new(CookingAction.Side));
+            framedRack18 = yard.RoastFrame;
             float smoke18 = yard.SmokeLevel;
-            yard.AdvanceHeat(MeatSoft.StepTime*grateTicks11);
+            yard.AdvanceHeat(MeatSoft.StepTime * (yard.RackLoaded ? ticks11 : grateTicks11));
             if (yard.SmokeLevel > .32f && smoke18 <= .32f) chat.Tell(MeatChat.About.Smoky,tick);
             if (yard.Wild) yard.WoodEffects();
             yard.Effects(MeatSoft.StepTime);

@@ -979,7 +979,7 @@ internal sealed partial class MeatScene
             Add(hearth, air0 - 1, Matrix4x4.Identity, true);
         if (MakeGhost() is { } ghost && !Outside(ghost, Camera().ViewProjection))
             Add(ghost, air0 - 1, Matrix4x4.Identity, true);
-        if (Soft.Pole is { } pole) foreach (var (mesh, world) in pole.Draw()) Add(mesh, air0 - 1, world, true);
+        if ((Soft.Pole ?? Make?.RoastFrame) is { } pole) foreach (var (mesh, world) in pole.Draw()) Add(mesh, air0 - 1, world, true);
         if (Bow is { } pose && MeatKitchen.Hunt) Add(kitchen!.BowSaw(Hash), air0 - 1, pose);
         int whole = 0; if (Hides.Length > 1) for (int n = 0; n < 2; n++) if (Hides[n].Whole6) whole |= 1 << n; /* below a hide that nobody has touched the flesh cannot be seen */ if (Hides.Length > 1) Camera(); int bared = 0;
         Coverage cover = default;

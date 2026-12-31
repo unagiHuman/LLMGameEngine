@@ -240,7 +240,7 @@ internal sealed partial class MeatPole
         Knot(s, grip + .012f * Z);
         return s.Mesh("pole-shaft", MeatScene.Hash);
     }
-    private static ForwardMesh Frame()
+    private ForwardMesh Frame()
     {
         var s = new CampShape();
         foreach (int side in new[] { -1, 1 })
@@ -255,6 +255,8 @@ internal sealed partial class MeatPole
                 Cord(s, [.. Enumerable.Range(0, 19).Select(i => fork - (.019f + .005f * j) * Y + .021f * new Vector3(MathF.Sin(i * MathF.Tau / 18), 0, MathF.Cos(i * MathF.Tau / 18)))], .0026f);
             Knot(s, fork - .027f * Y + .021f * Z);
         }
+        // The player supplies every stone and ember in the clearing.
+        if (scene.Fire!.Wild) return s.Mesh("pole-frame", MeatScene.Hash);
         var r = new Random(571);
         float J() => r.NextSingle() - .5f;
         for (int j = 0; j < 28; j++)

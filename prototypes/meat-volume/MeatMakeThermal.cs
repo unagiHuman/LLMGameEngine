@@ -53,6 +53,7 @@ internal sealed partial class MeatMake
         patches.Clear();
         contacts.Clear();
         BuildPlumes();
+        ArrangeRackHeat();
         foreach (var fire in fuel) fire.Draft = 1 - .58f * MathF.Pow(Shelter(fire.At), 2);
         foreach (var wall in rock)
         {

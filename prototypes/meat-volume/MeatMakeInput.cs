@@ -174,6 +174,7 @@ internal sealed partial class MeatMake
             lastRub = at.X;
             return true;
         }
+        if (RackLoaded) return false;
         Selected = -1;
         MissedPlacement = false;
         if (blocked) return false;
@@ -235,8 +236,8 @@ internal sealed partial class MeatMake
         pending = Parts[^1].Copy();
         pending.Half = half;
         pending.Angle = 0;
-        aim = Hottest?.At ?? Parts.Find(p => OnBed(p) && p.Kind == Slab && !p.Upright)?.At ?? Center;
-        Landing = Seat(pending, aim, true);
+        aim = TripodPlan ? Center : Hottest?.At ?? Parts.Find(p => OnBed(p) && p.Kind == Slab && !p.Upright)?.At ?? Center;
+        Landing = TripodPlan ? TripodSeat(pending) : Seat(pending, aim, true);
         if (Landing == null) RotatePlacement();
     }
     private void CancelPlacement()
@@ -251,7 +252,7 @@ internal sealed partial class MeatMake
         if (pending == null) return;
         pending.Angle = (pending.Angle + 1) % 4;
         (pending.Half.X, pending.Half.Z) = (pending.Half.Z, pending.Half.X);
-        Landing = Seat(pending, aim, true);
+        Landing = TripodPlan ? TripodSeat(pending) : Seat(pending, aim, true);
     }
     internal void AimPlacement(Vector2 at)
     {
@@ -280,6 +281,13 @@ internal sealed partial class MeatMake
 
     private MakePart? BelowPointer(MakePart source, Vector2 at)
     {
+        if (source.Kind == Food && TripodPlan)
+        {
+            // Accept a drop on the fire or on the suspended preview above it.
+            // A failed fit must not fall through to the ordinary ember snap.
+            if (!AtBed(Level(at, Center.Y)) && !AtBed(Level(at, Center.Y + .142f))) return null;
+            return TripodSeat(source);
+        }
         if (Wild && Assist && source.Kind == Food && FoodSnap(source, at) is { } snap) return snap;
         var contact = First(at,source.Id);
         var point = Level(at, Center.Y);
@@ -334,6 +342,12 @@ internal sealed partial class MeatMake
     {
         if (Held != -2 || cut is not { } fit) yield break;
         var piece = Parts[^1].Copy(); piece.Half = fit.Half;
+        if (TripodPlan)
+        {
+            if (Ghost == null && TripodSeat(piece) is { } hanging)
+                yield return hanging.At with { Y = hanging.Bottom + .003f };
+            yield break;
+        }
         var seen = new List<Vector3>();
         foreach (var host in Parts)
         {

@@ -192,6 +192,16 @@ internal sealed class MeatFireView
             line = g.Left >= 60 ? $"約{s / 60}分{s % 60:00}秒" : $"約{s}秒";
             time = (brief ? "" : "あと") + (s >= 60 ? $"{(s + 59) / 60}分" : $"{s}秒");
         }
+        if (load is { Whole:true, Prepared:true, Heat.OnRack:true } && g != null)
+        {
+            if (!load.Heat.HasFire) (mood, state, time) = (0, "火なし", "再点火");
+            else if (mood == 0)
+            {
+                state = t < MeatGauge.Rare ? "丸焼き中" : "レア";
+                if (g.Left >= 0) time = $"あと約{(int)MathF.Ceiling(g.Left)}秒";
+                if (g.Left < 0) time = $"経過{(int)g.Seconds}秒";
+            }
+        }
         // "About to burn" beside a time would read as the time until it burns. Say what helps instead.
         if (mood == 2) time = state == "焦げそう" && t < MeatGauge.Ready ? load == null ? "裏返して" : "回して" : "";
         return (new MeatWords.Card(name, state, mood, Math.Clamp((t - 25) / 50, 0, 1), Ends, line,

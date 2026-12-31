@@ -9,10 +9,11 @@ internal sealed partial class MeatPole(MeatScene scene)
     internal const int FixFrames = 64;
     internal const float Post = .805f, End = .91f, Radius = .0105f, Height = .385f;
     private const float Limit = Post - .044f, Gap = .022f;
-    // The fire sits on the lower terrace behind the grate.
+    // Only the original fixed fire sits on the lower terrace behind the grate.
     internal const float Drop = .39f, NearEdge = -.90f, FarEdge = -1.84f;
     internal static float Lower(float z) { float t = Math.Clamp((NearEdge - z) / (NearEdge - FarEdge), 0, 1); return Drop * t * t * (3 - 2 * t); }
-    internal Vector3 Centre { get; } = new(.29f, scene.Fire!.Ground + Height - Drop, -2.115f);
+    internal Vector3 Centre { get; } = scene.Fire!.Wild ? scene.Make!.RoastCentre :
+        new(.29f, scene.Fire.Ground + Height - Drop, -2.115f);
     internal Vector3 Handle => Centre + Vector3.UnitX * .879f;
     internal Vector3 Coal => Centre - Vector3.UnitY * (Height - .042f);
     internal MeatScene Scene => scene;
@@ -178,7 +179,7 @@ internal sealed partial class MeatPole(MeatScene scene)
             Reach = new Vector2(Math.Max(mid.Y - outerLo.Y, outerHi.Y - mid.Y),
                 Math.Max(mid.Z - outerLo.Z, outerHi.Z - mid.Z)).Length(),
             Low = at + lo.X - mid.X, High = at + hi.X - mid.X,
-            Left = at - width / 2, Right = at + width / 2, Body = body, Whole = fromTree, Tied = tie,
+            Left = at - width / 2, Right = at + width / 2, Body = body, Whole = fromTree || scene.Fire!.Wild, Tied = tie,
             Hair = scene.Hidden7(piece) || fromTree && scene.Hides.Any(h => !h.Stripped)
         };
         scene.CookOn(true);
@@ -300,6 +301,8 @@ internal sealed partial class MeatPole(MeatScene scene)
         if (food != null) return true;
         if (GapTo(Centre - Vector3.UnitX * End, Centre + Vector3.UnitX * End) <
             (carrying ? .052f : finger ? .022f : .013f)) return true;
+        // In the clearing the player can still grab the fuel below the shaft.
+        if (scene.Fire!.Wild) return false;
         if (GapTo(Coal - Vector3.UnitX * .70f, Coal + Vector3.UnitX * .70f) <
             (carrying ? .060f : finger ? .039f : .030f)) return true;
         if (carrying)
