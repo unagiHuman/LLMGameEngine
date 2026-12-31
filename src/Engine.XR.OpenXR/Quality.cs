@@ -17,7 +17,8 @@ internal sealed class ResolutionControl
     public int Percent { get; private set; } = Number("ENGINE_XR_SCALE", 100, 70, 100);
     public bool Adaptive { get; }
     readonly int budgetUs = Number("ENGINE_XR_GPU_US", 8000, 1000, 13000);
-    int warm = 24, expensive, cheap;
+    int warm = 24, expensive, cheap, overload;
+    double minimum = double.PositiveInfinity;
     double average;
 
     public ResolutionControl(bool supported)
@@ -29,17 +30,37 @@ internal sealed class ResolutionControl
     public void Observe(double gpuMs, long periodNs)
     {
         if (!Adaptive || gpuMs <= 0 || !double.IsFinite(gpuMs) || periodNs <= 0) return;
-        if (warm > 0) { warm--; return; }
         double target = Math.Min(budgetUs / 1000d, periodNs * .75e-6);
+        // On a sudden fill-rate spike, estimate the linear scale from pixel area.
+        // Three consecutive samples and their minimum reject a single shader or upload stall.
+        if (gpuMs > target * 1.30 && Percent > 70)
+        {
+            minimum = Math.Min(minimum, gpuMs);
+            if (++overload == 3)
+            {
+                int desired = (int)Math.Floor(Percent * Math.Sqrt(target / minimum) / 5) * 5;
+                Change(Math.Max(Percent - 20, desired), minimum, target);
+                return;
+            }
+        }
+        else { minimum = double.PositiveInfinity; overload = 0; }
+        if (warm > 0) { warm--; return; }
         average = average == 0 ? gpuMs : average + .15 * (Math.Min(gpuMs, target * 3) - average);
         expensive = average > target * 1.05 ? expensive + 1 : 0;
         cheap = average < target * .72 ? cheap + 1 : 0;
         int step = expensive >= 8 ? -5 : cheap >= 60 ? 5 : 0;
         if (step == 0) return;
-        int next = Math.Clamp(Percent + step, 70, 100);
+        Change(Percent + step, average, target);
+    }
+
+    void Change(int desired, double measured, double target)
+    {
+        int next = Math.Clamp(desired, 70, 100);
+        overload = 0;
+        minimum = double.PositiveInfinity;
         expensive = cheap = 0;
         if (next == Percent) return;
-        Console.WriteLine(FormattableString.Invariant($"XR scale {Percent}->{next} gpu={average:F3} target={target:F3}"));
+        Console.WriteLine(FormattableString.Invariant($"XR scale {Percent}->{next} gpu={measured:F3} target={target:F3}"));
         Percent = next;
         average = 0;
         warm = 12;

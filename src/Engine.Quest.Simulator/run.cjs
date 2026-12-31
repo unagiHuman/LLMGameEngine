@@ -72,7 +72,7 @@ withGpuLock('quest-stereo',async()=>{
   console.log("Multiview",multiview)
   const invalidTiming=quality.length!==runs || rows.length!==frames*runs || rows.some(([s,f,k],i)=>
     s!==Math.floor(i/frames) || f!==i%frames || k<70 || k>100 ||
-    (f===0 || !quality[s].dynamic ? k!==quality[s].startPercent : ![0,5].includes(Math.abs(k-rows[i-1][2]))))
+    (f===0 || !quality[s].dynamic ? k!==quality[s].startPercent : k - rows[i-1][2] > 5 || rows[i-1][2] - k > 20))
   const broken=invalidTiming || missing.length!==0 || owned.length!==runs*6 || summary.cleanupFailures.length>0 || xr.length!==runs || multiview.length!==runs || state?.draws!==expectedDraws || (mode==="restart" && !native && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
     (mode!=='live' && frames>=60 && ['grabs','throws','clicks','teleports'].some(k=>actions[k]<runs)))
   if (broken && !mode.startsWith("fail-")) console.error('Workshop verification failed',state)
