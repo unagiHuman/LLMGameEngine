@@ -3,18 +3,20 @@ using V = Silk.NET.Vulkan;
 using Silk.NET.OpenXR;
 using T = Silk.NET.OpenXR.StructureType;
 
-unsafe partial class Simulator
+namespace Engine.XR.OpenXR;
+
+public sealed unsafe partial class OpenXRHost
 {
     const ViewConfigurationType Stereo = ViewConfigurationType.PrimaryStereo;
-    static partial void Frame(string shaders)
+    static partial void Frame(string shaders, IXRApplication application)
     {
         string S(string s) => Path.Combine(shaders, s);
         var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"));
-        var backend = new Engine.Rendering.WebGL2.WebGl2Backend(new Engine.Rendering.WebGL2.WebGl2BackendOptions { DrawsWholeFrame = true, CanvasWidth = 300, CanvasHeight = 150, GpuMarkers = true, AdditionalDeviceExtensions = requested.Except(new[] { "VK_KHR_external_memory_win32", "VK_KHR_swapchain" }).ToArray() });
-        var renderer = ForwardRenderer.CreateWindowRenderer(paths, 1680, 880, backend, WindowPresentPath.RendererDevice);
+        var backend = application.CreateRecorder(requested.Except(new[] { "VK_KHR_external_memory_win32", "VK_KHR_swapchain" }).ToArray());
+        var renderer = ForwardRenderer.CreateWindowRenderer(paths, 960, 540, backend, WindowPresentPath.RendererDevice);
         try
         {
-            var vi = renderer.RecorderInstance; var pd = renderer.RecorderPhysicalDevice; var d = renderer.RecorderDevice; var q = renderer.RecorderQueue;
+            var vi = renderer.RecorderInstance; var pd = renderer.RecorderPhysicalDevice; var d = renderer.RecorderDevice;
             var info = renderer.DeviceInfo;
             Console.WriteLine($"engine {typeof(ForwardRenderer).Assembly.Location} {info.Name} {info.ApiVersion} queue={info.QueueFamily}/0 {string.Join(' ', info.EnabledExtensions)}");
             nint want;
@@ -23,22 +25,40 @@ unsafe partial class Simulator
             if (mode == "fail-gpu" || want != pd.Handle) throw new Exception("GPU mismatch");
             var bind = new GraphicsBindingVulkanKHR { Type = T.GraphicsBindingVulkanKhr, Instance = new(vi.Handle), PhysicalDevice = new(pd.Handle), Device = new(d.Handle), QueueFamilyIndex = info.QueueFamily };
             var ci = new SessionCreateInfo { Type = T.SessionCreateInfo, SystemId = system, Next = &bind };
-            using var paint = new Paint(renderer.RecorderVk, d, q, info.QueueFamily);
-            using var page = new Page(renderer, backend, game);
+            application.Initialize(renderer);
             int runs = mode == "restart" ? 2 : 1;
             for (int i = 0; i < runs; i++)
             {
                 Session session;
                 Check(x.CreateSession(inst, &ci, &session), "xrCreateSession");
                 Console.WriteLine($"session-start={i}");
-                try { Run(session, paint, page); }
+                try { Run(session, renderer, application); }
                 finally { Check(x.DestroySession(session), "destroy session"); }
                 Console.WriteLine($"session-closed={i}");
             }
         }
-        finally { renderer.Dispose(); backend.DisposeCompiler(); Console.WriteLine(renderer.Resources()); }
+        finally { try { application.Shutdown(); } finally { renderer.Dispose(); Console.WriteLine(renderer.Resources()); } }
     }
-    static void Run(Session s, Paint paint, Page page)
+    static void DestroySpace(Space space)
+    {
+        if (space.Handle == 0) return;
+        var result = x.DestroySpace(space);
+        if (result == Result.Success) Console.WriteLine($"released-space={space.Handle:X16}");
+        Cleanup(result, "destroy space");
+    }
+    static void Cleanup(Result result, string operation)
+    {
+        if (result != Result.Success) Console.Error.WriteLine($"XR cleanup failed {operation}: {result}");
+    }
+    static XRCamera Camera(View view, ViewConfigurationView config)
+    {
+        var f = view.Fov;
+        return new(ToPose(view.Pose), f.AngleLeft, f.AngleRight, f.AngleDown, f.AngleUp,
+            checked((int)config.RecommendedImageRectWidth), checked((int)config.RecommendedImageRectHeight));
+    }
+    static XRPose ToPose(Posef pose) => new(new(pose.Position.X, pose.Position.Y, pose.Position.Z),
+        new(pose.Orientation.X, pose.Orientation.Y, pose.Orientation.Z, pose.Orientation.W));
+    static void Run(Session s, ForwardRenderer renderer, IXRApplication application)
     {
         using var hands = new Hands(); hands.Attach(s); bool focused = false; var cfg = stackalloc ViewConfigurationView[2];
         for (int i = 0; i < 2; i++) cfg[i] = new() { Type = T.ViewConfigurationView };
@@ -49,20 +69,24 @@ unsafe partial class Simulator
         Check(x.EnumerateSwapchainFormats(s, 128, &n, formats), "formats");
         var all = new Span<long>(formats, (int)n).ToArray();
         Console.WriteLine("formats " + string.Join(' ', all.Select(v => (V.Format)v)));
-        var fmt = new long[] { 43, 50, 37, 44 }.First(all.Contains);
+        long fmt = (long)V.Format.R8G8B8A8Srgb;
+        if (!all.Contains(fmt)) throw new NotSupportedException("OpenXR requires RGBA8 sRGB for direct rendering");
         var rc = new ReferenceSpaceCreateInfo { Type = T.ReferenceSpaceCreateInfo, ReferenceSpaceType = ReferenceSpaceType.Local, PoseInReferenceSpace = new() { Orientation = new() { W = 1 } } };
-        Space space;
+        Space space; Space head = default;
         Check(x.CreateReferenceSpace(s, &rc, &space), "local space");
         var chains = new Swapchain[2]; var images = new SwapchainImageVulkanKHR[2][];
         try
         {
+            rc.ReferenceSpaceType = ReferenceSpaceType.View;
+            Check(x.CreateReferenceSpace(s, &rc, &head), "head space");
+            Console.WriteLine($"owned-spaces={space.Handle:X16},{head.Handle:X16}");
             for (int i = 0; i < 2; i++)
             {
                 var sc = new SwapchainCreateInfo
                 {
                     Type = T.SwapchainCreateInfo,
                     Format = fmt,
-                    UsageFlags = SwapchainUsageFlags.ColorAttachmentBit | SwapchainUsageFlags.TransferDstBit,
+                    UsageFlags = SwapchainUsageFlags.ColorAttachmentBit | SwapchainUsageFlags.TransferDstBit | SwapchainUsageFlags.TransferSrcBit,
                     Width = cfg[i].RecommendedImageRectWidth,
                     Height = cfg[i].RecommendedImageRectHeight,
                     ArraySize = 1,
@@ -91,7 +115,7 @@ unsafe partial class Simulator
                         var change = (EventDataSessionStateChanged*)&ev;
                         if (change->Session.Handle != s.Handle) { ev = new() { Type = T.EventDataBuffer }; continue; }
                         var state = change->State;
-                        if (state != SessionState.Focused && focused) page.Blur();
+                        if (state != SessionState.Focused && focused) application.Blur();
                         focused = state == SessionState.Focused; Console.WriteLine("state " + state);
                         if (state == SessionState.Ready && !running)
                         {
@@ -130,13 +154,17 @@ unsafe partial class Simulator
                         {
                             var input = hands.Read(s, space, end.DisplayTime, focused, submitted);
                             var left = views[0]; var right = views[1];
+                            var location = new SpaceLocation { Type = T.SpaceLocation };
+                            Check(x.LocateSpace(head, space, end.DisplayTime, &location), "locate head");
                             if (mode is "exercise" or "restart")
                             {
                                 float move = .12f * MathF.Sin(submitted * .12f);
-                                left.Pose.Position.X += move; right.Pose.Position.X += move;
-                                if (submitted == 28) { page.Blur(); Array.Clear(input); }
+                                location.Pose.Position.X += move; left.Pose.Position.X += move; right.Pose.Position.X += move;
+                                if (submitted == 28) { application.Blur(); Array.Clear(input); }
                             }
-                            Console.WriteLine("hands=" + System.Text.Json.JsonSerializer.Serialize(input)); page.Draw(left, right, end.DisplayTime / 1e6, submitted, input);
+                            var frame = new XRFrame(end.DisplayTime, focused, Camera(left, cfg[0]), Camera(right, cfg[1]), input[0], input[1]) { TrackedHead = ((int)location.LocationFlags & 3) == 3 ? ToPose(location.Pose) : null };
+                            application.Update(frame);
+                            Console.WriteLine($"head={frame.Head.Position} left={input[0]?.Aim.Position} right={input[1]?.Aim.Position}");
 
                             Console.WriteLine($"time={end.DisplayTime} period={fs.PredictedDisplayPeriod} flags={vs.ViewStateFlags}");
                             for (int i = 0; i < 2; i++)
@@ -149,7 +177,14 @@ unsafe partial class Simulator
                                 var result = x.WaitSwapchainImage(chains[i], &w);
                                 if (result != Result.Success) throw new Exception("wait image " + result);
                                 var im = images[i][idx].Image;
-                                try { if (mode == "fail-eye" && i == 1) throw new InvalidOperationException("Injected right eye failure"); paint.Copy(page.Output, im, i, (int)cfg[i].RecommendedImageRectWidth, (int)cfg[i].RecommendedImageRectHeight); }
+                                try
+                                {
+                                    if (mode == "fail-eye" && i == 1) throw new InvalidOperationException("Injected right eye failure");
+                                    var camera = i == 0 ? frame.Left : frame.Right;
+                                    application.RenderEye(i, camera);
+                                    byte[]? pixels = renderer.DrawXrEye(new V.Image(im), (uint)camera.Width, (uint)camera.Height, (V.Format)fmt, submitted == limit - 1);
+                                    if (pixels != null) application.Capture(i, camera.Width, camera.Height, pixels);
+                                }
                                 finally
                                 {
                                     Check(x.ReleaseSwapchainImage(chains[i], &r), "release");
@@ -167,15 +202,20 @@ unsafe partial class Simulator
                 if (end.LayerCount > 0 && res == Result.Success)
                 {
                     submitted++;
-                    if (submitted == limit) { Console.WriteLine("xrStatus=" + page.Status()); page.Capture(); Check(x.RequestExitSession(s), "requestExit"); }
+                    if (submitted == limit) { Console.WriteLine("xrStatus=" + application.Status()); Check(x.RequestExitSession(s), "requestExit"); }
                 }
             }
             throw new Exception("timeout submitted=" + submitted);
         }
         finally
         {
-            foreach (var chain in chains) if (chain.Handle != 0) Check(x.DestroySwapchain(chain), "destroy chain");
-            Check(x.DestroySpace(space), "destroy space");
+            try { if (application is not VulkanXRGame) renderer.DrawExternalFrame(); }
+            finally
+            {
+                foreach (var chain in chains) if (chain.Handle != 0) Cleanup(x.DestroySwapchain(chain), "destroy chain");
+                DestroySpace(head);
+                DestroySpace(space);
+            }
         }
     }
 }

@@ -544,23 +544,23 @@ unsafe sealed partial class Executor : IDisposable {
     public int CanvasResizes;
 
     // ---------------- whole-frame mode: the default framebuffer is the engine output ----------------
-    Image output; uint outputW, outputH;
+    Image output; Format outputFormat=Format.R8G8B8A8Unorm; uint outputW, outputH;
     /// <summary>For a canvas smaller than the output; null: enlarged evenly.</summary>
     public CanvasUpscaler CanvasScaler { get; init; }
     /// <summary>True while the default framebuffer is the engine output (drawn directly, y flipped).</summary>
     public bool Direct => DefaultColor.External;
     GlTexture WrapOutput() {
-        var t = new GlTexture { Id = -1, Target = 0x0DE1, Img = output, Fmt = Format.R8G8B8A8Unorm, W = outputW, H = outputH, D = 1, Layers = 1, Levels = 1,
+        var t = new GlTexture { Id = -1, Target = 0x0DE1, Img = output, Fmt = outputFormat, W = outputW, H = outputH, D = 1, Layers = 1, Levels = 1,
             ViewType = ImageViewType.Type2D, External = true };
-        t.View = g.CreateView(output, ImageViewType.Type2D, Format.R8G8B8A8Unorm, ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        t.View = g.CreateView(output, ImageViewType.Type2D, outputFormat, ImageAspectFlags.ColorBit, 0, 1, 0, 1);
         return t;
     }
     // Start of a whole-frame engine frame: the output (Undefined on its first frame, else ColorAttachmentOptimal) becomes
     // General like every backend image. When the canvas has the output's size the default framebuffer is the output itself.
-    public void BeginOutput(Image image, uint w, uint h, ImageLayout layout) {
+    public void BeginOutput(Image image, uint w, uint h, ImageLayout layout, Format format) {
         EndRendering();
-        if (image.Handle != output.Handle || w != outputW || h != outputH) {
-            output = image; outputW = w; outputH = h;
+        if (format != outputFormat || image.Handle != output.Handle || w != outputW || h != outputH) {
+            outputFormat = format; output = image; outputW = w; outputH = h;
             bool direct = DefaultColor.External;
             if (DefaultColor.External) { Destroy(DefaultColor); DefaultColor = Width == w && Height == h ? WrapOutput() : NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1); }
             else if (Width == w && Height == h) { Destroy(DefaultColor); DefaultColor = WrapOutput(); }

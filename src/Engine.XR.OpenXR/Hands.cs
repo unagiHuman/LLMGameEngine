@@ -2,7 +2,9 @@ using Silk.NET.OpenXR;
 using T = Silk.NET.OpenXR.StructureType;
 using XAction = Silk.NET.OpenXR.Action;
 
-unsafe partial class Simulator
+namespace Engine.XR.OpenXR;
+
+public sealed unsafe partial class OpenXRHost
 {
     sealed class Hands : IDisposable
     {
@@ -78,6 +80,7 @@ unsafe partial class Simulator
             {
                 var ci = new ActionSpaceCreateInfo { Type = T.ActionSpaceCreateInfo, Action = aim, SubactionPath = paths[i], PoseInActionSpace = new() { Orientation = new() { W = 1 } } };
                 Check(x.CreateActionSpace(session, &ci, ref spaces[i]), "aim space"); ci.Action = grip; Check(x.CreateActionSpace(session, &ci, ref spaces[i + 2]), "grip space");
+                Console.WriteLine($"owned-spaces={spaces[i].Handle:X16},{spaces[i + 2].Handle:X16}");
             }
         }
         float Button(Session session, int hand, XAction action)
@@ -87,9 +90,9 @@ unsafe partial class Simulator
             Check(x.GetActionStateBoolean(session, &get, &b), "button");
             return b.IsActive != 0 && b.CurrentState != 0 ? 1 : 0;
         }
-        public float[]?[] Read(Session s, Space origin, long time, bool focused, int frame)
+        public XRController?[] Read(Session s, Space origin, long time, bool focused, int frame)
         {
-            var data = new float[]?[2];
+            var data = new XRController?[2];
             if (!focused) { Array.Clear(pressed); return data; }
             var active = new ActiveActionSet { ActionSet = set };
             var sync = new ActionsSyncInfo { Type = T.ActionsSyncInfo, CountActiveActionSets = 1, ActiveActionSets = &active };
@@ -137,16 +140,14 @@ unsafe partial class Simulator
                     Console.WriteLine($"pulse hand={i} result={x.ApplyHapticFeedback(s, &h, (HapticBaseHeader*)&vibration)}");
                 }
                 pressed[i] = down;
-                var p = loc.Pose.Position; var q = loc.Pose.Orientation;
-                var g = pose.Position; var r = pose.Orientation;
-                data[i] = [p.X, p.Y, p.Z, q.X, q.Y, q.Z, q.W, value, held, sx, sy, a, b, thumb, g.X, g.Y, g.Z, r.X, r.Y, r.Z, r.W];
+                data[i] = new(ToPose(loc.Pose), ToPose(pose), value, held, new(sx, sy), a != 0, b != 0, thumb != 0);
             }
             return data;
         }
         public void Dispose()
         {
-            foreach (var space in spaces) if (space.Handle != 0) x.DestroySpace(space);
-            if (set.Handle != 0) x.DestroyActionSet(set);
+            foreach (var space in spaces) DestroySpace(space);
+            if (set.Handle != 0) Cleanup(x.DestroyActionSet(set), "destroy action set");
         }
     }
 }

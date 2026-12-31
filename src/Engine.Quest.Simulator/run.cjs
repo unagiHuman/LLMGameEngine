@@ -11,8 +11,9 @@ if (!path.isAbsolute(env.XR_RUNTIME_JSON) || !fs.existsSync(env.XR_RUNTIME_JSON)
 if (!['live','restart','exercise','fail-eye','fail-gpu'].includes(mode)) throw Error('Unknown mode')
 const runs = mode==='restart'?2:1
 if (mode==='restart' && frames<60)throw Error('Restart test needs 60 or more frames')
-const html = path.resolve(process.argv[2],'src/index.html')
-if (!fs.existsSync(html)) throw Error('Missing game page')
+const native=process.argv[2]==="--native"
+const html = native?"--native":path.resolve(process.argv[2],'src/index.html')
+if (!native && !fs.existsSync(html)) throw Error('Missing game page')
 const dir = path.join(root,'artifacts/engine-quest')
 fs.mkdirSync(dir,{recursive:true})
 const cwd = fs.mkdtempSync(path.join(dir,'stereo-'))
@@ -25,7 +26,25 @@ withGpuLock('quest-stereo',async()=>{
   fs.writeFileSync(path.join(cwd,'session.log'),log)
   const xr = [...log.matchAll(/^xrStatus=(.+)$/gm)].map(m=>JSON.parse(m[1]))
   const closed = (log.match(/^session-closed=/gm)||[]).length
-  const summary = {mode, frames, runs, closed, xr, submitted:(log.match(/^xrEndFrame layers=1 Success/gm)||[]).length,
+  if(a.status===0){
+    const {png}=require('../Samples.ThreeJs/js/png.js')
+    const eyes=[0,1].map(i=>{
+      const {width,height}=JSON.parse(fs.readFileSync(path.join(cwd,'eye'+i+'.json')))
+      const pixels=fs.readFileSync(path.join(cwd,'eye'+i+'.rgba'))
+      if(pixels.length!==width*height*4)throw Error('Truncated XR readback')
+      return {width,height,pixels}
+    })
+    if(eyes[0].pixels.equals(eyes[1].pixels)) throw Error('Identical eye readbacks')
+    const width=eyes[0].width+eyes[1].width,height=Math.max(...eyes.map(e=>e.height))
+    const stereo=Buffer.alloc(width*height*4)
+    for(const [i,e] of eyes.entries())for(let y=0;y<e.height;y++)
+      e.pixels.copy(stereo,(y*width+i*eyes[0].width)*4,y*e.width*4,(y+1)*e.width*4)
+    fs.writeFileSync(path.join(cwd,'stereo.png'),png(stereo,width,height,require('node:zlib'),false))
+  }
+  const owned=[...log.matchAll(/^owned-spaces=([0-9A-F,]+)/gm)].flatMap(m=>m[1].split(','))
+  const destroyed=[...log.matchAll(/^released-space=([0-9A-F]+)/gm)].map(m=>m[1])
+  const missing=owned.filter(handle=>{const i=destroyed.indexOf(handle);if(i<0)return true;destroyed.splice(i,1);return false})
+  const summary = {mode,ownedSpaces:owned.length,unconfirmedSpaces:missing,cleanupFailures:log.match(/^XR cleanup failed.*$/gm)||[], frames, runs, closed, xr, submitted:(log.match(/^xrEndFrame layers=1 Success/gm)||[]).length,
     empty:(log.match(/^xrEndFrame layers=0 Success/gm)||[]).length,
     pulses:log.match(/^pulse .*$/gm)||[], resources:log.match(/^ForwardNativeResources .*$/m)?.[0],
     warnings:log.split('\n').filter(s=>s.includes('[W]')), exit:a.status}
@@ -34,9 +53,9 @@ withGpuLock('quest-stereo',async()=>{
   const state=xr.at(-1)
   console.log("XR",state)
   const actions=state?.workshop
-  const broken=xr.length!==runs || (mode==="restart" && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
+  const broken=missing.length!==0 || owned.length!==runs*6 || summary.cleanupFailures.length>0 || xr.length!==runs || state?.draws!==2*runs*frames || (mode==="restart" && !native && !actions) || actions && (actions.updates!==frames*runs || state.frames!==frames*runs ||
     (mode!=='live' && frames>=60 && ['grabs','throws','clicks','teleports'].some(k=>actions[k]<runs)))
-  if (broken) console.error('Workshop verification failed',state)
+  if (broken && !mode.startsWith("fail-")) console.error('Workshop verification failed',state)
   if (broken || a.status!==0 || closed!==runs || summary.submitted!==frames*runs || !summary.resources?.includes('Live = 0,') || !fs.existsSync(path.join(cwd,'stereo.png'))) {
     console.error(log.split('\n').filter(s=>s.includes('Exception')||s.includes('Error')).slice(-6))
     process.exitCode=1

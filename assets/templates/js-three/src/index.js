@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {prepare} from '../js/engine/prepare.js';
 
-const renderer = new THREE.WebGLRenderer({antialias: true});
+const renderer = new THREE.WebGLRenderer({antialias: !globalThis.EngineXR});
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
@@ -37,10 +37,10 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// The optional OpenXR host supplies navigator.xr and a local reference space.
+// Native OpenXR owns tracking, frame timing and each Vulkan target.
 // Keep the regular desktop and web orbit demo unchanged.
-if (globalThis.questSimulator) {
-  await startWorkshop();
+if (globalThis.EngineXR) {
+  startWorkshop();
 } else {
   const loading = document.getElementById('loading');
   prepare(renderer, scene, camera, {progress: k => { loading.style.width = `${k * 100}%`; }}).then(() => {
@@ -53,7 +53,7 @@ if (globalThis.questSimulator) {
   });
 }
 
-async function startWorkshop() {
+function startWorkshop() {
   controls.dispose();
   scene.remove(box);
   scene.background.setHex(0x142638);
@@ -66,7 +66,7 @@ async function startWorkshop() {
   camera.quaternion.identity();
   rig.add(camera);
   scene.add(rig);
-  const stats = globalThis.workshopStats = {updates:0, grabs:0, throws:0, teleports:0, resets:0, clicks:0};
+  const stats = {updates:0, grabs:0, throws:0, teleports:0, resets:0, clicks:0};
   const unit = new THREE.BoxGeometry();
   function part(parent, color, x,y,z, w,h,d, lit=false) {
     const mat = lit ? new THREE.MeshStandardMaterial({color,roughness:.58}) : new THREE.MeshBasicMaterial({color});
@@ -124,15 +124,13 @@ async function startWorkshop() {
   const velocity=new V(), up=new V(0,1,0);
   const world=new V(), dir=new V(), rot=new THREE.Quaternion();
   const hands=[0,1].map(i=>{
-    const aim=renderer.xr.getController(i),grip=renderer.xr.getControllerGrip(i);
+    const aim=new THREE.Group(),grip=new THREE.Group();
     rig.add(aim,grip);
     const color=i?0xff8f68:0x5ddafa;
     const line=part(aim,color,0,0,-1,.004,.004,2);
     part(grip,ink,0,0,0,.072,.102,.13,true);
     part(grip,color,0,.053,0,.056,.01,.095);
     const hand={aim,grip,line,color,held:null,last:new V(),press:false,squeeze:false,button:false,stick:false};
-    aim.addEventListener('connected',e=>{hand.source=e.data;});
-    aim.addEventListener('disconnected',()=>{release(hand,false);hand.source=null;hand.press=hand.squeeze=hand.stick=hand.button=hand.secondary=false;marker.visible=false;});
     return hand;
   });
   function release(h,throwing) {
@@ -151,7 +149,7 @@ async function startWorkshop() {
   }
   function input(h,dt) {
     if(!h.source||!h.aim.visible){release(h,false);return;}
-    const pad=h.source.gamepad;
+    const pad=h.source;
     h.aim.getWorldPosition(world);
     dir.copy(down).applyQuaternion(h.aim.getWorldQuaternion(rot));
     ray.set(world,dir);
@@ -163,8 +161,8 @@ async function startWorkshop() {
     h.line.position.z=-length/2;
     h.line.material.color.setHex(ui?mint:h.color);
     if(ui)button.material.color.setHex(0xffffff);
-    const trigger=pad.buttons[0].pressed, squeeze=pad.buttons[1].pressed;
-    const primary=pad.buttons[4].pressed, secondary=pad.buttons[5].pressed;
+    const trigger=pad.trigger>.5, squeeze=pad.squeeze>.5;
+    const primary=pad.primary, secondary=pad.secondary;
     if(ui&&trigger&&!h.press){stats.clicks++;reset();}
     if(primary&&!h.button)reset();
     if(secondary&&!h.secondary){rig.position.set(0,1.4,0);marker.visible=false;}
@@ -184,8 +182,8 @@ async function startWorkshop() {
       h.last.copy(world);
       b.mesh.position.copy(world);
     }
-    if(h.source.handedness==='left') {
-      const [x,y]=pad.axes.slice(2);
+    if(h===hands[0]) {
+      const {x,y}=pad;
       const active=Math.hypot(x,y)>.55;
       if(active&&!hands.some(k=>k.held)) {
         const p=marker.position;
@@ -237,24 +235,46 @@ async function startWorkshop() {
       }
     }
   }
-  renderer.xr.enabled=true;
-  renderer.xr.setReferenceSpaceType('local');
-  const gl=renderer.getContext();
-  gl.makeXRCompatible ??= async()=>{};
-  const session=await navigator.xr.requestSession('immersive-vr');
+  // The swapchain is sRGB. Vulkan encodes the linear shader output once.
+  renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
   let lastTime;
-  renderer.setAnimationLoop((time,frame)=>{
-    if(!frame)return;
-    const dt=THREE.MathUtils.clamp((time-(lastTime??time-14))/1000,.001,.05);
-    lastTime=time;
-    stats.updates++;
-    scene.updateMatrixWorld(true);
-    button.material.color.setHex(mint);
-    for(const h of hands)input(h,dt);
-    simulate(dt);
-    renderer.render(scene,camera);
+  function applyPose(node,pose){
+    node.position.fromArray(pose);
+    node.quaternion.fromArray(pose,3);
+  }
+  function track(h,source){
+    h.source=source;
+    h.aim.visible=h.grip.visible=!!source;
+    if(source){
+      applyPose(h.aim,source.aim);
+      applyPose(h.grip,source.grip);
+    } else {
+      release(h,false);
+      h.press=h.squeeze=h.stick=h.button=h.secondary=false;
+      if(h===hands[0])marker.visible=false;
+    }
+  }
+  EngineXR.register({
+    stats,
+    blur(){for(const h of hands)track(h,null);lastTime=undefined;},
+    update({time,left,right}){
+      const dt=THREE.MathUtils.clamp((time-(lastTime??time-14))/1000,.001,.05);
+      lastTime=time;
+      stats.updates++;
+      track(hands[0],left);track(hands[1],right);
+      scene.updateMatrixWorld(true);
+      button.material.color.setHex(mint);
+      for(const h of hands)input(h,dt);
+      simulate(dt);
+    },
+    renderEye({width,height,pose,projection}){
+      if(renderer.domElement.width!==width||renderer.domElement.height!==height)
+        renderer.setSize(width,height,false);
+      applyPose(camera,pose);
+      camera.projectionMatrix.fromArray(projection);
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      renderer.render(scene,camera);
+    }
   });
-  session.addEventListener('end',()=>{renderer.setAnimationLoop(null);for(const h of hands)release(h,false);});
-  await renderer.xr.setSession(session);
   document.getElementById('loading')?.remove();
 }
