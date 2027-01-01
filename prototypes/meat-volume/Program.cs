@@ -156,8 +156,9 @@ bool hideRing6 = false; bool untouched8 = true;
 (Matrix4x4 View, Vector3 From, int Version, Vector2? At, int Tick) ring6 = default;
 var locations6 = new Dictionary<int, (Vector3 At, int Many, int Grain)>();
 (Func<bool> Valid, int Serial, int Seed, Vector3[] Border, MeatSoft.Forecast Result,
-    (Vector3 On, Vector3 Way, bool Air)[] Steps, IEnumerator<int> Work, bool Finished)? early6 = null;
+    (Vector3 On, Vector3 Way, bool Air)[] Steps, IEnumerator<int> Work, bool Finished, Vector2[]? LegRoute, Action? RestorePicks)? early6 = null;
 int nextProbe6 = 0, previewAttempts6 = 0;
+(Vector2[] Line, int Next, Action? Restore)? warmLeg6 = null;
 IEnumerator<int>? solving6 = null;
 (Vector3 On, Vector3 Way, bool Air)[] path6 = [];
 MeatCutPath route6 = default;
@@ -3287,6 +3288,7 @@ IEnumerable<int> PartStroke6(MeatSoft owner, MeatSoft.Forecast result, Vector3[]
 }
 void DiscardPreview6()
 {
+    warmLeg6 = null;
     early6?.Work.Dispose();
     early6 = null;
 }
@@ -3295,27 +3297,70 @@ void AdvancePreview6(List<Vector2> way)
     long beginPreview = Stopwatch.GetTimestamp();
     if (bow6 || !Flow6() || HideStage6() || solving6 is not null || onBoard6 is not null ||
         way.Count < 9 || on6.Count < 8 || previewAttempts6 >= 2 && early6 is null) return;
+    float gap = Wide6(way[0], way[^1]);
+    bool returning = way.Any(q => Wide6(way[0], q) > gap * 1.08f);
+    if (returning && (early6 is { LegRoute: not null } || warmLeg6 is not null)) DiscardPreview6();
+    if (warmLeg6 is { } warm)
+    {
+        // Only cache meat hits. Recompute the route, live hide and part
+        // classification after the warm-up, even if the pointer has stopped.
+        warm.Restore?.Invoke();
+        if (warm.Next < warm.Line.Length)
+        {
+            do { scene.Pick(warm.Line[warm.Next++]); }
+            while (warm.Next < warm.Line.Length && Stopwatch.GetElapsedTime(beginPreview).TotalMilliseconds < 2);
+            warm.Restore = scene.RememberPicks();
+            warmLeg6 = warm;
+            return;
+        }
+    }
     if (early6 is { } saved && (saved.Serial != soft.SearchSerial || !saved.Valid())) DiscardPreview6();
     if (early6 is null)
     {
-        // Don't speculate on a straight stroke. Wait for the path to start
-        // returning, then recheck the actual classification on release.
-        if (on6.Count < nextProbe6) return;
+        if (warmLeg6 is null && on6.Count < nextProbe6) return;
+        bool warmed = warmLeg6 is not null;
+        warmLeg6 = null;
         nextProbe6 = on6.Count + 3;
-        float gap = Wide6(way[0], way[^1]);
-        if (!way.Any(q => Wide6(way[0], q) > gap * 1.08f)) return;
-        if (GuessPart6(on6.ToArray(), true, false) is not { Leg: false } part) return;
+        // A straight stroke across the hip can snap to the fixed root line.
+        // This is a prediction only. Release still classifies the real stroke.
+        bool leg = !returning;
+        if (leg && MathF.Abs(way[^1].X - way[0].X) < .025f) return;
+        var part = GuessPart6(on6.ToArray(), returning, leg);
+        if (part is null || part.Leg != leg) return;
+        if (leg && !warmed)
+        {
+            warmLeg6 = (LegRoot6().Way, 0, null);
+            return;
+        }
         previewAttempts6++;
         var owner = soft;
         var set = scene.Kitchen!.LoinSet;
-        int mask = SkinMask6(), seed = PartSeed6(part);
+        var camera = (scene.Yaw, scene.Pitch, scene.Distance, scene.Target);
+        int mask = SkinMask6();
         var check = owner.WatchPreview();
-        bool Valid() => soft == owner && scene.Kitchen!.LoinSet == set && SkinMask6() == mask && check();
-        var border = part.Outline().Select(q => World6(q.X, q.T)).ToArray();
-        var steps = new (Vector3 On, Vector3 Way, bool Air)[border.Length];
-        var result = new MeatSoft.Forecast(volume.Inside.Length) { Joined = border[^1], Reason = "まだつながっている　もう少し大きく囲む" };
-        var work = PartStroke6(owner, result, border, steps, set, seed).GetEnumerator();
-        early6 = (Valid, owner.SearchSerial, seed, border, result, steps, work, false);
+        bool Valid() => soft == owner && scene.Kitchen!.LoinSet == set && SkinMask6() == mask &&
+            (!leg || camera == (scene.Yaw, scene.Pitch, scene.Distance, scene.Target)) && check();
+        if (leg)
+        {
+            var (line, on) = LegLine6();
+            var route = SampleRoute6(line, false);
+            if (!route.Through) return;
+            int seed = scene.Pick(MeatAim.Interior(line))?.Grain ?? -1;
+            var steps = new (Vector3 On, Vector3 Way, bool Air)[route.Way.Length];
+            var result = new MeatSoft.Forecast(volume.Inside.Length) { Joined = on[^1] };
+            var work = LineStroke6(owner, result, route, on[0], steps, set, seed, false).GetEnumerator();
+            early6 = (Valid, owner.SearchSerial, seed, on, result, steps, work, false, route.Way, scene.RememberPicks());
+            return;
+        }
+        else
+        {
+            int seed = PartSeed6(part);
+            var border = part.Outline().Select(q => World6(q.X, q.T)).ToArray();
+            var steps = new (Vector3 On, Vector3 Way, bool Air)[border.Length];
+            var result = new MeatSoft.Forecast(volume.Inside.Length) { Joined = border[^1], Reason = "まだつながっている　もう少し大きく囲む" };
+            var work = PartStroke6(owner, result, border, steps, set, seed).GetEnumerator();
+            early6 = (Valid, owner.SearchSerial, seed, border, result, steps, work, false, null, null);
+        }
     }
     var job = early6.Value;
     if (job.Finished) return;
@@ -3338,6 +3383,17 @@ MeatGuess? GuessPart6(Vector3[] points, bool closed, bool any)
     var line = points.Select(w => { var q = Vector3.Transform(w - set.To, back) + set.From; return ((double)q.X, (double)MeatFlank.Around(q)); }).ToArray();
     return MeatGuess.Of(line, closed, !soft.LegOff, g => { int on = 0, all = 0; foreach (var (x, t) in g.Spread(7)) { all++; if (Flesh6(x, t) >= 0) on++; } if (args.Contains("--say")) Console.WriteLine($"{g.Name}: {on} of {all} places still have meat"); return on / (double)all; }, any);
 }
+(Vector2[] Way, Vector3[] Round) LegRoot6()
+{
+    // Straight across the picture at the root, from one side to the other.
+    var round = Enumerable.Range(0, 64).Select(k => World6(MeatGuess.Root, k * Math.Tau / 64)).ToArray(); var seen = round.Select(Screen).ToArray(); var a = seen.MinBy(q => q.X); var b = seen.MaxBy(q => q.X); var d = (b - a) * .02f;
+    return ([.. Even6([a - d, b + d], .008f)], round);
+}
+(Vector2[] Way, Vector3[] On) LegLine6()
+{
+    var (way, round) = LegRoot6();
+    return (way, [.. way.Select(q => Skin6(q)?.At ?? round.MinBy(w => Vector2.Distance(Screen(w), q)))]);
+}
 void Guess6(bool any = false)
 {
     settled6 = any; var p = plan6!.Value; drawn6 = (p, true);
@@ -3347,9 +3403,10 @@ void Guess6(bool any = false)
         Vector3[] on;
         if (g6.Leg)
         {
-            // Straight across the picture at the root, from one side to the other.
-            var round = Enumerable.Range(0, 64).Select(k => World6(MeatGuess.Root, k * Math.Tau / 64)).ToArray(); var seen = round.Select(Screen).ToArray(); var a = seen.MinBy(q => q.X); var b = seen.MaxBy(q => q.X); var d = (b - a) * .02f;
-            Vector2[] way = [.. Even6([a - d, b + d], .008f)]; plan6 = p with { Way = way, On = [.. way.Select(q => Skin6(q)?.At ?? round.MinBy(w => Vector2.Distance(Screen(w), q)))], Closed = false };
+            if (early6 is { RestorePicks: { } restore } job &&
+                job.Serial == soft.SearchSerial && job.Valid()) restore();
+            var root = LegLine6();
+            plan6 = p with { Way = root.Way, On = root.On, Closed = false };
         }
         else { on = [.. g6.Outline().Select(q => World6(q.X, q.T))]; plan6 = p with { Way = [.. on.Select(Screen)], On = on, Closed = true }; }
         if (args.Contains("--say")) Console.WriteLine($"the line is taken for {g6.Name}: x {g6.X0 * 1000:F0} to {g6.X1 * 1000:F0}, turn {g6.T0:F2} to {g6.T1:F2}");
@@ -3482,10 +3539,11 @@ void Part6(bool hide)
     }
     var l = line!; line = null; ready5 = false; drawn5 = sheet5 ?? scene.Target.Y; sheet5 = null; knew6 |= 8; if (hide) { flay = (0, l); sound?.Slice(); return; } Chop(l); chat.Tell(boneTop is not null ? MeatChat.About.Bone : MeatChat.About.Slice, tick);
 }
-MeatCutPath Route6()
+MeatCutPath Route6() => SampleRoute6(plan6!.Value.Way, plan6.Value.Closed);
+MeatCutPath SampleRoute6(Vector2[] original, bool closed)
 {
-    var p = plan6!.Value; var way = new List<Vector2>(p.Way); bool through = false;
-    if (p.Closed) { float more = 0; way.Add(way[0]); for (int n = 1; n < p.Way.Length && more < .05f; n++) { more += Wide6(p.Way[n - 1], p.Way[n]); way.Add(p.Way[n]); } }
+    var way = new List<Vector2>(original); bool through = false;
+    if (closed) { float more = 0; way.Add(way[0]); for (int n = 1; n < original.Length && more < .05f; n++) { more += Wide6(original[n - 1], original[n]); way.Add(original[n]); } }
     else
     {
         // A line that ends at the edge of the body goes on a little beyond it, or a thread would hold there.
@@ -3493,14 +3551,14 @@ MeatCutPath Route6()
         int k = Math.Min(4, way.Count - 1); var first = Beyond(way[0], way[k], .035f, .055f, .075f); var last = Beyond(way[^1], way[^(k + 1)], .035f, .055f, .075f); if (first is null || last is null) (first, last) = (Beyond(way[0], way[k], .035f), Beyond(way[^1], way[^(k + 1)], .035f)); /* near the edge at both ends, it is meant to go all the way across */ if (first is { } a) way.Insert(0, a); if (last is { } b) way.Add(b); through = first is not null && last is not null;
     }
     // Record the hand/automatic transitions in the very same sampling pass as the blade.
-    int begin = way[0] == p.Way[0] ? 0 : 1;
-    int end = begin + p.Way.Length - 1;
+    int begin = way[0] == original[0] ? 0 : 1;
+    int end = begin + original.Length - 1;
     float firstSample = 0, lastSample = float.PositiveInfinity, once = float.PositiveInfinity;
     var sampled = Even6(way, .012f, (n, sample) =>
     {
         if (n == begin) firstSample = sample;
         if (n == end && n < way.Count - 1) lastSample = sample;
-        if (p.Closed && n == end + 1) once = sample;
+        if (closed && n == end + 1) once = sample;
     });
     return new([.. sampled], through, firstSample, lastSample, once);
 }
@@ -3617,7 +3675,7 @@ void Predict6()
     {
         int seedPart = PartSeed6(part!);
         bool open = drawn6.Any && !drawn6.Plan.Closed;
-        if (!open && early6 is { } job && job.Seed == seedPart &&
+        if (!open && early6 is { LegRoute: null } job && job.Seed == seedPart &&
             job.Serial == soft.SearchSerial && job.Border.AsSpan().SequenceEqual(border) && job.Valid())
         {
             forecast6 = job.Result;
@@ -3636,46 +3694,59 @@ void Predict6()
         Solve6();
         return;
     }
-    DiscardPreview6();
-    var centre = MeatAim.Interior(p.Way);
-    var seed = scene.Pick(centre); int within = seed?.Grain ?? -1;
-    var result = forecast6 = new(volume.Inside.Length);
-    result.Joined = p.On[^1];
-    if (p.Closed) result.Reason = "まだつながっている　もう少し大きく囲む";
-    var route = route6.Way;
+    int within = scene.Pick(MeatAim.Interior(p.Way))?.Grain ?? -1;
+    // Whether the user's own stroke crosses bone is known only on release.
+    // It affects the offer to use the saw, not the fixed root cut itself.
+    bool shaft = drawn6.Any && drawn6.Plan is { Closed: false, Way: { } line, On: { } points } && CrossBone6(line, points);
+    if (part is { Leg: true } && route6.Through && early6 is { LegRoute: { } cached } leg &&
+        leg.Seed == within && leg.Serial == soft.SearchSerial && leg.Valid() &&
+        cached.AsSpan().SequenceEqual(route6.Way) && leg.Border.AsSpan().SequenceEqual(p.On))
+    {
+        forecast6 = leg.Result;
+        path6 = leg.Steps;
+        solving6 = leg.Work;
+        early6 = null;
+    }
+    else
+    {
+        DiscardPreview6();
+        var result = forecast6 = new(volume.Inside.Length) { Joined = p.On[^1] };
+        if (p.Closed) result.Reason = "まだつながっている　もう少し大きく囲む";
+        path6 = new (Vector3 On, Vector3 Way, bool Air)[route6.Way.Length];
+        bool front = p.Closed && p.On.Average(w => Vector3.Transform(w - set.To, back).X + set.From.X) < MeatGuess.Fore;
+        solving6 = LineStroke6(soft, result, route6, p.On[0], path6, set, within, front).GetEnumerator();
+    }
+    if (shaft) forecast6.Shaft = forecast6.Blocked = true;
+    Solve6();
+}
+IEnumerable<int> LineStroke6(MeatSoft owner, MeatSoft.Forecast result, MeatCutPath cut, Vector3 first,
+    (Vector3 On, Vector3 Way, bool Air)[] steps, (Quaternion Turn, Vector3 From, Vector3 To) set, int within, bool front)
+{
+    var route = cut.Way;
+    var back = Quaternion.Conjugate(set.Turn);
+    bool across = cut.Through;
     var rays = new (Vector3 Eye, Vector3 Way)[route.Length];
     for (int k = 0; k < route.Length; k++) rays[k] = scene.Ray(route[k]);
-    var steps = path6 = new (Vector3 On, Vector3 Way, bool Air)[route.Length];
-    bool across = route6.Through;
-    // Before the ribs the bones of the foreleg lie in the middle of the meat: there the blade goes on round behind them, or the part would hang on there. The bone itself stays whole.
-    bool front = p.Closed && p.On.Average(w => Vector3.Transform(w - set.To, back).X + set.From.X) < MeatGuess.Fore;
-    IEnumerable<int> Record()
+    // All rays belong to the view in which the line was finished.
+    float last = Vector3.Distance(rays[0].Eye, first);
+    for (int k = 0; k < rays.Length; k++)
     {
-        // Check the actual stroke even if a joint was proposed. The camera is still the original one.
-        if (drawn6.Any && drawn6.Plan is { Closed: false, Way: { } line, On: { } points } && CrossBone6(line, points))
-            result.Shaft = result.Blocked = true;
-        // All rays belong to the view in which the line was finished.
-        float last = Vector3.Distance(rays[0].Eye, p.On[0]);
-        for (int k = 0; k < rays.Length; k++)
-        {
-            var (eye, ray) = rays[k];
-            var depth = MeatFlank.Meets(Vector3.Transform(eye - set.To, back) + set.From, Vector3.Transform(ray, back));
-            if (depth is { } t) last = t;
-            var on = eye + ray * last;
-            var way = across || depth is null ? ray : Into6(on, ray);
-            steps[k] = (on, way, depth is null);
-            if (k == 0) continue;
-            var was = steps[k - 1];
-            if (!across && (depth is null && was.Air || Vector3.Distance(was.On, on) > .065f)) continue;
-            float forward = across ? .26f : .085f, behind = across ? .12f : .030f;
-            soft.DrawEdge(result, was.On - was.Way * behind, was.On + was.Way * forward,
-                on - way * behind, on + way * forward, set, across, front);
-            if ((k & 1) == 1) yield return k;
-        }
-        foreach (int n in soft.Foretell(result, within, across)) yield return n;
-        foreach (int n in result.Stroke.TraceBanks(volume, result.Banks)) yield return n;
+        var (eye, ray) = rays[k];
+        var depth = MeatFlank.Meets(Vector3.Transform(eye - set.To, back) + set.From, Vector3.Transform(ray, back));
+        if (depth is { } t) last = t;
+        var on = eye + ray * last;
+        var way = across || depth is null ? ray : Into6(on, ray);
+        steps[k] = (on, way, depth is null);
+        if (k == 0) continue;
+        var was = steps[k - 1];
+        if (!across && (depth is null && was.Air || Vector3.Distance(was.On, on) > .065f)) continue;
+        float forward = across ? .26f : .085f, behind = across ? .12f : .030f;
+        owner.DrawEdge(result, was.On - was.Way * behind, was.On + was.Way * forward,
+            on - way * behind, on + way * forward, set, across, front);
+        if ((k & 1) == 1) yield return k;
     }
-    solving6 = Record().GetEnumerator(); Solve6();
+    foreach (int n in owner.Foretell(result, within, across)) yield return n;
+    foreach (int n in result.Stroke.TraceBanks(volume, result.Banks)) yield return n;
 }
 void Solve6()
 {
