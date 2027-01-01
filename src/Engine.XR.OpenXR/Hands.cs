@@ -144,6 +144,15 @@ public sealed unsafe partial class OpenXRHost
             }
             return data;
         }
+        public void Vibrate(Session session, int i, (float Amplitude, int Milliseconds) request)
+        {
+            if (request.Milliseconds <= 0) return;
+            var info = new HapticActionInfo { Type = T.HapticActionInfo, Action = pulse, SubactionPath = paths[i] };
+            var effect = new HapticVibration { Type = T.HapticVibration, Duration = request.Milliseconds * 1_000_000L, Amplitude = request.Amplitude };
+            // Haptics are optional. Missing output cannot interrupt rendering.
+            var result = x.ApplyHapticFeedback(session, &info, (HapticBaseHeader*)&effect);
+            if ((int)result < 0) Console.WriteLine($"haptic hand={i} result={result}");
+        }
         public void Dispose()
         {
             foreach (var space in spaces) DestroySpace(space);

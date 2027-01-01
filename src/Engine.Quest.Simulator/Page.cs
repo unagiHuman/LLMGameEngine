@@ -15,6 +15,7 @@ sealed record EyeData(int eye, int width, int height, float[] pose, float[] proj
 
 [JsonSerializable(typeof(PageConfig))]
 [JsonSerializable(typeof(UpdateData))]
+[JsonSerializable(typeof(float[]))]
 [JsonSerializable(typeof(EyeData))]
 [JsonSerializable(typeof(EyeData[]))]
 sealed partial class PageJson : JsonSerializerContext { }
@@ -71,8 +72,14 @@ sealed class Page(string html) : IXRMultiviewApplication, IDisposable
     public void Update(XRFrame frame)
     {
         time = frame.DisplayTimeNs / 1e6;
-        js.Call("engineUpdate", JsonSerializer.Serialize(new UpdateData(time, frame.Focused,
+        var pulses = js.Call("engineUpdate", JsonSerializer.Serialize(new UpdateData(time, frame.Focused,
             Pose(frame.Head), Hand(frame.LeftController), Hand(frame.RightController)), PageJson.Default.UpdateData));
+        if (frame.Focused && !string.IsNullOrEmpty(pulses) &&
+            JsonSerializer.Deserialize(pulses, PageJson.Default.SingleArray) is { Length: 4 } h)
+        {
+            frame.Vibrate(true, h[0], (int)h[1]);
+            frame.Vibrate(false, h[2], (int)h[3]);
+        }
         updates++;
     }
     static EyeData View(int eye, XRCamera camera) => new(eye, camera.Width, camera.Height,
