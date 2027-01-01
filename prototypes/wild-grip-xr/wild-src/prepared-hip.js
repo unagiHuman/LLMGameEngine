@@ -34,18 +34,27 @@ export class PreparedHip {
 
   // Resolve current slots by mesh identity, never the order of allocations.
   // Any other cut, pose variant or unmatched surface keeps the volume path.
-  resolve(scene,split){
+  resolve(scene,split,shank){
     const {materials,meshes}=this.renderer;
     const hidden=new Set(),ids=new Map(),slots=new Map();
+    let sleeve;
     for(const src of this.meta.sources){
       if(split&&src.remove)continue;
       let found;
       for(const one of scene.items){
-        if(one.count!==(split?src.after:src.count)||materials[one.material].name!==src.name)continue;
-        // The two supports have identical index counts. After cutting the
-        // bounds move, so keep the slot we identified while still attached.
-        if(split ? one.slot!==this.resolved.slots.get(src) :
-          !close(meshes.get(one.slot)?.box,src.box,.004))continue;
+        if(materials[one.material].name!==src.name)continue;
+        // The shank and its sliding cuff share one named mesh. Only this
+        // source can change topology while the controller is pulling.
+        if(shank&&src.name==='camp'&&!src.remove&&src.count===src.after){
+          if(one.slot!==shank)continue;
+          sleeve=shank;
+        }else{
+          if(one.count!==(split?src.after:src.count))continue;
+          // The two supports have identical index counts. After cutting the
+          // bounds move, so keep the slot we identified while still attached.
+          if(split ? one.slot!==this.resolved.slots.get(src) :
+            !close(meshes.get(one.slot)?.box,src.box,.004))continue;
+        }
         if(found)return null;
         found=one;
       }
@@ -55,7 +64,7 @@ export class PreparedHip {
       ids.set(src.name,found.material);
     }
     if(this.groups.some(g=>!ids.has(g.name)||!meshes.has(g.slot)))return null;
-    return {hidden,ids,slots};
+    return {hidden,ids,slots,sleeve};
   }
 
   reset(){
@@ -84,7 +93,7 @@ export class PreparedHip {
       if(phase!==2||reply[42]!==id||reply[47]!==this.meta.side||
           !close(reply.slice(36,39),this.meta.center,.002)||
           !close(reply.slice(33,36),this.meta.point,.006))return;
-      const resolved=this.resolve(scene,false);
+      const resolved=this.resolve(scene,false,reply[53]);
       if(!resolved)return;
       this.resolved=resolved;
       this.owner=id;
@@ -107,7 +116,7 @@ export class PreparedHip {
   draw(scene,phase,joint){
     if(this.boundScene!==scene){
       if(phase===6){
-        const finished=this.resolve(scene,true);
+        const finished=this.resolve(scene,true,this.resolved.sleeve);
         if(!finished){this.reset();return}
         this.resolved=finished;
       }
@@ -131,14 +140,20 @@ export class PreparedHip {
   }
 
   bind(scene){
-    const {hidden,ids}=this.resolved;
+    const {hidden,ids,sleeve}=this.resolved;
+    const shank=sleeve&&scene.items.find(one=>one.slot===sleeve);
     const n=scene.transforms.length, length=n+this.groups.length*16;
     if(this.transforms.length<length)this.transforms=new Float32Array(length+512);
     this.items=scene.items.filter(one=>!hidden.has(one.slot));
-    this.added=this.groups.map((group,i)=>({
-      slot:group.slot,shadow:group.shadow,count:group.i,material:ids.get(group.name),
-      worldOffset:n+16*i,group
-    }));
+    this.added=this.groups.map((group,i)=>{
+      // Keep the live sleeve animation on the same rigid transform as the
+      // freed leg. No upload or replacement of skin geometry on contact.
+      const live=group.child&&group.name==='camp'&&shank;
+      return {
+        slot:live?live.slot:group.slot,shadow:group.shadow,count:live?live.count:group.i,
+        material:ids.get(group.name),worldOffset:n+16*i,group
+      };
+    });
     this.items.push(...this.added);
     this.boundScene=scene;
   }

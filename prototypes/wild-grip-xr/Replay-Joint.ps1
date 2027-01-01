@@ -1,6 +1,6 @@
 #Requires -Version 7.5
 param(
-    [switch]$Reach, [switch]$Far,
+    [switch]$Reach, [switch]$Far, [switch]$Immediate,
     [ValidateSet('Blade','Carry','Drop','Early','Grill')][string]$Until='Carry',
     [string]$Product,
     [string]$Simulator="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/dynamic-streams/src/Engine.Quest.Simulator"
@@ -11,6 +11,7 @@ if(!$Product){$Product=(Get-Content "$base/wild-product.txt" -Raw).Trim()}
 $id=[guid]::NewGuid().ToString('N').Substring(0,8)
 $stage="$base/joint-$id"
 $flags=@()
+if($Immediate){$flags+='--immediate'}
 if($Far){$flags+='--far'}
 if($Reach){$flags+='--reach'}
 if($Until -eq 'Blade'){$flags+='--hold'}
@@ -41,6 +42,14 @@ try{
     $phases=($s.jointStages|ForEach-Object {$_[0]}) -join ','
     $session.cadence[0].steady
     if($s.eyes -ne 2*$frames){throw 'Incomplete stereo frames'}
+    if($Immediate){
+        Write-Output "Load $($s.hipLoadMs) ms, ready $($s.readyGrains) grains, grip $($s.grabMs) ms, max joint work $($s.maxJointWorkMs) ms"
+        if($s.gripEyes -ne 2 -or $s.missingPullEyes){throw 'Missing stereo response while pulling'}
+        if(!$s.readyGrains -or $s.firstPrepared -ne $s.readyFrame){throw 'First peeled frame missing split'}
+        if($s.pressFrame -ne $s.readyFrame+1 -or !$s.grabFrame -or $s.grabFrame-$s.pressFrame -gt 2 -or $s.grabMs -gt 28){
+            throw 'Grip missed the two-frame deadline'
+        }
+    }
     if($Until -eq 'Blade'){
         if($phases -ne '0,1,2' -or $s.separated){throw 'Cut before the blade crossed the joint'}
         return
@@ -48,6 +57,7 @@ try{
     if($phases -notmatch '^0,1,2(,3(,4,5)?)?,6(,0)?$' -or $s.separated[0] -ne 1 -or
        $s.separated[1] -ne 1 -or $s.separated[2] -lt 0 -or $s.separated[3] -lt 0 -or
        $s.separated[2] -eq $s.separated[3]){throw "Separation failed ($phases)"}
+    if($Immediate -and (!$s.shankCount -or $s.badShank)){throw 'Missing live shank during grip'}
     if($s.cutToHandMs -le 0 -or $s.cutToHandFrames -lt 1){throw 'Missing controller timing'}
     if(Test-Path "$Product/src/hip.bin"){
         if($s.cutSide -ne $(if($Far){-1}else{1})){throw "Wrong side"}

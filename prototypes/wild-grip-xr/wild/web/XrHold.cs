@@ -12,7 +12,7 @@ internal sealed class XrHold
     static extern unsafe void Ack(float* state);
     readonly float[] data = new float[24];
     public float[] Sample => data;
-    public readonly float[] Joint = new float[20];
+    public readonly float[] Joint = new float[22];
     int last, owner, cuts, done, solves, version, stroke;
     Vector3 start, target;
     MeatSkin? skin;
@@ -76,7 +76,7 @@ internal sealed class XrHold
     public unsafe void Publish(MeatSkin? available, Vector3 eye, Vector3 look)
     {
         if (!Enabled) return;
-        Span<float> v=stackalloc float[52]; v.Clear();
+        Span<float> v=stackalloc float[54]; v.Clear();
         v[0]=owner; v[1]=last; v[2]=cuts; v[3]=done; v[4]=version;
         if (available != null) {
             v[5]=available.Free;

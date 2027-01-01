@@ -197,6 +197,7 @@ namespace Engine.Rendering.Vulkan
             this.tones = tones; foreach (var (name, p) in programs.Programs) fixed (char* n = name) fixed (char* s = p.Program.Glsl) Page.Program(n, name.Length, s, p.Program.Glsl.Length, p.Program.Lit ? 1 : 0, p.SceneLighting ? 1 : 0);
         }
 
+        internal static int MeshSlot(string id) => slots.TryGetValue(id, out var s) ? s.Number : 0;
         internal static void Forget() { foreach (var s in slots.Values) (s.Mesh, s.Indices, s.Colors) = (null, null, null); }
         private static int Send(ForwardMesh mesh)
         {

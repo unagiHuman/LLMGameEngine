@@ -115,6 +115,18 @@ public sealed partial class MeatSoft
 
 internal sealed partial class MeatScene
 {
+    internal int ShankSlot(int side)
+    {
+        string leg = side > 0 ? "hunt-leg-0" : "hunt-leg-1";
+        // HuntSlots substitutes a pooled ID before the presenter assigns
+        // the numeric slot. Resolve both names against the last drawing.
+        var id = huntSlots is null ? leg : huntSlots.BoundName(leg);
+        return id == null ? 0 : Engine.Rendering.Vulkan.ForwardWindowPresenter.MeshSlot(id);
+    }
+
+    internal sealed record HipRecipe(HipPlan Plan, MeatSoft.Forecast Cut, MeatCutPath Route,
+        Vector2[] Line, Vector3[] Points, (Vector3 On, Vector3 Way, bool Air)[] Steps);
+
     internal sealed record HipPlan(MeatScene Split, int Count, int Side, Func<bool> Valid,
         MeatHeat.HipGraph Graph);
 
@@ -134,7 +146,7 @@ internal sealed partial class MeatScene
         staged.Soft.Loosened(350);
         staged.OpenHip();
         staged.Refresh();
-        var graph = MeatHeat.HipGraph.Build(staged.volume, staged.Soft, leg.Grain);
+        var graph = MeatHeat.HipGraph.Build(staged.volume, staged.Soft, leg.Grain, leg.Own.Count);
         return graph.Grains.Length > 0 ? new(staged, count, MeatFlank.Near, valid, graph) : null;
     }
 
@@ -152,13 +164,15 @@ public sealed partial class MeatHeat
 {
     internal sealed record HipGraph(int Version, int Piece, int[] Grains, byte[] Links, Face[] Faces, float[] Fill)
     {
-        internal static HipGraph Build(MeatVolume volume, MeatSoft soft, int thigh)
+        internal static HipGraph Build(MeatVolume volume, MeatSoft soft, int thigh, int estimate)
         {
             int piece = soft.PieceOf(thigh);
-            var grains = new List<int>();
-            var links = new List<byte>();
-            var open = new List<Face>();
-            var fill = new List<float>();
+            // Trimming can change the count. Reserve once from the preview
+            // and still test membership on the final volume.
+            var grains = new List<int>(estimate);
+            var links = new List<byte>(estimate);
+            var open = new List<Face>(estimate / 4);
+            var fill = new List<float>(estimate);
             for (int i = 0; i < volume.Inside.Length; i++)
             {
                 if (!volume.Inside[i] || soft.PieceOf(i) != piece) continue;

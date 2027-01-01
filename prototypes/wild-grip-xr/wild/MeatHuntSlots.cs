@@ -24,6 +24,8 @@ internal sealed partial class MeatScene
         private readonly (ForwardMesh? Source, ForwardMesh? Sent)[] cache = new (ForwardMesh?, ForwardMesh?)[Count];
         private int free;
 
+        internal string? BoundName(string id) => prior.TryGetValue(id, out int slot) ? names[slot] : null;
+
         internal void Reserve(List<DrawPart> parts)
         {
             Array.Clear(used); free = 0;

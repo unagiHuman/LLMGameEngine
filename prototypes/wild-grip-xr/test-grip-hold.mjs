@@ -62,3 +62,10 @@ console.log('partial',partial);
 g=step(2);assert.equal(g[0],2);
 for(let k=1;k<=36;k++)g=step(2,.008*k);
 g=step(0);console.log('end',g,text());assert.equal(g[3],1);assert.equal(g[0],0);assert.equal(g[32],1);assert(text().includes('左グリップで後ろ脚をつかむ'));
+assert(g[48]>0&&g[53]>0,'missing split or shank on XR hide release');
+// Direct left-hand grip on the next display update, with no idle step.
+hand.fill(0);hand[0]=-3;hand.set(g.slice(33,36),1);
+stamp+=1000/72;page.step();
+assert.equal(page.xrGrip[32],2);
+assert.equal(page.xrGrip[42],3);
+assert.equal(page.xrGrip[48],g[48]);

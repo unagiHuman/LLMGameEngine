@@ -9,7 +9,7 @@ mergeInto(LibraryManager.library, {
     return 1;
   },
   web_xr_ack: function (p) {
-    Module['page'].xrGrip=Array.from(HEAPF32.subarray(p>>>2,(p>>>2)+52));
+    Module['page'].xrGrip=Array.from(HEAPF32.subarray(p>>>2,(p>>>2)+54));
   },
   web_solver_now: function () { return Module['page'].solverClock?.() ?? performance.now(); },
   web_solver_stats: function (steps,subs,total,search,contacts,constraints,sheet,meat,setup,sweep,grid,query,organise,resolve,edges,pairs) {

@@ -30,6 +30,30 @@ const replay=`
   if(n>=50&&n<=85)point(far ? .52 : .48,.34+Math.min(34,n-50)*.009,n<=84);
   if(n>=99&&n<=102)point(far ? .405 : .595,.496,n<=101);
   if(n>=160&&n<=198)point(far ? .52-.22*(n-160)/38 : .48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
+  // Count display frames, including frames where the worker did not reply.
+  const phase=stats.xrGrip?.[32];
+  if(phase===1&&stats.readyFrame==null){
+    stats.readyFrame=stats.updates;
+    stats.readyGrains=stats.xrGrip[48];
+    stats.hipLoadMs=stats.xrGrip[52];
+  }
+  if(stats.readyFrame!=null&&!stats.handOff){
+    if(stats.lastJointTick!==stats.ticks){
+      if(stats.lastReply!=null)stats.maxReplyGapMs=Math.max(stats.maxReplyGapMs||0,time-stats.lastReply);
+      stats.lastJointTick=stats.ticks;stats.lastReply=time;
+    }
+  }
+  if(phase===1||phase===2){
+    if(stats.physicsMs>(stats.maxJointWorkMs||0)){
+      stats.maxJointWorkMs=stats.physicsMs;
+      stats.maxJointWorkFrame=stats.updates;
+    }
+    if(stats.xrGrip[48]&&!stats.firstPrepared)stats.firstPrepared=stats.updates;
+    if(phase===2&&stats.grabFrame==null&&stats.pressFrame!=null){
+      stats.grabFrame=stats.updates;
+      stats.grabMs=time-stats.pressTime;
+    }
+  }
   // Move on the very next display update regardless of worker progress.
   if(stats.cutFrame&&lastGrip){
     releasedAt??=stats.cutFrame;
@@ -56,11 +80,14 @@ const replay=`
       stats.afterCarry=stats.xrGrip.slice(33,36);
       stats.carry=stats.xrGrip[44];
     }
-  }else if(n>=235&&stats.xrGrip?.[32]&&!releasedAt){
+  }else if(n>=${process.argv.includes('--immediate')?1:235}&&stats.xrGrip?.[32]&&!releasedAt){
     stats.jointStart??=n;
-    const elapsed=n-stats.jointStart;
+    const elapsed=${process.argv.includes('--immediate')?'(stats.updates===stats.readyFrame?0:stats.updates-stats.readyFrame+1)':'n-stats.jointStart'};
     [left,right]=replayHands(${process.argv.includes('--hold')?'Math.min(23,elapsed)':'elapsed'},
       stats.xrGrip,scene.view,origin,cameraRig,Vector3,${process.argv.includes('--reach')?'Quaternion':'undefined'});
+    if(left.squeeze>=.55&&stats.pressFrame==null){
+      stats.pressFrame=stats.updates;stats.pressTime=time;
+    }
     lastGrip=left;
     stats.beforeCarry=stats.xrGrip.slice(33,36);
   }
@@ -88,6 +115,8 @@ const timed=source.replace(hand,hand+`
     stats.cutFrame=stats.updates;
     stats.cutTime=time;
     stats.preparedGrains=stats.xrGrip[48];
+    stats.shankSlot=stats.xrGrip[53];
+    stats.shankCount=scene.items.find(one=>one.slot===stats.shankSlot)?.count;
     stats.immediateFeedback=hip?.active!=null||joint.guide?.crossed===true;
   }`);
 // Measure the real colour pass of each eye, not a marker or the physics flag.
@@ -100,6 +129,7 @@ if(source.includes('new PreparedHip(')){
   assert(draw.includes(use));
   draw=draw.replace(use,use+`
     this.partDraw=null;
+    this.shankDraw=frame.items.find(one=>one.group?.child&&one.group.name==='camp')?.slot;
     for(const one of solid)if(one.group?.child){
       this.partDraw=Array.from(frame.transforms.slice(one.worldOffset+12,one.worldOffset+15));
       break;
@@ -108,10 +138,18 @@ if(source.includes('new PreparedHip(')){
   replaySource=replaySource.replace('  stats.updates++;',`
   stats.updates++;
   stats.displayTime=time;`).replace('  stats.eyes++;',`
+  if(stats.pressFrame&&stats.updates>=stats.pressFrame&&!stats.cutFrame){
+    if(renderer.grip?.leg&&renderer.gripDraws>(stats.previousDraws||0)){
+      stats.liveEyes=(stats.liveEyes||0)+1;
+      if(stats.updates===stats.pressFrame)stats.gripEyes=(stats.gripEyes||0)+1;
+    }else stats.missingPullEyes=(stats.missingPullEyes||0)+1;
+  }
+  stats.previousDraws=renderer.gripDraws;
   if(stats.cutFrame&&stats.updates>=stats.cutFrame+2&&!stats.handOff&&
      ${process.argv.includes('--early')}&&(!renderer.partDraw||hip?.body?.state!=='free'))
     stats.badRelease=true;
   if(renderer.partDraw&&hip?.body?.state==='held'){
+    if(stats.shankSlot&&renderer.shankDraw!==stats.shankSlot)stats.badShank=true;
     const pos=renderer.partDraw;
     stats.lastHeldFrame=stats.updates;
     const expected=joint.motion;

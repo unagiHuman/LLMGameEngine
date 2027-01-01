@@ -1,4 +1,4 @@
-// Usage: node test-joint.mjs <SDK-built game product> [--quick] [--far] [--grill]
+// Usage: node test-joint.mjs <SDK-built game product> [--quick] [--immediate] [--far] [--grill]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
@@ -55,7 +55,7 @@ Date.now=()=>1800000000000+Math.floor(stamp);
 createMeat({arguments:[],wasmBinary:fs.readFileSync(new URL('src/Meat.wasm',root)),page});
 function step(packet){page.xrHand=packet??new Float32Array(21);stamp+=1000/72;page.step();return page.xrGrip}
 function point(x,y,on){if(on||pressed)page.pointer(1,on?pressed?0:1:2,x,y);pressed=on}
-const far=process.argv.includes('--far');
+const far=process.argv.includes('--far'),immediate=process.argv.includes('--immediate');
 const text=()=>scene.runs.map(r=>labels.get(r.image)).filter(Boolean).join(' ');
 for(let n=1;n<=235;n++){
   if(n>=5&&n<=9)point(656/1920,89/1080,n<=8);
@@ -69,6 +69,13 @@ for(let n=1;n<=235;n++){
   if(n>=99&&n<=102)point(far ? .405 : .595,.496,n<=101);
   if(n>=160&&n<=198)point(far ? .52-.22*(n-160)/38 : .48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
   step();
+  if(immediate&&page.xrGrip[32]===1){
+    if(pressed)point(.5,.5,false);
+    assert(page.xrGrip[48]>0,'missing split on first peeled frame');
+    assert(page.xrGrip[53]>0&&scene.items.some(one=>one.slot===page.xrGrip[53]),'missing live shank');
+    console.log('First peeled tick',n,'Wasm MiB',page.memory()/1048576);
+    break;
+  }
 }
 console.log('ready',page.xrGrip.slice(32),text());
 assert.equal(page.xrGrip[32],1);
@@ -98,20 +105,21 @@ function pose(n,mode){
   }
   return step(packet);
 }
-for(const test of ['miss','slack','no-grip']){
-  for(let n=0;n<42;n++){
-    const r=pose(n,test);
-    assert.ok(r[32]<=2 && r[43]===0 && r[49]===0,test);
+if(!immediate){
+  for(const test of ['miss','slack','no-grip']){
+    for(let n=0;n<42;n++){
+      const r=pose(n,test);
+      assert.ok(r[32]<=2 && r[43]===0 && r[49]===0,test);
+    }
   }
+  assert.equal(pose(2)[32],2);
+  assert.equal(pose(3,'blur')[32],1);
+  assert.equal(pose(4)[32],1);
 }
-assert.equal(pose(2)[32],2);
-assert.equal(pose(3,'blur')[32],1);
-assert.equal(pose(4)[32],1);
-const stages=[],quick=process.argv.includes('--quick');
+const stages=[],quick=immediate||process.argv.includes('--quick');
 let contact,detached;
 for(let n=0;n<240;n++){
-  // A quick grip, pull and single crossing must work even when the preview
-  // has had no time to finish. Keep the other hand stationary after crossing.
+  // Release, squeeze, tension and cross, with no idle ticks for preparation.
   const r=pose(quick?([0,2,16][n]??36):n),stage=r[32];
   bake?.capture(scene,r);
   if(knife.cut)contact??=n;
@@ -122,6 +130,7 @@ for(let n=0;n<240;n++){
 // A fully warmed cut finishes in the same simulation update.
 assert.match(stages.join(','),/^1,2(,3)?,6$/);
 assert.ok(contact!=null && detached>=contact);
+if(immediate)assert.equal(detached,contact,'delayed split');
 console.log('Simulation updates after crossing',detached-contact);
 assert.equal(page.xrGrip[43],1);
 assert.equal(page.xrGrip[49],expectedGrains);

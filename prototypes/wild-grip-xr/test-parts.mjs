@@ -66,6 +66,30 @@ for(const name of ['hip','hip-far']){
   reply[44]=0;
   hip.update({live:null},reply,post,44);
   assert(!hip.active);
+  // During peeling the shank is a single mesh with a different number of
+  // triangles in every frame. The support loop must still match exactly.
+  const moving=split=>{
+    const frame=snapshot(split);
+    const leg=frame.items.find(m=>m.material===0);
+    leg.slot=91;
+    leg.count=split?23073:23373;
+    renderer.meshes.set(91,{box:[0,0,0,0,0,0]});
+    return frame;
+  };
+  const animated=moving(false);
+  assert.equal(hip.resolve(animated,false,90),null);
+  const packet=new Float32Array(54);packet.set(reply);
+  packet[32]=2;packet[53]=91;
+  joint.cut=true;
+  hip.update(joint,packet,animated,45);
+  const live=()=>hip.active.items.filter(m=>m.slot===91);
+  assert.equal(live().length,1);
+  assert(live()[0].group.child);
+  assert.equal(live()[0].count,23373);
+  packet[32]=6;packet[44]=1;
+  hip.update(joint,packet,moving(true),59);
+  assert.equal(live()[0].count,23073);
+  assert.equal(bytes,initial);
   console.log(name,initial,'resident bytes, no mesh upload during transfer');
 }
 
