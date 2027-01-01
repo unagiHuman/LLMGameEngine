@@ -646,7 +646,12 @@ public sealed partial class MeatSoft
         flesh.Clear(); near.Clear();
         var queue = new Queue<int>();
         void Edge(int i) { if (near[i] != 0) { near[i] = 0; queue.Enqueue(i); } }
-        foreach (int i in map.Boundary) Edge(i);
+        int visits = 0;
+        foreach (int i in map.Boundary)
+        {
+            Edge(i);
+            if ((++visits & 4095) == 0 && search.Stroke is not null) yield return i;
+        }
         if (search.Stroke is { } pending)
             foreach (var (low, axis, _) in pending.Edges)
             {
@@ -657,15 +662,17 @@ public sealed partial class MeatSoft
                     Edge(high);
                 }
             }
-        while (queue.TryDequeue(out int i)) { if (near[i] + 1 >= bridge) continue; for (int axis = 0; axis < 3; axis++) { Visit(i + volume.Step(axis)); Visit(i - volume.Step(axis)); }
+        while (queue.TryDequeue(out int i)) {
+            if ((++visits & 2047) == 0 && search.Stroke is not null) yield return i;
+            if (near[i] + 1 >= bridge) continue; for (int axis = 0; axis < 3; axis++) { Visit(i + volume.Step(axis)); Visit(i - volume.Step(axis)); }
             void Visit(int j) { if (Own(j) && legs[j] == 0 && near[j] > near[i] + 1) { near[j] = (byte)(near[i] + 1); queue.Enqueue(j); } } }
         // From the middle of the thigh bone through bone and flesh, as far as it goes.
         int start = map.Start; if (start < 0 || PieceOf(start) != body) yield break;
         bool Go(int j) => flesh[j] == 0 && Own(j) && (legs[j] == 1 || near[j] >= bridge); var found = new List<int> { start }; flesh[start] = 1; int trunk = 0;
-        for (int k = 0; k < found.Count; k++) { if ((k & 16383) == 16383 && search.Stroke is not null) yield return k;
+        for (int k = 0; k < found.Count; k++) { if ((k & 1023) == 1023 && search.Stroke is not null) yield return k;
             int i = found[k]; if (legs[i] == 0 && MeatFlank.Trunk(Uncut(i))) { search.Bridge = BridgeAt(search, i); trunk++; break; } for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (Linked(i, axis) && Go(i + s)) { flesh[i + s] = (byte)(2 + axis * 2); found.Add(i + s); } if (Linked(i - s, axis) && Go(i - s)) { flesh[i - s] = (byte)(3 + axis * 2); found.Add(i - s); } } }
         Why = $"leg {found.Count}, of it trunk {trunk}"; if (trunk > 0 || found.Count < 20000) yield break;
-        int first = 0; for (int round = 0; round < bridge + 1; round++) { int last = found.Count; for (int k = first; k < last; k++) { int i = found[k]; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (Linked(i, axis)) Take(i + s); if (Linked(i - s, axis)) Take(i - s); } void Take(int j) { if (flesh[j] == 0 && Own(j) && legs[j] == 0 && near[j] < bridge) { flesh[j] = 1; found.Add(j); } } } first = last; }
+        int first = 0; for (int round = 0; round < bridge + 1; round++) { int last = found.Count; for (int k = first; k < last; k++) { if ((k & 1023) == 1023 && search.Stroke is not null) yield return k; int i = found[k]; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (Linked(i, axis)) Take(i + s); if (Linked(i - s, axis)) Take(i - s); } void Take(int j) { if (flesh[j] == 0 && Own(j) && legs[j] == 0 && near[j] < bridge) { flesh[j] = 1; found.Add(j); } } } first = last; }
         search.Found = found;
     }
     /// <summary>For checks: the body cut across, seen along it: x the flesh is cut somewhere between two places, # it is not, B bone.</summary>
@@ -771,7 +778,15 @@ public sealed partial class MeatSoft
             foreach (int n in Limb(search, 3)) yield return n;
             if (search.Found.Count > 0 && search.Found.Contains(Thigh))
             {
-                plan.Parts.Add(Weigh(search.Found.ToHashSet(), Thigh, true)); yield break;
+                // Retain the ordered knife selection used when the leg is pulled free.
+                var selection = new HashSet<int>(search.Found.Count);
+                foreach (int i in search.Found)
+                {
+                    selection.Add(i);
+                    if ((selection.Count & 4095) == 0) yield return i;
+                }
+                plan.Parts.Add(Weigh(selection, Thigh, true));
+                yield break;
             }
             plan.Reason = "付け根に肉が残っています";
         }
