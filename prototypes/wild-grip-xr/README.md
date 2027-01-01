@@ -21,6 +21,21 @@ PowerShell 7.5とNode.jsを使い、このディレクトリで実行します�
 
 ## テスト
 
+### スワイプ後の待ち時間
+
+腰肉を囲む操作で、トリガーを離したフレームから「切る」を表示する最初のフレームまでを測る。描画時間と区別するため、OpenXRの予測表示時刻の差を `swipePreviewMs`、提出したフレーム数の差を `swipePreviewFrames` に記録する。実機の表示遅延は含まない。
+
+ビルド後、未使用のタグで次を実行する。
+
+```powershell
+$env:DOTNET_TieredCompilation='0'
+./Replay-Stride72.ps1 -Scenario portion -Frames 775 -Tag portion1
+```
+
+Meta XR Simulator 76、Quest 3設定、マルチビュー、描画倍率100%、ホスト `11a9121e` で旧版・新版・新版・旧版の順に各775フレームを再生した。旧版は555.6 msと611.1 ms（40組と44組）、新版は2回とも55.6 ms（4組）。両版とも腰肉約146 gを選び、切断完了まで確認した。上記の25,009組の計測は変更前の記録。
+
+### 回帰試験
+
 ```powershell
 node test-stride-delta.mjs
 node test-stride-render.mjs

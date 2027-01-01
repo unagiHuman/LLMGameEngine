@@ -377,23 +377,130 @@ public sealed partial class MeatSoft
         })) yield return step;
         low6 = depths;
     }
+    // A preview with a two-grain bridge only needs the cut/bone mask in
+    // the connected component, plus a two-grain halo. Cache classifications
+    // for this stroke and slab only. Open cuts can still reach the whole deer.
+    private sealed class PreviewRegion(MeatSoft soft, MeatVolume.Stroke stroke, float floor)
+    {
+        private const byte Flesh = 1, Floor = 2, Air = 3;
+        private const byte Edge = 0, Border = 1, Core = 2, Interior = 3;
+
+        private byte Kind(int i)
+        {
+            byte kind = soft.sort6[i];
+            if (kind != 0) return kind;
+            var v = soft.volume;
+            kind = v.IsBone(i) || v.Kind![i] == MeatFlank.Gap && soft.racks ||
+                floor < 9 && MeatFlank.Depth(soft.Uncut(i)) > floor ? Floor : v.Inside[i] ? Flesh : Air;
+            soft.sort6[i] = kind;
+            return kind;
+        }
+        internal bool IsMeat(int i) => Kind(i) == Flesh;
+
+        private bool AtEdge(int i)
+        {
+            if (soft.near[i] != byte.MaxValue) return soft.near[i] == Edge;
+            var v = soft.volume;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int step = v.Step(axis);
+                byte plus = Kind(i + step), minus = Kind(i - step);
+                if (plus == Floor || minus == Floor ||
+                    plus == Flesh && (!v.Linked(i, axis) || stroke.Cuts(i, axis)) ||
+                    minus == Flesh && (!v.Linked(i - step, axis) || stroke.Cuts(i - step, axis)))
+                {
+                    soft.near[i] = Edge;
+                    return true;
+                }
+            }
+            soft.near[i] = Interior; // its own edges checked, neighbours still unknown
+            return false;
+        }
+        internal bool IsBorder(int i)
+        {
+            if (soft.near[i] <= Core) return soft.near[i] < Core;
+            if (AtEdge(i)) return true;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int s = soft.volume.Step(axis);
+                if (IsMeat(i + s) && AtEdge(i + s) || IsMeat(i - s) && AtEdge(i - s))
+                {
+                    soft.near[i] = Border;
+                    return true;
+                }
+            }
+            soft.near[i] = Core;
+            return false;
+        }
+    }
+
+    // GrainAt is a convex combination of the eight deformed corners. Reject
+    // distant cells conservatively, then apply the original exact distance test.
+    private List<(float Far, int Grain)> PreviewStarts(int grain, PreviewRegion region)
+    {
+        int own = PieceOf(grain);
+        var from = At(grain);
+        var starts = new List<(float Far, int Grain)>();
+        for (int cell = 0; cell < cellCount; cell++)
+        {
+            if (!cells[cell].Alive || cells[cell].Piece != own) continue;
+            var lo = x[corners[cell * 8]];
+            var hi = lo;
+            for (int c = 1; c < 8; c++)
+            {
+                var pos = x[corners[cell * 8 + c]];
+                lo = Vector3.Min(lo, pos);
+                hi = Vector3.Max(hi, pos);
+            }
+            if (Vector3.Distance(Vector3.Clamp(from, lo, hi), from) > .0181f) continue;
+            int l = cells[cell].Lattice;
+            int x0 = l % cx * Side, y0 = l / cx % cy * Side, z0 = l / (cx * cy) * Side;
+            for (int iz = z0; iz < Math.Min(z0 + Side, volume.Nz); iz++)
+            for (int iy = y0; iy < Math.Min(y0 + Side, volume.Ny); iy++)
+            for (int ix = x0; ix < Math.Min(x0 + Side, volume.Nx); ix++)
+            {
+                int i = volume.Index(ix, iy, iz);
+                if (grainCell[i] == cell && Vector3.Distance(At(i), from) is < .018f and var d &&
+                    region.IsMeat(i) && !region.IsBorder(i)) starts.Add((d, i));
+            }
+        }
+        return starts;
+    }
+
     private IEnumerable<int> Bounded(Search search, int grain, int bridge, float slab)
     {
         bool Linked(int i, int axis) => volume.Linked(i, axis) && search.Stroke?.Cuts(i, axis) != true;
         int count = volume.Inside.Length, layer = volume.Nx * volume.Ny; if (flesh.Length != count) (flesh, near) = (new(count), new(count, byte.MaxValue)); if (sort6.Length != count) sort6 = new(count); flesh.Clear(); near.Clear();
-        if (MeatFlank.Hip && low6.Length != count) foreach (int step in Depths(search)) yield return step;
-        if (grainCell[grain] < 0) yield break; // the picture is one step behind, and the crumb is swept
-        float floor = low6.Length == count ? Math.Max(0, low6[grain]) + slab : 9; const byte Flesh = 1, Floor = 2; bool Meat(int i) => sort6[i] == Flesh;
-        foreach (int step in Layers6(search, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (floor < 9 && low6.Blank(i)) i = Thin<float>.Last(i); else sort6[i] = volume.IsBone(i) || volume.Kind![i] == MeatFlank.Gap && racks || floor < 9 && low6[i] > floor ? Floor : volume.Inside[i] ? Flesh : (byte)0; })) yield return step;
-        // How far each grain lies from the next cut, up to the width that counts as a bridge. It comes off the bone anyway; the blade leaves a thin layer there. Every grain writes only its own number.
-        foreach (int step in Layers6(search, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (sort6.Blank(i)) i = Thin<byte>.Last(i); else if (sort6[i] == Flesh) for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis), j = i + s, o = i - s; if (j < count && (sort6[j] == Floor || sort6[j] == Flesh && !Linked(i, axis)) || o >= 0 && (sort6[o] == Floor || sort6[o] == Flesh && !Linked(o, axis))) { near[i] = 0; break; } } })) yield return step;
-        for (int far = 1; far < bridge; far++) { int one = far - 1; foreach (int step in Layers6(search, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (sort6.Blank(i)) i = Thin<byte>.Last(i); else if (sort6[i] == Flesh && near[i] == byte.MaxValue) for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (i + s < count && sort6[i + s] == Flesh && near[i + s] == one || i >= s && sort6[i - s] == Flesh && near[i - s] == one) { near[i] = (byte)far; break; } } })) yield return step; }
-        // Between two cuts that run beside each other lie small pockets; a press on one of those means the meat next to it.
-        int own = PieceOf(grain); var from = At(grain); var parts = new List<(float Far, int Grain)>[volume.Nz]; foreach (int step in Layers6(search, z => { var some = parts[z] = []; for (int i = z * layer; i < (z + 1) * layer; i++) if (sort6.Blank(i)) i = Thin<byte>.Last(i); else if (sort6[i] == Flesh && near[i] >= bridge && PieceOf(i) == own && Vector3.Distance(At(i), from) is < .018f and var d) some.Add((d, i)); })) yield return step; var starts = new List<(float Far, int Grain)>(); foreach (var some in parts) starts.AddRange(some); starts.Sort();
+        int own = PieceOf(grain);
+        PreviewRegion? region = null;
+        List<(float Far, int Grain)> starts;
+        if (search.Stroke is { } stroke && bridge == 2 && MeatFlank.Hip && !Map)
+        {
+            if (grainCell[grain] < 0) yield break;
+            sort6.Clear();
+            float depth = low6.Length == count ? low6[grain] : MeatFlank.Depth(Uncut(grain));
+            region = new(this, stroke, Math.Max(0, depth) + slab);
+            starts = PreviewStarts(grain, region);
+        }
+        else
+        {
+            if (MeatFlank.Hip && low6.Length != count) foreach (int step in Depths(search)) yield return step;
+            if (grainCell[grain] < 0) yield break; // the picture is one step behind, and the crumb is swept
+            float floor = low6.Length == count ? Math.Max(0, low6[grain]) + slab : 9; const byte Flesh = 1, Floor = 2;
+            foreach (int step in Layers6(search, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (floor < 9 && low6.Blank(i)) i = Thin<float>.Last(i); else sort6[i] = volume.IsBone(i) || volume.Kind![i] == MeatFlank.Gap && racks || floor < 9 && low6[i] > floor ? Floor : volume.Inside[i] ? Flesh : (byte)0; })) yield return step;
+            // How far each grain lies from the next cut, up to the width that counts as a bridge. It comes off the bone anyway; the blade leaves a thin layer there. Every grain writes only its own number.
+            foreach (int step in Layers6(search, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (sort6.Blank(i)) i = Thin<byte>.Last(i); else if (sort6[i] == Flesh) for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis), j = i + s, o = i - s; if (j < count && (sort6[j] == Floor || sort6[j] == Flesh && !Linked(i, axis)) || o >= 0 && (sort6[o] == Floor || sort6[o] == Flesh && !Linked(o, axis))) { near[i] = 0; break; } } })) yield return step;
+            for (int far = 1; far < bridge; far++) { int one = far - 1; foreach (int step in Layers6(search, z => { for (int i = z * layer; i < (z + 1) * layer; i++) if (sort6.Blank(i)) i = Thin<byte>.Last(i); else if (sort6[i] == Flesh && near[i] == byte.MaxValue) for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (i + s < count && sort6[i + s] == Flesh && near[i + s] == one || i >= s && sort6[i - s] == Flesh && near[i - s] == one) { near[i] = (byte)far; break; } } })) yield return step; }
+            // Between two cuts that run beside each other lie small pockets; a press on one of those means the meat next to it.
+            var from = At(grain); var parts = new List<(float Far, int Grain)>[volume.Nz]; foreach (int step in Layers6(search, z => { var some = parts[z] = []; for (int i = z * layer; i < (z + 1) * layer; i++) if (sort6.Blank(i)) i = Thin<byte>.Last(i); else if (sort6[i] == Flesh && near[i] >= bridge && PieceOf(i) == own && Vector3.Distance(At(i), from) is < .018f and var d) some.Add((d, i)); })) yield return step; starts = new List<(float Far, int Grain)>(); foreach (var some in parts) starts.AddRange(some);
+        }
+        starts.Sort();
+        bool Meat(int i) => region?.IsMeat(i) ?? (sort6[i] == 1);
+        bool Border(int i) => region?.IsBorder(i) ?? (near[i] < bridge);
         var found = new List<int>(); bool open = false; foreach (var (_, start) in starts)
         {
             if (flesh[start] != 0) continue; found = [start]; flesh[start] = 1; open = false;
-            for (int k = 0; k < found.Count && !(open && !Map); k++) { if ((k & 16383) == 16383 && search.Stroke is not null) yield return k;
+            for (int k = 0; k < found.Count && !(open && !Map); k++) { if ((k & 1023) == 1023 && search.Stroke is not null) yield return k;
                 int i = found[k];
                 if (!open && MeatFlank.Goes(Uncut(i)))
                 {
@@ -408,7 +515,7 @@ public sealed partial class MeatSoft
                 }
                 void Go(int j, int back)
                 {
-                    if (flesh[j] != 0 || !Meat(j) || near[j] < bridge) return;
+                    if (flesh[j] != 0 || !Meat(j) || Border(j)) return;
                     flesh[j] = search.Stroke is null ? (byte)1 : (byte)back; found.Add(j);
                 }
             }
@@ -417,7 +524,7 @@ public sealed partial class MeatSoft
         Why = $"starts {starts.Count}, found {found.Count}, open {open}"; if (Map) { int xg = grain % volume.Nx, yg = grain / volume.Nx % volume.Ny; for (int down = 2; down < 12; down += 4) { Why += $"\n below {down * 2} mm\n"; for (int z = 0; z < volume.Nz; z += 2) { for (int x = 0; x < volume.Nx; x += 1) { int top = -1; for (int y = volume.Ny - 1; y >= 0; y--) if (volume.Inside[volume.Index(x, y, z)]) { top = y; break; } int i = top - down < 0 ? -1 : volume.Index(x, top - down, z); Why += i < 0 || !volume.Inside[i] ? ' ' : volume.IsBone(i) ? 'B' : i == grain ? '@' : PieceOf(i) != own ? 'o' : flesh[i] == 1 ? '#' : near[i] == 0 ? '.' : near[i] == 1 ? ':' : '-'; } Why += "\n"; } } }
         if (open || found.Count == 0) yield break; flesh.Clear(); foreach (int i in found) flesh[i] = 1;
         // The grains beside the cuts, which were left out, go with the side they are nearer to.
-        int first = 0; for (int round = 0; round < bridge + 1; round++) { int last = found.Count; for (int k = first; k < last; k++) { int i = found[k]; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (Linked(i, axis)) Take(i + s); if (Linked(i - s, axis)) Take(i - s); } void Take(int j) { if (flesh[j] == 0 && Meat(j) && near[j] < bridge) { flesh[j] = 1; found.Add(j); } } } first = last; }
+        int first = 0; for (int round = 0; round < bridge + 1; round++) { int last = found.Count; for (int k = first; k < last; k++) { int i = found[k]; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (Linked(i, axis)) Take(i + s); if (Linked(i - s, axis)) Take(i - s); } void Take(int j) { if (flesh[j] == 0 && Meat(j) && Border(j)) { flesh[j] = 1; found.Add(j); } } } first = last; }
         Rack(found, search.Stroke); search.Found = found;
     }
     private List<int> BoundedOnce(int grain, int bridge, float slab)

@@ -11,6 +11,22 @@
   stats.previousBlend=stats.blend;
   stats.previousSent=stats.sent??page.sent;
   if(stats.solver&&[159,233,895].includes(n)&&!stats['solver'+n])stats['solver'+n]={...stats.solver,indexed:stats.skinIndexed??0,searches:stats.skinJobs??0};
+  // The same tick can be displayed multiple times while the worker is busy.
+  // Start at the first trigger release. Stop at the first committed frame
+  // offering a cut. Both timestamps use the predicted XR display clock.
+  if(bench==='portion'||bench==='take'||bench==='grill'){
+    if(n===286 && held[0] && stats.swipeReleaseMs==null){
+      stats.swipeReleaseMs=time;
+      stats.swipeReleaseFrame=stats.updates;
+    }
+    if(stats.swipeReleaseMs!=null && stats.swipePreviewMs==null &&
+        scene.runs.some(run=>textLabels.get(run.image)==='切る')){
+      stats.swipePreviewMs=time-stats.swipeReleaseMs;
+      stats.swipePreviewFrames=stats.updates-stats.swipeReleaseFrame;
+      stats.swipePreviewTick=n;
+    }
+  }
+
   if(n===31) stats.beginBytes=stats.sent??page.sent;
   if(n===651) stats.cookBytes=stats.sent??page.sent;
   if(n===895 && !stats.route){

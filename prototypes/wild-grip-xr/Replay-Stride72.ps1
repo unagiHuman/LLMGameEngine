@@ -67,6 +67,15 @@ try {
     $code=$LASTEXITCODE
     Get-Content -LiteralPath "$w/$Tag.log" -Tail 25
     if($code){exit $code}
+    if($Scenario -in 'portion','take','grill'){
+        $session=Get-Content -LiteralPath "$w/$Tag.log" -First 1
+        $workshop=(Get-Content -LiteralPath "$session/session.json" -Raw|ConvertFrom-Json).xr[0].workshop
+        if($workshop.swipePreviewFrames){
+            Write-Host ('Swipe release to cut preview {0:F1} ms, {1} submitted frames' -f $workshop.swipePreviewMs,$workshop.swipePreviewFrames)
+        }elseif($workshop.ticks -ge 359){
+            throw 'Cut preview did not appear after the swipe'
+        }
+    }
 } finally {
     foreach($name in $before.Keys){[Environment]::SetEnvironmentVariable($name,$before[$name])}
 }
