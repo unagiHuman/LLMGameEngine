@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Builds a js-three game with its own SDK (Apple Silicon), runs its self-test, then plays and photographs the scenes of longrun/scenes.json.
 //   node check-game.mjs <game> <folder for the results> [scene]
-// Exit 0: everything passed. A warning of the engine fails too, unless scenes.json names it: whoever builds alone overlooks warnings.
+// Exit 0: everything passed. A warning of the engine fails too: whoever builds alone overlooks warnings. What is allowed, and how slow a
+// frame may be, stands in "limits" of longrun/config.json, which the maker cannot change.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +14,9 @@ if (process.platform !== 'darwin' || process.arch !== 'arm64') fail('LONGRUN_CHE
 const game = path.resolve(gameFolder), out = path.resolve(outFolder);
 let plan;
 try { plan = JSON.parse(fs.readFileSync(path.join(game, 'longrun/scenes.json'), 'utf8')); } catch (e) { fail('LONGRUN_SCENES', `longrun/scenes.json: ${e.message}`); }
-const allowed = plan.allowWarnings ?? [], scenes = plan.scenes ?? [];
+let limits;
+try { limits = JSON.parse(fs.readFileSync(path.join(game, 'longrun/config.json'), 'utf8')).limits ?? {}; } catch (e) { fail('LONGRUN_CONFIG', `longrun/config.json: ${e.message}`); }
+const allowed = limits.allowWarnings ?? [], scenes = plan.scenes ?? [];
 if (!scenes.length) fail('LONGRUN_SCENES', 'longrun/scenes.json names no scene');
 for (const s of scenes) {
   if (!/^[a-z0-9-]+$/.test(s.name ?? '')) fail('LONGRUN_SCENES', `"${s.name}": a name has small letters, digits and -`);
@@ -21,6 +24,7 @@ for (const s of scenes) {
   if (s.shots && !s.shots.every(n => Number.isInteger(n) && n > 0 && n < s.frames)) fail('LONGRUN_SCENES', `${s.name}: shots lie between 1 and frames`);
 }
 if (new Set(scenes.map(s => s.name)).size !== scenes.length) fail('LONGRUN_SCENES', 'two scenes have one name');
+for (const s of scenes) if (s.film && !(Number.isInteger(s.film) && s.film >= 12 && s.film <= 600 && s.film <= s.frames)) fail('LONGRUN_SCENES', `${s.name}: film is a number of frames from 12 to 600, not more than frames`);
 const wanted = only ? scenes.filter(s => s.name === only) : scenes;
 if (!wanted.length) fail('LONGRUN_SCENES', `no scene ${only}`);
 
@@ -38,7 +42,7 @@ if (build.code !== 0) { console.log(build.text.slice(-3000)); fail('LONGRUN_BUIL
 const product = build.last, name = fs.readdirSync(game).find(f => f.endsWith('.csproj')).slice(0, -7);
 if (!product.startsWith(path.join(game, '.cache/runs/'))) fail('LONGRUN_BUILD', `unexpected product folder ${product}`);
 
-const problems = [], warnings = new Map();
+const problems = [], speeds = [], warnings = new Map();
 function play(title, args) {
   const r = run(dotnet, [path.join(product, `${name}.dll`), ...args]);
   const lines = r.text.split('\n').filter(x => !/^\[mvk-|^\tVK_/.test(x)); // MoltenVK talks a lot, also when all is well
@@ -51,19 +55,48 @@ function play(title, args) {
 }
 try {
   const pictures = path.join(out, 'pictures'); fs.rmSync(pictures, { recursive: true, force: true }); fs.mkdirSync(pictures, { recursive: true });
+  const seen = s => [...s.query ? ['--query', s.query] : []];
   if (!only) play('self-test', ['--self-test']);
   for (const s of wanted) {
     for (const frames of [...s.shots ?? [], s.frames]) {
       const picture = path.join(pictures, frames === s.frames ? `${s.name}.png` : `${s.name}-${frames}.png`);
       const args = ['--capture', picture, '--frames', String(frames), '--size', s.size ?? '1280x720'];
-      if (s.query) args.push('--query', s.query);
+      args.push(...seen(s));
       if (s.input) args.push('--input-replay', path.resolve(game, 'longrun', s.input));
       const r = play(`scene ${s.name}, frame ${frames}`, args);
       if (r.code === 0 && !fs.existsSync(picture)) problems.push(`scene ${s.name}: no picture`);
       if (frames === s.frames && s.expect && !r.text.includes(s.expect)) problems.push(`LONGRUN_EXPECT: scene ${s.name} ended at frame ${frames} without printing "${s.expect}"`);
     }
+    if (s.film) { // twelve moments of the last frames, small: how things move
+      const film = path.join(pictures, `${s.name}-film`); fs.mkdirSync(film);
+      const args = ['--capture', path.join(film, 'f.png'), '--frames', String(s.frames), '--capture-from', String(s.frames - s.film), '--size', '640x360', ...seen(s)];
+      if (s.input) args.push('--input-replay', path.resolve(game, 'longrun', s.input));
+      play(`film of ${s.name}`, args);
+      const all = fs.readdirSync(film).filter(f => /^f-\d+\.png$/.test(f)).sort();
+      if (all.length !== s.film) problems.push(`film of ${s.name}: ${all.length} of ${s.film} pictures`);
+      const kept = new Set(Array.from({ length: 12 }, (_, i) => all[Math.round(i * (all.length - 1) / 11)]));
+      for (const f of fs.readdirSync(film)) if (!kept.has(f)) fs.rmSync(path.join(film, f));
+    }
+    if ((limits.gpuMs || limits.scriptMs) && !s.input) { // input cannot be replayed at real speed
+      let best = null; // another program may have been busy: the better of two
+      for (let n = 0; n < 2; n++) {
+        const file = path.join(out, `speed-${s.name}.json`); fs.rmSync(file, { force: true });
+        const r = play(`speed of ${s.name}`, ['--stats', file, '--seconds', '5', '--hidden', '--size', s.size ?? '1280x720', ...seen(s)]);
+        if (r.code !== 0 || !fs.existsSync(file)) { best = null; if (r.code === 0) problems.push(`speed of ${s.name}: no result`); break; }
+        const d = JSON.parse(fs.readFileSync(file, 'utf8')), now = { gpu: d.gpuFrameMs?.median, script: d.scriptMs?.median };
+        if (!(now.gpu >= 0) || !(now.script >= 0)) { problems.push(`speed of ${s.name}: no times in the result`); best = null; break; }
+        best = best ? { gpu: Math.min(best.gpu, now.gpu), script: Math.min(best.script, now.script) } : now;
+        if (!(best.gpu > limits.gpuMs) && !(best.script > limits.scriptMs)) break;
+      }
+      if (best) {
+        speeds.push(`${s.name} gpu ${best.gpu.toFixed(1)} ms, script ${best.script.toFixed(1)} ms`);
+        if (best.gpu > limits.gpuMs) problems.push(`LONGRUN_SPEED: scene ${s.name}: the GPU needs ${best.gpu.toFixed(1)} ms for a frame, ${limits.gpuMs} are allowed (1280x720, median)`);
+        if (best.script > limits.scriptMs) problems.push(`LONGRUN_SPEED: scene ${s.name}: the page needs ${best.script.toFixed(1)} ms for a frame, ${limits.scriptMs} are allowed (median)`);
+      }
+    }
   }
 } finally { fs.rmSync(product, { recursive: true, force: true }); }
 for (const [line, title] of warnings) problems.push(`warning in ${title}: ${line}`);
 if (problems.length) { console.log(problems.join('\n\n').slice(0, 9000)); process.exit(1); }
+if (speeds.length) console.log('speed: ' + speeds.join('; '));
 console.log(`LONGRUN_CHECK_OK self-test and ${wanted.length} scenes, pictures in ${path.join(out, 'pictures')}`);

@@ -7,6 +7,7 @@
   "tryWith": "node {tools}/check-game.mjs . .cache/longrun/try   (a scene name behind it plays only that scene)",
   "makerMayWrite": ["src/", "longrun/TASKS.md", "longrun/NOTES.md", "longrun/scenes.json", "longrun/play/",
                     "engine.modules.json", "engine.modules.lock.json", "THIRD-PARTY-NOTICES.txt"],
+  "limits": {"allowWarnings": [], "gpuMs": 12, "scriptMs": 8},
   "roundMinutes": 30,
   "checkMinutes": 10,
   "reviewMinutes": 10,

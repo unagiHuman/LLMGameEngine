@@ -1,6 +1,5 @@
 {
-  "allowWarnings": [],
   "scenes": [
-    {"name": "start", "frames": 120}
+    {"name": "start", "frames": 120, "film": 120}
   ]
 }
