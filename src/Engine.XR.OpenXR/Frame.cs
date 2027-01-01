@@ -249,6 +249,8 @@ public sealed unsafe partial class OpenXRHost
                             }
                             var frame = new XRFrame(end.DisplayTime, focused, Camera(left, cfg[0], quality), Camera(right, cfg[1], quality), input[0], input[1]) { TrackedHead = ((int)location.LocationFlags & 3) == 3 ? ToPose(location.Pose) : null };
                             application.Update(frame);
+                            hands.Vibrate(s, 0, frame.LeftPulse);
+                            hands.Vibrate(s, 1, frame.RightPulse);
 #if !ENGINE_ANDROID
                             Console.WriteLine($"head={frame.Head.Position} left={input[0]?.Aim.Position} right={input[1]?.Aim.Position}");
 #endif

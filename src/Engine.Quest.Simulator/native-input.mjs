@@ -1,8 +1,17 @@
 import {receiveMessageOnPort, MessageChannel} from 'node:worker_threads'
 import {createSimulation as schedule} from './engine/simulation.mjs'
 // Only the native host installs this adapter. Frame scheduling and projections belong to the engine.
-let game
+let game, sampling=false, pulses
 globalThis.EngineXR = {
+  pulse(hand, amplitude, milliseconds) {
+    if (!sampling || (hand!=='left' && hand!=='right') || !Number.isFinite(amplitude) ||
+        !Number.isFinite(milliseconds) || amplitude<=0 || milliseconds<1) return false
+    const i=hand==='left'?0:2
+    pulses??=[0,0,0,0]
+    pulses[i]=Math.min(1,amplitude)
+    pulses[i+1]=Math.min(250,Math.trunc(milliseconds))
+    return true
+  },
   createSimulation,
   createBufferStream,
   register(callbacks) {
@@ -17,7 +26,15 @@ globalThis.engineStereo = json => {
   const [left,right]=JSON.parse(json)
   requestAnimationFrame(()=>game.renderStereo(left,right))
 }
-globalThis.engineUpdate = json => game.update(JSON.parse(json))
+globalThis.engineUpdate = json => {
+  const frame=JSON.parse(json)
+  sampling=!!frame.focused
+  pulses=null
+  try {
+    game.update(frame)
+    return pulses ? JSON.stringify(pulses) : ''
+  } finally { sampling=false }
+}
 globalThis.engineEye = json => {
   const eye=JSON.parse(json)
   requestAnimationFrame(()=>game.renderEye(eye))

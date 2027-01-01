@@ -26,6 +26,17 @@ public readonly record struct XRCamera(XRPose Pose, float Left, float Right, flo
 public sealed record XRFrame(long DisplayTimeNs, bool Focused, XRCamera Left, XRCamera Right,
     XRController? LeftController, XRController? RightController)
 {
+    // Consumed after Update, once per frame, never per eye.
+    public (float Amplitude, int Milliseconds) LeftPulse { get; private set; }
+    public (float Amplitude, int Milliseconds) RightPulse { get; private set; }
+    public void Vibrate(bool left, float amplitude, int milliseconds)
+    {
+        if (!Focused || (left ? LeftController : RightController) is null ||
+            !float.IsFinite(amplitude) || amplitude <= 0 || milliseconds <= 0) return;
+        var request = (Math.Min(amplitude, 1f), Math.Min(milliseconds, 250));
+        if (left) LeftPulse = request;
+        else RightPulse = request;
+    }
     public XRPose? TrackedHead { get; init; }
     public XRPose Head => TrackedHead ?? new XRPose((Left.Pose.Position + Right.Pose.Position) * .5f,
         Quaternion.Slerp(Left.Pose.Rotation, Right.Pose.Rotation, .5f));
