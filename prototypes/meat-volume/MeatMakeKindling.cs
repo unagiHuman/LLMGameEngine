@@ -120,7 +120,7 @@ internal sealed partial class MeatMake
                 float height = (.115f - i * .009f) * p.Output;
                 foreach (var cover in Parts)
                     if (OnBed(cover) && cover != p && cover.At.Y > at.Y &&
-                        Math.Abs(cover.At.X - at.X) < cover.Half.X && Math.Abs(cover.At.Z - at.Z) < cover.Half.Z)
+                        cover.Covers(at))
                         height = Math.Min(height, cover.Bottom - at.Y);
                 if (height > .01f) fire.Extra.Add((at, height, .012f, .85f * p.Output, (i * .23f + p.Id * .31f) % 1));
             }

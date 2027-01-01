@@ -48,6 +48,35 @@ class CookingHud {
   button(slot: number, action: number, style: number, flags: number, forest: number,
          x: number, y: number, w: number, h: number, title: string, reason: string) {
     // ControlStyle from MeatControls.cs. Flag bits are assigned in WebHud.Controls.
+    if (flags & (1 << 16)) {
+      const dial = document.createElement('label');
+      dial.className = 'yaw';
+      this.place(dial, x, y, w, h);
+      const value = document.createElement('span');
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '359';
+      slider.step = '1';
+      slider.value = title;
+      slider.setAttribute('aria-label', '回転角度');
+      const show = () => {
+        value.textContent = slider.value + '°';
+        slider.setAttribute('aria-valuetext', value.textContent);
+      };
+      show();
+      slider.oninput = show;
+      slider.onpointercancel = () => { slider.value = title; show(); };
+      slider.onchange = () => {
+        if (dial.isConnected) this.activate(-1000 - 360 * slot - Number(slider.value));
+        slider.value = title;
+        show();
+      };
+      dial.append(value, slider);
+      const old = this.actions.children[slot];
+      if (old) old.replaceWith(dial); else this.actions.append(dial);
+      return;
+    }
     const kind = ['route', 'primary', 'option', 'knife', 'saw', 'end'][style];
     const tool = kind === 'knife' || kind === 'saw';
     const selected = !!(flags & 1), hold = !!(flags & 2), photo = !!(flags & 4);

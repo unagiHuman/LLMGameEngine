@@ -128,7 +128,7 @@ internal sealed partial class MeatMake
             far = Math.Min(far,Math.Max(a,b));
             return near <= far;
         }
-        var delta = eye-p.At;
+        var delta = p.Local(eye-p.At); ray = p.Local(ray);
         float h = p.Thickness;
         if (p.Tilt != 0)
         {
@@ -194,7 +194,7 @@ internal sealed partial class MeatMake
                 // Use the nearest point along the visible stick, including its ends.
                 if (p.Kind == Branch)
                 {
-                    var axis = p.Half.X > p.Half.Z ? Vector3.UnitX*p.Half.X : Vector3.UnitZ*p.Half.Z;
+                    var axis = p.Along * Math.Max(p.Half.X,p.Half.Z);
                     var a = screen(p.At-axis*.94f);
                     var span = screen(p.At+axis*.94f)-a;
                     var scale = new Vector2(1920,1080);
@@ -306,7 +306,7 @@ internal sealed partial class MeatMake
         {
             if (Parts.Any(q=>q.OnPlate && q.Id!=source.Id)) return null;
             var leaf = source.Copy(); leaf.Placed = leaf.OnPlate = true; leaf.Wrap = false;
-            leaf.Half = leaf.Original; leaf.Angle = 0; leaf.Half.Y = .001f;
+            leaf.Orient(0); leaf.Half = leaf.Original; leaf.Half.Y = .001f;
             leaf.At = new(d.Middle.X,d.Floor+.0008f,d.Middle.Y);
             return leaf;
         }

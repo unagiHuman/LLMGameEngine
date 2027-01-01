@@ -60,7 +60,7 @@ internal sealed partial class MeatMake
         get
         {
             foreach (var p in Parts)
-                if (OnBed(p) && p.Top > Ground + .12f && Math.Abs(p.At.Z - RoastCentre.Z) < p.Half.Z + .26f)
+                if (OnBed(p) && p.Top > Ground + .12f && Math.Abs(p.At.Z - RoastCentre.Z) < p.Extent.Z + .26f)
                     return true;
             return false;
         }

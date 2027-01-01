@@ -64,7 +64,7 @@ internal sealed class MeatMakeView(MeatMake site)
         lamps.Clear();
         foreach (var p in site.Parts)
         {
-            var shape = new Shape(p.Kind, p.At, p.Half, p.Angle, p.Tilt, p.Wrap, p.Placed,
+            var shape = new Shape(p.Kind, p.At, p.Half, p.Degrees, p.Tilt, p.Wrap, p.Placed,
                 (int)(p.Heat * 14), (int)(p.Soot * 9), p.Id);
             if (i == prior.Count) prior.Add(shape);
             else if (prior[i] != shape) { prior[i] = shape; changed = true; }
@@ -286,7 +286,7 @@ internal sealed class MeatMakeView(MeatMake site)
             float x = start.X + cos * r, z = start.Z + sin * r;
             float h = Math.Max(start.Y, site.Floor(x, z));
             foreach (var p in site.Parts)
-                if (p.Placed && Math.Abs(p.At.X - x) <= p.Half.X && Math.Abs(p.At.Z - z) <= p.Half.Z)
+                if (p.Placed && p.Covers(new(x,0,z)))
                     h = Math.Max(h, p.Top);
             float score = h + r * .42f;
             if (score < best) { best = score; vent = new(x, h + .002f, z); }
@@ -398,8 +398,9 @@ internal sealed class MeatMakeView(MeatMake site)
             foreach (var p in site.Parts)
             {
                 if (!p.Placed || p.Id == held || p.Half.X <= 0 || p.Bottom < v.Y - .01f) continue;
-                float dx = Math.Max(0, Math.Abs(p.At.X - v.X) - p.Half.X * .84f);
-                float dz = Math.Max(0, Math.Abs(p.At.Z - v.Z) - p.Half.Z * .84f);
+                var local = p.Local(v-p.At);
+                float dx = Math.Max(0, Math.Abs(local.X) - p.Half.X * .84f);
+                float dz = Math.Max(0, Math.Abs(local.Z) - p.Half.Z * .84f);
                 shadow = Math.Max(shadow, .54f * Clamp(1 - (dx * dx + dz * dz) * 740 - (p.Bottom - v.Y) * 4.5f));
             }
             float sun = 1.17f - .012f * x - .004f * z;
@@ -485,6 +486,11 @@ internal sealed class MeatMakeView(MeatMake site)
         for (int i = start; i < s.V.Count; i++)
         {
             var v = s.V[i];
+            if (p.Fine != 0)
+            {
+                v = v with { Position = at + p.World(v.Position-at), Normal = p.World(v.Normal) };
+                s.V[i] = v;
+            }
             float light = p.Kind == MakeKind.Coal ? 0 : Bounce(v.Position);
             if (p.Kind == MakeKind.Soil) light *= .13f; // the embers are buried
             if (p.Kind == MakeKind.Leaf) light *= .45f;
@@ -552,7 +558,7 @@ internal sealed class MeatMakeView(MeatMake site)
             float width = split ? row switch { 0 or 6 => .91f, 1 or 5 => .99f, 3 => .95f, _ => 1 } :
                 pile ? row switch { 0 => 1, 1 => .99f, 2 => .97f, 3 => .94f, 4 => .84f, 5 => .58f, _ => .25f } :
                 row switch { 0 => .73f, 1 => .91f, 2 => .99f, 3 => 1, 4 => .96f, 5 => .90f, _ => .68f };
-            var (sn, cs) = MathF.SinCos((j + .22f * Noise(k)) * MathF.Tau / around + p.Angle * MathF.PI * .5f);
+            var (sn, cs) = MathF.SinCos((j + .22f * Noise(k)) * MathF.Tau / around - p.Angle * MathF.PI * .5f);
             float exponent = split ? .39f : pile ? .89f : .44f + .36f * Noise(p.Id);
             float shade = Noise(k + row * 256);
             float r = width * (.863f + .125f * Noise(k + 5) + .052f * shade);
@@ -568,7 +574,7 @@ internal sealed class MeatMakeView(MeatMake site)
                 float h = site.Floor(xz, zz);
                 foreach (var b in site.Parts)
                     if (b.Placed && b.Id != p.Id && b.Top <= p.Bottom + .001f &&
-                        Math.Abs(xz - b.At.X) < b.Half.X && Math.Abs(zz - b.At.Z) < b.Half.Z) h = Math.Max(h, b.Top);
+                        b.Covers(new(xz,0,zz))) h = Math.Max(h, b.Top);
                 off.Y -= Math.Max(0, p.Bottom - h + .003f) * (1 - .36f * row);
             }
             if (p.Tilt != 0 && split)
@@ -657,8 +663,8 @@ internal sealed class MeatMakeView(MeatMake site)
     private static void Branch(CampShape s, MakePart p, Vector3 at)
     {
         bool turn = p.Half.X < p.Half.Z;
-        Vector3 along = turn ? Vector3.UnitZ : Vector3.UnitX, outwards = turn ? Vector3.UnitX : Vector3.UnitZ;
-        if ((p.Angle & 2) != 0) along = -along;
+        Vector3 along = turn ? Vector3.UnitZ : Vector3.UnitX, outwards = turn ? -Vector3.UnitX : Vector3.UnitZ;
+        if ((p.Angle & 2) != 0) { along = -along; outwards = -outwards; }
         float r = p.Half.Y, length = Math.Max(p.Half.X, p.Half.Z);
         float bend = Noise(17 * p.Id) - .5f;
         int first = s.V.Count;
@@ -742,7 +748,7 @@ internal sealed class MeatMakeView(MeatMake site)
         for (int i = 0; i < 7; i++)
         {
             float n = Noise(31 * p.Id + i);
-            var (sn, cs) = MathF.SinCos(p.Id * 1.26f + (n - .5f) * 1.7f);
+            var (sn, cs) = MathF.SinCos(p.Id * 1.26f + (n - .5f) * 1.7f + p.Angle * (MathF.PI/2));
             var dir = new Vector3(cs, 0, sn) * (.041f + .016f * n);
             var baseAt = at + new Vector3(-sn * (i % 3 - 1) * .015f, (i - 3) * .004f, cs * (i % 3 - 1) * .015f);
             s.Rod(baseAt - dir, baseAt + dir, .0055f, 6, 4, .11f, 1, p.Id + i,
@@ -770,7 +776,7 @@ internal sealed class MeatMakeView(MeatMake site)
         for (int i = 0; i < 8; i++)
         {
             int k = i + p.Id * 31;
-            var (sn, cs) = MathF.SinCos(MathF.Tau * i / 7);
+            var (sn, cs) = MathF.SinCos(MathF.Tau * i / 7 + p.Angle * (MathF.PI/2));
             var off = i == 7 ? Vector3.UnitY * .29f : new Vector3(cs * .64f, -.21f, sn * .64f);
             var centre = at + off * p.Half;
             float glow = p.Heat * (.56f + .42f * Noise(k + 41));
@@ -807,7 +813,7 @@ internal sealed class MeatMakeView(MeatMake site)
             float x = Round(cs, power), z = Round(-sn, power);
             float y = p.Tilt == 0 ? (top ? p.Top : p.Bottom) :
                 p.At.Y + (top ? .016f : -.016f) + p.Tilt * (p.Half.Y - .016f) * ((p.Angle & 1) == 0 ? x : z);
-            return new(p.At.X + x * p.Half.X * r, y + .0026f, p.At.Z + z * p.Half.Z * r);
+            return p.At + p.World(new(x*p.Half.X*r, y+.0026f-p.At.Y, z*p.Half.Z*r));
         }
         for (int j = 0; j < count; j++)
         {

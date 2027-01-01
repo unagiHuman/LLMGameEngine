@@ -89,7 +89,7 @@ internal sealed partial class MeatMake
 
     private static float NearSource(MakePart source, Vector3 at, float radius)
     {
-        var d = Vector3.Max(Vector3.Abs(source.At - at) - source.Half, default);
+        var d = Vector3.Max(Vector3.Abs(source.Local(source.At - at)) - source.Half, default);
         return 1 / (1 + d.LengthSquared() / (radius * radius));
     }
 
@@ -136,9 +136,9 @@ internal sealed partial class MeatMake
         {
             if (wall.Kind is not (MakeKind.Leaf or MakeKind.Soil)) continue;
             bool overhead = wall.At.Y > food.At.Y;
-            var d = Vector3.Abs(wall.At - food.At) - wall.Half;
-            if (d.X > food.Half.X || d.Z > food.Half.Z) continue;
-            float touch = UnitHeat(1 - (d.Y - food.Half.Y) / .02f);
+            if (!Overlaps(wall,food)) continue;
+            float gap = Math.Abs(wall.At.Y-food.At.Y)-wall.Half.Y-food.Half.Y;
+            float touch = UnitHeat(1 - gap / .02f);
             float damp = wall.Kind == MakeKind.Leaf ? overhead ? .88f : .48f : overhead ? 1 : .25f;
             Wet = Math.Max(Wet, damp * touch);
         }
@@ -210,7 +210,7 @@ internal sealed partial class MeatMake
         foreach (var p in walls)
         {
             if (p.Kind == MakeKind.Branch) continue;
-            var local = point - p.At;
+            var local = p.Local(point - p.At);
             var half = p.Half;
             float slope = p.Tilt * (half.Y - .016f);
             if (p.Tilt != 0)
@@ -218,7 +218,7 @@ internal sealed partial class MeatMake
                 half.Y = .016f;
                 local.Y -= slope * Math.Clamp(Long(p, local) / Long(p, half), -1, 1);
             }
-            var delta = Vector3.Clamp(local, -half, half) - local;
+            var delta = p.World(Vector3.Clamp(local, -half, half) - local);
             float distance = delta.Length();
             float facing = distance < .0001f ? Vector3.Dot(p.At - point, normal) >= 0 ? 1 : 0 :
                 UnitHeat(Vector3.Dot(delta, normal) / distance);

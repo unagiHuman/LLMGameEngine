@@ -75,6 +75,7 @@ internal readonly partial record struct MeatCookingUi
                     RightSlot(soil ? 4 : 3), yard.OpenPlans, ControlStyle.Option));
         }
 
+        yard.AdjustControls(controls,view);
         foreach (var choice in MeatCookingFlow.Yard(yard, side, workshop:true))
         {
             switch (choice.Action)
@@ -149,7 +150,7 @@ internal sealed partial class MeatMake
         {
             if (!OnBed(p)) continue;
             var delta = p.At - fire.At;
-            if (p.Kind == MakeKind.Slab && !p.Upright && Math.Abs(delta.X) < p.Half.X && Math.Abs(delta.Z) < p.Half.Z)
+            if (p.Kind == MakeKind.Slab && !p.Upright && p.Covers(fire.At))
                 covered = true;
             if (p.Kind != MakeKind.Stone || Math.Abs(delta.Z) > .09f || Math.Abs(delta.X) > .16f + p.Half.X) continue;
             if (delta.X < 0) left = true;
@@ -251,6 +252,13 @@ internal sealed partial class MeatMake
         }
         if (MissedPlacement) return "ここには置けません　枠の内側でもう一度";
         if (ThermalView != 0 && Palette == null) return ThermalHint();
+        if (Editable is { } edit)
+        {
+            var offset = (edit.At-Center)*1000;
+            if (edit.Dry && !translating) return $"枯れ枝　{edit.Degrees}°　右の「火を起こす」で着火";
+            return translating ? $"{edit.Name}　中心から X {offset.X:0} / Z {offset.Z:0} mm　矢印で移動"
+                : $"{edit.Name}　{edit.Degrees}°　「刻み」で回転幅を変更";
+        }
         if (Palette is { } kind)
             return kind switch
             {

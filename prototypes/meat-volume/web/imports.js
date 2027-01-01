@@ -22,6 +22,9 @@ mergeInto(LibraryManager.library, {
   web_routes: function (deer, back, astray, atDeer, selecting) {
     return Module['page'].host.session.routes(!!deer, !!back, !!astray, !!atDeer, !!selecting);
   },
+  web_adjust: function (command, move, step, degrees, value) {
+    return Module['page'].host.yard.adjust(command, !!move, step, degrees, value);
+  },
   web_yard_reset: function () { Module['page'].host.yard.reset(); Module['page'].host.plans.close(); },
   web_choices: function (facts, selected, kind, wood, rubbing, meat, level, out, capacity) {
     return Module['page'].host.yard.choices(facts, selected, kind, wood, rubbing, meat, level, HEAP32, out >>> 2, capacity);

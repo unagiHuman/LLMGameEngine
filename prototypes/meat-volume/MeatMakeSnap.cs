@@ -12,7 +12,7 @@ internal sealed partial class MeatMake
         if (source.Upright || source.Kind is not (Branch or Slab or Food)) return point;
         var (eye, ray) = Scene.Ray(at);
         if (ray.Y >= -.035f) return point;
-        int along = source.Angle % 2 == 0 ? 0 : 2;
+        var along = source.Along;
         float highest = point.Y;
         foreach (var b in Parts)
         {
@@ -20,8 +20,7 @@ internal sealed partial class MeatMake
             if (source.Kind == Food ? b.Kind != Branch : b.Kind != Stone) continue;
             var hit = eye + ray*((b.Top-eye.Y)/ray.Y);
             bool Under(MakePart q) =>
-                Math.Abs(hit.X-q.At.X) < q.Half.X + source.Half.X - Epsilon &&
-                Math.Abs(hit.Z-q.At.Z) < q.Half.Z + source.Half.Z - Epsilon;
+                OverlapsAt(source,hit,q);
             if (!Under(b)) continue;
             if (source.Kind != Food)
             {
@@ -30,7 +29,7 @@ internal sealed partial class MeatMake
                 {
                     if (s == b || s.Kind != Stone || !s.Placed || s.InFire ||
                         Math.Abs(s.Top-b.Top) > .001f || !Under(s)) continue;
-                    if ((s.At[along]-hit[along]) * (b.At[along]-hit[along]) > 0) continue;
+                    if (Vector3.Dot(s.At-hit,along) * Vector3.Dot(b.At-hit,along) > 0) continue;
                     spanning = true;
                     break;
                 }
@@ -49,7 +48,7 @@ internal sealed partial class MeatMake
     private void Land(MakePart p, List<MakePart> below)
     {
         Rest(p, below);
-        if (!Assist || p.Upright) return;
+        if (!Assist || p.Upright || p.Fine != 0) return;
         if (p.Kind == Food) AcrossBranches(p, below);
         else if (p.Kind is Branch or Slab) Alongside(p, below);
     }
@@ -59,7 +58,7 @@ internal sealed partial class MeatMake
         int side = p.Angle % 2 == 0 ? 2 : 0, along = 2-side;
         MakePart? row = null;
         foreach (var q in below)
-            if (q.Id != p.Id && !q.Upright && OnBed(q) && q.Kind == p.Kind && q.Angle%2 == p.Angle%2 &&
+            if (q.Id != p.Id && q.Fine == 0 && !q.Upright && OnBed(q) && q.Kind == p.Kind && q.Angle%2 == p.Angle%2 &&
                 q.Tilt == 0 && Overlaps(p,q) && (row == null || q.Top > row.Top)) row = q;
         if (row == null) return;
 
@@ -71,7 +70,7 @@ internal sealed partial class MeatMake
         float start = p.At[side];
         foreach (var q in below)
         {
-            if (q.Id == p.Id || !OnBed(q) || q.Top <= row.Bottom + Epsilon ||
+            if (q.Id == p.Id || q.Fine != 0 || !OnBed(q) || q.Top <= row.Bottom + Epsilon ||
                 Math.Abs(q.At[along]-p.At[along]) >= q.Half[along]+p.Half[along]-Epsilon) continue;
             for (int sign = -1; sign <= 1; sign += 2)
             {
@@ -91,7 +90,7 @@ internal sealed partial class MeatMake
 
     private void AcrossBranches(MakePart food, List<MakePart> below)
     {
-        bool Supports(MakePart b) => b.Kind == Branch && OnBed(b) && Math.Abs(b.Top-food.Bottom)<.001f;
+        bool Supports(MakePart b) => b.Fine == 0 && b.Kind == Branch && OnBed(b) && Math.Abs(b.Top-food.Bottom)<.001f;
         bool onBranch = false;
         foreach (var q in below)
             if (Supports(q) && Overlaps(food,q)) { onBranch = true; break; }

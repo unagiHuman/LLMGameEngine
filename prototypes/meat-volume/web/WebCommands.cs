@@ -5,6 +5,7 @@ using MeatVolumePrototype;
 internal sealed class WebCommands(Func<List<MeatControl>> controls)
 {
     private ControlId? pending;
+    private int dial = -1;
 
     internal static int Bit(ControlId id) => id.Cooking switch
     {
@@ -44,7 +45,11 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
         if (pending != null) return 0;
         if (request < -1)
         {
-            if (WebHud.Target(request) is not { } id) return 0;
+            // A range release carries a displayed slot and one absolute angle.
+            int angle = request <= -1000 ? -(request+1000)%360 : -1;
+            int handle = angle >= 0 ? -2+(request+1000)/360 : request;
+            if (WebHud.Target(handle) is not { } id || (angle >= 0) != (id.Kind == ControlKind.MakeDial)) return 0;
+            dial = angle;
             foreach (var control in controls())
                 if (control.Id == id && control.Enabled) { pending = id; return 1; }
             return 0;
@@ -75,7 +80,8 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
             if (control.Enabled && control.Id == id)
             {
                 if (id.Kind != ControlKind.MakeDig) yard?.StopDigging();
-                control.Do();
+                if (id.Kind == ControlKind.MakeDial) yard?.SetDial(dial);
+                else control.Do();
                 return;
             }
     }

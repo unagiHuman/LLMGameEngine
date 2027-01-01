@@ -61,6 +61,16 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 /* The centre is the build surface. Leave both it and the material rail
    transparent to pointer input, including when the player starts on an icon. */
 #actions button.material{pointer-events:none}
+#actions .yaw{position:absolute;display:flex;box-sizing:border-box;align-items:center;gap:12px;padding:0 16px;
+  color:#ffe5ac;background:#241b13fa;border:3px solid #bf98648c;border-radius:20px;
+  box-shadow:0 6px 14px #08040040;font:bold 39px system-ui;pointer-events:auto;touch-action:none}
+#actions .yaw span{min-width:98px;text-align:right;font-variant-numeric:tabular-nums}
+#actions .yaw input{appearance:none;min-width:0;margin:0;flex:1;height:108px;cursor:ew-resize;background:transparent;touch-action:none}
+.yaw input::-webkit-slider-runnable-track{height:12px;border-radius:8px;background:#a8895f}
+.yaw input::-webkit-slider-thumb{appearance:none;width:48px;height:64px;margin-top:-26px;border-radius:16px;
+  background:linear-gradient(#ffdc8d,#e9a749);box-shadow:0 3px 8px #0007}
+.yaw input::-moz-range-track{height:12px;border-radius:8px;background:#a8895f}
+.yaw input::-moz-range-thumb{width:48px;height:64px;border:0;border-radius:16px;background:#ffca68}
 #hud.creating #actions button{
   background:linear-gradient(165deg,#392f23f7,#1b1510f7);color:#fff3d9;
   border:3px solid #bf986474;border-radius:20px;font-weight:600;

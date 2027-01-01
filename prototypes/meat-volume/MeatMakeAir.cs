@@ -108,7 +108,7 @@ internal sealed partial class MeatMake
             foreach (var p in Parts)
             {
                 if (!OnBed(p) || p.Kind == MakeKind.Coal) continue;
-                var d = at - p.At;
+                var d = p.Local(at - p.At);
                 if (Math.Abs(d.X) > p.Half.X + .001f || Math.Abs(d.Z) > p.Half.Z + .001f) continue;
                 float mid = p.At.Y - Center.Y + p.Slope * Long(p, d) + (PeekId == p.Id ? .105f : 0);
                 // Even a thin leaf occupies one layer. Contact does not close the air cell below it.
@@ -135,7 +135,7 @@ internal sealed partial class MeatMake
                 int count = 0;
                 for (int i = 0; i < Layer; i++)
                 {
-                    var d = Position(i, y) - fire.At;
+                    var d = fire.Local(Position(i, y) - fire.At);
                     if (block[offset+i] == 0 && Math.Abs(d.X) <= fire.Half.X && Math.Abs(d.Z) <= fire.Half.Z)
                         queue[count++] = i;
                 }

@@ -9,9 +9,9 @@ internal sealed partial class MeatScene
 
 internal enum MakeKind { Stone, Slab, Branch, Leaf, Coal, Soil, Food }
 
-// At and Half are in world space, including after a turn. A loose item still has
+// At is world space. Half follows quarter turns, before fine yaw. A loose item still has
 // a position in the world. The only absent entries are unused soil and food.
-internal sealed class MakePart
+internal sealed partial class MakePart
 {
     internal int Id, Angle, Tilt, Order;
     internal int Suspension;
@@ -49,7 +49,7 @@ internal sealed class MakePart
         Placed = InFire = OnPlate = Wrap = Upright = Rack = InRow = false;
         Draft = 1;
         Suspension = 0; Lashed = false;
-        At = Home; Half = Original; Tilt = 0;
+        Orient(0); At = Home; Half = Original; Tilt = 0;
         Angle = Kind is MakeKind.Branch or MakeKind.Slab && Half.X < Half.Z ? 1 : 0;
         if (Kind == MakeKind.Coal) Heat = Twigs ? 0 : 1;
     }

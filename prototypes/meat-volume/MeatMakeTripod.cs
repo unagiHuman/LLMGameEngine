@@ -7,7 +7,7 @@ internal sealed partial class MeatMake
 {
     private static bool InStand(MakePart p, MakePart cut) => InStand(p, cut.At);
     private static bool InStand(MakePart p, Vector3 at) =>
-        Math.Abs(p.At.X-at.X) < .138f+p.Half.X && Math.Abs(p.At.Z-at.Z) < .138f+p.Half.Z;
+        Math.Abs(p.At.X-at.X) < .138f+p.Extent.X && Math.Abs(p.At.Z-at.Z) < .138f+p.Extent.Z;
 
     internal static bool FitsStand(MakePart cut) =>
         FitsStand(cut.Half);
@@ -21,7 +21,7 @@ internal sealed partial class MeatMake
     private enum LegSlot { None, Left, Right, Back }
     private LegSlot TripodLeg(MakePart p)
     {
-        if (p.Kind != Branch || !OnBed(p) || Math.Abs(p.Bottom - Center.Y) > .003f) return LegSlot.None;
+        if (p.Kind != Branch || p.Fine != 0 || !OnBed(p) || Math.Abs(p.Bottom - Center.Y) > .003f) return LegSlot.None;
         var d = p.At - Center;
         if ((p.Angle & 1) == 0)
             return Math.Abs(d.X) < .003f && Math.Abs(d.Z + TripodBack) < .003f ? LegSlot.Back : LegSlot.None;

@@ -6,22 +6,25 @@ namespace MeatVolumePrototype;
 internal sealed partial class MeatMake
 {
     private const float Epsilon = .0002f;
-    private static bool Overlaps(MakePart a, MakePart b) =>
-        MathF.Abs(a.At.X-b.At.X) < a.Half.X+b.Half.X-Epsilon &&
-        MathF.Abs(a.At.Z-b.At.Z) < a.Half.Z+b.Half.Z-Epsilon;
-
     // The floor of a wide object is held up by the highest bit of its footprint.
     // This lets a branch span two edges without special sockets or an oven type.
     private float Bed(MakePart p)
     {
-        var a = p.At - p.Half; var b = p.At + p.Half;
+        var a = p.At - p.Extent; var b = p.At + p.Extent;
         int x0 = Math.Clamp((int)MathF.Ceiling((a.X-Center.X)/Step + 12),0,24);
         int z0 = Math.Clamp((int)MathF.Ceiling((a.Z-Center.Z)/Step + 10),0,20);
         int x1 = Math.Clamp((int)MathF.Floor((b.X-Center.X)/Step + 12),0,24);
         int z1 = Math.Clamp((int)MathF.Floor((b.Z-Center.Z)/Step + 10),0,20);
-        float y = Math.Max(Math.Max(Floor(a.X,a.Z), Floor(b.X,a.Z)), Math.Max(Floor(a.X,b.Z), Floor(b.X,b.Z)));
+        float y = float.NegativeInfinity;
+        for (int k=0;k<4;k++)
+        {
+            var corner = p.Corner(k);
+            y = Math.Max(y,Floor(corner.X,corner.Z));
+        }
         for (int j = z0; j <= z1; j++)
-        for (int i = x0; i <= x1; i++) y = Math.Max(y, GridY(i,j));
+        for (int i = x0; i <= x1; i++)
+            if (p.Fine == 0 || p.Covers(Center + new Vector3((i-12)*Step,0,(j-10)*Step)))
+                y = Math.Max(y, GridY(i,j));
         return y;
     }
 
@@ -32,6 +35,19 @@ internal sealed partial class MeatMake
     // common footprint occurs at a corner, including at the low end of a slab.
     private static float Clearance(MakePart p, MakePart b, float slope)
     {
+        if (slope == 0 && b.Slope == 0) return b.At.Y+b.Thickness;
+        if (p.Fine != 0 || b.Fine != 0)
+        {
+            Span<Vector3> poly = stackalloc Vector3[8];
+            int count = Intersection(p,b,poly);
+            float high = float.NegativeInfinity;
+            for (int i=0;i<count;i++)
+            {
+                var delta = b.World(poly[i]);
+                high = Math.Max(high, b.Slope*Long(b,poly[i])-slope*Vector3.Dot(p.Along,b.At-p.At+delta));
+            }
+            return b.At.Y+b.Thickness+high;
+        }
         static float Edge(float a, float da, float x, float dx, float u, float v)
         {
             float z = v > u ? Math.Min(a+da,x+dx) : Math.Max(a-da,x-dx);
@@ -137,7 +153,7 @@ internal sealed partial class MeatMake
                 Math.Abs(at.Z-meat.At.Z) < meat.Half.Z+.033f)
             {
                 if (!FitsLeaf(meat)) return null;
-                p.Wrap = true;
+                p.Orient(0); p.Wrap = true;
                 p.At = meat.At;
                 p.Half = new(meat.Half.X+.012f,.006f,meat.Half.Z+.012f);
             }
@@ -154,18 +170,18 @@ internal sealed partial class MeatMake
                 p.Half.Y *= .39f;
             }
         }
-        float dx = RadiusX-p.Half.X, dz = RadiusZ-p.Half.Z;
+        float dx = RadiusX-p.Extent.X, dz = RadiusZ-p.Extent.Z;
         if (dx < 0 || dz < 0 || Math.Abs(p.At.X-Center.X) > RadiusX+.02f || Math.Abs(p.At.Z-Center.Z) > RadiusZ+.02f) return null;
         p.At.X = Math.Clamp(p.At.X, Center.X-dx, Center.X+dx);
         p.At.Z = Math.Clamp(p.At.Z, Center.Z-dz, Center.Z+dz);
-        if (!exact && Assist && p.Kind == Stone)
+        if (!exact && Assist && p.Kind == Stone && p.Fine == 0)
         {
             float crown = Creating ? .018f : .039f;
             float edge = Creating ? .012f : .027f;
             // Aim inside the crown to stack, skim a shoulder to sit alongside.
             foreach (var b in Parts)
             {
-                if (p.Id == b.Id || b.Kind != Stone || !b.Placed || b.InFire) continue;
+                if (p.Id == b.Id || b.Kind != Stone || b.Fine != 0 || !b.Placed || b.InFire) continue;
                 var d = p.At-b.At;
                 float x = Math.Abs(d.X), z = Math.Abs(d.Z);
                 if (x < crown && z < crown)
@@ -232,6 +248,7 @@ internal sealed partial class MeatMake
     {
         if (Selected < 0) return;
         var part = Parts[Selected];
+        if (Editable != null) { TransformPart(part,(part.Degrees+90)%360,default); return; }
         var p = part.Copy();
         if (HalfTurn) p.Angle = (p.Angle+2)%4;
         else

@@ -1,5 +1,5 @@
-// A WLC1 layout contains only terrain and construction in stacking order.
-// The book's existing IndexedDB keys and little-endian file format are stable.
+// A layout contains only terrain and construction in stacking order.
+// Keep the existing IndexedDB keys and read both WLC1 and WLC2.
 interface PlanStore {
   readLayout(slot: number): Uint8Array | null;
   writeLayout(slot: number, bytes: Uint8Array): boolean;
@@ -10,7 +10,8 @@ const enum PlanIO { Read, Write, Example }
 const enum PlanResult { Missing = -1, Invalid = -2, Failed = -3, PageOnly = -4 }
 
 class CookingPlans {
-  private static readonly magic = 0x31434c57;
+  private static readonly legacy = 0x31434c57;
+  private static readonly magic = 0x32434c57; // WLC2, 16-bit orientation
   private static readonly cells = 25 * 21;
   private static readonly header = 4 + CookingPlans.cells * 4 + 1;
   private example = -1;
@@ -93,7 +94,8 @@ class CookingPlans {
     for (const {id, angle, x, z} of steps) {
       const kind = kinds[id];
       if (kind === undefined || kind === MaterialKind.Food || used.has(id)) return false;
-      if (angle < 0 || angle > (kind === MaterialKind.Branch || kind === MaterialKind.Slab ? 7 : 3)) return false;
+      if (angle < 0 || angle >= 90 * 8 || (angle >= 8 && kind === MaterialKind.Soil) ||
+          (angle & 7) > (kind === MaterialKind.Branch || kind === MaterialKind.Slab ? 7 : 3)) return false;
       if (!(Math.abs(x) <= rx && Math.abs(z) <= rz) || (kind === MaterialKind.Soil && !pit)) return false;
       if (kind === MaterialKind.Branch && (angle & 4)) frame++;
       used.add(id);
@@ -106,28 +108,33 @@ class CookingPlans {
     if (bytes.length < header) return null;
     const file = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const count = file.getUint8(header - 1);
-    if (file.getUint32(0, true) !== CookingPlans.magic || bytes.length !== header + count * 10) return null;
+    const version = file.getUint32(0, true);
+    const stride = version === CookingPlans.magic ? 11 : version === CookingPlans.legacy ? 10 : 0;
+    if (!stride || bytes.length !== header + count * stride) return null;
     for (let i = 0; i < earth.length; i++) earth[i] = file.getFloat32(4 + 4*i, true);
     const steps: PlanItem[] = [];
-    for (let p = header; p < bytes.length; p += 10)
-      steps.push({id: file.getUint8(p), angle: file.getUint8(p+1),
-        x: file.getFloat32(p+2, true), z: file.getFloat32(p+6, true)});
+    for (let p = header; p < bytes.length; p += stride) {
+      const angle = stride === 11 ? file.getUint16(p+1, true) : file.getUint8(p+1);
+      if (stride === 10 && angle > 7) return null;
+      steps.push({id: file.getUint8(p), angle,
+        x: file.getFloat32(p+stride-8, true), z: file.getFloat32(p+stride-4, true)});
+    }
     return steps;
   }
 
   private encode(earth: Float32Array, steps: PlanItem[]) {
     const {header} = CookingPlans;
-    const file = new DataView(new ArrayBuffer(header + 10 * steps.length));
+    const file = new DataView(new ArrayBuffer(header + 11 * steps.length));
     file.setUint32(0, CookingPlans.magic, true);
     for (let i = 0; i < earth.length; i++) file.setFloat32(4 + 4*i, earth[i], true);
     file.setUint8(header - 1, steps.length);
     let p = header;
     for (const {id, angle, x, z} of steps) {
       file.setUint8(p, id);
-      file.setUint8(p+1, angle);
-      file.setFloat32(p+2, x, true);
-      file.setFloat32(p+6, z, true);
-      p += 10;
+      file.setUint16(p+1, angle, true);
+      file.setFloat32(p+3, x, true);
+      file.setFloat32(p+7, z, true);
+      p += 11;
     }
     return new Uint8Array(file.buffer);
   }

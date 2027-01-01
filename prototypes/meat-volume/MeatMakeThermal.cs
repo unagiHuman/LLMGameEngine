@@ -27,14 +27,14 @@ internal sealed partial class MeatMake
 
     private static float ContactArea(MakePart a, MakePart b)
     {
-        Vector3 overlap = Vector3.Min(a.At + a.Half,b.At + b.Half) - Vector3.Max(a.At - a.Half,b.At - b.Half);
-        if (overlap.X > 0 && overlap.Z > 0)
+        Vector3 overlap = Vector3.Min(a.At + a.Extent,b.At + b.Extent) - Vector3.Max(a.At - a.Extent,b.At - b.Extent);
+        if (Overlaps(a,b))
         {
             if (a.At.Y < b.At.Y) (a,b) = (b,a);
             if (Math.Abs(Clearance(a,b,a.Slope) - (a.At.Y-a.Thickness)) < .003f)
-                return overlap.X * overlap.Z * (a.Slope == b.Slope ? 1 : .15f);
+                return ContactPatch(a,b) * (a.Slope*a.Along == b.Slope*b.Along ? 1 : .15f);
         }
-        if (overlap.Y <= 0 || a.Tilt != 0 || b.Tilt != 0) return 0;
+        if (a.Fine != 0 || b.Fine != 0 || overlap.Y <= 0 || a.Tilt != 0 || b.Tilt != 0) return 0;
         if (Math.Abs(overlap.X) < .004f && overlap.Z > 0) return overlap.Y * overlap.Z;
         if (Math.Abs(overlap.Z) < .004f && overlap.X > 0) return overlap.Y * overlap.X;
         return 0;
@@ -67,17 +67,18 @@ internal sealed partial class MeatMake
             // Approximate a rough stone by one diffusely reflecting face per source.
             foreach (var fire in fuel)
             {
-                var d = fire.At - wall.At;
+                var d = wall.Local(fire.At - wall.At);
                 var half = wall.Half with { Y = wall.Thickness };
                 int axis = Major(Vector3.Abs(d) - half);
                 Vector3 normal = default;
                 normal[axis] = MathF.CopySign(1,d[axis]);
-                var at = wall.At + normal * half;
+                var at = wall.At + wall.World(normal * half);
                 if (axis == 1 && wall.Tilt != 0)
                 {
                     normal[(wall.Angle & 1) == 0 ? 0 : 2] = -normal.Y * wall.Slope;
                     normal = Vector3.Normalize(normal);
                 }
+                normal = wall.World(normal);
                 var ray = at - fire.At;
                 float cosine = -Vector3.Dot(normal,ray) / Math.Max(.001f,ray.Length());
                 if (cosine <= 0) continue;

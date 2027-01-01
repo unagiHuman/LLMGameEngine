@@ -12,6 +12,11 @@ const enum YardFact {
   CanAssemble = 32768, Thermal = 65536, Workshop = 131072, Loaded = 262144
 }
 
+// Preserve the stale-slot check for angle changes on both sides of the worker.
+function displayedHandle(request: number) {
+  return request <= -1000 ? -2 - Math.floor((-1000 - request) / 360) : request;
+}
+
 class CookingYard {
   private left = 0;
   private right = 0;
@@ -71,6 +76,24 @@ class CookingYard {
       if (!has(YardFact.Wild) || has(YardFact.Placed | YardFact.Soil)) add(YardAction.Clear);
     }
     return (at - start) / 2;
+  }
+
+  // Commands match MeatMake.Adjust. Angle snap is independent of contact
+  // snapping. The range control always permits an exact one-degree value.
+  adjust(command: number, move: boolean, step: number, degrees: number, value: number) {
+    switch (command) {
+      case 0: return +!move;
+      case 1: {
+        const steps = move ? [10, 5, 1] : [15, 5, 1, 45];
+        return steps[(steps.indexOf(step) + 1) % steps.length];
+      }
+      case 2: return (degrees + 360 - step) % 360;
+      case 3: return (degrees + step) % 360;
+      case 4: return Number.isInteger(value) && value >= 0 && value < 360 ? value : degrees;
+      case 5: case 7: return -step;
+      case 6: case 8: return step;
+      default: throw new Error('Unknown placement command');
+    }
   }
 
   stopRubbing() { this.left = this.right = 0; }

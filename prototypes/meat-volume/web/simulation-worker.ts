@@ -153,7 +153,7 @@ class SimulationWorker {
           // Negative handles name a displayed slot. A later occupant of
           // that slot must never receive a click on the previous button.
           if (action === -1 || (shown >= this.stage &&
-              (action > 0 || this.slots[-2 - action] <= shown))) this.command(action);
+              (action > 0 || this.slots[-2 - displayedHandle(action)] <= shown))) this.command(action);
           break;
         }
       }

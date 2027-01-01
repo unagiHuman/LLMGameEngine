@@ -130,7 +130,7 @@ internal sealed partial class MeatMake
             if (p.Kind is not (MakeKind.Slab or MakeKind.Stone) || !OnBed(p) ||
                 !Overlaps(p,food) || p.Order >= food.Order ||
                 Math.Abs(Clearance(food,p,0) - food.Bottom) > .004f) continue;
-            var local = food.At - p.At;
+            var local = p.Local(food.At - p.At);
             Fumes = 1;
             local.X = Math.Clamp(local.X,-p.Half.X*.64f,p.Half.X*.64f);
             local.Z = Math.Clamp(local.Z,-p.Half.Z*.64f,p.Half.Z*.64f);

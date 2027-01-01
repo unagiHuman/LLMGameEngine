@@ -22,7 +22,8 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
       for (const bit of actions) if (bit > 0) { duplicates |= mask & bit; mask |= bit; }
       return mask & ~duplicates;
     }
-    if (!actions.includes(request) || (request > 0 && actions.indexOf(request) !== actions.lastIndexOf(request))) return 0;
+    const handle = displayedHandle(request);
+    if (!actions.includes(handle) || (request > 0 && actions.indexOf(request) !== actions.lastIndexOf(request))) return 0;
     page.stats?.command(request);
     events.push(['command', request, displayed]);
     commandPending = true;
