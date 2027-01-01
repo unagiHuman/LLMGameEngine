@@ -1,0 +1,20 @@
+{
+  "maker": ["claude", "-p", "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config",
+            "--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(node {tools}/check-game.mjs *),Bash(engine list),Bash(engine add *),Bash(engine explain *)"],
+  "reviewer": ["claude", "-p", "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config",
+               "--tools", "Read,Glob,Grep"],
+  "check": ["node", "{tools}/check-game.mjs", "{game}", "{out}"],
+  "tryWith": "node {tools}/check-game.mjs . .cache/longrun/try   (a scene name behind it plays only that scene)",
+  "makerMayWrite": ["src/", "longrun/TASKS.md", "longrun/NOTES.md", "longrun/scenes.json", "longrun/play/",
+                    "engine.modules.json", "engine.modules.lock.json", "THIRD-PARTY-NOTICES.txt"],
+  "roundMinutes": 30,
+  "checkMinutes": 10,
+  "reviewMinutes": 10,
+  "reviewEveryMinutes": 60,
+  "triesPerTask": 3,
+  "stopAfterFlatReviews": 3,
+  "limitWaitMinutes": 15,
+  "freeGigabytes": 20,
+  "maxTokens": 0,
+  "useApiKeys": false
+}

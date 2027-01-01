@@ -175,6 +175,7 @@ import * as THREE from 'three';
 
 - [three.js のゲームの作り方](eng/binary-sdk/docs/js-backend.md)
 - [TypeScript のゲームを C# に変換する道具（ts2cs）](tools/ts2cs/README.md)
+- [AI に長時間ゲームを作らせる道具（longrun、試験中）](tools/longrun/README.md)
 - [目的から探す作例集](eng/binary-sdk/docs/examples-by-purpose.md)
 - [製品の配布](eng/binary-sdk/docs/distribution.md)
 - [ビルド操作の詳細](spec/build-workflow-v1.md)
