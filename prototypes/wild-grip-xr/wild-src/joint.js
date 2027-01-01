@@ -21,6 +21,7 @@ export class JointKnife {
     this.blocked=true;
   }
   update(left,right,focused,origin,view,reply,busy){
+    this.motion=null;
     const phase=reply?.[32]||0;
     this.mark=this.tool=this.guide=this.correction=null;
     if(focused&&right&&right.trigger<=.32)this.blocked=false;
@@ -53,6 +54,7 @@ export class JointKnife {
       pulse('left',.35,32);
     }
     const packet=new Float32Array(21), delta=vec(held.delta).clampLength(0,.30);
+    this.motion=delta.toArray();
     packet[0]=-held.id;
     packet.set(this.first.point,1);packet.set(this.first.origin,4);
     packet.set(this.first.direction,7);delta.toArray(packet,10);

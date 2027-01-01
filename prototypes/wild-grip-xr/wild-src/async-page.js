@@ -5,7 +5,7 @@ import {skinPeers} from './skin-pool.js';
 export async function asyncPage(port,stats,wasmBinary,kernel,hz) {
   const group=skinPeers(), thermal=thermalPeer();
   let events=[],recycle,firstInput,time,frame;
-  let interactiveUntil=-Infinity,hand,lastHand=0,lastKnife=0;
+  let interactiveUntil=-Infinity,hand,queuedCut,lastHand=0,lastKnife=0;
   const worker=new Worker(new URL('./simulation.js',import.meta.url),{type:'module',name:'wild-simulation'});
   let pending,deferred,spare;
   // The bridge already copies the four integer fields of each draw into
@@ -84,9 +84,18 @@ export async function asyncPage(port,stats,wasmBinary,kernel,hz) {
     events.push([op,...args]);
   }
   return {
-    hand(sample){hand=sample;},
+    hand(sample){
+      hand=sample;
+      // A crossing is an event. Keep it until accepted, even if the player
+      // lets go while the simulation is still processing the previous pose.
+      if(sample?.[0]<0&&sample[13]===1&&(lastHand!==sample[0]||lastKnife!==1))
+        queuedCut??=sample;
+    },
     pointer(...args){push('pointer',...args);},
-    key(...args){push('key',...args);},
+    key(...args){
+      if(args[0]===1&&args[1])queuedCut=undefined;
+      push('key',...args);
+    },
     wheel(...args){push('wheel',...args);},
     command(...args){push('command',...args);},
     flushMeshes,
@@ -108,10 +117,12 @@ export async function asyncPage(port,stats,wasmBinary,kernel,hz) {
     step(){
       // Pose and local deformation run at display rate. Only deliberate
       // transitions bypass the 36 Hz cadence of the authoritative skin.
-      const id=hand?.[0]||0,knife=hand?.[13]||0;
+      const packet=queuedCut??hand;
+      const id=packet?.[0]||0,knife=packet?.[13]||0;
       const edge=id!==lastHand||knife!==lastKnife;
       if(pending||!frame.ready||(!edge&&!frame.due&&(id||time>interactiveUntil)))return;
-      if(sim.submit({events,firstInput,recycle,hand},recycle?[recycle]:[])){
+      if(sim.submit({events,firstInput,recycle,hand:packet},recycle?[recycle]:[])){
+        queuedCut=undefined;
         lastHand=id;lastKnife=knife;
         events=[]; firstInput=undefined;
         recycle=spare;spare=undefined;

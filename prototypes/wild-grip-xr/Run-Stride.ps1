@@ -5,7 +5,7 @@ $repo="$HOME/UnityProj/LLMGameEngine"
 $eng="$repo/artifacts/worktrees/dynamic-streams"
 $sim="$eng/src/Engine.Quest.Simulator"
 $sdk=(Get-Content "$repo/artifacts/engine-sdk/current.json" -Raw|ConvertFrom-Json).sdk
-$wild="$HOME/UnityProj/games/WildJointXR"
+$wild="$HOME/UnityProj/games/WildPartsXR"
 $w=$PSScriptRoot
 $env:GPU_PRIORITY='high'
 $env:ENGINE_XR_MULTIVIEW=$Multiview
@@ -19,6 +19,9 @@ $pin=(Get-Content "$wild/game-sdk-manifest.json" -Raw | ConvertFrom-Json).binary
 $sdk=[IO.Path]::GetFullPath($pin,$wild)
 [void][IO.Directory]::CreateDirectory("$w/Wild-72")
 if($Build){
+    $body="$sdk/js/engine/detachable-body.mjs"
+    if(!(Test-Path $body)){throw "The pinned SDK must include detachable-body.mjs"}
+    Copy-Item -LiteralPath $body -Destination "$wild/src/detachable-body.js" -Force
     $interaction="$sdk/js/engine/xr-interaction.mjs"
     if(!(Test-Path $interaction)){throw "The pinned SDK must include xr-interaction.mjs"}
     Copy-Item "$w/wild-src/*" "$wild/src" -Force

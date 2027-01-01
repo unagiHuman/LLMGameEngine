@@ -12,10 +12,11 @@ const {cameraRig}=await load('src/grip.js');
 const {MeatPage}=await load('src/bridge.js');
 const {host}=await load('src/native.js');
 const {default:createMeat}=await load('src/wild-module.js');
+const bake=process.argv[3]==='--bake'?(await import('./bake-joint.mjs')).recorder(process.argv[4]):null;
 const stats={ticks:0},labels=new Map();
 let scene,stamp=123456,pressed=false;
 const page=host(new MeatPage(null,{gpuHair:true,colorOnly:true,program(){},material(){},texture(){},
-  mesh(){},freeTexture(){},freeMesh(){},text(i,t){labels.set(i,t)},draw(s){scene=s;return true}
+  mesh(){},freeTexture(){},freeMesh(){},...bake,text(i,t){labels.set(i,t)},draw(s){scene=s;return true}
 }),stats);
 const real=performance.now.bind(performance);
 page.solverClock=real;
@@ -24,16 +25,24 @@ Date.now=()=>1800000000000+Math.floor(stamp);
 createMeat({arguments:[],wasmBinary:fs.readFileSync(new URL('src/Meat.wasm',root)),page});
 function step(packet){page.xrHand=packet??new Float32Array(21);stamp+=1000/72;page.step();return page.xrGrip}
 function point(x,y,on){if(on||pressed)page.pointer(1,on?pressed?0:1:2,x,y);pressed=on}
+const far=process.argv.includes('--far');
 const text=()=>scene.runs.map(r=>labels.get(r.image)).filter(Boolean).join(' ');
 for(let n=1;n<=235;n++){
   if(n>=5&&n<=9)point(656/1920,89/1080,n<=8);
-  if(n>=50&&n<=85)point(.48,.34+Math.min(34,n-50)*.009,n<=84);
-  if(n>=99&&n<=102)point(.595,.496,n<=101);
-  if(n>=160&&n<=198)point(.48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
+  if(n===49&&far){
+    for(let j=0;j<2;j++){
+      point(.13,.505,true);step();point(.13,.505,false);step();
+      for(let k=0;k<85;k++)step();
+    }
+  }
+  if(n>=50&&n<=85)point(far ? .52 : .48,.34+Math.min(34,n-50)*.009,n<=84);
+  if(n>=99&&n<=102)point(far ? .405 : .595,.496,n<=101);
+  if(n>=160&&n<=198)point(far ? .52-.22*(n-160)/38 : .48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
   step();
 }
 console.log('ready',page.xrGrip.slice(32),text());
 assert.equal(page.xrGrip[32],1);
+assert.equal(page.xrGrip[47],far?-1:1);
 const knife=new JointKnife(),origin=new Vector3();
 const pulses=[];
 globalThis.EngineXR={pulse:(...p)=>pulses.push(p)};
@@ -72,6 +81,7 @@ for(let n=0;n<240;n++){
   // A quick grip, pull and single crossing must work even when the preview
   // has had no time to finish. Keep the other hand stationary after crossing.
   const r=pose(quick?([0,2,16][n]??36):n),stage=r[32];
+  bake?.capture(scene,r);
   if(knife.cut)contact??=n;
   if(stages.at(-1)!==stage){stages.push(stage);console.log(n,stage,r.slice(42),text())}
   assert.notEqual(stage,7);
@@ -91,6 +101,7 @@ for(let t=0;t<=44;t++){
   const [l,r]=carryHands(lastGrip,t,true);
   assert.equal(page.xrGrip[44],1);
   if(t===43){
+    bake?.save(scene,page.xrGrip);
     const movement=new Vector3().fromArray(page.xrGrip,33).sub(start);
     console.log('Carried leg',movement.toArray(),text());
     assert.ok(movement.length()>.15);

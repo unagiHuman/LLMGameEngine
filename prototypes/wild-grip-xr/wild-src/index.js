@@ -1,3 +1,4 @@
+import {PreparedHip} from './prepared-hip.js';
 import {Matrix4,Vector3,Quaternion} from 'three';
 import createMeat from './wild-module.js';
 import {MeatPage} from './bridge.js';
@@ -21,6 +22,14 @@ const canvas=document.createElement('canvas');
 document.body.appendChild(canvas);
 const stats={updates:0,ticks:0,eyes:0,presses:0};
 const renderer=new WebGL2Renderer(canvas,light);
+let hip;
+const hips=new Map();
+if(globalThis.EngineXR?.createSimulation){
+  for(const file of ['hip.bin','hip-far.bin']){
+    const part=new PreparedHip(renderer,await (await fetch(new URL('./'+file,import.meta.url))).arrayBuffer());
+    hips.set(part.meta.side,part);
+  }
+}
 if (globalThis.EngineXR) {
   // Warm the fixed help, tools and status glyphs before the first XR frame.
   // Exact dimensions and style are part of the key; generated weights and
@@ -104,6 +113,9 @@ function update({head,time,left,right,focused}) {
   const sample=grip.update([right,left],focused&&!recenter,origin,scene?.view,stats.xrGrip,held.some(Boolean));
   const leg=joint.update(left,right,focused&&!recenter&&!left?.secondary,origin,scene?.view,
     stats.xrGrip,held.some(Boolean)||!!grip.live);
+  const target=hips.get(stats.xrGrip?.[47]);
+  if(hip!==target){hip?.reset();hip=target;}
+  hip?.update(joint,stats.xrGrip,scene,time);
   page.hand?.(leg??sample);
   renderer.grip=joint.correction??grip.correction;
   if(leg||grip.live){
@@ -243,7 +255,7 @@ function renderView({width,height,pose:eye,projection,eye:index},overlay) {
   else if(joint.mark)overlay=tools(overlay,rig,local,depth,joint);
   renderer.panel=new Float32Array(panel.premultiply(local.invert()).premultiply(p).elements);
   renderer.reuseShadow=index===1;
-  renderer.draw({...scene,view,...overlay});
+  renderer.draw({...scene,...hip?.active,view,...overlay});
   stats.blendedDraws=renderer.blendedDraws;
   stats.blendedSkinDraws=renderer.blendedSkinDraws;
   stats.gpuHairDraws=renderer.gpuHairDraws||0;
@@ -257,7 +269,7 @@ function renderStereo(left,right) {
   const overlay=ui(scene);
   renderer.stereo(left.width,left.height,i=>renderView(i?right:left,overlay));
 }
-if(globalThis.EngineXR)EngineXR.register({stats,update,renderEye,renderStereo,blur(){grip.cancel();joint.reset();renderer.grip=null;page.hand?.(new Float32Array(21));origin=null;for(let i=0;i<2;i++)input(null,i,false);previous=0;}});
+if(globalThis.EngineXR)EngineXR.register({stats,update,renderEye,renderStereo,blur(){grip.cancel();joint.reset();hip?.reset();renderer.grip=null;page.hand?.(new Float32Array(21));origin=null;for(let i=0;i<2;i++)input(null,i,false);previous=0;}});
 else {
   canvas.width=1280;canvas.height=720;
   renderer.panel=new Float32Array(new Matrix4().elements);

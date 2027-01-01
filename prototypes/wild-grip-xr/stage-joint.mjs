@@ -10,7 +10,12 @@ copyFileSync(new URL('./joint-replay.mjs',import.meta.url),join(target,'src/join
 const source=readFileSync(path,'utf8');
 assert(source.includes('  stats.updates++;'));
 const replay=`
-  const n=stats.ticks+1;
+  const far=${process.argv.includes('--far')};
+  let n=stats.ticks+1;
+  if(far&&n>=49){
+    if(n===49||n===136)stats.turnAt=n;
+    if(n>=223)n-=174;else n=-n;
+  }
   left=right=null;
   focused=true;
   function point(x,y,down){
@@ -21,14 +26,20 @@ const replay=`
     right={aim:[...at.add(origin??v().fromArray(head)).toArray(),...q.toArray()],trigger:down?1:0,y:0};
   }
   if(n>=5&&n<=9)point(656/1920,89/1080,n<=8);
-  if(n>=50&&n<=85)point(.48,.34+Math.min(34,n-50)*.009,n<=84);
-  if(n>=99&&n<=102)point(.595,.496,n<=101);
-  if(n>=160&&n<=198)point(.48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
-  if(stats.xrGrip?.[32]===6&&lastGrip){
-    releasedAt??=n;
-    [left,right]=carryHands(lastGrip,n-releasedAt,${process.argv.includes('--drop')});
-    stats.afterCarry=stats.xrGrip.slice(33,36);
-    stats.carry=stats.xrGrip[44];
+  if(n<0&&-n-stats.turnAt<=1)point(.13,.505,-n===stats.turnAt);
+  if(n>=50&&n<=85)point(far ? .52 : .48,.34+Math.min(34,n-50)*.009,n<=84);
+  if(n>=99&&n<=102)point(far ? .405 : .595,.496,n<=101);
+  if(n>=160&&n<=198)point(far ? .52-.22*(n-160)/38 : .48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
+  // Move on the very next display update regardless of worker progress.
+  if(stats.cutFrame&&lastGrip){
+    releasedAt??=stats.cutFrame;
+    const t=stats.updates-releasedAt;
+    [left,right]=carryHands(lastGrip,t,${process.argv.includes('--drop')}&&t>=95);
+    if(${process.argv.includes('--early')}&&t>=2)left.squeeze=0;
+    if(stats.xrGrip?.[32]===6){
+      stats.afterCarry=stats.xrGrip.slice(33,36);
+      stats.carry=stats.xrGrip[44];
+    }
   }else if(n>=235&&stats.xrGrip?.[32]&&!releasedAt){
     stats.jointStart??=n;
     const elapsed=n-stats.jointStart;
@@ -41,7 +52,7 @@ const replay=`
   const stages=stats.jointStages??=[];
   if(stage!==stages.at(-1)?.[0])stages.push([stage,n,stats.updates]);
   if(stage===6&&!stats.separated){
-    stats.separated=stats.xrGrip.slice(43,47);
+    stats.separated=stats.xrGrip.slice(43,47);stats.cutSide=stats.xrGrip[47];
     stats.handOff=stats.updates;
     stats.cutToHandFrames=stats.handOff-stats.cutFrame;
     stats.cutToHandMs=time-stats.cutTime;
@@ -58,4 +69,55 @@ const timed=source.replace(hand,hand+`
     stats.cutTime=time;
     stats.immediateFeedback=joint.guide?.crossed===true;
   }`);
-writeFileSync(path,"import {replayHands,carryHands} from './joint-replay.mjs';\nlet lastGrip,releasedAt;\n"+timed.replace('  stats.updates++;','  stats.updates++;'+replay));
+// Measure the real colour pass of each eye, not a marker or the physics flag.
+// Only the disposable copy contains these probes.
+let replaySource=timed.replace('  stats.updates++;','  stats.updates++;'+replay);
+if(source.includes('new PreparedHip(')){
+  const drawPath=join(target,'src/draw.js');
+  let draw=readFileSync(drawPath,'utf8');
+  const use='    solid.forEach(use);';
+  assert(draw.includes(use));
+  draw=draw.replace(use,use+`
+    this.partDraw=null;
+    for(const one of solid)if(one.group?.child){
+      this.partDraw=Array.from(frame.transforms.slice(one.worldOffset+12,one.worldOffset+15));
+      break;
+    }`);
+  writeFileSync(drawPath,draw);
+  replaySource=replaySource.replace('  stats.updates++;',`
+  stats.updates++;
+  stats.displayTime=time;`).replace('  stats.eyes++;',`
+  if(stats.cutFrame&&stats.updates>=stats.cutFrame+2&&!stats.handOff&&
+     ${process.argv.includes('--early')}&&(!renderer.partDraw||hip?.body?.state!=='free'))
+    stats.badRelease=true;
+  if(renderer.partDraw&&hip?.body?.state==='held'){
+    const pos=renderer.partDraw;
+    stats.lastHeldFrame=stats.updates;
+    const expected=joint.motion;
+    const now=stats.updates;
+    if(!stats.rigidFrame){
+      stats.rigidFrame=now;
+      stats.initialPos=pos;
+      stats.initialBytes=stats.sent;
+      stats.preparedBytes=hip.bytes;
+    }
+    const shift=Math.hypot(...pos.map((x,k)=>x-stats.initialPos[k]));
+    const error=Math.hypot(...pos.map((x,k)=>x-stats.initialPos[k]-(expected[k]-stats.initialMotion[k])));
+    if(error>.001)stats.badPoses=(stats.badPoses||0)+1;
+    if(shift>.002&&error<.001){
+      if(index===0)stats.movedLeft=now;
+      if(index===1&&stats.movedLeft===now&&stats.followMs==null){
+        stats.followFrames=now-stats.cutFrame;
+        stats.followMs=stats.displayTime-stats.cutTime;
+        stats.followDistance=shift;
+        stats.followBytes=stats.sent-stats.initialBytes;
+      }
+    }
+    stats.peakShift=Math.max(stats.peakShift||0,shift);
+    stats.rigidEyes=(stats.rigidEyes||0)+1;
+  }
+  stats.eyes++;`).replace('    stats.cutFrame=stats.updates;',`
+    stats.cutFrame=stats.updates;
+    stats.initialMotion=joint.motion.slice();`);
+}
+writeFileSync(path,"import {replayHands,carryHands} from './joint-replay.mjs';\nlet lastGrip,releasedAt;\n"+replaySource);
