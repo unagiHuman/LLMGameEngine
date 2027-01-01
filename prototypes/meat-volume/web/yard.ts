@@ -13,7 +13,9 @@ const enum YardFact {
 }
 
 // Preserve the stale-slot check for angle changes on both sides of the worker.
+const rotationCount = 360 ** 3;
 function displayedHandle(request: number) {
+  if (request <= -1000000) return -2 - Math.floor((-1000000 - request) / (rotationCount * 2));
   return request <= -1000 ? -2 - Math.floor((-1000 - request) / 360) : request;
 }
 
@@ -82,6 +84,7 @@ class CookingYard {
   // snapping. The range control always permits an exact one-degree value.
   adjust(command: number, move: boolean, step: number, degrees: number, value: number) {
     switch (command) {
+      case 9: return (degrees + 1) % 3;
       case 0: return +!move;
       case 1: {
         const steps = move ? [10, 5, 1] : [15, 5, 1, 45];

@@ -64,7 +64,7 @@ internal sealed class MeatMakeView(MeatMake site)
         lamps.Clear();
         foreach (var p in site.Parts)
         {
-            var shape = new Shape(p.Kind, p.At, p.Half, p.Degrees, p.Tilt, p.Wrap, p.Placed,
+            var shape = new Shape(p.Kind, p.At, p.Half, p.Pose, p.Tilt, p.Wrap, p.Placed,
                 (int)(p.Heat * 14), (int)(p.Soot * 9), p.Id);
             if (i == prior.Count) prior.Add(shape);
             else if (prior[i] != shape) { prior[i] = shape; changed = true; }
@@ -399,6 +399,7 @@ internal sealed class MeatMakeView(MeatMake site)
             {
                 if (!p.Placed || p.Id == held || p.Half.X <= 0 || p.Bottom < v.Y - .01f) continue;
                 var local = p.Local(v-p.At);
+                if (p.Spatial && !p.Covers(v)) continue;
                 float dx = Math.Max(0, Math.Abs(local.X) - p.Half.X * .84f);
                 float dz = Math.Max(0, Math.Abs(local.Z) - p.Half.Z * .84f);
                 shadow = Math.Max(shadow, .54f * Clamp(1 - (dx * dx + dz * dz) * 740 - (p.Bottom - v.Y) * 4.5f));
@@ -486,7 +487,7 @@ internal sealed class MeatMakeView(MeatMake site)
         for (int i = start; i < s.V.Count; i++)
         {
             var v = s.V[i];
-            if (p.Fine != 0)
+            if (!p.Aligned)
             {
                 v = v with { Position = at + p.World(v.Position-at), Normal = p.World(v.Normal) };
                 s.V[i] = v;
@@ -811,7 +812,7 @@ internal sealed class MeatMakeView(MeatMake site)
         {
             var (sn, cs) = MathF.SinCos(MathF.Tau * j / count);
             float x = Round(cs, power), z = Round(-sn, power);
-            float y = p.Tilt == 0 ? (top ? p.Top : p.Bottom) :
+            float y = p.Tilt == 0 ? p.At.Y+(top ? p.Half.Y : -p.Half.Y) :
                 p.At.Y + (top ? .016f : -.016f) + p.Tilt * (p.Half.Y - .016f) * ((p.Angle & 1) == 0 ? x : z);
             return p.At + p.World(new(x*p.Half.X*r, y+.0026f-p.At.Y, z*p.Half.Z*r));
         }

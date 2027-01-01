@@ -5,7 +5,10 @@ namespace MeatVolumePrototype;
 
 internal sealed partial class MeatMake
 {
-    private enum Adjust { Mode, Step, Minus, Plus, Absolute, Left, Right, Up, Down }
+    private enum Adjust { Mode, Step, Minus, Plus, Absolute, Left, Right, Up, Down, Axis, Reset }
+    private int rotationAxis;
+    private static readonly string[] AxisNames = ["水平","上下","ひねり"];
+    private int AxisDegrees(MakePart part) => rotationAxis switch { 1 => part.Elevation, 2 => part.Twist, _ => part.Degrees };
     private int turnStep = 15, moveStep = 10;
     private bool translating;
     internal MakePart? Editable => Creating && !Dragging && KindleId < 0 && !RackLoaded &&
@@ -22,8 +25,8 @@ internal sealed partial class MeatMake
             var id = new ControlId(kind, (int)command, view, part.Id, Part:part.Id);
             controls.Add(new(id,text,new UiBounds(x,927,width,128),() => AdjustPart(command),style));
         }
-        Add(Adjust.Mode, translating ? "回転へ" : "移動へ", 354, 204, ControlStyle.Main);
-        Add(Adjust.Step, translating ? $"{moveStep}mm刻み" : $"{turnStep}°刻み", 570, 228, ControlStyle.Option);
+        Add(Adjust.Mode, translating ? "回転へ" : "移動へ", 354, 172, ControlStyle.Main);
+        Add(Adjust.Step, translating ? $"{moveStep}mm刻み" : $"{turnStep}°刻み", 538, translating ? 260 : 198, ControlStyle.Option);
         if (translating)
         {
             Add(Adjust.Left,"←",810,180);
@@ -33,24 +36,42 @@ internal sealed partial class MeatMake
         }
         else
         {
-            Add(Adjust.Minus,$"−{turnStep}°",810,168);
+            Add(Adjust.Axis,AxisNames[rotationAxis]+" ↻",748,192,ControlStyle.Main);
+            Add(Adjust.Minus,"−",952,124);
+            int angle = AxisDegrees(part);
 #if WEB
-            Add(Adjust.Absolute,$"{part.Degrees}",990,396);
+            Add(Adjust.Absolute,$"{angle}",1088,342);
+            controls.Add(new(new(ControlKind.MakeBall,-1,view,part.Id,Part:part.Id),
+                $"{part.Pose}",new(1262,607,300,300),() => {}));
 #else
-            Add(Adjust.Absolute,$"{part.Degrees}° → 0°",990,396);
+            Add(Adjust.Absolute,$"{angle}° → 0°",1088,342);
 #endif
-            Add(Adjust.Plus,$"＋{turnStep}°",1398,168);
+            Add(Adjust.Plus,"＋",1442,124);
+            controls.Add(new(new(ControlKind.MakeAdjust,(int)Adjust.Reset,view,part.Id,Part:part.Id),
+                "角度リセット",new(1292,466,270,120),() => AdjustPart(Adjust.Reset)));
         }
     }
 
 #if WEB
     [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "web_adjust")]
     private static extern int ResolveAdjustment(int command, int move, int step, int degrees, int value);
+    private int lastBallRevision = -1, lastBallPart = -1;
+    internal void SetBall(int pose, bool continuation)
+    {
+        if (Editable is not { } part || translating || pose == part.Pose) return;
+        bool group = continuation && lastBallRevision == Revision && lastBallPart == part.Id;
+        if (TransformPart(part,pose%360,default,pose/360%360,pose/129600,group))
+        {
+            lastBallRevision = Revision;
+            lastBallPart = part.Id;
+        }
+    }
     internal void SetDial(int value) => AdjustPart(Adjust.Absolute, value);
 #else
     private static int ResolveAdjustment(int command, int move, int step, int degrees, int value) =>
         (Adjust)command switch
         {
+            Adjust.Axis => (degrees+1)%3,
             Adjust.Mode => 1-move,
             Adjust.Step => move != 0 ? step switch { 10 => 5, 5 => 1, _ => 10 }
                 : step switch { 15 => 5, 5 => 1, 1 => 45, _ => 15 },
@@ -65,7 +86,16 @@ internal sealed partial class MeatMake
     private void AdjustPart(Adjust command, int value = 0)
     {
         if (Editable is not { } part) return;
-        int result = ResolveAdjustment((int)command, translating ? 1 : 0, translating ? moveStep : turnStep, part.Degrees, value);
+        if (command == Adjust.Reset)
+        {
+            rotationAxis = 0;
+            if (part.Pose != 0) TransformPart(part,0,default,0,0);
+            return;
+        }
+        int angle = AxisDegrees(part);
+        int result = ResolveAdjustment((int)command, translating ? 1 : 0, translating ? moveStep : turnStep,
+            command == Adjust.Axis ? rotationAxis : angle, value);
+        if (command == Adjust.Axis) { rotationAxis = result; return; }
         if (command == Adjust.Mode) { translating = result != 0; return; }
         if (command == Adjust.Step)
         {
@@ -78,20 +108,22 @@ internal sealed partial class MeatMake
             var axis = command is Adjust.Left or Adjust.Right ? new Vector3(cos,0,-sin) : new Vector3(sin,0,cos);
             TransformPart(part,part.Degrees,axis*(result*.001f));
         }
-        else if (result != part.Degrees && result is >= 0 and < 360) TransformPart(part,result,default);
+        else if (result != angle && result is >= 0 and < 360)
+            TransformPart(part, rotationAxis == 0 ? result : part.Degrees, default,
+                rotationAxis == 1 ? result : part.Elevation, rotationAxis == 2 ? result : part.Twist);
     }
 
     // Edit in place. Re-seating as the newest part would put a support on top
     // of its own roof. Check the original stack before committing a single undo.
-    private void TransformPart(MakePart part, int degrees, Vector3 shift)
+    private bool TransformPart(MakePart part, int degrees, Vector3 shift, int? elevation = null, int? twist = null, bool group = false)
     {
         var trial = part.Copy();
-        trial.Orient(degrees);
+        trial.Orient(degrees,elevation ?? part.Elevation,twist ?? part.Twist);
         trial.At += shift;
         var e = trial.Extent;
         var d = trial.At-Center;
         if (Math.Abs(d.X)+e.X > RadiusX+.00001f || Math.Abs(d.Z)+e.Z > RadiusZ+.00001f)
-        { MissedPlacement = true; return; }
+        { MissedPlacement = true; return false; }
         var stack = new List<MakePart>();
         foreach (var source in Parts.Where(OnBed).OrderBy(p=>p.Order))
         {
@@ -100,13 +132,14 @@ internal sealed partial class MeatMake
             if (p.Top > Center.Y + (p.Kind == MakeKind.Stone ? .282f : .36f) ||
                 p == trial && Meat is { Suspension: > 0 } hanging && InStand(p,hanging) &&
                 (p.Kind != MakeKind.Coal || p.Top > hanging.Bottom))
-            { MissedPlacement = true; return; }
+            { MissedPlacement = true; return false; }
             stack.Add(p);
         }
         Scene.CookOn(true);
-        Remember();
+        if (!group) Remember();
         Parts[part.Id] = trial;
         Changed();
         Selected = part.Id;
+        return true;
     }
 }

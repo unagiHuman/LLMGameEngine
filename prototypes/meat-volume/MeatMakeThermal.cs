@@ -27,6 +27,24 @@ internal sealed partial class MeatMake
 
     private static float ContactArea(MakePart a, MakePart b)
     {
+        if (a.Spatial || b.Spatial)
+        {
+            if (a.Order < b.Order) (a,b) = (b,a);
+            if (!Overlaps(a,b) || Math.Abs(SupportHeight(a,b,a.Slope)-a.At.Y) > .003f) return 0;
+            // Estimate the conductive patch by sampling the common projected
+            // footprint. Edge and corner contacts have a small finite area.
+            var lo = Vector3.Max(a.At-a.Extent,b.At-b.Extent);
+            var hi = Vector3.Min(a.At+a.Extent,b.At+b.Extent);
+            int hits = 0;
+            for (int x=0;x<10;x++)
+            for (int z=0;z<10;z++)
+            {
+                var q = lo + (hi-lo)*new Vector3((x+.5f)/10,0,(z+.5f)/10);
+                if (a.Column(q,out float low,out _) && b.Column(q,out _,out float high) &&
+                    Math.Abs(a.At.Y+low-b.At.Y-high) < .003f) hits++;
+            }
+            return Math.Max(.00001f,(hi.X-lo.X)*(hi.Z-lo.Z)*hits*.01f);
+        }
         Vector3 overlap = Vector3.Min(a.At + a.Extent,b.At + b.Extent) - Vector3.Max(a.At - a.Extent,b.At - b.Extent);
         if (Overlaps(a,b))
         {

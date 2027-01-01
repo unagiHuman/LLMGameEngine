@@ -35,8 +35,8 @@ internal sealed partial class MakePart
     internal float Heat, Soot;
     internal float Thickness => Tilt == 0 ? Half.Y : .016f;
     internal float Slope => Tilt == 0 ? 0 : Tilt*(Half.Y-.016f)/((Angle&1)==0 ? Half.X : Half.Z);
-    internal float Bottom => At.Y - Half.Y;
-    internal float Top => At.Y + Half.Y;
+    internal float Bottom => At.Y - Extent.Y;
+    internal float Top => At.Y + Extent.Y;
     internal MakePart Copy() => (MakePart)MemberwiseClone();
     internal string Name => Kind switch
     {

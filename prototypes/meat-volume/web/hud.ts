@@ -17,7 +17,8 @@ class CookingHud {
   private timers: HudTimer[] = [];
   private dirty = false;
 
-  constructor(private thumb: boolean, private activate: (action: number) => void) {
+  private rotation?: RotationBall;
+  constructor(private thumb: boolean, private activate: (action: number) => boolean) {
     this.root.classList.toggle('touch', thumb);
     this.actions.addEventListener('contextmenu', e => e.preventDefault());
   }
@@ -48,6 +49,17 @@ class CookingHud {
   button(slot: number, action: number, style: number, flags: number, forest: number,
          x: number, y: number, w: number, h: number, title: string, reason: string) {
     // ControlStyle from MeatControls.cs. Flag bits are assigned in WebHud.Controls.
+    if (flags & (1 << 17)) {
+      const part = (flags >>> 8) & 255;
+      const old = this.actions.children[slot];
+      if (!this.rotation || this.rotation.part !== part || this.rotation.slot !== slot || old !== this.rotation.node) {
+        this.rotation = new RotationBall(slot, part, this.activate);
+        if (old) old.replaceWith(this.rotation.node); else this.actions.append(this.rotation.node);
+      }
+      this.place(this.rotation.node, x, y, w, h);
+      this.rotation.update(Number(title));
+      return;
+    }
     if (flags & (1 << 16)) {
       const dial = document.createElement('label');
       dial.className = 'yaw';

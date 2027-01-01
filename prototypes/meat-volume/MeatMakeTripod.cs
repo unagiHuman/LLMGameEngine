@@ -21,7 +21,7 @@ internal sealed partial class MeatMake
     private enum LegSlot { None, Left, Right, Back }
     private LegSlot TripodLeg(MakePart p)
     {
-        if (p.Kind != Branch || p.Fine != 0 || !OnBed(p) || Math.Abs(p.Bottom - Center.Y) > .003f) return LegSlot.None;
+        if (p.Kind != Branch || !p.Aligned || !OnBed(p) || Math.Abs(p.Bottom - Center.Y) > .003f) return LegSlot.None;
         var d = p.At - Center;
         if ((p.Angle & 1) == 0)
             return Math.Abs(d.X) < .003f && Math.Abs(d.Z + TripodBack) < .003f ? LegSlot.Back : LegSlot.None;

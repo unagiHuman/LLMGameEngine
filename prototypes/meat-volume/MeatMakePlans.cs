@@ -19,16 +19,16 @@ internal sealed partial class MeatMake
     private Plan CapturePlan() => new((float[])depth.Clone(), Parts
         .Where(p => p.Kind != Food && (OnBed(p) || p.Lashed))
         .OrderBy(p => p.Order)
-        .Select(p => new Placement(p.Id, p.Angle | (p.Fine << 3) | (p.Upright || p.Rack ? 4 : 0), p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
+        .Select(p => new Placement(p.Id, p.Angle | (p.Fine << 3) | (p.Elevation << 10) | (p.Twist << 19) | (p.Upright || p.Rack ? 4 : 0), p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
 
 #if !WEB
     private static string PlanPath(int slot) => Path.Combine(MeatBook.Home + "-layouts", $"{slot}.plan");
-    private const int Legacy = 0x31434C57, Format = 0x32434C57; // WLC2 adds fine yaw above the three existing bits.
+    private const int Legacy = 0x31434C57, YawOnly = 0x32434C57, Format = 0x33434C57; // WLC3 adds two 9-bit rotations.
     private Plan? ReadPlan(int slot)
     {
         using var input = new BinaryReader(File.OpenRead(PlanPath(slot)));
         int format = input.ReadInt32();
-        if (format != Legacy && format != Format) return null;
+        if (format != Legacy && format != YawOnly && format != Format) return null;
         var earth = new float[NX * NZ];
         for (int i = 0; i < earth.Length; i++)
         {
@@ -42,10 +42,11 @@ internal sealed partial class MeatMake
         var used = new HashSet<int>();
         for (int i = 0; i < count; i++)
         {
-            int id = input.ReadByte(), angle = format == Legacy ? input.ReadByte() : input.ReadUInt16();
+            int id = input.ReadByte(), angle = format == Legacy ? input.ReadByte() : format == YawOnly ? input.ReadUInt16() : input.ReadInt32();
             float x = input.ReadSingle(), z = input.ReadSingle();
             if (id >= Parts.Count - 1 || !used.Add(id) || (angle & 7) > (Parts[id].Kind is Slab or Branch ? 7 : 3) ||
-                angle >> 3 >= 90 || angle >= 8 && (format == Legacy || Parts[id].Kind == MakeKind.Soil) ||
+                (angle & 1023) >= 720 || (angle >> 10 & 511) >= 360 || (uint)angle >> 19 >= 360 ||
+                format == YawOnly && angle >= 720 || angle >= 8 && (format == Legacy || Parts[id].Kind == MakeKind.Soil) ||
                 !(Math.Abs(x) <= RadiusX && Math.Abs(z) <= RadiusZ) ||
                 Parts[id].Kind == MakeKind.Soil && !earth.Any(d => d > 0)) return null;
             steps[i] = new(id, angle, x, z);
@@ -76,7 +77,7 @@ internal sealed partial class MeatMake
                 foreach (var p in plan.Steps)
                 {
                     output.Write((byte)p.Id);
-                    output.Write((ushort)p.Angle);
+                    output.Write(p.Angle);
                     output.Write(p.X);
                     output.Write(p.Z);
                 }
@@ -130,7 +131,7 @@ internal sealed partial class MeatMake
             var entry = plan.Steps[step - (plan.Pit ? 1 : 0)];
             var p = Parts[entry.Id];
             // Bit 2 means on edge for slabs and assembled into a spit for branches.
-            p.Orient((entry.Angle & 3)*90 + (entry.Angle >> 3));
+            p.Orient((entry.Angle & 3)*90 + (entry.Angle >> 3 & 127), entry.Angle >> 10 & 511, entry.Angle >> 19);
             p.OnEdge((entry.Angle & 4) != 0);
             float dx = RadiusX - p.Extent.X, dz = RadiusZ - p.Extent.Z;
             p.At = Center + new Vector3(Math.Clamp(entry.X, -dx, dx), 0, Math.Clamp(entry.Z, -dz, dz));

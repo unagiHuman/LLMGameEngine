@@ -48,7 +48,7 @@ internal sealed partial class MeatMake
     private void Land(MakePart p, List<MakePart> below)
     {
         Rest(p, below);
-        if (!Assist || p.Upright || p.Fine != 0) return;
+        if (!Assist || p.Upright || !p.Aligned) return;
         if (p.Kind == Food) AcrossBranches(p, below);
         else if (p.Kind is Branch or Slab) Alongside(p, below);
     }
@@ -58,7 +58,7 @@ internal sealed partial class MeatMake
         int side = p.Angle % 2 == 0 ? 2 : 0, along = 2-side;
         MakePart? row = null;
         foreach (var q in below)
-            if (q.Id != p.Id && q.Fine == 0 && !q.Upright && OnBed(q) && q.Kind == p.Kind && q.Angle%2 == p.Angle%2 &&
+            if (q.Id != p.Id && q.Aligned && !q.Upright && OnBed(q) && q.Kind == p.Kind && q.Angle%2 == p.Angle%2 &&
                 q.Tilt == 0 && Overlaps(p,q) && (row == null || q.Top > row.Top)) row = q;
         if (row == null) return;
 
@@ -70,7 +70,7 @@ internal sealed partial class MeatMake
         float start = p.At[side];
         foreach (var q in below)
         {
-            if (q.Id == p.Id || q.Fine != 0 || !OnBed(q) || q.Top <= row.Bottom + Epsilon ||
+            if (q.Id == p.Id || !q.Aligned || !OnBed(q) || q.Top <= row.Bottom + Epsilon ||
                 Math.Abs(q.At[along]-p.At[along]) >= q.Half[along]+p.Half[along]-Epsilon) continue;
             for (int sign = -1; sign <= 1; sign += 2)
             {
@@ -90,7 +90,7 @@ internal sealed partial class MeatMake
 
     private void AcrossBranches(MakePart food, List<MakePart> below)
     {
-        bool Supports(MakePart b) => b.Fine == 0 && b.Kind == Branch && OnBed(b) && Math.Abs(b.Top-food.Bottom)<.001f;
+        bool Supports(MakePart b) => b.Aligned && b.Kind == Branch && OnBed(b) && Math.Abs(b.Top-food.Bottom)<.001f;
         bool onBranch = false;
         foreach (var q in below)
             if (Supports(q) && Overlaps(food,q)) { onBranch = true; break; }

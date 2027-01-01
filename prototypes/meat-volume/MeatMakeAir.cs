@@ -108,6 +108,15 @@ internal sealed partial class MeatMake
             foreach (var p in Parts)
             {
                 if (!OnBed(p) || p.Kind == MakeKind.Coal) continue;
+                if (p.Spatial)
+                {
+                    if (!p.Column(at,out float bottom,out float top)) continue;
+                    float offsetY = p.At.Y-Center.Y-BaseY+(PeekId == p.Id ? .105f : 0);
+                    int start = Math.Clamp((int)MathF.Round((offsetY+bottom)/Rise),0,Levels-1);
+                    int end = Math.Max(start+1,Math.Min(Levels,(int)MathF.Round((offsetY+top)/Rise)));
+                    for (int y=start;y<end;y++) block[y*Layer+i] = p.Id+1;
+                    continue;
+                }
                 var d = p.Local(at - p.At);
                 if (Math.Abs(d.X) > p.Half.X + .001f || Math.Abs(d.Z) > p.Half.Z + .001f) continue;
                 float mid = p.At.Y - Center.Y + p.Slope * Long(p, d) + (PeekId == p.Id ? .105f : 0);
@@ -135,8 +144,7 @@ internal sealed partial class MeatMake
                 int count = 0;
                 for (int i = 0; i < Layer; i++)
                 {
-                    var d = fire.Local(Position(i, y) - fire.At);
-                    if (block[offset+i] == 0 && Math.Abs(d.X) <= fire.Half.X && Math.Abs(d.Z) <= fire.Half.Z)
+                    if (block[offset+i] == 0 && fire.Covers(Position(i,y)))
                         queue[count++] = i;
                 }
                 for (int j = 0; j < count; j++) incoming[queue[j]][k] += 1f / count;

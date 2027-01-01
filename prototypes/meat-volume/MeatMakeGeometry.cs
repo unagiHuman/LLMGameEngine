@@ -9,20 +9,24 @@ internal sealed partial class MakePart
     private float sin, cos = 1;
     internal int Fine { get; private set; }
     internal int Degrees => Angle * 90 + Fine;
-    internal void Orient(int degrees)
+    internal void Orient(int degrees, int elevation = 0, int twist = 0)
     {
         int quarter = degrees / 90;
         if (((quarter ^ Angle) & 1) != 0) (Half.X, Half.Z) = (Half.Z, Half.X);
         Angle = quarter;
         Fine = degrees % 90;
+        SetAxes(elevation,twist);
         (sin, cos) = MathF.SinCos(Fine * (MathF.PI / 180));
     }
-    internal Vector3 World(Vector3 v) => new(cos*v.X - sin*v.Z, v.Y, sin*v.X + cos*v.Z);
-    internal Vector3 Local(Vector3 v) => new(cos*v.X + sin*v.Z, v.Y, cos*v.Z - sin*v.X);
-    internal Vector3 Extent => new(cos*Half.X + sin*Half.Z, Half.Y, sin*Half.X + cos*Half.Z);
+    internal Vector3 World(Vector3 v) => Spatial ? Vector3.Transform(v,rotation) : new(cos*v.X - sin*v.Z, v.Y, sin*v.X + cos*v.Z);
+    internal Vector3 Local(Vector3 v) => Spatial ? Vector3.Transform(v,Quaternion.Conjugate(rotation)) : new(cos*v.X + sin*v.Z, v.Y, cos*v.Z - sin*v.X);
+    internal Vector3 Extent => Spatial ?
+        Vector3.Abs(World(Vector3.UnitX))*Half.X + Vector3.Abs(World(Vector3.UnitY))*Half.Y +
+        Vector3.Abs(World(Vector3.UnitZ))*Half.Z : new(cos*Half.X + sin*Half.Z, Half.Y, sin*Half.X + cos*Half.Z);
     internal Vector3 Along => World((Angle & 1) == 0 ? Vector3.UnitX : Vector3.UnitZ);
     internal bool Covers(Vector3 point)
     {
+        if (Spatial) return Column(point,out _,out _);
         var d = Local(point - At);
         return Math.Abs(d.X) <= Half.X && Math.Abs(d.Z) <= Half.Z;
     }
@@ -36,6 +40,7 @@ internal sealed partial class MeatMake
     private static bool Overlaps(MakePart a, MakePart b) => OverlapsAt(a,a.At,b);
     private static bool OverlapsAt(MakePart a, Vector3 at, MakePart b)
     {
+        if (a.Spatial || b.Spatial) return Footprints(new(a,0),new(b,0),at-b.At);
         static bool Hits(MakePart p, MakePart q, Vector3 d)
         {
             var offset = p.Local(d);

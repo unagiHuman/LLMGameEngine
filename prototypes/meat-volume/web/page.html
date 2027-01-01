@@ -61,6 +61,8 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 /* The centre is the build surface. Leave both it and the material rail
    transparent to pointer input, including when the player starts on an icon. */
 #actions button.material{pointer-events:none}
+#actions .rotation-ball{position:absolute;pointer-events:auto;touch-action:none;cursor:grab;border-radius:50%;box-shadow:0 8px 22px #150e0880}
+#actions .rotation-ball:active{cursor:grabbing}
 #actions .yaw{position:absolute;display:flex;box-sizing:border-box;align-items:center;gap:12px;padding:0 16px;
   color:#ffe5ac;background:#241b13fa;border:3px solid #bf98648c;border-radius:20px;
   box-shadow:0 6px 14px #08040040;font:bold 39px system-ui;pointer-events:auto;touch-action:none}

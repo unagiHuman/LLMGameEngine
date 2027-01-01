@@ -6,6 +6,7 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
 {
     private ControlId? pending;
     private int dial = -1;
+    private bool continuation;
 
     internal static int Bit(ControlId id) => id.Cooking switch
     {
@@ -45,10 +46,15 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
         if (pending != null) return 0;
         if (request < -1)
         {
-            // A range release carries a displayed slot and one absolute angle.
-            int angle = request <= -1000 ? -(request+1000)%360 : -1;
-            int handle = angle >= 0 ? -2+(request+1000)/360 : request;
-            if (WebHud.Target(handle) is not { } id || (angle >= 0) != (id.Kind == ControlKind.MakeDial)) return 0;
+            // Keep the existing per-slot identity check on both angle controls.
+            const int poses = 360*360*360;
+            bool ball = request <= -1000000;
+            int payload = ball ? -(request+1000000) : 0;
+            int angle = ball ? payload%poses : request <= -1000 ? -(request+1000)%360 : -1;
+            int handle = ball ? -2-payload/poses/2 : angle >= 0 ? -2+(request+1000)/360 : request;
+            if (WebHud.Target(handle) is not { } id || ball != (id.Kind == ControlKind.MakeBall) ||
+                (!ball && angle >= 0) != (id.Kind == ControlKind.MakeDial)) return 0;
+            continuation = (payload/poses & 1) != 0;
             dial = angle;
             foreach (var control in controls())
                 if (control.Id == id && control.Enabled) { pending = id; return 1; }
@@ -81,6 +87,7 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
             {
                 if (id.Kind != ControlKind.MakeDig) yard?.StopDigging();
                 if (id.Kind == ControlKind.MakeDial) yard?.SetDial(dial);
+                else if (id.Kind == ControlKind.MakeBall) yard?.SetBall(dial,continuation);
                 else control.Do();
                 return;
             }

@@ -10,6 +10,7 @@ internal sealed partial class MeatMake
     // This lets a branch span two edges without special sockets or an oven type.
     private float Bed(MakePart p)
     {
+        if (p.Spatial) return SpatialBed(p);
         var a = p.At - p.Extent; var b = p.At + p.Extent;
         int x0 = Math.Clamp((int)MathF.Ceiling((a.X-Center.X)/Step + 12),0,24);
         int z0 = Math.Clamp((int)MathF.Ceiling((a.Z-Center.Z)/Step + 10),0,20);
@@ -35,6 +36,7 @@ internal sealed partial class MeatMake
     // common footprint occurs at a corner, including at the low end of a slab.
     private static float Clearance(MakePart p, MakePart b, float slope)
     {
+        if (p.Spatial || b.Spatial) return SupportHeight(p,b,slope)-p.Thickness;
         if (slope == 0 && b.Slope == 0) return b.At.Y+b.Thickness;
         if (p.Fine != 0 || b.Fine != 0)
         {
@@ -71,7 +73,7 @@ internal sealed partial class MeatMake
             return y;
         }
         float level = Height(0);
-        if (p.Kind == Slab && !p.Upright)
+        if (p.Kind == Slab && !p.Upright && !p.Spatial)
         {
             // Minimise centre height subject to every contact. Two equal
             // supports stay horizontal, a lone high edge props up one end.
@@ -174,14 +176,14 @@ internal sealed partial class MeatMake
         if (dx < 0 || dz < 0 || Math.Abs(p.At.X-Center.X) > RadiusX+.02f || Math.Abs(p.At.Z-Center.Z) > RadiusZ+.02f) return null;
         p.At.X = Math.Clamp(p.At.X, Center.X-dx, Center.X+dx);
         p.At.Z = Math.Clamp(p.At.Z, Center.Z-dz, Center.Z+dz);
-        if (!exact && Assist && p.Kind == Stone && p.Fine == 0)
+        if (!exact && Assist && p.Kind == Stone && p.Aligned)
         {
             float crown = Creating ? .018f : .039f;
             float edge = Creating ? .012f : .027f;
             // Aim inside the crown to stack, skim a shoulder to sit alongside.
             foreach (var b in Parts)
             {
-                if (p.Id == b.Id || b.Kind != Stone || b.Fine != 0 || !b.Placed || b.InFire) continue;
+                if (p.Id == b.Id || b.Kind != Stone || !b.Aligned || !b.Placed || b.InFire) continue;
                 var d = p.At-b.At;
                 float x = Math.Abs(d.X), z = Math.Abs(d.Z);
                 if (x < crown && z < crown)
@@ -234,6 +236,7 @@ internal sealed partial class MeatMake
     {
         if (Selected < 0 || Parts[Selected] is not { Kind: Slab, Placed: true } part) return;
         var trial = part.Copy();
+        trial.Orient(part.Degrees);
         trial.OnEdge(!part.Upright);
         var seat = Seat(trial, part.At, true);
         if (seat == null) { MissedPlacement = true; return; }

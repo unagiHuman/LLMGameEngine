@@ -41,7 +41,7 @@ class MeatBrowser {
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: BrowserUi) {
     const asked = new URLSearchParams(location.search);
     const thumb = matchMedia('(pointer: coarse)').matches || asked.get('thumb') === '1';
-    this.hud = new CookingHud(thumb, action => this.progress?.activate(action));
+    this.hud = new CookingHud(thumb, action => this.progress?.activate(action) ?? false);
     const woods = Math.min(4, Math.max(0, Number(asked.get('woods')) | 0));
     // WebMain.Start reads touch layout, forest 1..4 and the construction area.
     this.options = Number(thumb) | (woods << 1) | (asked.get('make') === '0' ? 0 : 16);

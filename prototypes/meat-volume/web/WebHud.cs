@@ -80,6 +80,7 @@ internal static unsafe class WebHud
                 ControlKind.Exact => 8,
                 // Material swatch, selection, and MakeKind in the high byte.
                 ControlKind.MakeDial => 1 << 16,
+                ControlKind.MakeBall => (1 << 17) | (b.Id.Part << 8),
                 ControlKind.MakeMaterial => 128 | (b.Style == ControlStyle.Main ? 1 : 0) | (b.Id.Part << 8),
                 _ => 0
             };

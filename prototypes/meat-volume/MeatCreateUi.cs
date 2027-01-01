@@ -255,9 +255,14 @@ internal sealed partial class MeatMake
         if (Editable is { } edit)
         {
             var offset = (edit.At-Center)*1000;
-            if (edit.Dry && !translating) return $"枯れ枝　{edit.Degrees}°　右の「火を起こす」で着火";
+            if (!translating && edit.Spatial)
+                return $"{edit.Name}　水平 {edit.Degrees}°　上下 {edit.Elevation}°　ひねり {edit.Twist}°";
             return translating ? $"{edit.Name}　中心から X {offset.X:0} / Z {offset.Z:0} mm　矢印で移動"
-                : $"{edit.Name}　{edit.Degrees}°　「刻み」で回転幅を変更";
+#if WEB
+                : $"{edit.Name}　{edit.Degrees}°　球で回転・外周でひねる";
+#else
+                : $"{edit.Name}　{edit.Degrees}°　軸を選んで＋−で回転";
+#endif
         }
         if (Palette is { } kind)
             return kind switch
