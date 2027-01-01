@@ -2,10 +2,10 @@
 param([int]$Frames=8,[string]$Tag='run',[string]$Mode='live',[int]$Multiview=1,[switch]$Build,[switch]$BuildOnly,[int]$Scale=100)
 $ErrorActionPreference='Stop'
 $repo="$HOME/UnityProj/LLMGameEngine"
-$eng="$repo/artifacts/worktrees/xr-async"
+$eng="$repo/artifacts/worktrees/dynamic-streams"
 $sim="$eng/src/Engine.Quest.Simulator"
 $sdk=(Get-Content "$repo/artifacts/engine-sdk/current.json" -Raw|ConvertFrom-Json).sdk
-$wild="$HOME/UnityProj/games/WildGripXR"
+$wild="$HOME/UnityProj/games/WildJointXR"
 $w=$PSScriptRoot
 $env:GPU_PRIORITY='high'
 $env:ENGINE_XR_MULTIVIEW=$Multiview
@@ -18,7 +18,13 @@ if(!(Test-Path "$wild/WildGripXR.csproj")){throw "Not the WildGripXR SDK project
 $pin=(Get-Content "$wild/game-sdk-manifest.json" -Raw | ConvertFrom-Json).binarySdk.sdkRoot
 $sdk=[IO.Path]::GetFullPath($pin,$wild)
 [void][IO.Directory]::CreateDirectory("$w/Wild-72")
-if($Build){Copy-Item "$w/wild-src/*" "$wild/src" -Force}
+if($Build){
+    $interaction="$sdk/js/engine/xr-interaction.mjs"
+    if(!(Test-Path $interaction)){throw "The pinned SDK must include xr-interaction.mjs"}
+    Copy-Item "$w/wild-src/*" "$wild/src" -Force
+    # Android and the PC simulator use the same published module, including offline builds.
+    Copy-Item -LiteralPath $interaction -Destination "$wild/src/xr-interaction.js" -Force
+}
 if($Build){
     $out="$HOME/UnityProj/games/.build/wild-stride-"+[guid]::NewGuid().ToString("N").Substring(0,8)
     & pwsh -NoProfile -File "$sdk/build-game.ps1" -Project $wild -Runtime CoreCLR -OutputDirectory $out

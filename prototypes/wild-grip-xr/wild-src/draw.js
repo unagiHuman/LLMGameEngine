@@ -429,7 +429,7 @@ export class WebGL2Renderer {
     this.meshes.clear(); this.textures.clear(); this.own = this.ways = this.printed = undefined; this.w = this.h = 0; this.build(); for (const [name, p] of this.programs) this.programs.set(name, Object.assign(this.sceneProgram(p.from[0], p.from[1], name), { glsl: p.glsl, backgroundMask: p.backgroundMask })); for (const again of [...this.made.values()]) again();
   }
   sceneProgram(vertex, fragment, name) {
-    const grip = !!globalThis.EngineXR && (name==='skin' || vertex!==VERTEX);
+    const grip = !!globalThis.EngineXR && (name==='skin' || name==='meat' || vertex!==VERTEX);
     const variant = (v, blend) => v.replace('#version 300 es', '#version 300 es'+
       (blend?'\n#define SNAPSHOTS 1':'')+(grip?'\n#define XR_GRIP 1':''));
     const source = variant(vertex,this.canBlend);
@@ -796,7 +796,7 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
       }
       mesh.phase = mesh.animate ? s.phase : 1;
       let box=mesh.phase < 1 ? mesh.sweep : mesh.box;
-      if (grip && this.materials[one.material].name==='skin' &&
+      if (grip && this.materials[one.material].name===(this.grip.leg?'meat':'skin') &&
           nearGrip(mesh.box,frame.transforms,one.worldOffset,grip)) {
         pulled.add(one);
         box=null; // The preview may bring a nearby tuft back into either eye.

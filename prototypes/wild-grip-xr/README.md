@@ -1,14 +1,14 @@
 # WildGripXR
 
-鹿肉ゲーム「ワイルドクッキング」のネイティブOpenXR版。Quest 3向けに、皮の把持、両手での切断、部位の引き抜き、網焼きまでを検証したゲーム専用のブランチです。ゲームの移植元は `mac-port` の `prototypes/meat-volume` で、使用した公開SDKのエンジンは `f309693a` です。
+鹿肉ゲーム「ワイルドクッキング」のネイティブOpenXR版。Quest 3向けに、皮の把持、両手での切断、部位の引き抜き、網焼きまでを検証したゲーム専用のブランチです。ゲームの移植元は `mac-port` の `prototypes/meat-volume` で、使用した公開SDKのエンジンは `e8b62d2e` です。
 
 [操作ガイド](Guide.md) ・ [計測結果](Report.md) ・ [採用版の比較](selection.json) ・ [フレームごとのグラフ](Timeline.html)
 
-グラフはチェックアウト後、ローカルで Timeline.html を開いてください。採用したA版は Meta XR Simulator 76、RTX 4070 Laptop GPU、片眼1680×1760で、起動時と終了時の画像保存を除いた25,009組のうち25,006組が72 Hzの時間予算内でした。長時間の把持試験で3組が超過しました。Quest 3実機の性能は未確認です。
+上の計測結果とグラフは関節操作追加前の記録です。グラフはチェックアウト後、ローカルで Timeline.html を開いてください。採用したA版は Meta XR Simulator 76、RTX 4070 Laptop GPU、片眼1680×1760で、起動時と終了時の画像保存を除いた25,009組のうち25,006組が72 Hzの時間予算内でした。長時間の把持試験で3組が超過しました。Quest 3実機の性能は未確認です。
 
 ## Windowsでの起動
 
-PowerShell 7.5とNode.jsを使い、このディレクトリで実行します。既定の環境では `$HOME/UnityProj/LLMGameEngine` に公開済みのEngine SDKがあり、`artifacts/worktrees/xr-async` にビルド済みのQuestシミュレーターホストがあります。Meta XR Simulator 76の設定も必要です。
+PowerShell 7.5とNode.jsを使い、このディレクトリで実行します。既定の環境では `$HOME/UnityProj/LLMGameEngine` に公開済みのEngine SDKがあり、`artifacts/worktrees/dynamic-streams` にビルド済みのQuestシミュレーターホストがあります。Meta XR Simulator 76の設定も必要です。
 
 実行時に使うゲームファイルは `wild-src/` です。計測したWasm本体、接触計算用のWasm、照明データも収録しています。C#のゲームロジックとCの計算処理は `wild/` にあります。Wasmを再生成する場合は、先に .NET LLVM、EmscriptenとNuGetの依存を準備し、`Compile-Skin.ps1` と `Compile-Wild.ps1` を実行してください。
 
@@ -17,9 +17,34 @@ PowerShell 7.5とNode.jsを使い、このディレクトリで実行します�
 ./Play-Stride.ps1 -Frames 300
 ```
 
-ビルドはSDKの `new-game.ps1` と `build-game.ps1` を使います。既存の `$HOME/UnityProj/games/WildGripXR` があると、そのプロジェクトの `src` にゲームファイルをコピーします。生成したPC製品の場所は `Wild-72/wild-product.txt` に保存されます。
+ビルドはSDKの `new-game.ps1` と `build-game.ps1` を使います。既存の `$HOME/UnityProj/games/WildJointXR` があると、そのプロジェクトの `src` にゲームファイルをコピーします。生成したPC製品の場所は `Wild-72/wild-product.txt` に保存されます。
 
 ## テスト
+
+### 両手で後ろ脚を切り離す
+
+皮を剥いだ後、後ろ脚の黄色い十字を左グリップでつかむ。脚を胴体から外へ引き、関節の線が緑に変わったら、右トリガーを押したまま包丁の先を線の一端から白い十字を通って反対側へ動かす。左右どちらからでも切れる。切断が確定すると脚が左手についてくる。グリップを離すと調理台に置く。
+
+把持、照準、刃先の軌跡と接触の判定は公開SDKの `xr-interaction.mjs` を使用する。ビルド時に同じ内容を `src/xr-interaction.js` として配置する。鹿の形状、関節の位置、切断後の部位分割はゲーム側で扱う。
+
+```powershell
+$product=(Get-Content ./Wild-72/wild-product.txt -Raw).Trim()
+node ./test-joint.mjs $product
+./Replay-Joint.ps1 -Reach -Until Blade
+./Replay-Joint.ps1 -Reach -Until Carry
+./Replay-Joint.ps1 -Until Drop
+```
+
+`-Reach` を外すと直接触れる操作を再生する。Blade は切断直前、Carry は切断後に左手で脚を横へ動かした状態、Drop はグリップを離した後。テスト入力は一時コピーだけに入る。出力先の `stereo.png` で両眼の見え方を確認できる。Carry と Drop では、脚と胴体が別の部位になり、脚が15 cm以上移動したことを検査する。
+
+Meta XR Simulator、Quest 3設定、RTX 4070 Laptop GPU、マルチビュー100%で各760フレームを再生。どちらも脚ID 150、胴体ID 0。表の時間は定常区間のホスト処理時間で、実機の描画時間や入力遅延は未計測。
+
+| 操作 | 毎秒の提出数 | P99 | 最大 | 72 Hzの予算超過 |
+|---|---:|---:|---:|---:|
+| 直接触れて調理台に置く | 71.61 | 12.41 ms | 16.90 ms | 4 / 729 |
+| 遠くから狙って持ち上げる | 71.80 | 12.11 ms | 14.82 ms | 2 / 729 |
+
+切断を受け付けてから分離を報告するまで（jointStages の 3 から 6）の最大処理時間は直接操作で 12.37 ms、遠隔操作で 13.13 ms。両方とも切断区間では予算内だったが、把持の開始付近などで超過した。時間は timing.csv のフレームごとの workMs で、操作が完了するまでの経過時間とは異なる。既存の切断と引き抜きを順に行うため、切断受付から部位の分離までは予測表示時刻の差で直接操作 1.58 秒、遠隔操作 1.53 秒を要した。
 
 ### スワイプ後の待ち時間
 

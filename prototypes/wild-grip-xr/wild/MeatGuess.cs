@@ -18,7 +18,7 @@ internal sealed class MeatGuess
     private static MeatGuess Belly(double a, double b) => new() { Name = "お腹の肉", X0 = a, X1 = b, T0 = .80, T1 = 1.50 };
     private static MeatGuess Loin() => new() { Name = "腰の肉", X0 = -.044, X1 = .048, T0 = -.66, T1 = .78 };
     private static MeatGuess Ribs(int a, int b) => new() { Name = "あばら", X0 = (a - .5) * Pitch, X1 = (b + .5) * Pitch, T0 = -.98, T1 = .98, slant = .012 };
-    private static MeatGuess Limb() => new() { Name = "後ろ脚（骨ごと）", Leg = true, X0 = Root, X1 = .275, T0 = -1.5, T1 = 1.5 };
+    internal static MeatGuess Limb() => new() { Name = "後ろ脚（骨ごと）", Leg = true, X0 = Root, X1 = .275, T0 = -1.5, T1 = 1.5 };
     // Before the ribs: only a deer whose neck and head are meat has these.
     private static MeatGuess Shoulder() => new() { Name = "肩の肉", X0 = -.425, X1 = -.265, T0 = -.70, T1 = 1.10 };
     private static MeatGuess Neck() => new() { Name = "首の肉", X0 = -.560, X1 = -.440, T0 = -1.25, T1 = 1.25 };

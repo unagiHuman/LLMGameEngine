@@ -119,6 +119,7 @@ for(let i=0;i<12;i++)assert.equal(step(0)[5],partial[5]);
 console.log('partial',partial);
 g=step(2);assert.equal(g[0],2);
 for(let k=1;k<=36;k++){g=step(2,.008*k);if(k===23)for(let j=0;j<12;j++)g=step(2,.008*k)}
-g=step(0);console.log('end',g,text());assert.equal(g[3],1);assert.equal(g[0],0);assert(text().includes('肉を切る'));
+g=step(0);console.log('end',g,text());assert.equal(g[3],1);assert.equal(g[0],0);if(g.length===32)assert(text().includes('肉を切る'));
+else {assert.equal(g[32],1);assert(text().includes('左グリップで後ろ脚をつかむ'))}
 
 writeFileSync(out,JSON.stringify({rows,stats,audited,recolors,saved,hash:digest.digest("hex"),byName:Object.fromEntries([...byName].map(([k,v])=>[k,v.digest("hex")]))}));}finally{group.stop()}

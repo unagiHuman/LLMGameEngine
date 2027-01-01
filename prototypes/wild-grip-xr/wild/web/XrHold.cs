@@ -11,6 +11,8 @@ internal sealed class XrHold
     [DllImport("__Internal", EntryPoint = "web_xr_ack")]
     static extern unsafe void Ack(float* state);
     readonly float[] data = new float[24];
+    public float[] Sample => data;
+    public readonly float[] Joint = new float[16];
     int last, owner, cuts, done, solves, version, stroke;
     Vector3 start, target;
     MeatSkin? skin;
@@ -33,7 +35,7 @@ internal sealed class XrHold
     public unsafe void Update(MeatSkin? available, Vector3 eye)
     {
         fixed (float* p = data) Enabled = Read(p) != 0;
-        int id = Enabled ? (int)data[0] : 0;
+        int id = Enabled ? Math.Max(0, (int)data[0]) : 0;
         if (skin != null && (owner != id || skin != available || !skin.Holding)) Clear();
         if (id != 0 && id != last && available is { SkinFirst:true, Holding:false } hide)
         {
@@ -74,7 +76,7 @@ internal sealed class XrHold
     public unsafe void Publish(MeatSkin? available, Vector3 eye, Vector3 look)
     {
         if (!Enabled) return;
-        Span<float> v=stackalloc float[32]; v.Clear();
+        Span<float> v=stackalloc float[48]; v.Clear();
         v[0]=owner; v[1]=last; v[2]=cuts; v[3]=done; v[4]=version;
         if (available != null) {
             v[5]=available.Free;
@@ -90,6 +92,7 @@ internal sealed class XrHold
             }
         }
         v[30]=solves; v[31]=MeatSkin.StepsAtFrame;
+        Joint.AsSpan().CopyTo(v[32..]);
         fixed(float* p=v) Ack(p);
     }
 }

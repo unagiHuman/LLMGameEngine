@@ -30,10 +30,11 @@ for(const blend of [false,true]){
     assert(prog.hair);
     for(const p of [prog,prog.hair])assert(p.at.u_grip&&p.at.u_pull);
   }
-  assert(!r.programs.get('meat').at.u_grip);
+  assert(r.programs.get('meat').at.u_grip && r.programs.get('meat').at.u_pull);
 }
 
 const grip={at:[.1,.2,.3],delta:[.3,.4,0]};
+const leg={...grip,leg:true,radius:.10};
 const g=preview(grip);
 assert(Math.abs(g.scale*.5-.035)<1e-7);
 assert(!preview(null));assert(!preview({...grip,delta:[NaN,0,0]}));
@@ -60,18 +61,18 @@ const items=[0,0,1,0,0].map((material,i)=>{
   return {slot:i,material,worldOffset:16,shadow:true,count:3};
 });
 const frame={items,transforms:transform,view:[...id,...id]};
-for(const [input,right] of [[grip,false],[grip,true],[null,false],[grip,false],[null,true]]){
+for(const [input,right] of [[grip,false],[grip,true],[leg,false],[leg,true],[null,false],[grip,false],[null,true]]){
   r.grip=input;r.reuseShadow=right;draws.length=0;
   r.drawScene(frame,1440,1584);
   assert.equal(draws.length,items.length*(right?2:3));
   for (const d of draws) {
-    const active=input&&d.slot<2;
+    const active=input&&(input.leg ? d.slot===2 : d.slot<2);
     assert.equal(d.phase,.5);
-    assert.equal(d.weight,active?1/.065:0);
-    if(active)assert.deepEqual(d.pull,grip.delta.map(x=>x*g.scale));
+    assert.equal(d.weight,active?1/preview(input).radius:0);
+    if(active)assert.deepEqual(d.pull,grip.delta.map(x=>x*preview(input).scale));
   }
 }
-assert.equal(r.gripDraws,16);
+assert.equal(r.gripDraws,21);
 assert.equal(r.gripHairDraws,8);
 assert.deepEqual(grip.delta,[.3,.4,0]);
 console.log('Grip draw tests passed', {compiled,draws:r.gripDraws,hair:r.gripHairDraws});

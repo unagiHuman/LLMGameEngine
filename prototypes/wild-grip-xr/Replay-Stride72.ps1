@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference='Stop'
 if(!$Tag){$Tag=if($Baseline){'stride-old'}else{'stride-new'}}
 $w=$PSScriptRoot
-$eng="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/xr-async"
+$eng="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/dynamic-streams"
 $base=if($Baseline){"$w/Wild-Drift72"}else{"$w/Wild-72"}
 $out=(Get-Content -LiteralPath "$base/wild-product.txt" -Raw).Trim()
 $trial="$w/traces/$Tag"
@@ -62,7 +62,7 @@ try {
     $env:GPU_PRIORITY='high'
     $env:ENGINE_XR_MULTIVIEW='1'
     $env:ENGINE_XR_SCALE="$Scale"
-    $env:ENGINE_XR_SHADER_INPUT=if(Test-Path -LiteralPath "$base/Quest3/shaders.pkg"){"$base/Quest3/shaders.pkg"}elseif(Test-Path "$base/Cache/shaders.pkg"){"$base/Cache/shaders.pkg"}else{$null}
+    $env:ENGINE_XR_SHADER_INPUT=if(Test-Path -LiteralPath "$base/Quest3-joint/shaders.pkg"){"$base/Quest3-joint/shaders.pkg"}elseif(Test-Path "$base/Cache/shaders.pkg"){"$base/Cache/shaders.pkg"}else{$null}
     & node "$eng/src/Engine.Quest.Simulator/run.cjs" $trial $Frames live *> "$w/$Tag.log"
     $code=$LASTEXITCODE
     Get-Content -LiteralPath "$w/$Tag.log" -Tail 25

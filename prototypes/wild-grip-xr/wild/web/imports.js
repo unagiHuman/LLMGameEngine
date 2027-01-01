@@ -3,11 +3,12 @@ mergeInto(LibraryManager.library, {
   web_xr_read: function (p) {
     const frame=Module['page'].xrHand;
     if (!frame) return 0;
+    if (frame.length!==21) return 0;
     HEAPF32.set(frame,p>>>2);
     return 1;
   },
   web_xr_ack: function (p) {
-    Module['page'].xrGrip=Array.from(HEAPF32.subarray(p>>>2,(p>>>2)+32));
+    Module['page'].xrGrip=Array.from(HEAPF32.subarray(p>>>2,(p>>>2)+48));
   },
   web_solver_now: function () { return Module['page'].solverClock?.() ?? performance.now(); },
   web_solver_stats: function (steps,subs,total,search,contacts,constraints,sheet,meat,setup,sweep,grid,query,organise,resolve,edges,pairs) {

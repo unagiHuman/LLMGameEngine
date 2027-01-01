@@ -5,7 +5,7 @@ param(
     [switch]$DefaultRuntime
 )
 $ErrorActionPreference='Stop'
-$hostDir="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/xr-async/src/Engine.Quest.Simulator"
+$hostDir="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/dynamic-streams/src/Engine.Quest.Simulator"
 $product=(Get-Content "$PSScriptRoot/Wild-72/wild-product.txt" -Raw).Trim()
 if(!(Test-Path "$product/src/Meat.wasm")){throw 'Run Run-Stride.ps1 -Build to make a local SDK product.'}
 $before=@{}
@@ -17,7 +17,7 @@ try{
     $env:ENGINE_XR_SCALE="$Scale"
     $env:GPU_PRIORITY='normal'
     if(!$DefaultRuntime){$env:DOTNET_TieredCompilation='0'}
-    if(Test-Path "$PSScriptRoot/Wild-72/Quest3/shaders.pkg"){$env:ENGINE_XR_SHADER_INPUT="$PSScriptRoot/Wild-72/Quest3/shaders.pkg"}
+    if(Test-Path "$PSScriptRoot/Wild-72/Quest3-joint/shaders.pkg"){$env:ENGINE_XR_SHADER_INPUT="$PSScriptRoot/Wild-72/Quest3-joint/shaders.pkg"}
     & node "$hostDir/run.cjs" $product $Frames live
     $code=$LASTEXITCODE
 }finally{

@@ -6,7 +6,9 @@ import {host} from './native.js';
 import {asyncPage} from './async-page.js';
 import {skinPool} from './skin-pool.js';
 import {Grip,cameraRig} from './grip.js';
-const grip=new Grip();
+import {JointKnife} from './joint.js';
+import {panelHit} from './xr-interaction.js';
+const grip=new Grip(), joint=new JointKnife();
 
 
 const wasmBinary = new Uint8Array(await (await fetch(new URL('./Meat.wasm',import.meta.url))).arrayBuffer());
@@ -28,6 +30,9 @@ if (globalThis.EngineXR) {
     for(const text of items)labels.push([text,size,1024,h,middle,600]);
   };
   add(32,64,true,[
+    '左グリップで後ろ脚をつかむ　右手で包丁',
+    '左グリップを離すと調理台に置く',
+    '左手で後ろ脚を外へ引く','右手のトリガーを握って関節の線を横切る','関節を切り離しています',
     '皮をなぞって切る　どこを切っても、引けば一気にめくれる',
     '皮をはぐ　線に沿って皮だけを切る',
     '肉を切る　取りたい部位を、ざっとなぞる',
@@ -78,9 +83,8 @@ function input(hand,index,focused) {
   const p=v().setFromMatrixPosition(handPose), depth=scene.view[55]||1.9;
   // A close-up may put a controller past the virtual focus plane. Start its ray behind that plane.
   if(p.z<=-depth+.10)p.multiplyScalar((depth*.65)/Math.max(-p.z,.001));
-  const t=(-depth-p.z)/dir.z;
-  const x=.5+(p.x+dir.x*t)/(2*depth*tanX), y=.5-(p.y+dir.y*t)/(2*depth*tanY);
-  const valid=t>0 && x>=0 && x<=1 && y>=0 && y<=1;
+  const hit=panelHit(p.toArray(),dir.toArray(),depth,depth*tanX,depth*tanY);
+  const valid=!!hit, [x,y]=hit??[0,0];
   cursor[index]=valid?[x,y]:null;
   if(held[index] && !valid)page.pointer(id,3,.5,.5);
   if(valid && (down||held[index])) {
@@ -98,27 +102,29 @@ function update({head,time,left,right,focused}) {
   const recenter=!!left?.stickPressed;
   if(!origin || recenter)origin=v().fromArray(head);
   const sample=grip.update([right,left],focused&&!recenter,origin,scene?.view,stats.xrGrip,held.some(Boolean));
-  page.hand?.(sample);
-  renderer.grip=grip.correction;
-  if(grip.live){
+  const leg=joint.update(left,right,focused&&!recenter&&!left?.secondary,origin,scene?.view,
+    stats.xrGrip,held.some(Boolean)||!!grip.live);
+  page.hand?.(leg??sample);
+  renderer.grip=joint.correction??grip.correction;
+  if(leg||grip.live){
     cursor[0]=cursor[1]=null;
     if(renderer.grip) {
       stats.gripFrames=(stats.gripFrames||0)+1;
       stats.gripMax=Math.max(stats.gripMax||0,Math.hypot(...renderer.grip.delta));
     }
   }else{
-    input(grip.blocked[0]?null:right,0,focused);
+    input(grip.blocked[0]||joint.blocked?null:right,0,focused);
     input(grip.blocked[1]?null:left,1,focused);
   }
   const reset=!!(focused&&left?.secondary);
   if(lastReset!==reset)page.key(1,+reset);
   lastReset=reset;
-  if(!grip.live && focused && Math.abs(right?.y)>.4 && time>scroll) { page.wheel(Math.sign(right.y)*90);scroll=time+100; }
+  if(!leg && !grip.live && focused && Math.abs(right?.y)>.4 && time>scroll) { page.wheel(Math.sign(right.y)*90);scroll=time+100; }
   // Use the game's own availability check and action dispatch; unavailable shortcuts are ignored.
   const buttons=focused ? (right?.primary?1:0)|(right?.secondary?2:0)|(left?.primary?4:0) : 0;
   const edge=buttons & ~previous;
   previous=buttons;
-  if(edge && !grip.live && !held.some(Boolean)){
+  if(edge && !leg && !grip.live && !held.some(Boolean)){
     const action=(edge&1)?2048:(edge&2)?1024:4;
     if(page.command(action))stats.actions=(stats.actions||0)+1;
   }
@@ -146,7 +152,7 @@ function ui(frame) {
 }
 // Project each world-space marker from the eye onto the existing UI plane.
 // This keeps the same binocular disparity as the skin even at close range.
-function tools(base,rig,eye,depth){
+function tools(base,rig,eye,depth,grip){
   const inv=rig.clone().invert(), e=v().setFromMatrixPosition(eye);
   const vertex=[];
   function project(point){
@@ -169,7 +175,33 @@ function tools(base,rig,eye,depth){
   }
   const dark=[.02,.025,.028,1],gold=[1,.71,.17,1],mark=project(grip.mark);
   cross(mark,.018,dark);cross(mark,.012,gold);
-  if(grip.tool){
+  if(grip.guide){
+    const {center,axis,taut}=grip.guide;
+    const a=project(center.clone().addScaledVector(axis,-.038));
+    const b=project(center.clone().addScaledVector(axis,.038));
+    segment(a,b,.008,dark);
+    segment(a,b,.004,taut?[.34,1,.64,1]:[1,.70,.22,1]);
+    cross(project(center),.011,[1,1,1,1]);
+  }
+  if(grip.tool?.dir){
+    // Project the blade, bevel and handle separately for each eye.
+    const {tip,dir,heel,down}=grip.tool;
+    const up=new Vector3(0,1,0).applyMatrix4(new Matrix4().extractRotation(rig));
+    const side=up.addScaledVector(dir,-up.dot(dir)).normalize();
+    const at=(d,w)=>project(tip.clone().addScaledVector(dir,-d).addScaledVector(side,w));
+    const tri=(a,b,c,color)=>{
+      if(a&&b&&c)for(const p of [a,b,c])vertex.push(...p,0,0,...color);
+    };
+    const metal=down?[1,.51,.23,1]:[.58,.80,.91,1];
+    const a=at(0,0),b=at(.10,.009),c=at(.10,-.014),d=at(.029,-.010);
+    tri(a,b,c,metal);tri(a,c,d,metal);
+    tri(a,at(.10,-.009),c,[.92,.97,1,1]);
+    const end=at(.185,0);
+    segment(project(heel),end,.016,dark);
+    segment(project(heel),end,.010,[.39,.18,.08,1]);
+    for(const k of [.121,.161])cross(at(k,0),.004,gold);
+    cross(a,.007,down?[1,.29,.08,1]:[.66,1,1,1]);
+  }else if(grip.tool){
     const a=project(grip.tool.heel),b=project(grip.tool.tip);
     const c=grip.tool.down?[1,.28,.12,1]:[.52,.91,1,1];
     segment(a,b,.007,dark);segment(a,b,.0035,c);cross(b,.012,dark);cross(b,.008,c);
@@ -198,7 +230,8 @@ function renderView({width,height,pose:eye,projection,eye:index},overlay) {
   view[52]=p.elements[10];view[53]=p.elements[14];
   const depth=view[55]||1.9;
   const panel=new Matrix4().makeScale(tanX*depth,-tanY*depth,1).setPosition(0,0,-depth);
-  if(grip.mark)overlay=tools(overlay,rig,local,depth);
+  if(grip.mark)overlay=tools(overlay,rig,local,depth,grip);
+  else if(joint.mark)overlay=tools(overlay,rig,local,depth,joint);
   renderer.panel=new Float32Array(panel.premultiply(local.invert()).premultiply(p).elements);
   renderer.reuseShadow=index===1;
   renderer.draw({...scene,view,...overlay});
@@ -215,7 +248,7 @@ function renderStereo(left,right) {
   const overlay=ui(scene);
   renderer.stereo(left.width,left.height,i=>renderView(i?right:left,overlay));
 }
-if(globalThis.EngineXR)EngineXR.register({stats,update,renderEye,renderStereo,blur(){grip.cancel();renderer.grip=null;page.hand?.(new Float32Array(21));origin=null;for(let i=0;i<2;i++)input(null,i,false);previous=0;}});
+if(globalThis.EngineXR)EngineXR.register({stats,update,renderEye,renderStereo,blur(){grip.cancel();joint.reset();renderer.grip=null;page.hand?.(new Float32Array(21));origin=null;for(let i=0;i<2;i++)input(null,i,false);previous=0;}});
 else {
   canvas.width=1280;canvas.height=720;
   renderer.panel=new Float32Array(new Matrix4().elements);

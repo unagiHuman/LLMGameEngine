@@ -8,7 +8,7 @@ export function cameraRig(view){
   return new Matrix4().makeBasis(right,new Vector3().crossVectors(back,right),back)
     .setPosition(new Vector3().fromArray(view,32));
 }
-function sample(h,origin,rig){
+export function sample(h,origin,rig){
   if(!valid(h?.aim)||!valid(h?.grip))return;
   const dir=forward.clone().applyQuaternion(new Quaternion().fromArray(h.aim,3)).transformDirection(rig);
   const eye=vec(h.aim).sub(origin).applyMatrix4(rig);
