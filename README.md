@@ -3,11 +3,11 @@
 人と LLM（AI）が、同じコードと同じ道具でゲームを作るための C# 製 3D ゲームエンジンです。
 
 ゲームは、ブラウザーと同じ書き方の **three.js（JavaScript）**か、**C#** で書きます。
-three.js のゲームは、ブラウザーなしで動く Windows のアプリになります。同じゲームをブラウザー向けに書き出したり、iPhone のアプリにまとめたりもできます。
+three.js のゲームは、ブラウザーなしで動く Windows と Mac のアプリになります。同じゲームをブラウザー向けに書き出したり、iPhone のアプリにまとめたりもできます。
 
 > [!NOTE]
 > 開発中のエンジンです。公開の API は変わることがあり、性能や画質が目標に届いていない機能もあります。
-> [Releases](https://github.com/unagiHuman/LLMGameEngine/releases) に「Engine SDK」がある場合は下の ZIP から始められます。公開前は[ソースから作る手順](#ソースから作る場合)を使ってください。
+> [Releases](https://github.com/unagiHuman/LLMGameEngine/releases) に自分の環境の「Engine SDK」があれば、ZIP から始められます（[Windows](#windows-の配布-zip-から始める場合)、[Mac と iPhone](#mac-の配布-zip-から始める場合)）。Windows 用がまだなければ、[ソースから作る手順](#ソースから作る場合)を使ってください。
 
 ## 特徴
 
@@ -25,14 +25,15 @@ three.js のゲームは、ブラウザーなしで動く Windows のアプリ�
 | --- | --- | --- |
 | Windows x64 | 開発の中心。描画、開発用の道具、製品の書き出し | |
 | ブラウザー | three.js のゲームを、静的なファイルとして書き出す | C# の処理と `cannon-es` 互換の物理は動かない |
-| macOS（Apple Silicon） | three.js のゲームを窓で実行する。iPhone 版を作る | 配布用の道具、HTML の文字入力、動画、ゲームパッド |
-| iPhone | three.js と C# のゲームをアプリにし、TestFlight へ送る。iPhone 16 Pro Max で確認 | HTML の文字入力、動画、ゲームパッド。ほかの機種は未確認 |
+| macOS 15（Apple Silicon） | 配布 ZIP だけで three.js のゲームを作り、窓で動かし、手元用の `.app` と自分の iPhone 用のアプリにする。M3 の Mac で確認 | Developer ID の署名と公証、npm の部品、C# のゲーム（ソースからは可）、HTML の文字入力、動画、ゲームパッド |
+| iPhone | 配布 ZIP で three.js のゲームを自分の iPhone に入れる。ソースからは C# のゲームと TestFlight への送信もできる。iPhone 16 Pro Max で確認 | HTML の文字入力、動画、ゲームパッド。配布 ZIP では物理の追加部品と npm の部品。ほかの機種は未確認 |
+| Quest 3、Android | 試験中。ソースに入っているが、実機で確かめた記録はまだない | |
 
 C# の場面をブラウザーの WebGPU で動かす雛形もありますが、実験段階です。
 
 ## 始め方
 
-### 配布 ZIP から始める場合
+### Windows の配布 ZIP から始める場合
 
 Windows x64 では **`engine-sdk-<id>-windows-x64.zip` だけ**を先に取得し、フォルダーごと展開して `install.bat` を開きます。中の ZIP はそのままにします。描画には Vulkan 1.3 対応 GPU、初回の準備と JS ビルドにはインターネット接続が必要です。導入後は新しいターミナルで実行します。
 
@@ -45,7 +46,36 @@ engine dev
 
 JS の Web 出力もコアで使えます。追加機能は `addons`、C# は `csharp`、C# の Web 用ひな型はさらに `csharp-web`、Windows の NativeAOT 製品は `windows-native` を使います。`engine modules list` で不足分を確認し、同じ版の ZIP を展開せずに `install.bat` の横に置きます。例えば Windows 製品は Visual Studio C++ ツールも用意し、ゲームのフォルダーで `engine modules add windows-native`、`engine release` の順に実行します。[追加部品と導入手順](eng/binary-sdk/docs/distribution.md)
 
+### Mac の配布 ZIP から始める場合
+
+Apple Silicon の Mac では **`engine-sdk-<id>-macos-arm64.zip`** を取得して展開し、ターミナルでそのフォルダーに移動して実行します。管理者の権限は使いません。足りない .NET SDK 10.0.403（約 231 MB）、PowerShell（約 71 MB）、shaderc（約 21 MB）は自動で取得します。
+
+```sh
+/bin/sh ./install.sh
+```
+
+最後に表示される `export PATH=…` の行を実行してから、ゲームを作ります。窓を開いたまま `src/` のファイルを保存すると、画面に反映されます。
+
+```sh
+engine doctor
+engine new js-three Lake
+cd Lake
+engine dev
+```
+
+追加の ZIP は同じ版をダウンロードし、展開せずに、導入に使ったフォルダーかその親に置きます。コマンドはゲームのフォルダーで実行します。
+
+| 作りたい物 | 追加する ZIP | コマンド | ほかに要る物 |
+| --- | --- | --- | --- |
+| 海などの追加部品 | `addons-<id>-macos-arm64.zip` | `engine add ocean` | |
+| 手元の Mac 用の `.app` | `macos-arm64-<id>.zip` | `engine add macos-arm64` → `engine release` | Xcode Command Line Tools |
+| 自分の iPhone 用のアプリ | `ios-arm64-<id>.zip` | `engine add ios-arm64` → `engine release -Target ios-arm64 -Run` | Xcode、開発用の署名、iOS 16 以上の iPhone |
+
+`-Run` を付けた時だけ iPhone に入ります。署名の用意と設定は、ゲームの中の `README.md` の「iPhone app」にあります（[同じ内容](eng/mac/core/README.md#iphone-app)）。
+
 ### ソースから作る場合
+
+Windows での手順です。
 
 - Windows x64 と、Vulkan に対応した GPU
 - [PowerShell 7](https://learn.microsoft.com/powershell/) 以降
@@ -100,7 +130,7 @@ import * as THREE from 'three';
 ### ブラウザーや iPhone に出す
 
 - **ブラウザー**：`publish-js-web.ps1` が、サーバーにそのまま置けるフォルダーを作ります。[使い方（英語）](eng/binary-sdk/docs/js-backend.md#browser-build)
-- **iPhone**：Mac と Xcode が必要です。[移植の手順](.agents/skills/llmgameengine-ios-port/SKILL.md)と [TestFlight へ送る手順](.agents/skills/llmgameengine-testflight/SKILL.md)があります。
+- **iPhone**：Mac と Xcode が必要です。自分の iPhone で動かすだけなら、[Mac の配布 ZIP](#mac-の配布-zip-から始める場合) が簡単です。C# のゲームや TestFlight には、ソースからの[移植の手順](.agents/skills/llmgameengine-ios-port/SKILL.md)と [TestFlight へ送る手順](.agents/skills/llmgameengine-testflight/SKILL.md)があります。
 
 ```powershell
 & "$sdk/publish-js-web.ps1" -Project $game -OutputDirectory C:\games\my-game-web
@@ -154,7 +184,7 @@ import * as THREE from 'three';
 - [開発のルール（AGENTS.md）](AGENTS.md)と[ブランチの運用](spec/git-branch-workflow-v1.md)
 - [計画の索引](plans/README.md)と[長期計画](plans/CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)
 - [描画の公開 API](spec/render-composition-v1.md)
-- [three.js 対応の計画と記録](plans/js-backend-roadmap.md)、[iPhone 対応の記録](plans/engine-ios-port-progress.md)
+- [three.js 対応の計画と記録](plans/js-backend-roadmap.md)、[iPhone 対応の記録](plans/engine-ios-port-progress.md)、[Mac から iPhone 用に作る部品の記録](plans/engine-ios-module-progress.md)
 - [以前の README（2026-12-22 までの作業記録）](plans/history/readme-until-2026-12-22.md)
 
 変更したら、エンジン全体の検査を実行します。
