@@ -170,11 +170,10 @@ internal sealed partial class MeatKitchen
         (.018f, .750f, 0, .131f, .091f), (.022f, .715f, 0, .135f, .093f),
         (.024f, .680f, 0, .136f, .093f), (.023f, .645f, 0, .133f, .090f),
         (.021f, .610f, 0, .127f, .084f), (.014f, .545f, 0, .108f, .072f),
-        (.000f, .465f, 0, .083f, .059f), (-.016f, .375f, 0, .062f, .049f), (-.026f, .285f, 0, .046f, .040f));
+        (.000f, .465f, 0, .083f, .059f), (-.012f, .375f, 0, .068f, .052f), (-.022f, .285f, 0, .056f, .043f));
     private static readonly Func<float, float, Vector3> Skull = Loft(
-        (-.026f, .330f, 0, .040f, .034f), (-.029f, .285f, 0, .0475f, .0405f), (-.032f, .245f, 0, .056f, .047f),
-        (-.033f, .208f, 0, .055f, .050f), (-.028f, .172f, 0, .048f, .042f), (-.023f, .135f, 0, .038f, .030f),
-        (-.021f, .095f, 0, .030f, .0235f), (-.021f, .060f, 0, .0275f, .0225f), (-.022f, .036f, 0, .023f, .0195f),
+        (-.024f, .33f, 0, .052f, .04f), (-.024f, .285f, 0, .06f, .0445f), (-.025f, .245f, 0, .0655f, .049f), (-.026f, .208f, 0, .063f, .0495f), (-.024f, .172f, 0, .054f, .042f), (-.021f, .135f, 0, .0425f, .031f), (-.02f, .095f, 0, .0325f, .0245f), (-.021f, .06f, 0, .028f, .0225f),
+        (-.022f, .036f, 0, .023f, .0195f),
         (-.023f, .024f, 0, .013f, .012f), (-.023f, .021f, 0, .001f, .001f));
 
     private static Vector3 HeadColour(Vector3 p)
@@ -509,8 +508,18 @@ internal sealed partial class MeatKitchen
         {
             float x = m.X - 2.3f + n * .21f + R(0, .2f), z = m.Z - 2.1f - 1.8f * r.NextSingle();
             float w = R(.026f, .102f), lean = R(-.17f, .17f);
-            ForestTree(s, new(x, FloorY(z) - .02f, z), lean, w, n + 20);
+            var root = Aside(new(x, z), w, n + 20);
+            ForestTree(s, new(root.X, FloorY(root.Y) - .02f, root.Y), lean, w, n + 20);
         }
+    }
+    /// <summary>The eye that sees the whole deer stands among these trees. From its four places none may stand in the way.</summary>
+    private Vector2 Aside(Vector2 root, float girth, int seed)
+    {
+        var off = root - new Vector2(HuntAt.X, HuntAt.Z); float free = .52f + girth + .03f * (seed * 7 % 11);
+        // The lines of sight run along x and z. Lean and bend stay within the free width.
+        if (MathF.Abs(off.X) < free && MathF.Abs(off.Y) < 4.1f) off.X = off.X < 0 ? -free : free;
+        else if (MathF.Abs(off.Y) < free && MathF.Abs(off.X) < 4.1f) off.Y = off.Y < 0 ? -free : free;
+        return new Vector2(HuntAt.X, HuntAt.Z) + off;
     }
     // Fewer sides leave room for a fork without increasing the vertex or triangle count.
     private static void ForestTree(CampShape s, Vector3 root, float lean, float girth, int seed)
@@ -533,7 +542,8 @@ internal sealed partial class MeatKitchen
         {
             // Three parts of a ring: right, before the deer, left.
             float a = (-.62f + part * 1.45f + n * 1.45f / 13 + Any(0, .08f)), far = Any(2.7f, 4.4f); var at = new Vector2(m.X + MathF.Cos(a) * far, m.Z + MathF.Sin(a) * far);
-            ForestTree(s, new(at.X, ground - .02f - (fire.HasPole ? MeatPole.Lower(at.Y) : 0), at.Y), Any(-.18f, .18f), Any(.030f, .107f), n + 60 + part * 20);
+            float lean = Any(-.18f, .18f), girth = Any(.030f, .107f); at = Aside(at, girth, n + 60 + part * 20);
+            ForestTree(s, new(at.X, ground - .02f - (fire.HasPole ? MeatPole.Lower(at.Y) : 0), at.Y), lean, girth, n + 60 + part * 20);
         }
         // The last light between the trees, all the way round.
         for (int n = 0; n < 6; n++)

@@ -133,10 +133,18 @@ public static class MeatFlank
     private static double Soft(double t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
     /// <summary>0 where the ribs stand round a hollow; from 1 on, in neck and head, what lies below the flesh is all bone.</summary>
     private static double Filled(double x) => Head ? Math.Max(0, (-.292 - x) / .050) : 0;
+    // The bones of the face: brow, orbit, cheek bone, the pit before the eye, the hollow behind the mouth, the corner of the jaw. The page draws the same: web/deer.ts.
+    private static readonly (double High, double Along, double Long, double Turn, double Wide)[] face = [(.0045, .205, .022, -1.0, .28), (-.0035, .19, .02, -.5, .28), (.0035, .175, .045, -.05, .25), (-.0025, .15, .022, -.35, .3), (-.002, .12, .025, .1, .4), (.004, .265, .03, .7, .35)];
+    private static double Face(double x, double turn)
+    {
+        if (!Head || x > -.50) return 0; double along = (x + .722 + MeatKitchen.HipHigher) / .84, sum = 0;
+        foreach (var (high, at, wide, round, broad) in face) { double a = (along - at) / wide, b = (turn - round) / broad; a = a * a + b * b; if (a < 12) sum += high * Math.Exp(-a); }
+        return sum;
+    }
     private static (double Off, double Turn) At(P3 p)
     {
         p = Fold(p); var (a, b, c) = Half(p.X); double y = (p.Y - Core) / a, z = (p.Z - c) / b, r = Math.Sqrt(y * y + z * z); if (r < 1e-6) return (-a, 0);
-        double slope = Math.Sqrt(y * y / (a * a) + z * z / (b * b)) / r; return ((r - 1) / Math.Max(slope, 1e-6), Math.Atan2(z, y));
+        double slope = Math.Sqrt(y * y / (a * a) + z * z / (b * b)) / r; double turn = Math.Atan2(z, y); return ((r - 1) / Math.Max(slope, 1e-6) - Face(p.X, turn), turn);
     }
     private static double Edge(P3 p) => Both ? -Within(p.X) : Math.Max(-Within(p.X), Core + .006 - p.Y);
     /// <summary>The same once the leg is off: its own bones alone, or what is left of the trunk.</summary>
@@ -183,6 +191,7 @@ public static class MeatFlank
         if (!(Edge(p) < 0)) return false;
         var q = Fold(p); var (a, b, c) = Half(q.X); double y = (q.Y - Core) / a, z = (q.Z - c) / b, r = Math.Sqrt(y * y + z * z), off = -a, turn = 0;
         if (!(r < 1e-6)) { double slope = Math.Sqrt(y * y / (a * a) + z * z / (b * b)) / r; off = (r - 1) / Math.Max(slope, 1e-6); }
+        if (!(r < 1e-6) && Head && p.X < -.50) { turn = Math.Atan2(z, y); off -= Face(p.X, turn); }
         if (!(Whole(p, off) + .0015 < 0)) return false;
         if (!(r < 1e-6)) turn = Math.Atan2(z, y);
         double w = Window(p.X, turn);

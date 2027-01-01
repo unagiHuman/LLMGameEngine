@@ -592,6 +592,14 @@ float fireBounce(vec3 p, vec2 hearth) {
     }
     return warm;
 }
+// Mist under the moon: palest low down and behind the hung deer, so near trunks stand dark against it.
+// The sky, the far trunks and the last of the ground all fade into this same colour.
+vec3 nightMist(vec3 p) {
+    vec2 way = p.xz - vec2(-0.50, -0.52);
+    float toward = dot(way, vec2(-0.12, -0.993)) / max(0.01, length(way));
+    float glow = (0.18 + 0.82 * smoothstep(0.45, 1.0, toward)) * (1.0 - smoothstep(-0.55, 1.75, p.y));
+    return vec3(0.01715, 0.01785, 0.01887) + vec3(0.0115, 0.0185, 0.0270) * glow;
+}
 void main() {
     // Carried wood uses local metres. The platter packs its width into the same material slot.
     vec3 p = vWorldPosition; bool own = vColor.b < 0.95 && vUv.x > 7.9 && vUv.x < 8.6;
@@ -611,7 +619,7 @@ void main() {
     }
     float pixel = max(length(dFdx(vWorldPosition)), length(dFdy(vWorldPosition)));
     // The night curve clips below 0.01637. Match the bottom of the sky to the last metre of ground.
-    vec3 night = vec3(0.01715, 0.01785, 0.01887);
+    vec3 night = nightMist(p);
     bool timber = kind > 0.5 && kind < 1.5 && vColor.r > 0.99 && vColor.g > 0.99 && vUv.y < 2.5 && (p.x < -0.35 || p.z < -1.5 || vColor.b < 0.75);
     if (timber) {
         // Stretch all three scales with the grain. Let the coarser layers bend the fissures.
@@ -649,7 +657,7 @@ void main() {
         vec3 bark = vec3(0.012, 0.011, 0.010) + vec3(0.013, 0.008, 0.005) * flake;
         bark += (vec3(0.003, 0.005, 0.009) * moon + vec3(0.135, 0.044, 0.008) * orange) * (0.12 + 1.28 * flake);
         vec3 shadow = vec3(0.01605, 0.01635, 0.01685) + vec3(0.00045, 0.00070, 0.0011) * moon * (0.40 + flake);
-        e = mix(bark, mix(shadow, night, 0.78 * smoothstep(2.35, 4.75, distanceOut)), haze);
+        e = mix(bark, mix(shadow, night, 0.80 * smoothstep(1.90, 4.60, distanceOut)), haze);
         materialMetallic = mix(0.64, 1.0, haze);
         rough = 1.0;
     } else if (kind < 1.5) {
@@ -732,7 +740,9 @@ void main() {
             // Fade both the earth and the lamps before the sky ring starts at radius 4.63.
             float mist = smoothstep(2.15, 4.20, length(p.xz - vec2(-0.50, -0.52)));
             vec3 glow = vec3(0.080, 0.026, 0.004) * fireBounce(p, hearth) * (0.55 + 0.85 * soil + 0.22 * crumbs);
-            e = mix(vec3(0.009, 0.010, 0.012) + glow, night, mist);
+            // Moonlight falls through the crowns in soft patches.
+            float dapple = smoothstep(0.46, 0.66, fast(vec3(p.x * 2.3 + 0.5 * p.z, 1.7, p.z * 2.9)));
+            e = mix(vec3(0.009, 0.010, 0.012) + vec3(0.0045, 0.0068, 0.0098) * dapple * (0.5 + 0.9 * soil) + glow, night, mist);
             c *= 1.0 - mist;
             materialMetallic = mist;
             rough = mix(rough, 1.0, mist);
@@ -769,7 +779,7 @@ void main() {
         vec2 offset = fract(cell) - 0.15 - 0.70 * vec2(seed.y, fract(13.7 * seed.y));
         float star = smoothstep(0.944, 1.0, seed.x) * (1.0 - smoothstep(0.0, 0.0032, dot(offset, offset)));
         sky += vec3(0.075, 0.085, 0.095) * star;
-        e = mix(night, mix(woods, sky, opening), smoothstep(0.015, 0.66, p.y + 0.07 * (0.5 - bough)));
+        e = mix(night, mix(woods, sky, opening) + 0.75 * (night - vec3(0.01715, 0.01785, 0.01887)) * (0.45 + 0.75 * bough), smoothstep(0.015, 0.66, p.y + 0.07 * (0.5 - bough)));
     } else if (kind < 7.5) {
         float heat = vColor.r, burnt = vColor.g, gap = cracks(vec2(vUv.y * 5.0, run * 330.0)), ash = smoothstep(0.30, 0.62, 0.5 * mid + 0.5 * fine + 0.20 * n.y), open = 1.0 - smoothstep(0.02, 0.20, gap);
         vec3 raw = mix(vec3(0.065, 0.043, 0.026), vec3(0.20, 0.145, 0.092), 0.6 * mid + 0.4 * fine), gone = mix(vec3(0.010), vec3(0.34, 0.325, 0.31), ash) * (1.0 - 0.6 * open); c = mix(raw, gone * mix(1.0, 0.32, clamp(1.4 - far, 0.0, 1.0)), smoothstep(0.1, 0.8, burnt)); rough = 0.95;

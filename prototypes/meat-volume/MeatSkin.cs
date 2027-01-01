@@ -415,7 +415,7 @@ public sealed partial class MeatSkin
         internal const int Turns = 300; internal readonly bool Side; private readonly bool leg; private readonly float spacing; internal readonly int Before, Nx, Nz; internal readonly float Shift, Core; internal readonly float[,] Angle; internal readonly (float Low, float High, float First, float Last)[] Ends; private readonly (float Y, float Z)[] middles;
         internal Round(float spacing, bool leg)
         {
-            (this.spacing, this.leg) = (spacing, leg); bool side = Side = MeatFlank.On; int before = side ? (int)(-MeatFlank.Front / spacing) : 0, nx = Nx = side ? before + (int)(MeatFlank.Tail / spacing) + 1 : leg ? 43 : 39; Nz = leg ? 47 : MeatFlank.On && MeatFlank.Hip ? 73 : 61; if (!side) before = nx / 2; Before = before; Shift = side ? 0 : leg ? -.004f : 0; float core = Core = side ? (float)MeatFlank.Core : 0; Angle = new float[nx, Nz]; Ends = new (float, float, float, float)[nx];
+            (this.spacing, this.leg) = (spacing, leg); bool side = Side = MeatFlank.On; int before = side ? (int)(-MeatFlank.Front / spacing) : 0, nx = Nx = side ? before + (int)(MeatFlank.Tail / spacing) + 1 : leg ? 43 : 39; Nz = side && MeatFlank.Head ? 51 /* 180 mm round the foreleg to the middle of the chest */ : leg ? 47 : MeatFlank.On && MeatFlank.Hip ? 73 : 61; if (!side) before = nx / 2; Before = before; Shift = side ? 0 : leg ? -.004f : 0; float core = Core = side ? (float)MeatFlank.Core : 0; Angle = new float[nx, Nz]; Ends = new (float, float, float, float)[nx];
             middles = [.. Enumerable.Range(0, nx).Select(i => { if (!side || !MeatFlank.Hip) return (core, 0f); var (y, z) = MeatFlank.Middle((i - before) * spacing); return ((float)y, (float)z); })];
         }
         private float Outside(Vector3 p) => MeatSkin.Outside(p, leg);
@@ -457,8 +457,22 @@ public sealed partial class MeatSkin
         // The far side is the near one in a mirror.
         SurfaceVertex Turned(SurfaceVertex c) { if (half > 0) return tissue.Uneven(c); var at = c.Position with { Y = 2 * core - c.Position.Y }; var own = own6!.To(at); return tissue.Uneven(own with { Position = at, Normal = c.Normal with { Y = -c.Normal.Y } }); }
         var slot = new int[nx * nz]; Array.Fill(slot, -1);
+        // Where the foreleg stands out, one column is much longer than the one before it. Such two are sewn together by what lies close, or a slit stays open between the legs.
+        var sewn = new int[nx]; Array.Fill(sewn, nz);
+        if (side && MeatFlank.Head) for (int i = 0; i + 1 < nx && (i - before) * Spacing < -.19f; i++)
+        {
+            int Last(int column) { int k = nz - 1; while (k > nz / 2 && !has[k * nx + column]) k--; return k; }
+            int p = nz / 2, q = p, pEnd = Last(i), qEnd = Last(i + 1); if (Math.Abs(pEnd - qEnd) < 3) continue;
+            float Apart(int k, int l) => Vector3.Distance(points[k * nx + i].Position, points[l * nx + i + 1].Position);
+            while (p < Math.Min(pEnd, qEnd) && Apart(p + 1, p + 1) < 1.5f * Spacing) p++;
+            sewn[i] = q = p;
+            while (p < pEnd || q < qEnd)
+                if (q == qEnd || p < pEnd && Apart(p + 1, q) < Apart(p, q + 1)) { Face(p * nx + i, (p + 1) * nx + i, q * nx + i + 1); p++; }
+                else { Face(p * nx + i, (q + 1) * nx + i + 1, q * nx + i + 1); q++; }
+        }
         for (int k = 0; k + 1 < nz; k++) for (int i = 0; i + 1 < nx; i++)
         {
+            if (k >= sewn[i]) continue;
             int a = k * nx + i, b = a + 1, c = a + nx + 1, d = a + nx; bool even = ((i ^ k) & 1) == 0; if (side && MeatFlank.Both && (has[a] ? 1 : 0) + (has[b] ? 1 : 0) + (has[c] ? 1 : 0) + (has[d] ? 1 : 0) == 3) even = has[a] && has[c]; if (even) { Face(a, d, c); Face(a, c, b); } else { Face(a, d, b); Face(b, d, c); }
         }
         void Face(int a, int b, int c) { if (half < 0) (b, c) = (c, b); if (has[a] && has[b] && has[c]) faces.Add((Slot(a), Slot(b), Slot(c))); }

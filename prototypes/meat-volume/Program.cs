@@ -2392,7 +2392,8 @@ void NewHunt()
         Work5 when Flow6() => (.015f, .73f, 2.30f, new(.214f, scene.BoardTop - .025f, -.196f)),
         Work5 => (.03f, .56f, 2.02f, new(.020f, scene.BoardTop - .01f, -.215f)), Rock5 => (.03f, .82f, .90f, new(-.105f, scene.BoardTop + .02f, -.005f)),
         Fire5 when Flow6() && fire13.OnGrate() > 1 => (.03f, .98f, .54f, new(f.NetMiddle.X, f.Top, f.NetMiddle.Y)), // several cuts: from above none hides another
-        Fire5 => (.03f, .62f, .50f, new(f.NetMiddle.X, f.Top - .01f, f.NetMiddle.Y + .02f)), Dish5 => (.03f, .72f, .40f, new(MeatKitchen.HuntDish.X, scene.BoardTop + .02f, MeatKitchen.HuntDish.Y)), _ => (.03f, .215f, 2.46f, k.HuntAt + new Vector3(.190f, .665f, 0)),
+        Fire5 => (.03f, .62f, .50f, new(f.NetMiddle.X, f.Top - .01f, f.NetMiddle.Y + .02f)), Dish5 => (.03f, .72f, .40f, new(MeatKitchen.HuntDish.X, scene.BoardTop + .02f, MeatKitchen.HuntDish.Y)), // The whole deer hangs in the gap between the buttons at the top, the tree beside it.
+        _ => (.03f, .215f, 2.52f, k.HuntAt + new Vector3(MeatFlank.Head && wild ? -.42f : .190f, MeatFlank.Head && wild ? .69f : .665f, 0)),
     };
 }
 void ObserveView7(int view)

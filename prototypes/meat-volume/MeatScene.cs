@@ -693,7 +693,8 @@ internal sealed partial class MeatScene
     public ForwardCamera Camera()
     {
         Eye = Target + Distance * new Vector3(MathF.Sin(Yaw) * MathF.Cos(Pitch), MathF.Sin(Pitch), MathF.Cos(Yaw) * MathF.Cos(Pitch));
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView(Fov, 16f / 9, .02f, 8); projection.M22 *= -1;
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(Fov, 16f / 9, .02f, 12); // the far side of the sky ring lies over 8 m from the eye that sees the whole deer
+        projection.M22 *= -1;
         var toLight = Vector3.Normalize(new Vector3(-.75f, .85f, -.38f)); var light = Matrix4x4.CreateOrthographic(1.05f, .8f, .1f, 2); light.M22 *= -1;
         return new(Matrix4x4.CreateLookAt(Eye, Target, Vector3.UnitY) * projection, Eye, Vector3.Normalize(Eye - Target), false,
             Matrix4x4.CreateLookAt(toLight + new Vector3(.13f, 0, 0), new Vector3(.13f, 0, 0), Vector3.UnitZ) * light, toLight, Fire is null ? new(1, .82f, .60f) : new(.55f, .72f, 1), Fire is null ? 4.8f : .75f + 3.6f * (1 - Fire.Strength), 0, 1);

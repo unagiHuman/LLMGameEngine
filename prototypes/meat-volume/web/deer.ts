@@ -101,10 +101,9 @@ const trunkShape = loft(
   [-.005, .960, 0, .101, .071], [-.002, .925, 0, .104, .073], [.001, .890, 0, .108, .076], [.004, .855, 0, .113, .080],
   [.008, .820, 0, .119, .084], [.013, .785, 0, .125, .088], [.018, .750, 0, .131, .091], [.022, .715, 0, .135, .093],
   [.024, .680, 0, .136, .093], [.023, .645, 0, .133, .090], [.021, .610, 0, .127, .084], [.014, .545, 0, .108, .072],
-  [.000, .465, 0, .083, .059], [-.016, .375, 0, .062, .049], [-.026, .285, 0, .046, .040]);
+  [.000, .465, 0, .083, .059], [-.012, .375, 0, .068, .052], [-.022, .285, 0, .056, .043]);
 const skullShape = loft(
-  [-.026, .330, 0, .040, .034], [-.029, .285, 0, .0475, .0405], [-.032, .245, 0, .056, .047], [-.033, .208, 0, .055, .050],
-  [-.028, .172, 0, .048, .042], [-.023, .135, 0, .038, .030], [-.021, .095, 0, .030, .0235], [-.021, .060, 0, .0275, .0225],
+  [-.024, .33, 0, .052, .04], [-.024, .285, 0, .06, .0445], [-.025, .245, 0, .0655, .049], [-.026, .208, 0, .063, .0495], [-.024, .172, 0, .054, .042], [-.021, .135, 0, .0425, .031], [-.02, .095, 0, .0325, .0245], [-.021, .06, 0, .028, .0225],
   [-.022, .036, 0, .023, .0195], [-.023, .024, 0, .013, .012], [-.023, .021, 0, .001, .001]);
 const hindShape = (side: number) => loft(
   [.020, 1.004, side * .039, .023, .014], [.019, 1.071, side * .052, .067, .037], [.009, 1.163, side * .068, .082, .046],
@@ -120,6 +119,10 @@ const frontShape = (side: number) => loft(
 const tailShape = loft(
   [-.069, 1.252, 0, .010, .015], [-.091, 1.237, 0, .016, .024], [-.107, 1.210, 0, .015, .023],
   [-.118, 1.183, 0, .010, .015], [-.120, 1.163, 0, .001, .002]);
+
+/** The bones of the face, as in MeatFlank.cs: brow, orbit, cheek bone, the pit before the eye, the hollow behind the mouth, the corner of the jaw. In metres of the meat. */
+const faceBones = [[.0045, .205, .022, -1.0, .28], [-.0035, .19, .02, -.5, .28], [.0035, .175, .045, -.05, .25], [-.0025, .15, .022, -.35, .3], [-.002, .12, .025, .1, .4], [.004, .265, .03, .7, .35]];
+const faceRelief = (along: number, turn: number) => faceBones.reduce((sum, [high, at, wide, round, broad]) => sum + high * Math.exp(-(((along - at) / wide) ** 2) - ((turn - round) / broad) ** 2), 0);
 
 const middleOf = (at: Surface, v: number) => half(at(0, v), at(.5, v));
 /** The row of a surface at a height. */
@@ -146,8 +149,13 @@ function hindDrawn(side: number): Surface {
 function frontDrawn(side: number): Surface {
   const front = frontShape(side);
   let lo = 0, hi = 1;
-  for (let n = 0; n < 24; n++) { const v = (lo + hi) / 2; if (middleOf(front, v)[1] > elbowDrawn) lo = v; else hi = v; }
-  return (u, v) => { const at = lo + (1 - lo) * v; return blend(middleOf(front, at), front(u, at), .04 + .96 * ease(v / .035)); };
+  for (let n = 0; n < 24; n++) { const v = (lo + hi) / 2; if (middleOf(front, v)[1] > elbowDrawn + .034) lo = v; else hi = v; }
+  return (u, v) => {
+    const at = lo + (1 - lo) * v, m = middleOf(front, at);
+    // Inside the shoulder first, then as wide as the hide before that rounds off at the elbow.
+    const wide = lerp(lerp(.94, 1.10, ease((.556 - m[1]) / .024)), 1, ease((.515 - m[1]) / .085));
+    return blend(m, front(u, at), (.04 + .96 * ease(v / .035)) * wide);
+  };
 }
 
 /** What C# needs to fill the grid: outlines every 5 mm from the muzzle to the hocks, bones and places of the head, in metres of the meat. */
@@ -162,7 +170,7 @@ class DeerOutline {
     [[.020, 1.262, .086], [.022, 1.282, .094], .0150, .0140], [[.020, 1.285, .095], [-.014, 1.400, .112], .0100, .0080]);
   readonly shoulderBones = this.bones([[.026, .655, .058], [.060, .592, .070], .0070, .0110], [[.060, .592, .070], [.080, .505, .073], .0100, .0085]);
   /** Antlers, ears and eyes, the near one first. */
-  readonly anchors = new Float64Array(([[-.066, .238, .022], [-.068, .284, .030], [-.046, .196, .047]] as Vec[])
+  readonly anchors = new Float64Array(([[-.066, .238, .022], [-.068, .284, .030], [-.061, .197, .041]] as Vec[])
     .flatMap(([x, y, z]) => [z, -z].flatMap(side => DeerOutline.rest([x, y, side]))));
 
   constructor() {
@@ -226,7 +234,7 @@ class DeerHide {
       const jaw = ease((chest + .018) / .025) * ease((.280 - along) / .12);
       const mouth = ease((.112 - along) / .054) * ease((chest + .050) / .022);
       const throat = ease((skin - .170) / .085) * ease((.56 - along) / .13);
-      const eye = this.oval((chest + .046) / .042, (along - .196) / .031) * ease((side - .018) / .017);
+      const eye = this.oval((chest + .058) / .026, (along - .190) / .040) * ease((side - .018) / .017);
       tone += .053 * cheek - .21 * brow;
       pale = Math.max(pale, .42 * throat, .70 * eye, jaw, mouth);
       const nose = ease((.074 - along) / .016);
@@ -297,7 +305,7 @@ class DeerHide {
   /** How long the hair is, 1 on the body: short on the face, none on the lids of the eyes. */
   nap(x: number, y: number, z: number) {
     if (x > -.45) return 1;
-    const along = (x + meatHigh) / deerSize, ex = ((z + meatAcross) / deerSize + .046) / .030, ey = (along - .196) / .020;
+    const along = (x + meatHigh) / deerSize, ex = ((z + meatAcross) / deerSize + .060) / .0120, ey = (along - .197) / .0200;
     const eye = Math.abs(y) / deerSize > .018 ? ease((Math.sqrt(ex * ex + ey * ey) - .75) / .5) : 1;
     return lerp(1, .40, ease((.37 - along) / .11)) * (.05 + .95 * eye);
   }
@@ -341,8 +349,11 @@ const coat = {
     const sn = Math.sin(u * TAU), cs = Math.cos(u * TAU), streak = spot(sn * 3.8, y * 16, cs * 3.8), fore = y < .60;
     const inner = ease(((z < 0 ? sn : -sn) - .18) / .76), joint = ease(1 - Math.abs(y - (fore ? .285 : 1.408)) / .052);
     const ankle = ease((fore ? .164 - y : y - 1.631) / .056);
-    let c = mix([.265, .082, .032], [.12, .080, .055], .56 + .44 * ease((fore ? elbowDrawn - y : y - hindTop) / .105));
-    c = mix(c, [.29, .219, .15], .38 * inner);
+    let c = mix([.265, .082, .032], [.12, .080, .055], fore ? .22 + .78 * ease((elbowDrawn - y) / .230) : .56 + .44 * ease((y - hindTop) / .105));
+    if (fore) c = mix(c, times([.278, .100, .047], .80 + .40 * spot(sn * 9, y * 22, cs * 9)), ease((y - .440) / .085)); // the shoulder's own colour
+    c = mix(c, [.29, .219, .15], .38 * inner * (fore ? ease((.53 - y) / .08) : 1));
+    // Sika carry a pale tuft over the gland below the hock, outside and behind.
+    if (!fore) c = mix(c, [.66, .59, .47], .92 * ease(1.25 - Math.abs(y - 1.476) / .034) * ease(((z < 0 ? -sn : sn) * .62 - cs * .78 - .30) / .34));
     return times(c, (.88 + .24 * streak) * (1 - .18 * joint - .28 * ankle - .14 * ease(cs)));
   },
   tail([, y]: Vec, u: number): Vec {
@@ -356,14 +367,17 @@ const coat = {
     c = mix(c, times(this.body(p), 1.15), ease((y - .13) / .15)); // no border where the neck begins
     c = mix(c, [.052, .036, .026], .55 * ease((-.052 - x) / .022) * ease((y - .09) / .05)); // a darker brow
     c = mix(c, [.58, .50, .39], ease((x + .014) / .021) * ease((.215 - y) / .05)); // the throat and the chin
-    c = mix(c, [.56, .49, .38], ease((.092 - y) / .023) * ease((y - .038) / .024));
-    const pad = ease((.064 - y + .003 * (streak - .5)) / .014) * ease((.006 - x) / .013);
+    c = times(c, 1 + .9 * ease((y - .050) / .012) * ease((.100 - y) / .020)); // as light as the hide that begins here
+    c = mix(c, [.56, .49, .38], ease((.092 - y) / .030) * ease((x + .038) / .018)); // the lips; the bridge stays brown
+    // The mouth runs from below the nose far back into the cheek.
+    const lips = -.0165 + .0014 * Math.sin((y - .03) * 90) + .10 * (y - .030), slit = ease(1.4 - Math.abs(x - lips) / .0019) * ease((.088 - y) / .010);
+    c = mix(c, [.030, .018, .014], .92 * slit);
+    const pad = ease((.045 - y - .25 * (x + .030) + .003 * (streak - .5)) / .008) * ease((-.0185 - x) / .006);
     const nostril = ease(1 - Math.hypot((x + .035) / .009, (y - .042 - .4 * (x + .035)) / .004));
     c = mix(c, times([.016, .012, .012], 1 - .76 * nostril), pad);
     // Shadow under the lash line, blending into the cheek.
-    const ex = (x + .046) / .025, ey = (y - .196 - .0035 * ex * ex) / .019, side = ease((Math.abs(z) - .020) / .010), ring = 1 - Math.sqrt(ex * ex + ey * ey);
-    c = mix(c, [.043, .023, .012], .83 * side * ease((ring + .24) / .5));
-    c = mix(c, [.008, .006, .005], side * ease((ring - .38 - .38 * Math.abs(ey)) / .18));
+    const ex = (x + .060) / .0100, ey = (y - .197) / .0190, side = ease((Math.abs(z) - .020) / .010), ring = 1 - Math.sqrt(ex * ex + ey * ey);
+    c = mix(c, [.043, .023, .012], .70 * side * ease((ring + .20) / .4));
     return times(c, .62 + .50 * streak + .25 * noise);
   },
 };
@@ -439,9 +453,23 @@ class DeerShape implements Lot {
       const normal = times(cross(du, dv), turn), up: Vec = dot(normal, normal) > 1e-18 ? unit(normal) : [0, 1, 0];
       const sweep = (.54 * (grain(p, 27) - .5) + .22 * (next() - .5)) * (tail ? .65 : .38);
       const way = unit(add(unit(dv), times(unit(du), sweep)));
-      if (p[0] > -.066 && p[1] < (meatHigh + meatTail - .004) / deerSize) continue; // real meat with its own hide
+      if (p[1] > .60 && p[0] > -.066 && p[1] < (meatHigh + meatTail - .004) / deerSize) continue; // real meat with its own hide
       this.tuft(next, p, up, way, length * .72, tail ? 0 : .78 + .22 * coat.shin(p), (tail ? coat.tail : coat.leg)(p, u));
       n++;
+    }
+  }
+
+  /** Short hair of the muzzle, lying back over the edge of the real hide. */
+  beard() {
+    const random = new SeededRandom(61), next = () => random.next(), e = .004;
+    for (let n = 0; n < 900; n++) {
+      const u = next(), v = down(skullShape, .046 + .036 * next()), q = skullShape(u, v), m = middleOf(skullShape, v);
+      const shade = coat.head(q);
+      if (q[1] < .056 && q[0] < -.012 || shade[0] < .06) continue; // the bare nose and the mouth
+      const p = add(m, times(sub(q, m), 1 + .105 * ease((q[1] - .026) / .036))), du = sub(skullShape(u + e, v), skullShape(u - e, v)), dv = sub(skullShape(u, v - e), skullShape(u, v + e));
+      let up = unit(cross(du, dv));
+      if (dot(up, sub(q, m)) < 0) up = times(up, -1);
+      this.tuft(next, p, up, unit(add(unit(dv), times(unit(du), .3 * (next() - .5)))), .0260, .90, times(shade, 1.02));
     }
   }
 
@@ -505,7 +533,10 @@ class DeerLeg {
     s.skin(around, lines, (a, b) => this.at(a / around, b / lines), 0, (a, _, p) => coat.leg(p, a / around), true, () => [-1, 0, 0]);
     for (let n = 0; n < s.count; n++) s.v[n * 8 + 6] = gloss(.65 - .05 * coat.shin(s.place(n)));
     this.hooves(s);
-    if (hair && !this.fore) {
+    if (hair && this.fore) {
+      s.hair(380, this.at, this.side > 0 ? 54 : 56, .0170);
+      s.hair(320, this.at, this.side > 0 ? 154 : 156, .0170, true);
+    } else if (hair) {
       const near = this.side > 0;
       s.hair(near ? 520 : 420, this.at, near ? 52 : 50, .0145);
       s.hair(near ? 420 : 520, this.at, near ? 152 : 150, .0145, true);
@@ -742,43 +773,80 @@ class DeerView {
 
   private static muzzle(s: DeerShape) {
     const from = down(skullShape, (meatHigh + meatFront) / deerSize + .008);
-    s.skin(40, 26, (a, b) => {
-      const v = from + (1 - from) * b / 26, p = skullShape(a / 40, v), m = middleOf(skullShape, v);
-      return add(m, times(sub(p, m), b === 0 ? .5 : 1 + .13 * ease((p[1] - .040) / .020)));
+    s.skin(112, 44, (a, b) => {
+      const v = from + (1 - from) * b / 44, p = skullShape(a / 112, v), m = middleOf(skullShape, v);
+      // The last rows dip under the edge of the hide.
+      return add(m, times(sub(p, m), b === 0 ? .9 : 1 + .105 * ease((p[1] - .026) / .036) * ease((.0690 - p[1]) / .005)));
     }, 0, (_, _b, p) => coat.head(p), true, () => [-1, 0, 0]);
     for (let n = 0; n < s.count; n++) s.v[n * 8 + 6] = gloss(.25 + .38 * ease((s.c[n * 4] - .026) / .17)); // wet where it is black
+    s.beard();
   }
 
-  /** The eye follows the cheek. The cornea reflects the lamps, while the lids remain matte. */
+  /**
+   * A round eyeball behind two lids. The eye is long from the nose to the ear, pointed towards the nose,
+   * with a wide pupil in a brown iris. The upper lid stands over it and carries the lashes.
+   */
   private static eye(s: DeerShape, side: number) {
-    const at = (q: number, t: number): Vec => {
-      const ex = q * 1.08, x = -.046 + ex * .025, y = .196 + .0035 * ex * ex + t * .0205, v = down(skullShape, y), a = skullShape(0, v), b = skullShape(.5, v);
+    // q runs from the ear (-1) to the nose (1), t from the lower lid (-1) to the brow (1).
+    const lay = (q: number, t: number): [Vec, Vec] => {
+      const along = q * .0160, high = t * .0064, x = -.060 - high * .96 + along * .28, y = .197 - along * .96 - high * .28, v = down(skullShape, y), a = skullShape(0, v), b = skullShape(.5, v);
       const u = Math.acos(Math.min(1, Math.max(-1, (x - (a[0] + b[0]) / 2) / ((a[0] - b[0]) / 2)))) / TAU;
       let out = unit(cross(sub(skullShape(u + .004, v), skullShape(u - .004, v)), sub(skullShape(u, v + .004), skullShape(u, v - .004))));
       if (out[2] < 0) out = times(out, -1);
-      // A continuous dome across the pupil for a small, moving highlight.
-      const dome = Math.max(0, 1 - q * q - t * t), p = add(skullShape(u, v), times(out, .0030 + .0068 * dome * dome));
-      return [p[0], p[1], p[2] * side];
+      return [add(skullShape(u, v), times(out, faceRelief(y, Math.PI / 2 - u * TAU) / deerSize)), out];
     };
-    const opening = (t: number, sn: number) => t * (1 + .31 * Math.abs(sn));
-    s.skin(22, 16, (a, b) => { const t = b / 16, w = a * TAU / 22; return at(Math.cos(w) * t, Math.sin(w) * t); }, 0, (a, b, p) => {
-      const sn = Math.sin(a * TAU / 22), cs = Math.cos(a * TAU / 22), t = b / 16, d = opening(t, sn);
-      const pupil = ease((.40 - t * (1 + 1.5 * Math.abs(cs))) / .10);
-      const iris = mix([.022, .010, .005], [.005, .004, .004], Math.max(pupil, ease((d - .49) / .14)));
-      const lid = mix([.009, .006, .004], [.041, .019, .009], ease((d - .75) / .26));
-      return mix(iris, times(lid, .81 + .41 * grain(p, 180)), ease((d - .62) / .08));
-    }, true, () => [-.3, 0, side]);
-    // Wet up to the lid, independently of pigment.
-    for (let n = 0; n < s.count; n++) s.v[n * 8 + 6] = gloss(.24 + .43 * ease((opening(Math.trunc(n / 23) / 16, Math.sin(n % 23 * TAU / 22)) - .61) / .13));
+    const at = (q: number, t: number, rise: number): Vec => { const [p, out] = lay(q, t), w = add(p, times(out, rise)); return [w[0], w[1], w[2] * side]; };
+    // The opening between the lids: the corner at the nose is drawn out and a little lower.
+    const slit = (w: number): [number, number] => {
+      const cs = Math.cos(w), sn = Math.sin(w), nose = ease((cs - .35) / .65);
+      return [cs * (1 + .16 * nose), (sn > 0 ? .98 : .74) * sn * (1 - .42 * nose * Math.abs(sn)) - .20 * nose];
+    };
+    const ball = (q: number, t: number) => .0008 + .0072 * Math.sqrt(Math.max(0, 1 - .52 * q * q - .42 * t * t));
+    const many = 40, before = s.count;
+    s.skin(many, 20, (a, b) => { const [q, t] = slit(a * TAU / many), k = 1.06 * b / 20; return at(q * k, t * k, ball(q * k, t * k)); }, 0, (a, b) => {
+      const [q0, t0] = slit(a * TAU / many), q = q0 * b / 20, t = t0 * b / 20, far = Math.hypot(q / .82, t / .98), turn = Math.atan2(t, q);
+      const pupil = ease((1 - Math.hypot((q + .02) / .58, (t - .02) / .44)) / .34 + .5), fibre = .82 + .36 * spot(Math.cos(turn) * 7, Math.sin(turn) * 7, far * 2);
+      let c = times(mix([.040, .032, .022], [.018, .014, .011], ease((far - .45) / .4)), fibre);
+      c = mix(c, [.012, .008, .007], ease((far - .84) / .13)); // the dark border of the iris
+      c = mix(c, [.005, .004, .005], pupil);
+      c = times(c, 1 - .72 * ease((t - .18) / .55)); // the shadow of the upper lid
+      c = mix(c, [.34, .37, .42], .75 * ease(1.3 - Math.hypot((q + .26) / .15, (t - .30) / .10))); // the sky in the wet eye
+      c = add(c, times([.030, .034, .042], ease(1 - Math.hypot((q + .10) / .70, (t - .30) / .34))));
+      return mix(c, [.050, .026, .022], ease((q - .98) / .10)); // the wet corner
+    }, true, () => [0, 0, side]);
+    for (let n = before; n < s.count; n++) s.v[n * 8 + 6] = gloss(.25);
+    // The lids: a thin black rim, a fold, then skin that runs out below the fur.
+    const from = s.count, rows = 9;
+    s.skin(many, rows, (a, b) => {
+      const w = a * TAU / many, [q, t] = slit(w), k = b / rows, up = ease((Math.sin(w) + .35) / .8), wide = 1 + k * lerp(.42, .66, up);
+      const edge = ball(q, t) + lerp(.0004, .0013, up), fold = Math.sin(Math.PI * Math.min(1, k * 1.25)) * lerp(.0010, .0022, up) * (1 - .8 * ease(-Math.cos(w) * 1.6 - .5));
+      const nose = .55 * k * ease((Math.cos(w) - .80) / .20); // the dark furrow that runs from the corner towards the nose
+      return at(q * wide + nose, t * wide + (t > 0 ? .10 : -.05) * k, lerp(edge, -.0008, ease((k - .30) / .70)) + fold);
+    }, 0, (a, b, p) => {
+      const k = b / rows, up = ease((Math.sin(a * TAU / many) + .35) / .8), nose = ease((Math.cos(a * TAU / many) - .80) / .2);
+      const skin = mix([.170, .105, .064], [.105, .060, .035], up), c = mix([.010, .007, .006], skin, ease((k - lerp(.12, .22, up) - .50 * nose) / .40));
+      return times(c, .84 + .34 * grain(p, 180));
+    }, true, () => [0, 0, side]);
+    for (let n = from; n < s.count; n++) s.v[n * 8 + 6] = gloss(lerp(.36, .70, ease((Math.trunc((n - from) / (many + 1)) - 1) / 3)));
+    // Lashes: long and dense above, a few short ones below.
+    const random = new SeededRandom(83), next = () => random.next();
+    for (let n = 0; n < 74; n++) {
+      const above = n < 60, w = above ? Math.PI * (.10 + .84 * (n + next()) / 60) : Math.PI * (1.15 + .7 * (n - 60 + next()) / 14), [q, t] = slit(w), long = above ? .0072 + .0030 * next() : .0036;
+      const [, out] = lay(q, t), root = at(q * 1.03, t * 1.03, ball(q, t) + (above ? .0014 : .0005)), tip = at(q * 1.03 + .10 * (next() - .5) - .10, t * 1.03 + (above ? .34 : -.22), ball(q, t) + long);
+      const way = sub(tip, root), wide = times(unit(cross(way, [out[0], out[1], out[2] * side])), .00034), middle = add(add(root, times(way, .5)), times([out[0], out[1], out[2] * side], .0009));
+      const i = s.count, normal: Vec = [out[0], out[1], out[2] * side];
+      for (const p of [sub(root, wide), add(root, wide), sub(middle, times(wide, .7)), add(middle, times(wide, .7)), tip]) s.point(p, normal, gloss(.5), [.012, .008, .006]);
+      for (const [a, b, c] of [[0, 1, 3], [0, 3, 2], [2, 3, 4]]) s.i.push(i + a, i + b, i + c, i + a, i + c, i + b);
+    }
   }
 
   /** An ear stands out behind the antler, its open side to the front. */
   private static ear(s: DeerShape, side: number) {
-    const root: Vec = [-.062, .288, side * .044], way = unit([-.74, .20, side * .36]), front = unit([-.40, -.42, side * .80]);
+    const root: Vec = [-.062, .288, side * .044], way = unit([-.66, .36, side * .62]), front = unit([.10, -.62, side * .78]);
     const open = unit(sub(front, times(way, dot(front, way)))), over = cross(way, open), shade = coat.head([-.03, .27, 0]);
     const at = (q: number, t: number, back: number): Vec => {
-      const wide = .029 * Math.max(0, Math.sin(Math.PI * (.10 + .90 * t) ** .72)) ** .62 * (.34 + .66 * ease(t / .34)); // a narrow stalk
-      const p = add(add(add(root, times(way, .118 * t)), times(over, q * wide)), times(open, .55 * wide * q * q - back - .010 * t * t));
+      const wide = .035 * Math.max(0, Math.sin(Math.PI * (.10 + .90 * t) ** .76)) ** .74 * (.34 + .66 * ease(t / .34)); // a narrow stalk
+      const p = add(add(add(root, times(way, .142 * t)), times(over, q * wide)), times(open, .62 * wide * q * q - back - .010 * t * t));
       return [p[0], p[1] - .016 * t * t, p[2]];
     };
     s.skin(14, 20, (a, b) => at(a / 7 - 1, b / 20, 0), gloss(.64), (a, b) => {
@@ -791,27 +859,34 @@ class DeerView {
     for (let n = 0; n < s.count; n++) { const k = n % 315; s.v[n * 8 + 7] = -3 - Math.max(Math.abs(k % 15 - 7) / 7, Math.trunc(k / 15) / 20); }
   }
 
-  /** Thin antlers that sweep back, each with two tines. */
+  /** A rough beam that opens up and outwards from a knotted burr, with a brow tine, a middle tine and a fork at the end. */
   private static antler(s: DeerShape, side: number) {
-    const sweep = (thick: number, thin: number, ...points: Vec[]) => {
-      const way = points.map(([x, y, z]): Vec => [x, y, side * z]), last = way.length - 1, steps = last * 7;
+    const sweep = (thick: number, thin: number, burr: number, ...points: Vec[]) => {
+      const way = points.map(([x, y, z]): Vec => [x, y, side * z]), last = way.length - 1, steps = last * 6, around = 14;
       const at = (t: number): Vec => {
         t = Math.min(last - 1e-4, Math.max(0, t));
         const i = Math.trunc(t), f = way[Math.max(0, i - 1)], g = way[i], h = way[i + 1], j = way[Math.min(last, i + 2)];
         t -= i;
         return [0, 1, 2].map(n => g[n] + .5 * t * (h[n] - f[n] + t * (2 * f[n] - 5 * g[n] + 4 * h[n] - j[n] + t * (3 * (g[n] - h[n]) + j[n] - f[n])))) as Vec;
       };
-      s.skin(12, steps, (a, b) => {
-        const t = b / 7, m = at(t), along = unit(sub(at(t + .05), at(t - .05))), u = unit(cross(along, [.2, .3, 1])), w = cross(along, u);
-        const sn = Math.sin(a * TAU / 12), cs = Math.cos(a * TAU / 12);
-        const wide = lerp(thick, thin, b / steps) * (b === steps ? .1 : 1) * (1 + .22 * (spot(cs * 2 + m[0] * 30, sn * 2 + m[1] * 30, t * 1.5 + m[2] * 30) - .5));
+      s.skin(around, steps, (a, b) => {
+        const t = b / 6, m = at(t), along = unit(sub(at(t + .05), at(t - .05))), u = unit(cross(along, [.2, .3, 1])), w = cross(along, u), far = b / steps;
+        const turn = a * TAU / around, sn = Math.sin(turn), cs = Math.cos(turn);
+        const pearl = spot(cs * 2.4 + m[0] * 85, sn * 2.4 + m[1] * 85, m[2] * 85) - .5, ring = burr * Math.exp(-(((t - .62) / .24) ** 2));
+        // Furrows run up the beam and fade towards the polished tips.
+        const furrow = .075 * Math.cos(5 * turn + 2.2 * Math.sin(t * 1.3)) * (1 - far);
+        const wide = lerp(thick, thin, far ** .82) * (b === steps ? .1 : 1) * (1 + furrow + .34 * pearl * (1 - .7 * far) + ring * (1 + 1.1 * pearl));
         return add(m, times(add(times(u, cs), times(w, sn)), wide));
-      }, gloss(.62), (_, b, p) => mix(times([.108, .055, .027], .59 + .76 * grain(p, 260)), [.62, .54, .414], ease((b / steps - .66) / .29)),
-      true, p => sub(p, at(way.length / 2 - .5)));
+      }, gloss(.62), (a, b, p) => {
+        const far = b / steps, groove = .5 + .5 * Math.cos(5 * a * TAU / around + 2.2 * Math.sin(b / 6 * 1.3));
+        const beam = times(mix([.060, .032, .018], [.165, .104, .062], ease(1.15 * far + .25 * groove)), .55 + .55 * grain(p, 260) + .28 * groove);
+        return mix(beam, [.66, .59, .47], ease((far - .70) / .28));
+      }, true, p => sub(p, at(way.length / 2 - .5)));
     };
-    sweep(.0092, .0028, [-.066, .238, .022], [-.108, .262, .040], [-.165, .270, .072], [-.222, .246, .096], [-.268, .196, .102]);
-    sweep(.0062, .0022, [-.100, .258, .037], [-.122, .222, .042], [-.152, .184, .043]);
-    sweep(.0056, .0020, [-.196, .262, .086], [-.226, .286, .104], [-.264, .292, .116]);
+    sweep(.0136, .0029, .46, [-.056, .238, .021], [-.088, .250, .029], [-.150, .280, .064], [-.224, .297, .106], [-.296, .286, .132], [-.362, .256, .130]);
+    sweep(.0086, .0022, 0, [-.100, .256, .035], [-.117, .228, .046], [-.150, .204, .055], [-.190, .194, .054]);
+    sweep(.0078, .0021, 0, [-.206, .295, .096], [-.232, .268, .113], [-.272, .244, .121]);
+    sweep(.0070, .0021, 0, [-.290, .288, .130], [-.326, .303, .121], [-.366, .314, .103]);
     for (let n = 0; n < s.count; n++) s.v[n * 8 + 7] = -2;
   }
 

@@ -35,6 +35,7 @@ class DeerTrunk {
     return (y: number, z: number) => {
       y = Math.abs(y);
       let d = DeerTrunk.oval(y, z - off, out, round);
+      if (x < -.50) d -= faceRelief((x + meatHigh) / deerSize, Math.atan2((z - off) / round, y / out));
       for (const limb of [thigh, shoulder]) if (limb) d = DeerTrunk.join(d, DeerTrunk.oval(y - limb[2], z - limb[3], limb[0], limb[1]));
       return d - this.swell;
     };
