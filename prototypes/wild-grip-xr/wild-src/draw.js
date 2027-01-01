@@ -1,5 +1,5 @@
 // Draws the restaurant with WebGL 2 from the lists the game hands over, in the order and with the light of the engine:
-// shadow, depth, solid things, a copy of them, clear things, tones, smooth edges, words.
+// shadow, optional depth prepass, solid things, a copy of them, clear things, tones, smooth edges, words.
 // Pictures lie in memory with their upper row first, as in the engine, so that the materials see the same slopes and places; only the last step turns them over.
 'use strict';
 const FRAME = `
@@ -419,6 +419,9 @@ export class WebGL2Renderer {
     for (const [n, size, at] of [[0, 2, 0], [1, 2, 8], [2, 4, 16]]) { gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, size, gl.FLOAT, false, 32, at); }
     this.frame = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, this.frame); gl.bufferData(gl.UNIFORM_BUFFER, 224 + 512, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.frame);
     this.dual = this.dualWord = undefined;
+    this.xrOpaque = !!globalThis.EngineXR;
+    this.shadowKey = null;
+    this.shadowPasses = this.shadowHits = this.depthPasses = 0;
     this.solid = this.sceneProgram(DEPTH_VERTEX(false), NOTHING); this.dark = this.sceneProgram(DEPTH_VERTEX(true), NOTHING); this.tone = this.link(SCREEN, TONE); this.edges = this.link(SCREEN, EDGES(false)); this.word = this.link(WORDS_VERTEX, WORDS); this.show = this.link(SCREEN, SHOW);
     this.texture(0, 1, 1, new Uint8Array([255, 255, 255, 255]), 0, 0, 0); this.night = this.cubes(this.light.night); this.room = this.cubes(this.light.room);
     this.dfg = this.plain(gl.RGBA8, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(this.light.table), gl.LINEAR);
@@ -596,6 +599,7 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     const box=bounds ?? hairBounds(vertices,m.radius);
     m.sweep=paired ? sweptBounds(m.box,box) : null;
     m.box=box; m.updated=s.epoch; m.prior=paired;
+    m.geometry=(m.geometry??0)+1;
     gl.bindBuffer(gl.ARRAY_BUFFER,m.v);
     gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.DYNAMIC_DRAW);
   }
@@ -672,6 +676,7 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     const box=vertices ? (upload.box === undefined ? meshBounds(vertices) : upload.box) : m.box;
     m.sweep=paired ? sweptBounds(m.box,box) : null;
     m.box=box; m.updated=s.epoch; m.tinted=tinted;
+    if(vertices||indices)m.geometry=(m.geometry??0)+1;
     if (vertices) {
       gl.bindBuffer(gl.ARRAY_BUFFER,m.v);
       if(patch){
@@ -777,6 +782,39 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, mask, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrInto);
   }
+  // The shadow camera is independent of the headset. Reuse its depth only
+  // when every input to the shadow vertex shaders is unchanged. Numeric
+  // slots can be reassigned and the worker recycles transform buffers.
+  sameShadow(frame, casters) {
+    if (!this.xrOpaque) return false;
+    const key=this.shadowKey??={view:new Float32Array(16),items:[],valid:false};
+    const {view,transforms}=frame;
+    let same=key.valid && casters.length===key.items.length;
+    key.valid=false;
+    for(let k=0;k<16;k++){
+      const value=view[16+k];
+      if(key.view[k]!==value)same=false;
+      key.view[k]=value;
+    }
+    key.items.length=casters.length;
+    for(let i=0;i<casters.length;i++){
+      const one=casters[i], mesh=this.meshes.get(one.slot);
+      // Hand deformation is evaluated in the shader at display frequency.
+      if(this.pulled.has(one))return false;
+      const entry=key.items[i]??={world:new Float32Array(16)};
+      if(entry.mesh!==mesh || entry.geometry!==mesh.geometry ||
+         entry.count!==one.count || entry.phase!==mesh.phase)same=false;
+      entry.mesh=mesh;entry.geometry=mesh.geometry;
+      entry.count=one.count;entry.phase=mesh.phase;
+      for(let k=0;k<16;k++){
+        const value=transforms[one.worldOffset+k];
+        if(entry.world[k]!==value)same=false;
+        entry.world[k]=value;
+      }
+    }
+    key.valid=true;
+    return same;
+  }
   /** @param {SceneFrame} frame */
   drawScene(frame, w, h) {
     const gl = this.gl;
@@ -862,11 +900,28 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
       }
     };
     gl.vertexAttrib4f(3, 1, 1, 1, 1); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.colorMask(true, true, true, true);
-    if(!this.reuseShadow){    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowInto); gl.viewport(0, 0, 512, 512); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); plain(this.dark, shadow);}
+    if(!this.reuseShadow){
+      if(this.sameShadow(frame,shadow))this.shadowHits++;
+      else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowInto);
+        gl.viewport(0,0,512,512);
+        gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);
+        plain(this.dark,shadow);
+        this.shadowPasses++;
+      }
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrInto); gl.viewport(0, 0, w, h); gl.clearColor(.018, .0196, .0228, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    // The fire pit and fur have enough overdraw to pay for a depth prepass.
-    gl.colorMask(false, false, false, false); plain(this.solid, solid); gl.colorMask(true, true, true, true);
-    gl.depthMask(false); gl.depthFunc(gl.LEQUAL); let last,lastProgram; const use = one => {
+    // XR draws every opaque surface, including the instanced hair, just
+    // once per eye. Keep LEQUAL and draw order for coincident surfaces.
+    if(!this.xrOpaque){
+      gl.colorMask(false,false,false,false);
+      plain(this.solid,solid);
+      gl.colorMask(true,true,true,true);
+      gl.depthMask(false);
+      this.depthPasses++;
+    }
+    gl.depthFunc(gl.LEQUAL);
+    let last,lastProgram; const use = one => {
       const material=this.materials[one.material], mesh=this.meshes.get(one.slot);
       const base=this.programs.get(material.name), p=mesh.density ? base.hair : base;
       if (last !== material || lastProgram !== p) {
@@ -881,6 +936,7 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
       place(p,one); put(p,one,mesh);
     };
     solid.forEach(use);
+    if(this.xrOpaque)gl.depthMask(false);
     if (clear.length) {
       let mask = 0;
       for (const one of clear) mask |= this.programs.get(this.materials[one.material].name).backgroundMask;

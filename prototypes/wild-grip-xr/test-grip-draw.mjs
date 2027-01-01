@@ -44,9 +44,10 @@ const transform=[...id, 0,2,0,0,-1,0,0,0,0,0,1,0,.1,-.2,.3,1];
 const local=[.2,0,0,.01,.01,.01], far=[-.2,0,0,.01,.01,.01];
 assert(nearGrip(local,transform,16,g));assert(!nearGrip(far,transform,16,g));
 const draws=[];
-let current,slot;
-function capture(){draws.push({slot,weight:current.weight,phase:current.phase,pull:current.pull});}
+let current,slot,writeDepth;
+function capture(){draws.push({slot,writeDepth,weight:current.weight,phase:current.phase,pull:current.pull});}
 r.gl=new Proxy({
+  depthMask(value){writeDepth=value;},
   useProgram(p){current=p;},
   uniform4f(_,x,y,z,w){if(w)assert.deepEqual([x,y,z],grip.at);current.weight=w;},
   uniform3f(_,x,y,z){current.pull=[x,y,z];},
@@ -75,4 +76,45 @@ for(const [input,right] of [[grip,false],[grip,true],[leg,false],[leg,true],[nul
 assert.equal(r.gripDraws,21);
 assert.equal(r.gripHairDraws,8);
 assert.deepEqual(grip.delta,[.3,.4,0]);
+// Use recycled buffers, as in the worker. An eye-only change may reuse
+// shadow depth, but a deformation or a slot replacement must refresh it.
+Object.assign(r,{xrOpaque:true,grip:null,shadowPasses:0,shadowHits:0,depthPasses:0});
+frame.transforms=new Float32Array(frame.transforms);
+frame.view=new Float32Array(frame.view);
+function eye(shadow,right=false){
+  r.reuseShadow=right;
+  draws.length=0;
+  const passes=r.shadowPasses,hits=r.shadowHits;
+  r.drawScene(frame,1440,1584);
+  assert.equal(r.depthPasses,0);
+  assert.equal(r.shadowPasses-passes,Number(shadow));
+  assert.equal(r.shadowHits-hits,Number(!right&&!shadow));
+  assert.equal(draws.length,items.length*(shadow?2:1));
+  assert.equal(writeDepth,false);
+  for(const d of draws.slice(-items.length))
+    assert.equal(d.writeDepth,!r.materials[items[d.slot].material].clear);
+}
+eye(true);
+eye(false,true);
+frame.view[12]=.002;
+eye(false);
+frame.view[28]=.002;
+eye(true);
+frame.transforms[28]+=.001;
+eye(true);
+r.meshes.get(1).geometry=1;
+eye(true);
+r.meshes.set(1,{...r.meshes.get(1)});
+eye(true);
+r.blend=.75;
+eye(true);
+eye(false);
+r.grip=leg;
+eye(true);
+eye(false,true);
+eye(true);
+r.grip=null;
+eye(true);
+r.materials[1].clear=true;
+eye(false);
 console.log('Grip draw tests passed', {compiled,draws:r.gripDraws,hair:r.gripHairDraws});

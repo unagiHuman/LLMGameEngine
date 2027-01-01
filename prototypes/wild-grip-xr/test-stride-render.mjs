@@ -49,7 +49,9 @@ function replace(u){
   renderer.beginSnapshot(++serial);
   writes.length=0;
   const upload={...u,...delta.encode(slot,u,x=>x.slice())};
+  const before=renderer.meshes.get(slot),version=before?.geometry;
   renderer.mesh(slot,upload);
+  if(before && before===renderer.meshes.get(slot))assert.equal(before.geometry,version+1);
   const m=renderer.meshes.get(slot);
   check(m,u);
   assert(!m.prior && !m.sweep);

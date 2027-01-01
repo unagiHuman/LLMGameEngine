@@ -34,3 +34,30 @@ assert.equal(update(null,pose(.22))[0],0);
 update(null,pose(.22,0));
 assert.equal(update(null,pose(NaN))[0],0);
 console.log('Grip transitions, depth, wrist rotation, knife, focus, jump and NaN handling passed');
+
+// A valid panel press gives one click, even if held across many updates.
+// Moving outside, releasing or losing focus must not generate a pulse.
+const entry=readFileSync(new URL('./wild-src/index.js',import.meta.url),'utf8');
+const {panelHit}=await import(pathToFileURL(resolve(process.argv[2]||'traces','src/xr-interaction.js')));
+const clicks=[],stats={presses:0}, oldXR=globalThis.EngineXR;
+const input=Function('three','origin','panelHit','scene','page','stats',
+  'const {Matrix4,Vector3,Quaternion}=three;'+
+  entry.slice(entry.indexOf('const v=()=>'),entry.indexOf('let lastReset='))+
+  ';return input')(three,origin,panelHit,{view},{pointer(){}},stats);
+try{
+  globalThis.EngineXR={pulse(...args){clicks.push(args);}};
+  const press=pose(0,0,undefined,.9);
+  input(press,0,false);
+  input(pose(0,0,new Quaternion(0,1,0,0),.9),0,true);
+  assert.equal(clicks.length,0);
+  input(press,0,true);
+  input(press,0,true);
+  input(pose(0,0),0,true);
+  input(press,1,true);
+  input(null,1,false);
+  assert.deepEqual(clicks,[['right',.12,12],['left',.12,12]]);
+  globalThis.EngineXR={};
+  input(press,1,true);
+  assert.equal(stats.presses,3);
+}finally{globalThis.EngineXR=oldXR;}
+console.log('Panel haptics, held trigger, release, focus and missing haptic support passed');

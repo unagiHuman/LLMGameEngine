@@ -98,7 +98,12 @@ function input(hand,index,focused) {
   if(held[index] && !valid)page.pointer(id,3,.5,.5);
   if(valid && (down||held[index])) {
     page.pointer(id,!down?2:held[index]?0:1,x,y);
-    if(!held[index])stats.presses++;
+    if(!held[index]){
+      stats.presses++;
+      // Give a light click on panel press. This also initializes native
+      // haptic dispatch before the first time-critical grip or knife hit.
+      globalThis.EngineXR?.pulse?.(index===0?'right':'left',.12,12);
+    }
   }
   held[index]=!!(valid&&down);
 }
@@ -147,6 +152,7 @@ function update({head,time,left,right,focused}) {
 }
 function ui(frame) {
   const data=frame.corners;
+  if(!cursor[0]&&!cursor[1])return {corners:data,runs:frame.runs};
   const runs=frame.runs.slice(), visible=cursor.filter(Boolean);
   const out=new Float32Array(data.length+visible.length*12*8);
   out.set(data);
@@ -261,6 +267,9 @@ function renderView({width,height,pose:eye,projection,eye:index},overlay) {
   stats.gpuHairDraws=renderer.gpuHairDraws||0;
   stats.gripDraws=renderer.gripDraws||0;
   stats.gripHairDraws=renderer.gripHairDraws||0;
+  stats.shadowPasses=renderer.shadowPasses;
+  stats.shadowHits=renderer.shadowHits;
+  stats.depthPasses=renderer.depthPasses;
   stats.eyes++;
 }
 function renderStereo(left,right) {
