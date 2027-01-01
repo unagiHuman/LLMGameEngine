@@ -59,6 +59,10 @@ function Export-SdkJsPayload([string]$Dotnet){
     foreach($f in 'run.mjs','trace.mjs'){Copy-SdkFile (Join-Path $taskRoot "tools/packages/$f") "tools/packages/$f"}
     # One effect of a game alone, as a picture with numbers (js/engine/effect.js).
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/view-effect.ps1') 'view-effect.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/view-model.ps1') 'view-model.ps1'
+    foreach($f in 'viewer.js','panel.js','model.js'){
+        Copy-SdkFile (Join-Path $taskRoot "tools/model-viewer/$f") "tools/model-viewer/$f"
+    }
     # The product those tools run, and every language of a game with the texts that do not fit (js/engine/language.js).
     foreach($f in 'js-tool-product.ps1','view-languages.ps1'){Copy-SdkFile (Join-Path $PSScriptRoot "../binary-sdk/$f") $f}
     # A fire, a smoke or an explosion computed as a fluid into the film of js/engine/film.js (Node).

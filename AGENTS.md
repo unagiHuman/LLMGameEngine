@@ -1,3 +1,5 @@
+2027-01-01：[モデルビューワー](plans/model-viewer-v1-progress.md)。js-three のゲームで `engine model` がモデル 1 つを窓に出し、止めた場面を保存して同じ絵を撮り直せる。Windows で確認。
+
 2026-12-30：[レビュー修正](plans/engine-review-fixes-progress.md)。優先10件と追加12件を修正し Windows で主要確認。GravityGate の既存のゴール時刻差は継続。
 
 2026-12-30：[Mac 用 js-three 段 3](plans/engine-mac-module-stage3-progress.md)。段 2 は M3 合格の報告。手元用の .app と検査を実装し、Windows で模擬導入と固定復元を確認。段 3 は実機待ち。

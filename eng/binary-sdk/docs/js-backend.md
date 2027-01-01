@@ -1090,6 +1090,46 @@ a cube of 10 cm on tiles of 1 m, into one picture (`EFFECT_PICTURE`), and prints
   what is likely wrong: `WHITE`, `FAINT_BY_DAY`, `FAINT_BY_NIGHT`, `UNDER` the floor, `LARGE`, `MOST`. `EFFECT_UNSEEN`: nothing is seen. `EFFECT_GPU`: the time of the GPU over a screen of 1920x1080.
 - The numbers find what is broken, not what is ugly: look at the picture.
 
+### Looking at one model: `engine model` (Windows)
+
+In a js-three game, `engine model src/robot.glb` opens a window. Drag to turn, use the wheel to come closer.
+Choose a clip, stop it, drag the time back or play at quarter speed. To see exactly what the game builds,
+put a small module in **view/** beside **src/**. Only the tool loads it. Keep the builder in the game:
+
+```js
+// view/items.js
+import {makeBox, makeGuard} from '../src/actors.js'
+export default () => makeBox() // an Object3D
+export const robot = {glb: 'src/robot.glb', clip: 'Walk'}
+export function guard() {
+  const g = makeGuard()
+  return {object: g.mesh, states: {idle: 4, warn: 1, strike: 0.5},
+          pose: ({state, t}) => g.show(state, t)}
+}
+```
+
+- `engine model view/items.js -Name guard -State warn` (`view-model.ps1 -Game . -File view/items.js …`).
+  The buttons at the bottom are the exports. Save a change under `view/` or `src/` to see it in the same window.
+  A failed load keeps the last page. Close and open again after C#, package or SDK changes.
+- Click **撮影条件を保存** to stop and write `.cache/models/shot.json`. Give that file and
+  `engine model view/items.js -Shot .cache/models/shot.json -Out check.png` to someone with the same game.
+  The picture leaves out the controls. The game files themselves are not saved. A changed source gives `MODEL_CHANGED`.
+- Or ask for a sheet: `engine model view/items.js -Name guard -State warn -Times 0,0.25,0.75 -Yaw 0,90,180 -Pitch 15 -Size 1536x1024 -Tone aces -Out guard.png`.
+  Rows are seconds in this state, columns degrees from +Z towards +X. Pitch looks down from above when positive.
+  `-View game` uses the game's camera instead of the two angles. Tone: aces, agx, neutral or none.
+- A factory may be async. It gets `{scene, camera, renderer, overlay, seed, variant}`. Add the model to
+  `scene` or return it. Add guides such as an attack outline to `overlay`. Keep the preview separate from a live game.
+  `pose({state,t,view,seed})` sets an absolute pose, repeatable even backwards, in steps of 1/60 second.
+  State lengths are seconds. Or return `{object, update(dt,camera)}` from a factory: going back starts it afresh.
+  For node materials export `const renderer = 'nodes'` from the module (three/webgpu with forceWebGL).
+- Optional on the result: `name`, `labels` (state names), `gameCamera(aspect)` returning the camera after pose,
+  `dispose()` on leaving, and `variants: ['before']`. For `-Compare before`, the factory gets `variant === 'before'`
+  for the left side and no variant for the right. They share the current camera and time. Keep the old builder in view/.
+- `MODEL_PICTURE` names the PNG. The JSON beside it has `cells` (`MODEL_AT`: camera, time, triangle count including
+  instances, world bounds in metres, excluding guides; shader deformation can only be estimated) and `gpu`
+  (`MODEL_GPU`: first pose of each version, 1920×1080, median ms with and without the subject, and their difference).
+  Small differences are noisy. `-NoGpu` skips timing. An unavailable time is null.
+
 ### A game in several languages: `Language`, `engine languages`
 
 HTML is shown as in Chrome in any language without doing anything for it: Thai, Lao, Khmer and Burmese break between words, Arabic and Hebrew run from the right (`dir="rtl"` or `dir="auto"`, with
