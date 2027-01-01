@@ -2,7 +2,7 @@
 param(
     [switch]$Baseline,[switch]$PackedTrace,
     [ValidateRange(1,7200)][int]$Frames=1600,
-    [ValidateSet('direct','reverse','drop','reach','deer','work','cut','portion','take','grill')][string]$Scenario='grill',
+    [ValidateSet('direct','reverse','drop','reach','deer','work','cut','portion','leg','take','grill')][string]$Scenario='grill',
     [ValidateRange(70,100)][int]$Scale=100,
     [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Tag
 )
@@ -67,11 +67,14 @@ try {
     $code=$LASTEXITCODE
     Get-Content -LiteralPath "$w/$Tag.log" -Tail 25
     if($code){exit $code}
-    if($Scenario -in 'portion','take','grill'){
+    if($Scenario -in 'portion','leg','take','grill'){
         $session=Get-Content -LiteralPath "$w/$Tag.log" -First 1
         $workshop=(Get-Content -LiteralPath "$session/session.json" -Raw|ConvertFrom-Json).xr[0].workshop
         if($workshop.swipePreviewFrames){
             Write-Host ('Swipe release to cut preview {0:F1} ms, {1} submitted frames' -f $workshop.swipePreviewMs,$workshop.swipePreviewFrames)
+            if($Scenario -eq 'leg' -and $workshop.ticks -ge 359 -and $workshop.step359 -notmatch '後ろ脚'){
+                throw 'The leg preview did not match the replay'
+            }
         }elseif($workshop.ticks -ge 359){
             throw 'Cut preview did not appear after the swipe'
         }

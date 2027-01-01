@@ -6,6 +6,12 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 const base=process.argv[2]||'.', out=process.argv[3];
+const scenario=process.argv[4]||'loin';
+const expected={
+  loin:'腰の肉　約146g',leg:'後ろ脚（骨ごと）　約1607g',
+  turn:'あばら（骨ごと8本）　約469g',cancel:'お腹の肉　約30g'
+};
+assert(Object.hasOwn(expected,scenario));
 const root=pathToFileURL(join(base,'wild-src')+'/');
 const {MeatPage}=await import(new URL('bridge.js',root));
 const {default:createMeat}=await import(new URL('wild-module.js',root));
@@ -56,22 +62,35 @@ function point(x,y,down){
   if(down||held)page.pointer(1,down?held?0:1:2,x,y);
   held=down;
 }
-for(let n=1;n<=460;n++){
+const end=scenario==='loin'?460:scenario==='cancel'?363:310;
+for(let n=1;n<=end;n++){
   if(n>=5&&n<=9)point(656/1920,89/1080,n<=8);
   if(n>=50&&n<=85)point(.48,.34+Math.min(34,n-50)*.009,n<=84);
   if(n>=99&&n<=102)point(.595,.496,n<=101);
   if(n>=160&&n<=198)point(.48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
   if(n>=235&&n<=286){
     const angle=Math.min(50,n-235)*Math.PI/25;
-    point(.49+.040*Math.cos(angle),.50+.095*Math.sin(angle),n<=285);
+    if(scenario==='leg')point(.46+.15*(n-235)/50,.49-.03*(n-235)/50,n<=285);
+    else if(scenario==='turn'&&n>=278){
+      const u=(n-277)/9;
+      point(.51+.120*u,.42+.12*u,n<=285);
+    }else if(scenario==='cancel'&&n===286){
+      page.pointer(1,3,.5,.5);held=false;
+    }else point(.49+.040*Math.cos(angle),.50+.095*Math.sin(angle),n<=285);
+  }
+  if(scenario==='cancel'&&n>=300&&n<=351){
+    const angle=Math.min(n-300,50)*Math.PI/25;
+    point(.56+.028*Math.cos(angle),.52+.062*Math.sin(angle),n<=350);
   }
   if(n>=366&&n<=369)point(.36,.448,n<=368);
   stamp+=1000/72;
   bytes=matches=0;
   page.step();
+  if(n===297&&scenario==='cancel')assert(!text.includes('部位に合わせた線'),text);
+  if(n===(scenario==='cancel'?363:310))assert(text.includes(expected[scenario]),text);
   if(!live&&text.includes('切れた'))live=n;
   rows.push({n,bytes,matches,parts,hash});
 }
-assert(live>365&&rows[live-1].parts>0);
-console.log(live,rows[live-1]);
+if(scenario==='loin')assert(live>365&&rows[live-1].parts>0);
+console.log(scenario,live,live?rows[live-1]:rows.at(-1));
 writeFileSync(out,JSON.stringify({cut:live,rows}));

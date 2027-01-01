@@ -14,7 +14,7 @@
   // The same tick can be displayed multiple times while the worker is busy.
   // Start at the first trigger release. Stop at the first committed frame
   // offering a cut. Both timestamps use the predicted XR display clock.
-  if(bench==='portion'||bench==='take'||bench==='grill'){
+  if(bench==='leg'||bench==='portion'||bench==='take'||bench==='grill'){
     if(n===286 && held[0] && stats.swipeReleaseMs==null){
       stats.swipeReleaseMs=time;
       stats.swipeReleaseFrame=stats.updates;
@@ -49,7 +49,9 @@
   if(bench!=='work'&&bench!=='deer'&&n>=50&&n<=85)point(.48,.34+Math.min(34,n-50)*.009,n<=84);
   if(bench!=='work'&&bench!=='deer'&&n>=99&&n<=102)point(.595,.496,n<=101);
   if(bench!=='work'&&bench!=='deer'&&n>=160&&n<=198)point(.48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
-  if((bench==='portion'||(bench==='take'||bench==='grill')) && n>=235 && n<=286){
+  if(bench==='leg' && n>=235 && n<=286){
+    point(.46+.15*(n-235)/50,.49-.03*(n-235)/50,n<=285);
+  }else if((bench==='portion'||(bench==='take'||bench==='grill')) && n>=235 && n<=286){
     const angle=Math.min(50,n-235)*Math.PI/25;
     point(.49+.040*Math.cos(angle),.50+.095*Math.sin(angle),n<=285);
   }

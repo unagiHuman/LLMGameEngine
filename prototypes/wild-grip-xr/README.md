@@ -30,9 +30,23 @@ PowerShell 7.5とNode.jsを使い、このディレクトリで実行します�
 ```powershell
 $env:DOTNET_TieredCompilation='0'
 ./Replay-Stride72.ps1 -Scenario portion -Frames 775 -Tag portion1
+./Replay-Stride72.ps1 -Scenario leg -Frames 775 -Tag leg1
 ```
 
 Meta XR Simulator 76、Quest 3設定、マルチビュー、描画倍率100%、ホスト `11a9121e` で旧版・新版・新版・旧版の順に各775フレームを再生した。旧版は555.6 msと611.1 ms（40組と44組）、新版は2回とも55.6 ms（4組）。両版とも腰肉約146 gを選び、切断完了まで確認した。上記の25,009組の計測は変更前の記録。
+
+### 切断候補の先行計算
+
+囲みが閉じ始めたら、部位の輪郭に沿う候補を分割して計算する。トリガーを離した時点で改めて部位を決め、輪郭、種となる点、肉の変形、骨の位置、切断状態が一致した場合だけ続きから計算する。後ろ脚の骨と境界は待機中に準備し、今回の刃が通る場所を最後に加える。
+
+同じホストと倍率で前回版（4869eeed）と比較した。各回775組。後ろ脚は候補の表示まで、腰肉は切断完了まで確認した。前回版は各1回、今回版は腰肉2回と後ろ脚1回。
+
+| 操作 | 前回版 | 今回版 |
+|---|---:|---:|
+| 腰肉を囲む | 55.6 ms（4組） | 2回とも13.9 ms（1組） |
+| 後ろ脚を横切る | 361.1 ms（26組） | 83.3 ms（6組） |
+
+先行計算中のワーカー処理は最長23.0 ms。描画とは並行している。先頭30組と末尾の画像保存1組を除いた今回の2,232組で、13.89 msの描画予算を1回超過した。腰肉2回目の208組目（0始まり）で20.82 ms、スワイプを離したのは330組目。Quest 3実機の表示遅延は未測定。
 
 ### 回帰試験
 
@@ -41,6 +55,10 @@ node test-stride-delta.mjs
 node test-stride-render.mjs
 node test-stride-hair.mjs
 node test-stride-pose.mjs
+foreach($stroke in 'loin','leg','turn','cancel'){
+    node test-drift-cut.mjs . "$env:TEMP/wild-$stroke.json" $stroke
+    if($LASTEXITCODE){throw "Cut replay failed for $stroke"}
+}
 ./Bench-Stride72.ps1 -Runs @('finaldirect11','finalgrill11','stressreverse11')
 ```
 
