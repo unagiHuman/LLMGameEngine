@@ -312,7 +312,7 @@ public sealed partial class MeatSoft
         return () =>
         {
             if (key != (Version, volume.CutLinks, volume.GrainCount, nailed, MeatFlank.Near) ||
-                !positions.AsSpan().SequenceEqual(x.AsSpan(0, nodeCount)) || poses.Length != Bones.Count) return false;
+                !MemoryMarshal.AsBytes(positions.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(x.AsSpan(0, nodeCount))) || poses.Length != Bones.Count) return false;
             for (int i = 0; i < poses.Length; i++) if (poses[i] != Bones[i].Pose) return false;
             return true;
         };
@@ -721,6 +721,7 @@ public sealed partial class MeatSoft
     internal sealed class Forecast(int count)
     {
         internal readonly MeatVolume.Stroke Stroke = new(count);
+        internal uint[]? LegHighlight;
         internal readonly List<Portion> Parts = [];
         internal readonly List<int> Banks = [];
         internal Vector3? Joined;
@@ -779,10 +780,14 @@ public sealed partial class MeatSoft
             if (search.Found.Count > 0 && search.Found.Contains(Thigh))
             {
                 // Retain the ordered knife selection used when the leg is pulled free.
+                // Build the preview membership index in the same slices as the
+                // ordered selection. Drawing only needs one bit per grain.
+                var highlight = plan.LegHighlight = new uint[(volume.Inside.Length + 31) >> 5];
                 var selection = new HashSet<int>(search.Found.Count);
                 foreach (int i in search.Found)
                 {
                     selection.Add(i);
+                    highlight[i >> 5] |= 1u << (i & 31);
                     if ((selection.Count & 4095) == 0) yield return i;
                 }
                 plan.Parts.Add(Weigh(selection, Thigh, true));

@@ -15,7 +15,7 @@ internal sealed partial class MeatScene
     internal static readonly string Hash = Convert.ToHexStringLower(SHA256.HashData("meat-volume"u8));
     private readonly MeatVolume volume; private readonly MeatSurface surface; public readonly MeatSoft Soft;
     /// <summary>One GPU mesh: the uncut points, where they hang in the moving cells, and the copy drawn last.</summary>
-    private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public int[]? Cubes; public HashSet<int>? Damp; public (int[] Places, uint[] Faces)? Coated; public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[]? Cells; public int Since; /* the version of the meat its places were looked up in */ public bool Rests, Loose; public bool? Under; public int UnderAt; /* what held of the hide when it was looked up */ public Vector3 From, Till; public int Halves; /* 1: some of it is of the near side of the deer, 2: of the far one */ public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Coarse, Touched, Fresh, Anew; public bool[]? Slept; /* which corners were last drawn on sleeping cells: they stay as they are */ /* The renderer copies what it is given, so the same list serves every picture. */ public ForwardVertex[]? Points, Wet; public Vector4[]? Tint; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public (float Deep, Vector3 Rise)[]? Juicy; public int JuicyAt; /* the film on every point, and which film that was */ public Fold[]? Pucker; public Vector3[]? Up; public Vector3 Low, High; public int BoxAt; public int MarkAt; public byte[]? Marks;
+    private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public int[]? Cubes; public HashSet<int>? Damp; public (int[] Places, uint[] Faces)? Coated; public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[]? Cells; public int Since; /* the version of the meat its places were looked up in */ public bool Rests, Loose; public bool? Under; public int UnderAt; /* what held of the hide when it was looked up */ public Vector3 From, Till; public int Halves; /* 1: some of it is of the near side of the deer, 2: of the far one */ public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Coarse, Touched, Fresh, Anew; public bool[]? Slept; /* which corners were last drawn on sleeping cells: they stay as they are */ /* The renderer copies what it is given, so the same list serves every picture. */ public ForwardVertex[]? Points, Wet; public Vector4[]? Tint; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public (float Deep, Vector3 Rise)[]? Juicy; public int JuicyAt; /* the film on every point, and which film that was */ public Fold[]? Pucker; public Vector3[]? Up; public Vector3 Low, High; public ForwardMesh? BoxOf; public int MarkAt; public byte[]? Marks;
         public DrawingPose Pose; public ForwardMesh? Completed;
         public int ShellAt = -1, ShellPiece;
         // Keep the old sampling order for aiming, zoom and visibility. Only repeated points need a record.
@@ -60,6 +60,7 @@ internal sealed partial class MeatScene
         return any;
     }
     private Paged<byte>? marks;
+    private uint[]? legMarks;
     internal void Mark(List<MeatSoft.Portion> raised, MeatSoft.Forecast? forecast)
     {
         if (forecast is { Parts.Count: 0 }) forecast = null;
@@ -68,11 +69,14 @@ internal sealed partial class MeatScene
         marks.Clear();
         liftedLegs = liftedFace = 0; Pelts?.Lift7(raised);
         packedMarks.Clear();
+        legMarks = null;
         void MarkPart(MeatSoft.Portion part, byte mask)
         {
             // Only the visible anchors need the highlight. Keep the actual
             // knife selection intact for the later pull.
-            if (part.Own.Packed || (part.Leg && mask == 2)) packedMarks.Add((part.Own, mask));
+            if (mask == 2 && part.Leg && forecast?.LegHighlight is { } bits)
+                legMarks = bits;
+            else if (part.Own.Packed || (part.Leg && mask == 2)) packedMarks.Add((part.Own, mask));
             else foreach (int i in part.Own) marks[i] |= mask;
         }
         // Store the narrow shadow independently of which side can be taken.
@@ -559,6 +563,7 @@ internal sealed partial class MeatScene
                 {
                     int anchor = m.Rest[n].Anchor;
                     byte mark = marks[anchor];
+                    if (legMarks is { } bits && (bits[anchor >> 5] & (1u << (anchor & 31))) != 0) mark |= 2;
                     foreach (var (set, mask) in packedMarks) if (set.Contains(anchor)) mark |= mask;
                     if (mark == 0) continue;
                     lifted |= (mark & 1) != 0;
@@ -585,6 +590,9 @@ internal sealed partial class MeatScene
             bool fresh = m.Fresh || Soft.Moved(m.Cells); m.Fresh = false; bool loose = m.Loose = m.Hooks.Length != m.Rest.Length || hang && !Lasts(m); if (every > 1 && !loose && !(volume.DrawnHunt && fresh) && (key + only) % every != 0) continue;
             // Only a mesh whose own cells were cut looks up its places again. Sleeping meat keeps its last picture, so nothing is sent to the GPU again.
             if (loose) m.Cells = null; else m.Cells ??= Soft.CellsOf(m.Hooks);
+            // Preserve the completed mesh identity while its geometry is unchanged.
+            if (every == 1 && !loose && !fresh && m.Marks is null && m.Drawn is not null &&
+                m.Pose == preparedPose && ReferenceEquals(m.Completed, m.Drawn)) continue;
             bool rests = !loose && m.Drawn is not null && Array.TrueForAll(m.Cells!, Soft.Asleep); if (rests && m.Rests && !fresh && every == 1) continue; // every = 0: send all, for the cost test
             m.Rests = rests; m.Since = version; if (loose && m.Hooks.Length != m.Rest.Length) m.Hooks = new MeatSoft.Hook[m.Rest.Length]; m.Points ??= new ForwardVertex[m.Rest.Length]; m.Up ??= new Vector3[m.Rest.Length];
             m.Anew = fresh || loose || every != 1 || m.Slept is null; m.Slept ??= new bool[m.Rest.Length]; if (m.Touched && !m.Coarse) m.Pucker ??= Array.ConvertAll(m.Uncut, c => Pucker(c.Position)); if (!m.Coarse) m.Tint = m.Touched ? m.Base.VertexColors : null; // every reading of it copies the whole list
@@ -761,14 +769,42 @@ internal sealed partial class MeatScene
 
     /// <summary>The meat under a window position: the point, and the grain it belongs to.</summary>
     public (int Grain, Vector3 Point)? Pick(Vector2 at) { long lag = Lag.Now; var on = Picked(at); Lag.Lap("look: meat", ref lag); return on; }
+    // Retain the exact ray hits of one tentative cut. The caller still samples
+    // the moving hide, and a changed ray falls through to the usual picker.
+    internal Action? RememberPicks()
+    {
+        if (Parcel >= 0 || pickedAt != drawnAt || parcelPicked != Parcel) return null;
+        var surfaces = meshes.Values.Select(m => (Part: m, Picture: m.Drawn)).ToArray();
+        var hits = picked.ToArray();
+        return () =>
+        {
+            if (Parcel >= 0 || surfaces.Length != meshes.Count) return;
+            int i = 0;
+            foreach (var m in meshes.Values)
+            {
+                var saved = surfaces[i++];
+                if (m != saved.Part || !ReferenceEquals(m.Drawn, saved.Picture)) return;
+            }
+            RefreshPicks();
+            foreach (var hit in hits) picked.TryAdd(hit.Key, hit.Value);
+        };
+    }
+    private void RefreshPicks()
+    {
+        if (pickedAt == drawnAt && parcelPicked == Parcel) return;
+        picked.Clear();
+        pickedAt = drawnAt;
+        parcelPicked = Parcel;
+    }
     private (int Grain, Vector3 Point)? Picked(Vector2 at)
     {
         // One press asks several times for the same place, and most parts of the meat lie nowhere near the line of sight.
-        var (origin, direction) = Ray(at); if (pickedAt != drawnAt || parcelPicked != Parcel) { picked.Clear(); pickedAt = drawnAt; parcelPicked = Parcel; } if (picked.TryGetValue((origin, direction), out var known)) return known;
+        var (origin, direction) = Ray(at); RefreshPicks(); if (picked.TryGetValue((origin, direction), out var known)) return known;
         float best = float.MaxValue; int grain = -1;
         foreach (var m in meshes.Values)
         {
-            if (m.Drawn is null) continue; if (m.BoxAt != drawnAt) { m.BoxAt = drawnAt; m.Low = new(float.MaxValue); m.High = new(float.MinValue); foreach (ref readonly var c in m.Drawn.Vertices.AsSpan()) { m.Low = Vector3.Min(m.Low, c.Position); m.High = Vector3.Max(m.High, c.Position); } }
+            if (m.Drawn is null) continue;
+            if (!ReferenceEquals(m.BoxOf, m.Drawn)) { m.BoxOf = m.Drawn; m.Low = new(float.MaxValue); m.High = new(float.MinValue); foreach (ref readonly var c in m.Drawn.Vertices.AsSpan()) { m.Low = Vector3.Min(m.Low, c.Position); m.High = Vector3.Max(m.High, c.Position); } }
             if (!Meets(origin, direction, m.Low - new Vector3(1e-4f), m.High + new Vector3(1e-4f))) continue; var vertices = m.Drawn.Vertices; var indices = m.Drawn.Indices;
             for (int i = 0; i < indices.Length; i += 3)
             {

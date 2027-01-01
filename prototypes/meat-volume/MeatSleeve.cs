@@ -113,12 +113,27 @@ internal sealed partial class MeatKitchen
         Place(s, 0, DeerWorld); return s.Mesh(id, hash);
     }
 
+    // Only the completed arrays escape LegMesh. Reuse the intermediate lists
+    // while the edge rolls down and the loose cuff falls away.
+    private readonly List<ForwardVertex> sleeveVertices = [];
+    private readonly List<Vector4> sleeveTints = [];
+    private readonly List<uint> sleeveIndices = [];
+    private uint[] sleevePlaces = [];
+
     /// <summary>A leg as it is now, always one mesh under one name: the renderer never gives a name back, and it takes 128 of them.</summary>
     internal ForwardMesh LegMesh(int n, string hash)
     {
         var l = Legs[n]; if (l.Whole && l.Falls is null) return CoatOf(l, n, hash); var bare = BareOf(l, n, hash); var state = (l.Upper, l.Lower, l.Cut, l.Falls?.Age ?? -1); if (l.Drawn == state && l.Now is { } same) return same; l.Drawn = state;
-        var coat = CoatOf(l, n, hash); var (points, tints, corners, along) = (coat.Vertices.ToArray(), coat.VertexColors!.ToArray(), coat.Indices.ToArray(), l.Along); var v = new List<ForwardVertex>(bare.Vertices); var c = new List<Vector4>(bare.VertexColors!); var idx = new List<uint>(bare.Indices); const float slit = .010f; float low = l.Cut < 1 ? l.Lower > l.Cut ? l.Lower : l.Cut + slit : 1; bool any = false;
-        var place = new uint[points.Length]; uint Own(uint i) { if (place[i] == 0) { v.Add(points[(int)i]); c.Add(tints[(int)i]); place[i] = (uint)v.Count; } return place[i] - 1; }
+        var coat = CoatOf(l, n, hash);
+        var (points, tints, corners, along) = (coat.Vertices, coat.VertexColors!, coat.Indices, l.Along);
+        var v = sleeveVertices; v.Clear(); v.AddRange(bare.Vertices);
+        var c = sleeveTints; c.Clear(); c.AddRange(bare.VertexColors!);
+        var idx = sleeveIndices; idx.Clear(); idx.AddRange(bare.Indices);
+        const float slit = .010f; float low = l.Cut < 1 ? l.Lower > l.Cut ? l.Lower : l.Cut + slit : 1; bool any = false;
+        if (sleevePlaces.Length < points.Length) sleevePlaces = new uint[points.Length];
+        else Array.Clear(sleevePlaces, 0, points.Length);
+        var place = sleevePlaces;
+        uint Own(uint i) { if (place[i] == 0) { v.Add(points[(int)i]); c.Add(tints[(int)i]); place[i] = (uint)v.Count; } return place[i] - 1; }
         for (int i = 0; i < corners.Length; i += 3)
         {
             float p = along[corners[i]], q = along[corners[i + 1]], r = along[corners[i + 2]], q0 = Math.Min(p, Math.Min(q, r)), q1 = Math.Max(p, Math.Max(q, r)); if (q0 > 1.004f) continue; // the hoof is drawn with the bare leg
