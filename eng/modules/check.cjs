@@ -87,6 +87,7 @@ function checkSources() {
         for (const name of files(dir)) inputs.push(['js/engine/' + name, path.join(dir, name)]);
     }
     // Check the wrapper inputs before the expensive compiler and cache lookup.
+    for (const name of files(path.join(root, 'tools/model-viewer'))) ownerOf('tools/model-viewer/' + name);
     for (const name of files(path.join(root, 'eng/binary-sdk'))) {
         if (name.startsWith('android/')) ownerOf('platforms/android-arm64/' + name.slice('android/'.length));
         else if (name.endsWith('.props') || name === 'framework-downloads.json') ownerOf('build/' + name);
@@ -227,7 +228,9 @@ function catalog(sdk, runtime) {
     for (const {path: file} of manifest.files.concat(extra.androidFiles || [])) {
         const owner = ownerOf(file);
         let pack = 'core';
-        if (owner === 'platforms/android-arm64') pack = 'android-arm64';
+        // The viewer and the shared tool launcher ship on day one, outside the runtime.
+        if (owner === 'authoring/model-viewer' || file === 'js-tool-product.ps1') pack = 'core';
+        else if (owner === 'platforms/android-arm64') pack = 'android-arm64';
         else if (owner.startsWith('addons/') || ['authoring/js','authoring/effect-preview'].includes(owner)) pack = 'addons';
         else if (manifest.browser && (['platforms/web','platforms/web-wasm','authoring/web-check'].includes(owner) ||
             /^(templates\/browser-|build\/(profiles\/)?browser-|shaders\/browser-|publish-browser-|webgpu-)/.test(file))) pack = 'csharp-web';

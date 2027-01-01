@@ -26,6 +26,7 @@
   "platforms/web-js": ["publish-js-web.ps1", "web-js.json"],
   "platforms/web": ["components/web/**", "templates/browser-host/**", "templates/browser-scene/**", "build/browser-host.props", "build/browser-scene.props", "build/profiles/browser-host-*.props", "build/profiles/browser-scene-*.props"],
   "platforms/web-wasm": ["components/browser-wasm/**", "publish-browser-game.ps1", "webgpu-*", "notices/*ilcompiler.llvm-*/**"],
+  "authoring/model-viewer": ["view-model.ps1", "tools/model-viewer/**"],
   "authoring/web-check": ["tools/browser-*/**"],
   "authoring/surface": ["tools/surface-cook/**", "cook-game.ps1", "templates/browser-surface/**", "build/browser-surface.props", "build/profiles/browser-surface-*.props", "shaders/browser-surface/**"],
   "authoring/shaders": ["glsl/**", "notices/slang/**", "tools/author-shader-cook/**", "tools/shader-dev*/**"],

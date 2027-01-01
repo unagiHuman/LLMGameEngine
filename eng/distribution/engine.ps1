@@ -8,6 +8,7 @@
 #   engine split <file.glb> <folder>         split-world.ps1: one large glTF file into squares that load as the player goes
 #   engine bake <kind> <out.json> [...]     bake-effect.ps1: a fire, a smoke or an explosion computed as a fluid, as a film for js/engine/film.js
 #   engine effect <file> [...]               view-effect.ps1: one effect of a js-three game alone, as a picture with numbers
+#   engine model <file> [...]                view-model.ps1: turn a model or save a sheet of poses
 #   engine languages [...]                   view-languages.ps1: a js-three game in each of its languages, with the texts that do not fit
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
 #   engine parts [part] [-Base main]          check-parts.ps1: the borders between the parts of a js-three-parts game
@@ -31,6 +32,7 @@ engine web <new folder>                 a js-three game as a folder for a browse
 engine split <file.glb> <new folder>    one large world into squares that load as the player goes (-Size 64)
 engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fluid into a film (-Wide 1.2 -Tall 1 -Wind .3 -Wild 1 -Seed 2 -Draft)
 engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
+engine model <view\items.js|src\a.glb>  turn a model in a window, or -Out sheet.png for pictures and numbers
 engine languages                        the game in each of its languages: a picture, and the texts that do not fit (-Click '#options')
 engine release                          native product in deliverables\ (windows-native, Visual Studio C++ tools, GPU)
 engine dev -Part enemies                one part of a js-three-parts game alone in the window (also: engine dev update -Part hud)
@@ -144,8 +146,8 @@ function Invoke-Sdk([string]$Script) {
 # Never run a script from an arbitrary game-controlled path. Older all-in-one
 # installations have no per-build distribution.json or module lock.
 $gameManifest = $null
-if ($verb -in 'dev','build','release','web','check','parts','effect','languages','sdk','modules','explain') {
-    $location = if ($verb -in 'effect','languages') { $named.Game } else { $named.Project }
+if ($verb -in 'dev','build','release','web','check','parts','effect','model','languages','sdk','modules','explain') {
+    $location = if ($verb -in 'effect','model','languages') { $named.Game } else { $named.Project }
     $project = if ($location) { [IO.Path]::GetFullPath($location) } else { (Get-Location).Path }
     $manifestPath = Join-Path $project 'game-sdk-manifest.json'
     if (Test-Path -LiteralPath $manifestPath) {
@@ -270,6 +272,10 @@ switch ($verb) {
     }
     'split' { Invoke-Sdk 'split-world.ps1' }
     'bake' { Invoke-Sdk 'bake-effect.ps1' }
+    'model' {
+        if ($positional.Count -gt 0) { $named['File'] = $positional[0]; $positional = @() }
+        Invoke-Sdk 'view-model.ps1'
+    }
     'effect' {
         if ($positional.Count -gt 0) { $named['File'] = $positional[0]; $positional = @() }
         Invoke-Sdk 'view-effect.ps1'
