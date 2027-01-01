@@ -20,6 +20,7 @@
     "worker.js",
     "simulation.d.ts",
     "simulation.mjs",
+    "xr-interaction.mjs",
     "simulation.d.mts",
     "xml.js",
     "mutations.js",
