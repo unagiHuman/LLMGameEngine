@@ -11,8 +11,8 @@ public sealed class MeatMusic
     private const int Hz = 9600, Pulse = Beat / 5;
     private static readonly Lazy<AudioClip>[] parts =
     [
-        new(() => Score(0)), new(() => Score(1)), new(() => Score(2)),
-        new(() => Score(3)), new(() => Score(4))
+        new(() => MeatSound.Group(50 + 0, () => [[Score(0)]])[0][0]), new(() => MeatSound.Group(50 + 1, () => [[Score(1)]])[0][0]), new(() => MeatSound.Group(50 + 2, () => [[Score(2)]])[0][0]),
+        new(() => MeatSound.Group(50 + 3, () => [[Score(3)]])[0][0]), new(() => MeatSound.Group(50 + 4, () => [[Score(4)]])[0][0])
     ];
     /// <summary>Only the deer is played: the title and the second cooking tune are never heard there, and are not made.</summary>
     internal static bool Hunt;

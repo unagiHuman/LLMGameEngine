@@ -3,10 +3,10 @@ using System.Numerics;
 namespace MeatVolumePrototype;
 
 /// <summary>What each grain is made of: depth below the uncut skin in metres (x), closeness to the outer membrane (y), and how unevenly it lies. Fixed for a lump's whole life.</summary>
-public sealed class MeatTissue
+public sealed partial class MeatTissue
 {
     private static readonly Dictionary<(int, int, int, bool, bool), MeatTissue> made = [];
-    private MeatVolume volume; private readonly Small[]?[] pages; /* Kept as whole numbers in 10 bytes: a hundredth of a millimetre of depth, a ten-thousandth of shift. */ private readonly record struct Small(short A, short B, short X, short Y, short Z) { public Vector2 Value => new Vector2(A, B) * new Vector2(.32f / 32767, 1f / 32767); public Vector3 Shift => new Vector3(X, Y, Z) * (.004f / 32767); } private const int Bits = 5, Many = 1 << Bits;
+    private MeatVolume volume; private readonly Small[]?[] pages; /* Kept as whole numbers in 10 bytes: a hundredth of a millimetre of depth, a ten-thousandth of shift. */ internal readonly record struct Small(short A, short B, short X, short Y, short Z) { public Vector2 Value => new Vector2(A, B) * new Vector2(.32f / 32767, 1f / 32767); public Vector3 Shift => new Vector3(X, Y, Z) * (.004f / 32767); } internal const int Bits = 5, Many = 1 << Bits;
 
     /// <summary>The pattern depends only on the lattice, so equal lattices share it.</summary>
     public static MeatTissue For(MeatVolume v) { var t = Made(v); t.volume = v; return t; } // not the first one: that would keep a second whole deer
@@ -20,6 +20,7 @@ public sealed class MeatTissue
         volume = v; pages = new Small[]?[(v.Inside.Length + Many - 1) >> Bits]; var wanted = new bool[pages.Length]; int sy = v.Nx, sz = v.Nx * v.Ny;
         for (int i = 0; i < v.Inside.Length; i++) if (v.Inside[i]) wanted[i >> Bits] = wanted[i + 1 >> Bits] = wanted[i - 1 >> Bits] = wanted[i + sy >> Bits] = wanted[i - sy >> Bits] = wanted[i + sz >> Bits] = wanted[i - sz >> Bits] = true;
 #if WEB
+        if (v.Kind is not null && MeatFlank.On) MeatAhead.Pages(pages);
         ahead = wanted; // a page has one thread: what the first picture shows is made when asked for, the rest between the pictures
 #else
         Parallel.For(0, pages.Length, n => { if (wanted[n]) pages[n] = Page(v, n); });
@@ -45,7 +46,7 @@ public sealed class MeatTissue
 #endif
     private static Small[] Page(MeatVolume v, int n)
     {
-        var page = new Small[Many]; static short Put(float v, float most) => (short)MathF.Round(Math.Clamp(v / most, -1, 1) * 32767); int from = n << Bits; for (int k = 0; k < Many && from + k < v.Inside.Length; k++)
+        var page = new Small[Many]; static short Put(float v, float most) => (short)MathF.Round(Math.Clamp(v / most, -1, 1) * 32767); int from = n << Bits; for (int k = 0; k < Many && from + k < v.Places; k++)
         {
             int i = from + k, x = i % v.Nx, y = i / v.Nx % v.Ny, z = i / (v.Nx * v.Ny);
             Vector3 p = v.Position(x, y, z).ToVector3(), m = p * new Vector3(14, 22, 22) + new Vector3(21);

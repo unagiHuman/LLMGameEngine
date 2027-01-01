@@ -50,7 +50,7 @@ class MeatBrowser {
     this.hud = new CookingHud(thumb, action => this.progress?.activate(action) ?? false);
     const woods = Math.min(4, Math.max(0, Number(asked.get('woods')) | 0));
     // WebMain.Start reads touch layout, forest 1..4 and the construction area.
-    this.options = Number(thumb) | (woods << 1) | (asked.get('make') === '0' ? 0 : 16);
+    this.options = Number(thumb) | (woods << 1) | (asked.get('make') === '0' ? 0 : 16) | (asked.get('ahead') === 'check' ? 32 : 0);
     const most = Number(asked.get('rows')) || (thumb ? 720 : 1080);
     ui.fit(canvas, most, thumb);
     for (const kind of ['touchmove', 'gesturestart', 'gesturechange', 'dblclick']) {

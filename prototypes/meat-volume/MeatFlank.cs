@@ -11,7 +11,11 @@ public static class MeatFlank
 {
     /// <summary>The meat of the running stage is this side of the deer, and not a leg.</summary>
     public static bool On;
-    internal static (MeatVolume, MeatSurface) Make(double h) { var v = new MeatVolume(Size, h, Outer, Kind, middle: new P3(Math.Round((Front + Tail) / 2 / h) * h, 0, 0), within: Within, mirrored: Both) { DrawnHunt = Socket }; if (Both) v.Seam(1, Core); var s = new MeatSurface(v); s.Update(); return (v, s); }
+    internal static (MeatVolume, MeatSurface) Make(double h) { var v = new MeatVolume(Size, h, Outer, Kind, middle: Centre(h), within: Within, mirrored: Both) { DrawnHunt = Socket }; if (Both) v.Seam(1, Core); var s = new MeatSurface(v); s.Update(); return (v, s); }
+    private static P3 Centre(double h) => new(Math.Round((Front + Tail) / 2 / h) * h, 0, 0);
+#if WEB
+    internal static MeatVolume Lattice(double h) => new(Size, h, Centre(h));
+#endif
     /// <summary>How long the part is that can be cut, metres.</summary>
     public static double Long = .40;
     /// <summary>The part goes on over the hip into the hind leg: trunk and thigh are one flesh, without any border between them.</summary>
@@ -173,7 +177,7 @@ public static class MeatFlank
     private static double ToBone(P3 p, double off, double turn) { double ridge = .0016 * Math.Cos(Math.Tau * (p.X + .012 * turn) / .024) * Math.Clamp((.10 - p.X - (Hip ? MeatKitchen.HipHigher : 0)) / .03, 0, 1), top = off + Thick(p.X, turn) - ridge, cage = Math.Max(top, -Shell - top - .12 * Filled(p.X)); if (Head) cage = Math.Min(cage, ShoulderBone(p)); if (Window(p.X, turn) is var w && w > -.02) cage = Math.Min(Bar(p, off, turn, w), Math.Max(cage, w)); if (Socket) cage = Math.Min(cage, JointBone(p));
         return Math.Max(Hip ? Math.Min(cage, Rods(p)) : cage, Edge(p)); }
     /// <summary>Whether <see cref="Outer"/> is below 0, which most places tell long before all of it is worked out: asked of every grain round the deer.</summary>
-    private static bool Within(P3 p)
+    internal static bool Within(P3 p)
     {
         if (!Hip) return Outer(p) < 0;
         if (!(Edge(p) < 0)) return false;

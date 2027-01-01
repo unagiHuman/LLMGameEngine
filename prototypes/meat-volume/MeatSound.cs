@@ -71,10 +71,10 @@ public sealed partial class MeatSound : IDisposable
         var random = this.random; float crisp = Math.Clamp(crust * 1.3f, 0, 1.2f) * (first ? 1 : .45f), soft = (first ? .85f : .55f) * (.5f + .5f * juice) * (1 - .3f * Math.Clamp(crust, 0, 1));
         if (crisp > .05f) Hit(Teeth.Value.Crisp[random.Next(4)], new(GainPermille: (int)(1000 * crisp * .75f))); Hit((first ? Teeth.Value.Tear : Teeth.Value.Wet)[random.Next(4)], new(GainPermille: (int)(1000 * soft)));
     }
-    private static readonly Lazy<AudioClip[]> Stick = new(() => [.. Enumerable.Range(0, 9).Select(i => Squash(21 + i, i < 3 ? .11 : i < 6 ? .08 : .14, (i < 3 ? 520 : i < 6 ? 760 : 170) * (.93 + .07 * (i % 3)), .8, .34))]);
+    private static readonly Lazy<AudioClip[]> Stick = new(() => Group(1, () => [[.. Enumerable.Range(0, 9).Select(i => Squash(21 + i, i < 3 ? .11 : i < 6 ? .08 : .14, (i < 3 ? 520 : i < 6 ? 760 : 170) * (.93 + .07 * (i % 3)), .8, .34))]])[0]);
     /// <summary>A pointed stick goes in through the skin (1), comes out (2), or is set into the ground (3).</summary>
     public void Stab(int what) => Hit(Stick.Value[(Math.Clamp(what, 1, 3) - 1) * 3 + Cycle(30 + Math.Clamp(what, 1, 3))], new(GainPermille: 850));
-    private static readonly Lazy<(AudioClip[] Draw, AudioClip[] Rock)> Knife = new(() => ([.. Enumerable.Range(0, 4).Select(Drawn)], [Struck(0), Struck(1), Struck(2)]));
+    private static readonly Lazy<(AudioClip[] Draw, AudioClip[] Rock)> Knife = new(() => Group(2, () => [[.. Enumerable.Range(0, 4).Select(Drawn)], [Struck(0), Struck(1), Struck(2)]]) is var g ? (g[0], g[1]) : default);
     /// <summary>A sharp blade drawn through raw meat, and its edge that comes to rest on the rock.</summary>
     public void Slice() => Hit(Knife.Value.Draw[random.Next(4)], new(GainPermille: 900));
     /// <summary>The edge strikes a bone and stops: a dull knock with a little steel in it.</summary>
@@ -145,8 +145,9 @@ public sealed partial class MeatSound : IDisposable
 
     private static readonly Lazy<(AudioClip Fierce, AudioClip Gentle, AudioClip[] Pops)> Clips = new(() =>
     {
-        return (Boil(1, 6.1f, 2600, .9f, .119f), Boil(2, 7.3f, 420, .32f, .119f),
-            [.. Enumerable.Range(0, 10).Select(Pop)]);
+        var all = Group(3, () => [[Boil(1, 6.1f, 2600, .9f, .119f), Boil(2, 7.3f, 420, .32f, .119f)],
+            [.. Enumerable.Range(0, 10).Select(Pop)]]);
+        return (all[0][0], all[0][1], all[1]);
     });
 
     /// <summary>An endless sizzle: many small bursts in both ears, over the hiss of steam. Everything wraps round, so the end meets the start.</summary>
@@ -170,7 +171,7 @@ public sealed partial class MeatSound : IDisposable
         double gain = level / Math.Sqrt((Math.Pow(Rms(ears[0]), 2) + Math.Pow(Rms(ears[1]), 2)) / 2); return Clip(ears, gain, .165);
     }
 
-    private static readonly Lazy<(AudioClip[] Crisp, AudioClip[] Tear, AudioClip[] Wet, AudioClip[] Bell)> Teeth = new(() => ([.. Enumerable.Range(0, 4).Select(Crunch)], [.. Enumerable.Range(0, 4).Select(n => Squash(n, .26, 1100, .9, .34))], [.. Enumerable.Range(4, 4).Select(n => Squash(n, .19, 620, .7, .26))], [Chime(0), Chime(1), Chime(2)]));
+    private static readonly Lazy<(AudioClip[] Crisp, AudioClip[] Tear, AudioClip[] Wet, AudioClip[] Bell)> Teeth = new(() => Group(4, () => [[.. Enumerable.Range(0, 4).Select(Crunch)], [.. Enumerable.Range(0, 4).Select(n => Squash(n, .26, 1100, .9, .34))], [.. Enumerable.Range(4, 4).Select(n => Squash(n, .19, 620, .7, .26))], [Chime(0), Chime(1), Chime(2)]]) is var g ? (g[0], g[1], g[2], g[3]) : default);
 
     /// <summary>A crust that breaks: many small cracks within a tenth of a second, dense at first.</summary>
     private static AudioClip Crunch(int seed)
@@ -194,7 +195,7 @@ public sealed partial class MeatSound : IDisposable
     }
 
     private static readonly Lazy<(AudioClip Burning, AudioClip[] Hiss)> Camp = new(() =>
-        (Embers(), [.. Enumerable.Range(0, 6).Select(Hiss)]));
+        Group(5, () => [[Embers()], [.. Enumerable.Range(0, 6).Select(Hiss)]]) is var g ? (g[0][0], g[1]) : default);
 
     /// <summary>A small wood fire: a soft low flutter of flames, and dry wood that cracks now and then, often in little runs.</summary>
     private static AudioClip Embers()
@@ -390,7 +391,7 @@ public sealed partial class MeatSound : IDisposable
     private readonly int[] cycles = new int[40];
     private int Cycle(int i) => cycles[i] = (cycles[i] + 1) % 3;
     private static readonly Lazy<AudioClip[]>[] sets = Enumerable.Range(0, (int)Cue.Deny + 1)
-        .Select(i => new Lazy<AudioClip[]>(() => [Make((Cue)i, 0), Make((Cue)i, 1), Make((Cue)i, 2)])).ToArray();
+        .Select(i => new Lazy<AudioClip[]>(() => Group(20 + i, () => [[Make((Cue)i, 0), Make((Cue)i, 1), Make((Cue)i, 2)]])[0])).ToArray();
     private readonly long[] again = new long[sets.Length];
     /// <summary>For the checks: the names of the short sounds as they begin.</summary>
     public List<string>? Told { get; set; }
@@ -427,7 +428,7 @@ public sealed partial class MeatSound : IDisposable
     public void Cannot() => Play(Cue.Deny, 440, 200);
 
     private AudioVoiceHandle? wind, small, large;
-    private static readonly Lazy<AudioClip> night = new(() => Bed(0)), low = new(() => Bed(1)), high = new(() => Bed(2));
+    private static readonly Lazy<AudioClip> night = new(() => Group(6, () => [[Bed(0)]])[0][0]), low = new(() => Group(7, () => [[Bed(1)]])[0][0]), high = new(() => Group(8, () => [[Bed(2)]])[0][0]);
     private float simmer;
     public void Forest(float level)
     {
@@ -451,8 +452,17 @@ public sealed partial class MeatSound : IDisposable
 
     // The console can warm one group per loading tick. Count only retained PCM, including the old clips.
     private static long stored;
-    private static AudioClip Remember(AudioClip clip) { stored += clip.PcmBytes; return clip; }
+    internal static AudioClip Remember(AudioClip clip) { stored += clip.PcmBytes; return clip; }
     public static long PcmBytes => stored + MeatMusic.Tracks.Sum(t => t.PcmBytes);
+    /// <summary>Sounds that are made together, under a number of their own. A page lets its helpers make them.</summary>
+    internal static AudioClip[][] Group(int number, Func<AudioClip[][]> make) =>
+#if WEB
+        MeatAhead.Sounds(number, make);
+    /// <summary>For the helpers of the page: everything that <see cref="Prepare"/> makes, and the sizzle that the first picture asks for; the longest first.</summary>
+    internal static readonly Action[] Parts = [() => _ = Clips.Value, () => _ = Camp.Value, () => MeatMusic.Prepare(1), () => MeatMusic.Prepare(3), () => MeatMusic.Prepare(4), () => _ = Knife.Value, () => _ = Teeth.Value, () => _ = Stick.Value, () => _ = night.Value, () => _ = low.Value, () => _ = high.Value, .. sets.Select(bank => new Action(() => _ = bank.Value))];
+#else
+        make();
+#endif
     public static IEnumerable<string> Prepare()
     {
         for (int i = 0; i < 5; i++) { MeatMusic.Prepare(i); yield return "music-" + i; }

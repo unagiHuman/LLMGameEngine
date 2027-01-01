@@ -2,7 +2,7 @@
 // records ordered presentation changes without touching a browser surface.
 type SimulationApi = typeof import('./engine/simulation.mjs');
 type Arena = InstanceType<SimulationApi['TransferArena']>;
-type BootGame = { module: WebAssembly.Module; options: number; font: number };
+type BootGame = { module: WebAssembly.Module; options: number; font: number; ahead: AheadPiece[] };
 type InputEventData =
   | ['pointer', Parameters<SendPointer>]
   | ['key', Parameters<SendKey>]
@@ -92,6 +92,7 @@ class SimulationWorker {
   };
   files(fs: unknown, folder: string) { this.store.files(fs, folder); }
   note(text: string) { this.notices.push(text); }
+  ahead = new AheadPieces();
   readonly album = { all: () => this.changes.push(['album', []]) };
   photo(text: string) { this.changes.push(['photo', [text]]); }
   program(...args: Parameters<MeatPage['program']>) { this.changes.push(['program', args]); }
@@ -125,17 +126,30 @@ class SimulationWorker {
     this.arena = new this.api.TransferArena();
     this.host.options = initial.options;
     this.host.ui.cardFont = initial.font;
+    this.ahead = new AheadPieces(initial.ahead);
     await this.store.open();
-    await create({
+    await this.load(initial.module, create);
+    if (!this.frame) throw Error('ゲームが始まりませんでした');
+    return this.finish(2, 0);
+  }
+
+  /** The program as a helper of the start: no game, only its share. */
+  async help(request: AheadRequest, create: (config: object) => Promise<unknown>) {
+    this.host.options = request.options;
+    this.ahead = new AheadPieces([], request.share);
+    await this.load(request.module, create);
+    return this.ahead.all();
+  }
+
+  private load(module: WebAssembly.Module, create: (config: object) => Promise<unknown>) {
+    return create({
       page: this,
       instantiateWasm: (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) => {
-        const instance = new WebAssembly.Instance(initial.module, imports);
+        const instance = new WebAssembly.Instance(module, imports);
         done(instance);
         return instance.exports;
       },
     });
-    if (!this.frame) throw Error('ゲームが始まりませんでした');
-    return this.finish(2, 0);
   }
 
   step(id: number, input: StepGame) {

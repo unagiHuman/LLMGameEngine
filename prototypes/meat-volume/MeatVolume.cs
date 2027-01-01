@@ -21,7 +21,7 @@ public readonly record struct P3(double X, double Y, double Z)
 /// A cut only severs links and remembers where and at what angle the blade crossed them.
 /// The surface, and later the elastic cells, are derived copies that can always be rebuilt.
 /// </summary>
-public sealed class MeatVolume
+public sealed partial class MeatVolume
 {
     /// <summary>Where the surface crosses one link, seen from one end. T runs from the low grain (0) to the high grain (1).</summary>
     internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut, Rounded; public byte Saw; }
@@ -98,6 +98,7 @@ public sealed class MeatVolume
     public readonly double H;
     public readonly P3 Origin;
     internal readonly bool[] Inside;
+    internal int Places => Nx * Ny * Nz;
     // Per grain and axis: slot*2 is the crossing seen by the low end, slot*2+1 by the high end. 0 = no crossing.
     private readonly Thin<int> link; // only faces and cuts take memory
     private Crossing[] crossings = new Crossing[1 << 16];
@@ -120,12 +121,13 @@ public sealed class MeatVolume
     public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null, bool ribs = false, P3 middle = default, Func<P3, bool>? within = null, bool mirrored = false)
     {
         H = grain; Distance = distance; Ribs = ribs;
-        // Two empty layers around the meat, so every surface cell lies inside the lattice.
-        Nx = (int)Math.Ceiling(size.X / H) + 4; Ny = (int)Math.Ceiling(size.Y / H) + 4; Nz = (int)Math.Ceiling(size.Z / H) + 4;
-        Origin = new P3(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2) + middle;
+        (Nx, Ny, Nz, Origin) = Measures(size, H, middle);
         Inside = new bool[Nx * Ny * Nz]; link = new(Inside.Length * 3); Piece = new(Inside.Length, -1);
         (Bx, By, Bz) = ((Nx + Block - 1) / Block, (Ny + Block - 1) / Block, (Nz + Block - 1) / Block);
         DirtyBlocks = new bool[Bx * By * Bz];
+#if WEB
+        if (sawn is null && kind is not null && !MeatAhead.Helper && MeatAhead.Slabs(Slabs)) { Kind = new byte[Inside.Length]; Fill(mirrored); FindPieces(); Array.Fill(DirtyBlocks, true); return; } // made by the helpers of the page
+#endif
         Parallel.For(0, Nz, z =>
         {
             for (int y = mirrored ? Ny / 2 : 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
@@ -142,15 +144,25 @@ public sealed class MeatVolume
             {
                 if (!HasNeighbour(x, y, z, axis)) continue;
                 int j = i + Step(axis); if (Inside[i] == Inside[j]) continue;
-                P3 a = Position(x, y, z), b = a + Axis(axis) * H; double lo = Root(distance, a, b, Inside[i]);
-                P3 p = a + (b - a) * lo; const double e = 1e-5;
-                var g = new P3(distance(p + new P3(e, 0, 0)) - distance(p - new P3(e, 0, 0)), distance(p + new P3(0, e, 0)) - distance(p - new P3(0, e, 0)), distance(p + new P3(0, 0, e)) - distance(p - new P3(0, 0, e))).Unit();
+                var (lo, p, g) = Border(distance, Position(x, y, z), axis, Inside[i]);
                 int slot = NewSlot(i, axis); bool cut = sawn?.Invoke(p) == true; if (cut && !Inside[i]) g *= -1; /* a blade's direction, not the way out */ Set(slot, lo, g, cut); Set(slot + 1, lo, g, cut);
             }
         }
         if (kind is not null) { Kind = new byte[Inside.Length]; Parallel.For(0, Nz, z => { for (int y = mirrored ? Ny / 2 : 0; y < Ny; y++) for (int x = 0; x < Nx; x++) { int i = Index(x, y, z); if (Inside[i]) Kind[i] = kind(Position(x, y, z)); } if (mirrored) for (int y = 0; y < Ny / 2; y++) Array.Copy(Kind, Index(0, Ny - 1 - y, z), Kind, Index(0, y, z), Nx); }); }
         FindPieces();
         Array.Fill(DirtyBlocks, true);
+    }
+    /// <summary>Two empty layers around the meat, so every surface cell lies inside the lattice.</summary>
+    private static (int, int, int, P3) Measures(P3 size, double h, P3 middle)
+    {
+        int nx = (int)Math.Ceiling(size.X / h) + 4, ny = (int)Math.Ceiling(size.Y / h) + 4, nz = (int)Math.Ceiling(size.Z / h) + 4;
+        return (nx, ny, nz, new P3(-(nx - 1) * h / 2, -(ny - 1) * h / 2, -(nz - 1) * h / 2) + middle);
+    }
+    /// <summary>Where the surface crosses the link from <paramref name="a"/> along an axis, and its direction there.</summary>
+    private (double At, P3 Place, P3 Normal) Border(Func<P3, double> distance, P3 a, int axis, bool low)
+    {
+        P3 b = a + Axis(axis) * H; double lo = Root(distance, a, b, low); P3 p = a + (b - a) * lo; const double e = 1e-5;
+        return (lo, p, new P3(distance(p + new P3(e, 0, 0)) - distance(p - new P3(e, 0, 0)), distance(p + new P3(0, e, 0)) - distance(p - new P3(0, e, 0)), distance(p + new P3(0, 0, e)) - distance(p - new P3(0, 0, e))).Unit());
     }
     /// <summary>
     /// The last of 2^24 even steps from a to b that is still on the side of a: what halving the way 24 times would find.

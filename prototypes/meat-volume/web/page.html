@@ -193,7 +193,9 @@ const sizes = /*sizes*/{}/**/; // written by build.sh: a server that packs the f
 const canvas = document.getElementById('game'), ui = new BrowserUi(sizes);
 async function get(name) {
   const r = await fetch(name); if (!r.ok) throw Error(`${name} を読み込めません (${r.status})`); if (!r.body?.pipeThrough) return r;
-  return new Response(r.body.pipeThrough(new TransformStream({ transform(part, on) { ui.progress(part.length); on.enqueue(part); } })), { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } });
+  // The browser keeps its fast translation of the program for the next visit only if the answer is handed over untouched, so a copy is counted.
+  if (name.endsWith('.wasm')) { const copy = r.clone().body.getReader(); (async () => { for (let p; !(p = await copy.read()).done;) ui.progress(p.value.length); })().catch(() => {}); return r; }
+  return new Response(r.body.pipeThrough(new TransformStream({ transform(part, on) { ui.progress(part.length); on.enqueue(part); } })), { headers: { 'content-type': 'application/octet-stream' } });
 }
 (async () => {
   try {
@@ -207,6 +209,7 @@ async function get(name) {
     const page = window.meatPage = new MeatPage(canvas, createRenderer(canvas, { night, room, table }, three));
     setTimeout(() => page.prepare());
     page.host = host; page.sound = sound; page.album = new MeatAlbum(ui.note); page.stopped = ui.stopped;
+    page.ahead = new AheadPieces();
     page.first = () => { ui.ready(); page.began = performance.now(); };
     page.lost = () => { sound.sleep(); ui.lost(); };
     page.back = () => ui.ready();

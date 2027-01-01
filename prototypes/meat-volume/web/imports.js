@@ -1,5 +1,14 @@
 // The way from the game to draw.js: numbers, and places in the game's memory.
 mergeInto(LibraryManager.library, {
+  // The start of a game, shared among a few workers: see Ahead.cs and ahead.ts.
+  web_ahead_share: function () { return Module['page'].ahead.share; },
+  web_ahead_give: function (what, number, at, bytes) { Module['page'].ahead.give(what, number, HEAPU8.slice(at, at + bytes)); },
+  web_ahead_take: function (what, number, into) {
+    const some = Module['page'].ahead.find(what, number, !!into);
+    if (!some) return -1;
+    if (into) HEAPU8.set(some, into);
+    return some.length;
+  },
   web_cook_timers: function (facts) { return Module['page'].host.display.timers(facts); },
   web_cook_advice: function (facts) { return Module['page'].host.display.rackAdvice(facts); },
   web_cook_box: function (action, site, mode, row, dest) {

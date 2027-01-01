@@ -98,7 +98,9 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
   }
   // RAF timestamps may be a little early even on a steady 60 Hz display.
   const sim = api.createSimulation<BootGame, StepGame, GamePacket>(worker, {hz: 60, toleranceMs: 2, apply, timeoutMs: 90000});
-  await sim.start({module, options: host.options, font: host.ui.cardFont});
+  const alone = new URLSearchParams(location.search).get('ahead') === '0'; // to compare
+  const ahead = alone ? [] : await workAhead(module, host.options);
+  await sim.start({module, options: host.options, font: host.ui.cardFont, ahead}, ahead.map(([, bytes]) => bytes.buffer));
   if (page.stats) page.stats.asyncMode = true;
   page.memory = () => memory;
   page.renew = () => { last = retained = undefined; restoring = renew = true; };

@@ -79,13 +79,13 @@ internal static unsafe class WebMain
 {
     public static int Main(string[] args)
     {
-        fixed (char* s = MeatVolumePrototype.MeatBook.Home) Page.Files(s, MeatVolumePrototype.MeatBook.Home.Length); Start(
+        if (!MeatVolumePrototype.MeatAhead.Helper) fixed (char* s = MeatVolumePrototype.MeatBook.Home) Page.Files(s, MeatVolumePrototype.MeatBook.Home.Length); Start(
 #if FREE_DEER
             ["hunt", "--anywhere", "34"] // the trial alone, see build.sh
 #else
             MeatVolumePrototype.MeatStage.Home.Split(' ')
 #endif
-            ); Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear, &Command); return 0;
+            ); if (MeatVolumePrototype.MeatAhead.Helper) return 0; Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear, &Command); return 0;
     }
     internal static WebCommands? Commands;
     [UnmanagedCallersOnly]
@@ -106,7 +106,7 @@ internal static unsafe class WebMain
         if ((page & 1) != 0) args = [.. args, "--thumb"];
         if ((page & 16) == 0) args = [.. args.Where(arg => arg != "--wild")]; // ?make=0 keeps the earlier pit trial
         if ((page & 14) >> 1 is > 0 and int woods && !args.Contains("--woods")) args = [.. args, "--woods", $"{woods}"];
-        MeatProgram.Run(args);
+        MeatProgram.Run(args); if (MeatVolumePrototype.MeatAhead.Helper) return;
         // The stage selects its policy once, including on a restart.
         InputMode(MeatVolumePrototype.Ios.PhoneWindow.Both ? 1 : 0, MeatVolumePrototype.MeatFlank.Socket ? 1 : 0);
     }
