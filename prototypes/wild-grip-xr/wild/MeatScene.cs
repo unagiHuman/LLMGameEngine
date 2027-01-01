@@ -71,7 +71,9 @@ internal sealed partial class MeatScene
         packedMarks.Clear();
         void MarkPart(MeatSoft.Portion part, byte mask)
         {
-            if (part.Own.Packed) packedMarks.Add((part.Own, mask));
+            // Only the visible anchors need the highlight. Keep the actual
+            // knife selection intact for the later pull.
+            if (part.Own.Packed || (part.Leg && mask == 2)) packedMarks.Add((part.Own, mask));
             else foreach (int i in part.Own) marks[i] |= mask;
         }
         // Store the narrow shadow independently of which side can be taken.
@@ -573,16 +575,31 @@ internal sealed partial class MeatScene
                 m.MarkAt = markAt;
                 bool had = m.Marks is not null;
                 if (had) Array.Clear(m.Marks!);
-                bool any = false;
+                bool any = false, lifted = false;
                 if (marks is not null) for (int n = 0; n < m.Rest.Length; n++)
                 {
                     int anchor = m.Rest[n].Anchor;
                     byte mark = marks[anchor];
                     foreach (var (set, mask) in packedMarks) if (set.Contains(anchor)) mark |= mask;
                     if (mark == 0) continue;
+                    lifted |= (mark & 1) != 0;
                     (m.Marks ??= new byte[m.Rest.Length])[n] = mark; any = true;
                 }
                 if (!any) m.Marks = null;
+                // The first highlight on an unchanged surface only changes UVs.
+                // Never reuse an unfinished pose, lifted meat or a previous mark.
+                if (any && !had && !lifted && every == 1 && !hang && !m.Fresh &&
+                    m.Hooks.Length == m.Rest.Length && m.Cells is not null && !Soft.Moved(m.Cells) &&
+                    m.Pose == preparedPose && m.Drawn is not null && ReferenceEquals(m.Completed, m.Drawn))
+                {
+                    var vertices = m.Points!;
+                    var mask = m.Marks!;
+                    for (int n = 0; n < mask.Length; n++)
+                        if (mask[n] != 0) MarkUv(ref vertices[n].Uv, mask[n]);
+                    m.Completed = m.Drawn = m.Base with { Vertices = vertices };
+                    foodPicture?.Invalidate();
+                    continue;
+                }
                 m.Fresh |= had || any;
             }
             if (m.Cells is null && m.Hooks.Length == m.Rest.Length && Soft.UsedSaw) m.Cells = Soft.CellsOf(m.Hooks);
@@ -637,9 +654,7 @@ internal sealed partial class MeatScene
                 {
                     byte tag = mask[n];
                     if ((tag & 1) != 0) p += (tag & 32) != 0 ? sawShift : Lift((tag & 4) != 0);
-                    if ((tag & 2) != 0) uv.X = -1;
-                    else if ((tag & 16) != 0) uv.X = -.075f;
-                    else if ((tag & 8) != 0) uv.Y = (tag & 1) != 0 ? -.76f : -1;
+                    MarkUv(ref uv, tag);
                 }
                 vertices[n] = new(p, normal, uv);
             }
@@ -648,6 +663,12 @@ internal sealed partial class MeatScene
             if (from == 0) { m.Pose = preparedPose; m.Completed = m.Drawn; }
         if (moving.Count != 0) foodPicture?.Invalidate();
         moving.Clear(); drawnAt++; Took[4] = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    }
+    private static void MarkUv(ref Vector2 uv, byte tag)
+    {
+        if ((tag & 2) != 0) uv.X = -1;
+        else if ((tag & 16) != 0) uv.X = -.075f;
+        else if ((tag & 8) != 0) uv.Y = (tag & 1) != 0 ? -.76f : -1;
     }
     internal static Vector3 Lift(bool leg) => leg ? new(0, .0045f, .016f) : new(.001f, -.0015f, .013f);
     private const int Bundle = 2048;
