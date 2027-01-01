@@ -858,7 +858,10 @@ public sealed partial class MeatSoft
                 {
                     cut.Add(PieceOf(low)); cut.Add(PieceOf(low + volume.Step(axis)));
                 }
-                foreach (int piece in cut) if (Solid(piece) && !IsServed(piece)) Land(Take(piece, default));
+                foreach (int piece in cut)
+                    if (Solid(piece) && !IsServed(piece) &&
+                        cut.Any(other => other != piece && other >= 0 && cameFrom[other] == cameFrom[piece]))
+                        RestOnRock(Take(piece, default), recut: true);
             }
         });
         return count;

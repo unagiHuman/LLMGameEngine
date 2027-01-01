@@ -75,6 +75,9 @@ internal static class MeatCookingFlow
 
     internal static IEnumerable<CookingChoice> Pit(MeatEarthOven pit)
     {
+#if WEB
+        return WebCookingHud.Choices(pit);
+#else
         if (pit.Covered)
             yield return new(pit.Highlight ? CookingAction.StopUncover : CookingAction.Uncover);
         else if (!pit.Dug)
@@ -86,6 +89,7 @@ internal static class MeatCookingFlow
             yield return new(CookingAction.TurnLeaf, Grain: pit.Grain, TooWide: pit.Size.X > .16f);
             yield return new(CookingAction.ToRock, Grain: pit.Grain);
         }
+#endif
     }
 
     // Only reached after the current enabled choice has been re-checked on release.
@@ -143,9 +147,15 @@ internal static class MeatCookingFlow
             case CookingAction.Return:
             case CookingAction.Replace: yard.Back(); break;
             case CookingAction.Hang:
+#if WEB
+            case CookingAction.Lower:
+            case CookingAction.Raise:
+            case CookingAction.Untie: yard.Suspend(choice); break;
+#else
             case CookingAction.Lower: yard.Suspend(1); break;
             case CookingAction.Raise: yard.Suspend(2); break;
             case CookingAction.Untie: yard.Suspend(0); break;
+#endif
             default: throw new ArgumentOutOfRangeException(nameof(choice));
         }
         sound?.Button();

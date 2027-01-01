@@ -1,11 +1,11 @@
 // Result codes select the shared Japanese captions in MeatVerdict.cs.
-// A single call receives surface totals and one (cold-quarter mean, mass)
+// A single call receives surface totals, two directional spreads and one (cold-quarter mean, mass)
 // pair per piece, including small slices that fell between normal samples.
 const enum Inside { None, Raw, Partial, Over, Rare, MediumRare, Medium, Well }
 const enum Outside { None, Juicy, Moist, Dry, Burnt, Pale, Patchy, Almost, Golden, Bare }
 const enum Advice {
   Bone, Reheat, SteamLonger, SteamLessFire, Unwrap, Seal, SteamBest, SteamGood,
-  Golden, CookThrough, TurnSoon, RemoveSoon, TurnEvenly, WarmCore, Good, WholeLight
+  Golden, CookThrough, TurnSoon, RemoveSoon, TurnEvenly, WarmCore, Good, WholeLight, WholeSpin
 }
 const enum Dish { Bone, Whole, Slices, Cut }
 
@@ -16,12 +16,12 @@ function roundPoints(value: number) {
 }
 
 function scoreDish(rules: CookingRules, data: Float64Array, result: Float64Array) {
-  const [grain, stride, open, brown, black, grilled, toasted, steamed, wrapped, juice] = data;
-  const count = (data.length - 10) / 2;
+  const [grain, stride, open, brown, black, grilled, toasted, steamed, wrapped, juice, around, along] = data;
+  const count = (data.length - 12) / 2;
   // The plate samples every seventh grain. Allow one degree for the coarser sample.
   const ready = rules.ready - 1, late = rules.late + .5;
   let grams = 0, core = 0, good = 0, raw = 0, over = 0;
-  for (let i = 10; i < data.length; i += 2) {
+  for (let i = 12; i < data.length; i += 2) {
     const middle = data[i], mass = data[i+1];
     grams += mass;
     core += middle * mass;
@@ -61,7 +61,7 @@ function scoreDish(rules: CookingRules, data: Float64Array, result: Float64Array
   const outside = steamed > 0 ? moist >= .75 ? Outside.Juicy : moist >= .4 ? Outside.Moist : Outside.Dry
     : charred ? Outside.Burnt : brown === 0 ? Outside.Bare : share < Math.fround(.06) ? Outside.Pale :
       share < Math.fround(.40) ? Outside.Patchy : share < Math.fround(.70) ? Outside.Almost : Outside.Golden;
-  const advice = raw > 0 && !isRaw ? Advice.Reheat :
+  let advice = raw > 0 && !isRaw ? Advice.Reheat :
     steamed > 0 ? isRaw || core < ready ? Advice.SteamLonger : dark ? Advice.SteamLessFire :
       over > .5 * grams ? Advice.Unwrap : moist < .75 ? Advice.Seal :
       stars === 5 ? Advice.SteamBest : Advice.SteamGood
@@ -69,5 +69,7 @@ function scoreDish(rules: CookingRules, data: Float64Array, result: Float64Array
       over > .5 * grams ? Advice.RemoveSoon :
       dish === Dish.Whole && core >= ready && (outside === Outside.Pale || outside === Outside.Bare) ? Advice.WholeLight :
       share < Math.fround(.70) ? Advice.TurnEvenly : core < ready ? Advice.WarmCore : Advice.Good;
+  if (dish === Dish.Whole && (advice === Advice.TurnEvenly || advice === Advice.TurnSoon) && around > along)
+    advice = Advice.WholeSpin;
   result.set([stars, core, share, burnt, inside, outside, advice, dish]);
 }

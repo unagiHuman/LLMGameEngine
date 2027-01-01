@@ -30,7 +30,9 @@ internal sealed partial class MeatMake
     private readonly List<(int Id,Vector3 Local,float Amount)> stains = [];
     internal IReadOnlyList<(int Id,Vector3 Local,float Amount)> Stains => stains;
 
+#if !WEB
     internal void StopDigging() => Digging = false;
+#endif
 
     internal bool Roof(MakePart p) => p.Kind == MakeKind.Slab && !p.Upright && OnBed(p) &&
         Meat is { } cut && p.Order > cut.Order && Overlaps(p,cut);
@@ -53,6 +55,19 @@ internal sealed partial class MeatMake
         return false;
     }
 
+#if WEB
+    private void RollCut(bool record=false)
+    {
+        if (ActionResult(CookingOp.Flip,Bit(Meat!=null),Bit(turnedOver),0,BrownBottom,BrownTop,0,out var result)==0) return;
+        if (record) { Scene.CookOn(true); Remember(); }
+        Scene.Soft.TurnOnStone(Piece,Wild);
+        turnedOver=result.Flag!=0;
+        BrownBottom=result.Bottom;
+        BrownTop=result.Value;
+        if (record) Revision++;
+    }
+    internal void Flip() => RollCut(record:true);
+#else
     private void RollCut()
     {
         Scene.Soft.TurnOnStone(Piece, Wild);
@@ -68,9 +83,15 @@ internal sealed partial class MeatMake
         Revision++;
     }
 
+#endif
     internal void OpenLeaf(int id, MeatChat chat, int tick, MeatSound? sound)
     {
+#if WEB
+        if ((uint)id >= Parts.Count || Meat is not { } food ||
+            ActionResult(CookingOp.Open,Bit(Parts[id].Wrap),food.Order,Parts[id].Order,Core,0,0,out var result)==0) return;
+#else
         if (id < 0 || !Parts[id].Wrap || Meat is not { } food) return;
+#endif
         Scene.CookOn(true);
         Remember();
         var leaf = Parts[id];
@@ -81,9 +102,13 @@ internal sealed partial class MeatMake
         leaf.At = food.At;
         leaf.At.X = Math.Clamp(leaf.At.X, Center.X-.30f+leaf.Half.X, Center.X+.30f-leaf.Half.X);
         leaf.At.Z = Math.Clamp(leaf.At.Z, Center.Z-.25f+leaf.Half.Z, Center.Z+.25f-leaf.Half.Z);
-        (food.Order,leaf.Order) = (leaf.Order,food.Order);
         OpenLeafId = id; Opened = 0;
+#if WEB
+        food.Order=result.Flag; leaf.Order=result.Order; LeafJuice=result.Value;
+#else
+        (food.Order,leaf.Order) = (leaf.Order,food.Order);
         LeafJuice = Math.Clamp((Core - 26) / 36,0,1);
+#endif
         Changed();
         chat.Earth(MeatChat.About.Open,tick,sound);
     }

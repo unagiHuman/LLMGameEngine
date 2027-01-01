@@ -74,8 +74,10 @@ internal sealed partial class MeatMake
     internal int Piece => Grain < 0 ? -1 : Scene.Soft.PieceOf(Grain);
     internal MakePart? Meat => Grain < 0 ? null : Parts[^1];
     private MakePart Soil => Parts[^2];
+#if !WEB
     internal int Selected { get; private set; } = -1;
     internal bool Digging { get; private set; }
+#endif
     private const int NX = 25, NZ = 21;
     internal float Step => Wild ? WildStep : .025f;
     internal float RadiusX => 12 * Step;
@@ -97,6 +99,7 @@ internal sealed partial class MeatMake
         Scene = scene; Site = site;
 #if WEB
         ResetYard();
+        Edit(EditorEvent.Snapshot);
 #endif
         void Add(MakeKind kind, float x, float z, Vector3 half)
         {
@@ -141,8 +144,10 @@ internal sealed partial class MeatMake
 
     // Undo geometry only. A warm rock keeps its heat and a cut keeps its cooking history.
     private sealed record Layout(MakePart[] Items, float[] Depth, int Grain, int Version, Vector3 Base, int Leaf, bool Flipped);
-    private readonly List<Layout> history = [];
     private Layout Snapshot() => new(Parts.ConvertAll(p => p.Copy()).ToArray(), (float[])depth.Clone(), Grain, Scene.Soft.Version, rockBase, OpenLeafId, turnedOver);
+#if !WEB
+    private readonly List<Layout> history = [];
+    private void ResetHistory() => history.Clear();
     private void Remember(Layout? previous = null)
     {
         if (history.Count >= 32) history.RemoveAt(0);
@@ -150,24 +155,34 @@ internal sealed partial class MeatMake
     }
     internal bool CanUndo => history.Count != 0 && (history[^1].Grain < 0 || Grain >= 0 ||
         history[^1].Version == Scene.Soft.Version && !Scene.Soft.IsServed(Scene.Soft.PieceOf(history[^1].Grain)));
+#endif
     internal void Deselect()
     {
+#if WEB
+        Edit(EditorEvent.Clear);
+#else
         Selected = -1;
         Palette = null;
-        MissedPlacement = false;
         Digging = false;
+#endif
+        MissedPlacement = false;
         StopRubbing();
     }
+#if !WEB
     internal void Arm()
     {
         bool dig = !Digging;
         Deselect();
         Digging = dig;
     }
+#endif
     internal void Undo()
     {
         if (!CanUndo) return;
         Scene.CookOn(true);
+#if WEB
+        RestoreLayout();
+#else
         bool onBedBefore = Grain >= 0;
         var state = history[^1]; history.RemoveAt(history.Count-1);
         if (state.Grain < 0 && Grain >= 0) ReturnCut();
@@ -183,6 +198,7 @@ internal sealed partial class MeatMake
         if (onBedBefore && turnedOver != state.Flipped && Grain >= 0) RollCut();
         turnedOver = state.Flipped;
         OpenLeafId = state.Leaf; Opened = 1;
+#endif
         SoilRevision++; Changed();
     }
 
@@ -212,7 +228,7 @@ internal sealed partial class MeatMake
         Grain = -1; lastBase = null; turnedOver = false;
         Parts[^1].HomeAgain();
         // After handing a piece back to the game it can be divided, joined or served.
-        history.Clear(); Changed();
+        ResetHistory(); Changed();
     }
 
     private (int Piece, int Version, int Motion, Vector3 Half, Vector3 Base)? cut;
@@ -248,10 +264,14 @@ internal sealed partial class MeatMake
         var place = TripodPlan ? TripodSeat(target ?? food) : target ?? Seat(food, Wild ? Hottest?.At ?? Center : Center, true);
         if (place == null) return false;
         Remember();
+#if WEB
+        if (place.Suspension > 0) LashTripod(place.Half);
+#else
         if (place.Suspension > 0) LashTripod();
+#endif
         rockBase = cut!.Value.Base; Grain = grain;
         turnedOver = false; progress = new();
-        Parts[^1] = place; Changed();
+        Install(place); Changed();
         return true;
     }
     internal void FrameDish()
@@ -267,6 +287,9 @@ internal sealed partial class MeatMake
     {
         Deselect(); Revision++;
         if (OpenLeafId >= 0 && (!OnBed(Parts[OpenLeafId]) || Parts[OpenLeafId].Wrap)) OpenLeafId = -1;
+#if WEB
+        ReleaseLegs();
+#else
         if (Meat is not { Suspension: > 0 })
             foreach (var leg in Parts)
                 if (leg.Lashed && !leg.Rack)
@@ -274,6 +297,7 @@ internal sealed partial class MeatMake
                     leg.Lashed = false;
                     leg.Placed = Wild;
                 }
+#endif
         RefreshFrame();
         Settle();
         if (Meat is not { } food) { lastBase = null; appliedAngle = 0; return; }

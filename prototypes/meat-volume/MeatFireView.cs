@@ -64,7 +64,11 @@ internal sealed class MeatFireView
             // Geometric visibility is immediate. The gauge can lag a freshly
             // dropped cut by 15 ticks, and tiny cuts can have no sample at all.
             // A cut on the grate needs its label even when another one stands half before it.
+#if WEB
+            if (WebCookingHud.Visible(m.VisibleRatio,load == null ? 0 : 1,shown.Contains(p) ? 1 : 0) == 0) continue;
+#else
             if (m.VisibleRatio < (load == null ? shown.Contains(p) ? .10f : .18f : shown.Contains(p) ? .40f : .60f)) continue;
+#endif
             bool faced = m.Bounds.X < 1344 && m.Bounds.X + m.Bounds.Width > 576;
             if (load != null) { PoleVisible = true; PoleFaced |= faced; } else { NetVisible = true; NetFaced |= faced; }
             next.Add(p);
@@ -92,8 +96,13 @@ internal sealed class MeatFireView
             if (alert.Source == g) stillCooking = true;
             int priority = (crossed & 4) != 0 ? 3 : (crossed & 2) != 0 ? 2 : (crossed & 1) != 0 ? 1 : 0;
             if (priority == 0 || priority < alert.Priority) return;
+#if WEB
+            var text = WebCookingHud.Read(CookCaption.Notice,shaft ? TimerFact.Shaft : 0,n:priority).State;
+            alert = (tick + 150, priority, g, text);
+#else
             string state = priority == 3 ? "焦げそう" : priority == 2 ? "食べごろ" : shaft ? "回しどき" : "裏返しどき";
             alert = (tick + 150, priority, g, (shaft ? "竿の肉　" : "網の肉　") + state);
+#endif
             stillCooking = true;
         }
         if (gauge != null) foreach (var g in gauge.Lumps) Check(g, false);
@@ -136,7 +145,11 @@ internal sealed class MeatFireView
     {
         labels.Clear();
         Notice = null;
+#if WEB
+        if (!visible || yard.Meat is not { } food)
+#else
         if (!visible || yard.MovingFood || yard.Meat is not { } food)
+#endif
         {
             previous.Clear();
             return null;
@@ -146,6 +159,15 @@ internal sealed class MeatFireView
         float t = yard.Core;
         bool hot = yard.Heating;
         var reading = MeatGauge.Read(t, yard.BrownTop, yard.BrownBottom, brown: yard.Brown);
+#if WEB
+        var label = WebCookingHud.Read(CookCaption.Yard,
+            (head ? TimerFact.Head : 0) | (hot ? TimerFact.Hot : 0) | (food.Wrap ? TimerFact.Wrap : 0) |
+            (food.Suspension > 0 ? TimerFact.Hanging : 0) | (yard.Hottest != null ? TimerFact.Fire : 0),
+            reading.Bits, a:yard.Remaining,b:yard.Elapsed,c:yard.Wet);
+        string time = label.Time;
+        var card = new MeatWords.Card("", label.State, label.Mood, Math.Clamp((t - 25) / 50, 0, 1),
+            Ends, time, false, at, true, false, yard.Grain);
+#else
         string state = reading.Scorched ? "焦げ" : reading.Over ? "焼きすぎ" :
             reading.Ready ? "食べごろ" : !hot ? "生" : reading.Turn ? "裏返しどき" :
             reading.Rare ? "レア" : yard.Wet > .4f ? "蒸し焼き中" : "加熱中";
@@ -159,6 +181,7 @@ internal sealed class MeatFireView
         int mood = reading.Over || reading.Scorched ? 2 : reading.Ready ? 1 : 0;
         var card = new MeatWords.Card(name, method + "・" + state, mood, Math.Clamp((t - 25) / 50, 0, 1),
             Ends, time, false, at, true, false, yard.Grain);
+#endif
         var tip = at * new Vector2(1920,1080);
         keep.Clear();
         keep.AddRange(buttons);
@@ -173,10 +196,19 @@ internal sealed class MeatFireView
         return draw ? words.CookingCards(labels, null, font) : null;
     }
     private static (MeatWords.Card Card, string Time) Reading(MeatVisible m, MeatPole.Load? load,
-        MeatGauge.Lump? g, Vector2 at, bool brief)
+        MeatGauge.Lump? g, Vector2 at, bool brief, int many=0)
     {
         float t = g?.Core ?? 0;
         var reading = g?.Reading ?? default;
+#if WEB
+        var label = WebCookingHud.Read(CookCaption.Hearth,
+            (g != null ? TimerFact.Sample : 0) | (load != null ? TimerFact.Shaft : 0) |
+            (load is { Whole:true, Prepared:true, Heat.OnRack:true } ? TimerFact.Rack : 0) |
+            (load is { Prepared:true, Heat.HasFire:true } ? TimerFact.Fire : 0) | (brief ? TimerFact.Brief : 0),
+            reading.Bits, many, g?.Left ?? -1, g?.Seconds ?? 0);
+        return (new MeatWords.Card("", label.State, label.Mood, Math.Clamp((t - 25) / 50, 0, 1), Ends, "",
+            false, at / new Vector2(1920, 1080), true, load != null, g?.Anchor ?? m.Grain), label.Time);
+#else
         int mood = !reading.Ready ? 0 : reading.Over ? 2 : 1;
         string state = g == null ? "計測中" : !reading.Rare ? "生" : !reading.Ready ? "レア" :
             !reading.Late ? "食べごろ" : !reading.Over ? "よく焼けた" : "焼きすぎ";
@@ -206,8 +238,10 @@ internal sealed class MeatFireView
         }
         // "About to burn" beside a time would read as the time until it burns. Say what helps instead.
         if (mood == 2) time = reading.Dark && !reading.Black && !reading.Ready ? load == null ? "裏返して" : "回して" : "";
+        if (many > 0) state = $"{many}枚　{state}";
         return (new MeatWords.Card(name, state, mood, Math.Clamp((t - 25) / 50, 0, 1), Ends, line,
             flip, at / new Vector2(1920, 1080), true, load != null, g?.Anchor ?? m.Grain), time);
+#endif
     }
 
     internal UiLayer? Draw(MeatWords words, int tick, int selected, IEnumerable<UiBounds> buttons, bool byDeer, bool far, bool draw = true)
@@ -276,17 +310,21 @@ internal sealed class MeatFireView
         float Need(MeatGauge.Lump g)
         {
             var reading = g.Reading;
+#if WEB
+            return WebCookingHud.Priority(reading.Bits,g.Left);
+#else
             return reading.Black || reading.Dark ? -3000 : reading.Over ? -2500 :
                 reading.Ready ? -2000 : reading.Turn ? -1000 : g.Left >= 0 ? g.Left : 5000;
+#endif
         }
         int many = 0;
         foreach (var g in gauge!.Lumps)
             if (Counts(g)) { many++; if (first == null || Need(g) < Need(first)) first = g; }
         var anchor = new Vector2((left + right) / 2, top);
-        var (card, time) = Reading(one, null, first, anchor, false);
+        var (card, time) = Reading(one, null, first, anchor, false, many);
         var box = Place(anchor, Grate, thumb, font, 12.6f);
         labels.Add(new(Grate, new(left, top, right - left, bottom - top), box, anchor,
-            card with { State = $"{many}枚　{card.State}" }, time, false));
+            card, time, false));
     }
 
     private UiBounds Place(Vector2 anchor, int piece, bool thumb, int font, float letters = 0)

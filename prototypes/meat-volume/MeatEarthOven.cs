@@ -58,7 +58,7 @@ public sealed partial class MeatSoft
     }
 }
 
-internal sealed class MeatEarthOven(MeatScene scene, MeatWildSite site)
+internal sealed partial class MeatEarthOven(MeatScene scene, MeatWildSite site)
 {
     private enum Hand { None, Dig, Stone, Leaf, Fold, Cover, Clear, Open, Food }
     private enum Place { Bank, Coals, Pit }
@@ -134,6 +134,9 @@ internal sealed class MeatEarthOven(MeatScene scene, MeatWildSite site)
     }
     internal bool Hot => Math.Max(Power(0), Power(1)) > .2f;
     internal string Status => !Hot ? "石が冷めた" : ready ? "そろそろ" : "蒸している";
+#if WEB
+    internal string Hint => Caption(false);
+#else
     internal string Hint => Highlight ? Covered ? "土を横に払う" : "光る土をなぞる" :
         Covered ? Status : cleared ? "葉の端を引いて開く" : Wrapped ? "土の山を包みへ引く" :
         OnLeaf ? opened ? "肉を押して取り出す" : "葉の端を反対側へ引く" :
@@ -141,6 +144,7 @@ internal sealed class MeatEarthOven(MeatScene scene, MeatWildSite site)
         hand == Hand.Stone ? "火で焼く　穴に置く" :
         (places[0] == Place.Coals && heat[0] < .99f || places[1] == Place.Coals && heat[1] < .99f) ? "石を焼いている" :
         HasStone ? "葉を穴に敷く" : Dug ? "石を穴へ引く" : "石を火へ引く";
+#endif
     internal void Arm() { Highlight = !Highlight; Revision++; }
     internal void Back()
     {

@@ -19,7 +19,7 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
     private enum Advice
     {
         Bone, Reheat, SteamLonger, SteamLessFire, Unwrap, Seal, SteamBest, SteamGood,
-        Golden, CookThrough, TurnSoon, RemoveSoon, TurnEvenly, WarmCore, Good, WholeLight
+        Golden, CookThrough, TurnSoon, RemoveSoon, TurnEvenly, WarmCore, Good, WholeLight, WholeSpin
     }
     private enum DishLabel { Bone, Whole, Slices, Cut }
     private static readonly string[] Interiors = ["肉がない", "生", "生の所が残っている", "火が通りすぎ",
@@ -34,7 +34,8 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
         "外は香ばしく、中はしっとり。最高の一皿", "中までじっくり焼くと、もっとおいしくなる",
         "焦げる前に、回すか裏返そう", "少し早めに火から下ろすと、やわらかい",
         "回したり裏返したりすると、満遍なく焼ける", "もう少し焼くと、芯まで温まる",
-        "香ばしくて、かみごたえがある", "芯まで火が通った。表面の焼き目は薄め"
+        "香ばしくて、かみごたえがある", "芯まで火が通った。表面の焼き目は薄め",
+        "竿を止めずに回すと、満遍なく焼ける"
     ];
 
 #if WEB
@@ -49,6 +50,34 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
         const int Every = 7;
         long open = 0, brown = 0, black = 0, grilled = 0, toasted = 0, steamed = 0;
         double wrapped = 0, juice = 0;
+        // Use undeformed torso coordinates so rolling onto the platter does
+        // not rotate the measurement. Compare mean browning per exposed face.
+        double[] toast = new double[7];
+        int[] area = new int[7];
+        bool roast = soft.PoleHeat != null && MeatFlank.Head;
+        void Measure(int grain, int faces, float crust)
+        {
+            int row = grain / volume.Nx;
+            var p = volume.Position(grain % volume.Nx, row % volume.Ny, row / volume.Ny);
+            if (p.X < -.33 || p.X > .27) return;
+            var section = MeatFlank.Half(p.X);
+            double y = p.Y - MeatFlank.Core, z = p.Z - section.Off;
+            int side = Math.Abs(y) > Math.Abs(z) ? (y < 0 ? 0 : 1) : (z < 0 ? 2 : 3);
+            int band = p.X < -.13 ? 4 : p.X < .07 ? 5 : 6;
+            area[side] += faces; area[band] += faces;
+            toast[side] += faces * crust; toast[band] += faces * crust;
+        }
+        double Spread(int start, int end)
+        {
+            double low = double.PositiveInfinity, high = 0;
+            for (int i = start; i < end; i++)
+            {
+                if (area[i] == 0) continue;
+                double mean = toast[i] / area[i];
+                low = Math.Min(low, mean); high = Math.Max(high, mean);
+            }
+            return Math.Max(0, high - low);
+        }
         bool Selected(int piece) => piece >= 0 && (checkPiece.HasValue ? checkPiece.Value == piece : soft.IsServed(piece));
         bool Flesh(int i) => !volume.IsBone(i) && volume.Kind?[i] != MeatFlank.Gap;
         void Sample(int piece, int i)
@@ -64,6 +93,7 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
                 if (!volume.Inside[i + s]) faces++;
                 if (!volume.Inside[i - s]) faces++;
             }
+            if (roast && faces > 0) Measure(i, faces, crust);
             open += faces;
             if (crust > MeatGauge.Crust) brown += faces;
             if (crust > MeatGauge.Charred) black += faces;
@@ -106,13 +136,15 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
             }
             return -1;
         }
+        double around = Spread(0, 4), along = Spread(4, 7);
         double grams = 0;
 #if WEB
         // One compact batch. The browser never walks the volume or sorts the grains.
-        double[] data = new double[10 + pieces.Count * 2];
+        double[] data = new double[12 + pieces.Count * 2];
         data[0] = gram; data[1] = Every; data[2] = open; data[3] = brown; data[4] = black;
         data[5] = grilled; data[6] = toasted; data[7] = steamed; data[8] = wrapped; data[9] = juice;
-        int next = 10;
+        data[10] = around; data[11] = along;
+        int next = 12;
 #else
         const float Ready = MeatGauge.Ready - 1;
         double good = 0, core = 0, raw = 0, over = 0;
@@ -176,6 +208,8 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
                 over > .5 * grams ? Advice.RemoveSoon :
                 dish == DishLabel.Whole && core >= Ready && outside is (OutsideLabel.Pale or OutsideLabel.Bare) ? Advice.WholeLight :
                 share < .70f ? Advice.TurnEvenly : core < Ready ? Advice.WarmCore : Advice.Good;
+        if (dish == DishLabel.Whole && advice is (Advice.TurnEvenly or Advice.TurnSoon) && around > along)
+            advice = Advice.WholeSpin;
 #endif
         string weight = grams >= 1000 ? $"{grams / 1000:F1}kg" : $"{Math.Max(1, Math.Round(grams)):F0}g";
         string name = dish switch
@@ -183,7 +217,13 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
             DishLabel.Bone => "骨の一皿", DishLabel.Whole => $"鹿の丸焼き　{weight}",
             DishLabel.Slices => $"鹿肉 {pieces.Count}切れ　{weight}", _ => $"鹿肉　{weight}"
         };
-        return new(stars, name, Interiors[(int)inside], Exteriors[(int)outside], Comments[(int)advice],
+        string words = (dish, advice) switch
+        {
+            (DishLabel.Whole, Advice.TurnEvenly) => "両端まで火が届くように、竿の下に枯れ枝を並べよう",
+            (DishLabel.Whole, Advice.TurnSoon) => "表面が焦げる前に、少し早めに火から下ろそう",
+            _ => Comments[(int)advice]
+        };
+        return new(stars, name, Interiors[(int)inside], Exteriors[(int)outside], words,
             (float)core, share, burnt) { Steamed = steamed > 0 && dish != DishLabel.Bone };
     }
 }

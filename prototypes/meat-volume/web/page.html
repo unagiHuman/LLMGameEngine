@@ -199,10 +199,10 @@ async function get(name) {
   try {
     const host = new MeatBrowser(canvas, ui);
     const sound = new MeatSounds(), bytes = async name => (await get(name)).arrayBuffer(), code = get('Meat.wasm'); code.catch(() => {});
-    const useThree = new URLSearchParams(location.search).get('renderer') === 'three';
+    const useWebGL2 = new URLSearchParams(location.search).get('renderer') === 'webgl2';
     const [night, room, table, three] = await Promise.all([
       bytes('night.bin'), bytes('room.bin'), bytes('table.bin'),
-      useThree ? import('./three.module.js') : undefined
+      useWebGL2 ? null : import('./three.module.js')
     ]);
     const page = window.meatPage = new MeatPage(canvas, createRenderer(canvas, { night, room, table }, three));
     page.host = host; page.sound = sound; page.album = new MeatAlbum(ui.note); page.stopped = ui.stopped;

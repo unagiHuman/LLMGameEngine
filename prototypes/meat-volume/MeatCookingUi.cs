@@ -7,6 +7,7 @@ namespace MeatVolumePrototype;
 internal readonly record struct CookingButton(ControlKind Kind, string Text, UiBounds At, string? Reason = null);
 internal readonly partial record struct MeatCookingUi(bool Finger, bool Thumb)
 {
+#if !WEB
     private UiBounds Tool => Finger ? new(1616, 730, 280, 126) : new(1624, 792, 272, 92);
     private UiBounds Back => Thumb ? new(864, 24, 308, 128) : new(1070, 42, 292, 94);
     private UiBounds View => Thumb ? new(1196, 24, 288, 128) : new(1376, 42, 114, 94);
@@ -58,6 +59,7 @@ internal readonly partial record struct MeatCookingUi(bool Finger, bool Thumb)
     internal UiBounds Plate(int row, bool bench) => Thumb
         ? new(1540, row == 0 && bench ? 250 : 624 + row * 152, 356, 128)
         : new(1500, row == 0 && bench ? 280 : 648 + row * 122, 330, row == 2 ? 92 : 104);
+#endif
 }
 
 // A read-only sample for the label. The thresholds for "ready" and "over"
@@ -65,6 +67,11 @@ internal readonly partial record struct MeatCookingUi(bool Finger, bool Thumb)
 internal readonly record struct CookingReadout(int Suspension, bool Wrapped, bool Inside,
     float Heat, float Wet, float Enclosed, float Core, float Brown, bool Unlit)
 {
+#if WEB
+    internal string Text => WebCookingHud.Read(CookCaption.Readout,
+        (Wrapped ? TimerFact.Wrap : 0) | (Inside ? TimerFact.Inside : 0) | (!Unlit ? TimerFact.Fire : 0),
+        MeatGauge.Read(Core, brown: Brown).Bits, Suspension, Heat, Wet, Enclosed).State;
+#else
     private string Method => Suspension > 0 ? (Suspension == 1 ? "吊るし・低　" : "吊るし・高　") :
         Wrapped ? "葉包み　" : Inside ? "囲いの中　" : "";
     private string Fire => Heat < .035f ? Unlit ? "火なし" : "火が遠い" : Wet > .4f ? "蒸し焼き" :
@@ -79,4 +86,5 @@ internal readonly record struct CookingReadout(int Suspension, bool Wrapped, boo
         }
     }
     internal string Text => string.Concat(Method, Fire, "　", Status);
+#endif
 }

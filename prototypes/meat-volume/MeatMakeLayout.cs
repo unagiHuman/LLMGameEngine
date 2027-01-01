@@ -110,7 +110,11 @@ internal sealed partial class MeatMake
         {
             if (p.Wrap && p.Kind == Leaf)
             {
+#if WEB
+                if (Meat == null || Decide(CookingOp.KeepWrap,Meat.Order,p.Order,Bit(Overlaps(Meat,p)))==0)
+#else
                 if (Meat == null || Meat.Order >= p.Order || !Overlaps(Meat,p))
+#endif
                 {
                     p.Wrap = false;
                     p.Half = (p.Angle&1)==0 ? p.Original : new(p.Original.Z,p.Original.Y,p.Original.X);
@@ -137,12 +141,20 @@ internal sealed partial class MeatMake
         return true;
     }
 
+#if !WEB
     internal static bool FitsLeaf(MakePart meat) => meat.Half.Y <= .09f &&
         Math.Max(meat.Half.X, meat.Half.Z) <= .12f && Math.Min(meat.Half.X, meat.Half.Z) <= .08f;
 
+#endif
+    private static void WrapSeat(MakePart p, MakePart meat)
+    {
+        p.Orient(0); p.Wrap = true;
+        p.At = meat.At;
+        p.Half = new(meat.Half.X+.012f,.006f,meat.Half.Z+.012f);
+    }
     private int previewRevision = -1, previewId = -1;
     private readonly List<MakePart> supports = [];
-    private MakePart? Seat(MakePart source, Vector3 at, bool exact = false)
+    private MakePart? Seat(MakePart source, Vector3 at, bool exact = false, bool stackOnly = false)
     {
         var p = source.Copy();
         p.Suspension = 0; // Moving the cut unties it.
@@ -150,15 +162,24 @@ internal sealed partial class MeatMake
         if (p.Kind == Leaf)
         {
             p.Half = (p.Angle&1)==0 ? p.Original : new(p.Original.Z,p.Original.Y,p.Original.X);
+#if WEB
+            if (Meat is { } meat)
+            {
+                bool covered=Parts.Any(b=>OnBed(b) && b.Order>meat.Order && b.Id!=p.Id && Overlaps(meat,b));
+                bool near=Math.Abs(at.X-meat.At.X)<meat.Half.X+.033f && Math.Abs(at.Z-meat.At.Z)<meat.Half.Z+.033f;
+                int wrap=Decide(CookingOp.Wrap,Bit(Assist),Bit(covered),Bit(near),Bit(FitsLeaf(meat)));
+                if (wrap<0) return null;
+                if (wrap>0) WrapSeat(p,meat);
+            }
+#else
             if (Assist && Meat is { } meat && !Parts.Any(b => b.Placed && !b.OnPlate && !b.InFire &&
                 b.Order > meat.Order && b.Id != p.Id && Overlaps(meat,b)) && Math.Abs(at.X-meat.At.X) < meat.Half.X+.033f &&
                 Math.Abs(at.Z-meat.At.Z) < meat.Half.Z+.033f)
             {
                 if (!FitsLeaf(meat)) return null;
-                p.Orient(0); p.Wrap = true;
-                p.At = meat.At;
-                p.Half = new(meat.Half.X+.012f,.006f,meat.Half.Z+.012f);
+                WrapSeat(p,meat);
             }
+#endif
         }
         if (p.Kind == MakeKind.Soil)
         {
@@ -199,22 +220,9 @@ internal sealed partial class MeatMake
             if (Math.Abs(p.At.X-Center.X)>dx+.001f || Math.Abs(p.At.Z-Center.Z)>dz+.001f) return null;
         }
         // When moving a support, preview the stack after it has come down.
-        if (source.Placed && !source.OnPlate && !source.InFire)
-        {
-            if (previewRevision != Revision || previewId != source.Id)
-            {
-                previewRevision = Revision; previewId = source.Id;
-                supports.Clear();
-                foreach (var b in Parts.Where(b => b.Id != source.Id && b.Placed && !b.OnPlate && !b.InFire).OrderBy(b => b.Order))
-                {
-                    var copy = b.Copy();
-                    Rest(copy,supports);
-                    supports.Add(copy);
-                }
-            }
-            Land(p, supports);
-        }
-        else Land(p, Parts);
+        var stack = OnBed(source) ? PreviewStack(source.Id) : Parts;
+        if (stackOnly) Rest(p,stack);
+        else Land(p,stack);
         if (Meat is { Suspension: > 0 } hanging && p.Kind != Food &&
             InStand(p, hanging) && (p.Kind != Coal || p.Top > hanging.Bottom)) return null;
         if (p.Top > Center.Y+.36f || p.Kind == Stone && p.Top > Center.Y+.282f) return null;
@@ -260,12 +268,16 @@ internal sealed partial class MeatMake
             (p.Half.X,p.Half.Z) = (p.Half.Z,p.Half.X);
             if (p.Placed && !p.InFire && !p.OnPlate)
             {
-                p = Seat(p, p.At, true);
+                var surface = Seat(p, p.At, true);
+                p = Creating && Wild && p.Kind == Food && !TripodPlan
+                    ? FoodLayers(p, surface, p.At, Covered(part)) : surface;
                 if (p == null) { MissedPlacement = Creating; return; }
             }
         }
         Scene.CookOn(true);
-        Remember(); Parts[p.Id] = p;
+        Remember();
+        if (Creating && Wild && p.Kind == Food && !HalfTurn) Install(p);
+        else Parts[p.Id] = p;
         Changed(); Selected = p.Id;
     }
 
@@ -321,7 +333,11 @@ internal sealed partial class MeatMake
             Remember(beforeDig);
             UpdateSoil();
             Changed();
+#if WEB
+            Arm();
+#else
             Digging = true;
+#endif
         }
         else depth = beforeDig.Depth;
         SoilRevision++;

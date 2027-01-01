@@ -535,6 +535,61 @@ internal sealed class MeatMakeRun(MeatScene scene, MeatVolume volume, Func<Vecto
         Serve(grain);
     }
 
+    private void FoodLayers(int grain)
+    {
+        // The older --make bench has no layer controls. Isolate the woodland
+        // editor and its physical cut from the four timed cooking comparisons.
+        var woods = scene.LayerCheckScene();
+        var yard = woods.Make = new MeatMake(woods, Yard.Site);
+        woods.Target = yard.Center;
+        woods.Pitch = 1.569f;
+        woods.Distance = 1.2f;
+        var middle = new Vector2(.5f);
+        int piece = woods.Soft.PieceOf(grain);
+        woods.Soft.Put(piece, Quaternion.Identity, new(.12f,.07f), woods.BoardTop+.002f);
+        yard.Creating = true;
+        foreach (var (label, high, filled) in new[] {
+            ("neither", true, true), ("both", false, false), ("lower only", true, false) })
+        {
+            yard.BuildLayerCheck(high, filled);
+            var roof = yard.Parts.First(p => p.Kind == Slab);
+            float original = roof.Bottom;
+            float top = yard.Parts.Where(p => p.Placed).Max(p => p.Top);
+            var half = yard.SizeFor(grain);
+            Require(half.Y > 0 && 2*half.Y < original-yard.Ground && yard.Stable() &&
+                (top + 2*half.Y > yard.Ground+.36f) == high, $"layer fixture {label}");
+            yard.StartPlacement(grain);
+            Require(yard.PlacingGrain == grain, $"missing physical cut {label}");
+            yard.AimPlacement(middle);
+            bool Lower(MakePart? p) => p != null && p.Order <= yard.Revision &&
+                Math.Abs(p.Bottom-yard.Ground) < .001f && p.Top < original;
+            bool Upper(MakePart? p) => p != null && p.Order > yard.Revision && Math.Abs(p.Bottom-top) < .001f;
+            if (filled)
+                Require(yard.Landing == null && yard.PlacementLayer() == null && yard.Meat == null, "blocked cut");
+            else
+            {
+                if (!high)
+                {
+                    Require(Upper(yard.Landing) && Lower(yard.PlacementLayer()), "prefer top, offer lower");
+                    yard.SwitchPlacementLayer();
+                    Require(Lower(yard.Landing) && Upper(yard.PlacementLayer()), "switch below roof");
+                    yard.SwitchPlacementLayer();
+                    Require(Upper(yard.Landing), "switch back above roof");
+                    yard.SwitchPlacementLayer();
+                }
+                else Require(Lower(yard.Landing) && yard.PlacementLayer() == null, "only the opening fits");
+                Require(yard.Landing != null && yard.Put(grain, yard.Landing) && yard.Piece == piece &&
+                    Lower(yard.Meat) && Math.Abs(roof.Bottom-original) < .001f && yard.Stable(), $"insert {label}");
+                var box = woods.Soft.BedBounds(piece, Quaternion.Identity, true);
+                Require(Math.Abs(box.Low.Y-yard.Ground) < .001f && box.High.Y < original, $"physical fit {label}");
+            }
+            Console.WriteLine($"food layers: {label}, cut {2000*half.Y:F1} mm, stack {1000*(top-yard.Ground):F1} mm");
+            yard.Creating = false;
+            yard.Clear();
+            yard.Creating = true;
+        }
+    }
+
     private void Replay()
     {
         int names = 0;
@@ -569,6 +624,8 @@ internal sealed class MeatMakeRun(MeatScene scene, MeatVolume volume, Func<Vecto
             var weights = cuts.Select(g => volume.Some(1).Count(i => soft.PieceOf(i) == soft.PieceOf(g))).ToArray();
             Require(weights.Distinct().Count() == 1, $"unequal portions: {string.Join(',', weights)}");
             Console.WriteLine($"matched cuts: {weights[0]} grains, {weights[0] * Math.Pow(volume.H, 3) * 1.06e6:F1} g");
+            stage = "food-layers";
+            FoodLayers(grains[2]);
             string[] variants = ["01-stone", "02-oven", "03-steam", "04-branches"];
             for (int i = 0; i < variants.Length; i++)
             {
@@ -599,6 +656,28 @@ internal sealed class MeatMakeRun(MeatScene scene, MeatVolume volume, Func<Vecto
             Console.WriteLine($"FAIL {stage}, controls {string.Join("/", inspect().Select(b => b.Text))}: {e}");
             return false;
         }
+    }
+}
+
+internal sealed partial class MeatScene
+{
+    internal MeatScene LayerCheckScene() => new(volume, surface, new MeatSoft(volume, surface),
+        fire: true, spit: true, byHand: true, free: true, wild: true);
+}
+
+internal sealed partial class MeatMake
+{
+    internal void BuildLayerCheck(bool high, bool filled)
+    {
+        Placement Part(MakeKind kind, int n, float x = 0, int angle = 0) =>
+            new(Parts.Where(p => p.Kind == kind).ElementAt(n).Id, angle, x, 0);
+        List<Placement> layout = [Part(Stone,0,-.12f), Part(Stone,1,.12f)];
+        if (filled) layout.Add(Part(Stone,2));
+        layout.Add(Part(Slab,0));
+        // 80 mm supports + 32 mm roof + 180 mm wall + two 28 mm branches.
+        // 12 mm of headroom cannot take even the thinner fixture cut.
+        if (high) layout.AddRange([Part(Slab,1,angle:4), Part(Branch,0), Part(Branch,1)]);
+        UsePlan(new(new float[NX * NZ], [.. layout]), false);
     }
 }
 #endif

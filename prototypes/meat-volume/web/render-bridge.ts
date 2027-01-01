@@ -65,16 +65,28 @@ class MeatPage implements BrowserPage {
   }
 
   freeTexture(id: number) { this.renderer.freeTexture(id); }
-  freeMesh(slot: number) { this.renderer.freeMesh(slot); }
+  // Solver slots are positive. Their optional guide meshes use negative slots.
+  private readonly guideCounts = new Map<number, number>();
+  private readonly guides = new WorkshopGuides();
+  freeMesh(slot: number) {
+    if (this.guideCounts.delete(slot)) this.renderer.freeMesh(-slot);
+    this.renderer.freeMesh(slot);
+  }
 
   mesh(heap: Uint8Array, slot: number, vertices: number, count: number, capacity: number,
-       indices: number, many: number, colors: number, tinted: number) {
-    this.upload(slot, meshViews(heap, vertices, count, capacity, indices, many, colors, tinted));
+       indices: number, many: number, colors: number, tinted: number, guides: number, length: number) {
+    this.upload(slot, meshViews(heap, vertices, count, capacity, indices, many, colors, tinted, guides, length));
   }
 
   upload(slot: number, upload: MeshUpload) {
     const start = this.stats && performance.now();
-    this.renderer.mesh(slot, upload);
+    if (upload.vertices.length) this.renderer.mesh(slot, upload);
+    if (upload.guides) {
+      const mesh = this.guides.build(upload.guides);
+      this.renderer.mesh(-slot,mesh);
+      this.guideCounts.set(slot,mesh.indices.length);
+      this.sent += upload.guides.byteLength;
+    } else if (this.guideCounts.delete(slot)) this.renderer.freeMesh(-slot);
     if (this.stats) this.stats.drawMs += performance.now() - start!;
     this.sent += upload.vertices.byteLength + (upload.indices?.byteLength ?? 0) + (upload.colors?.byteLength ?? 0);
   }
@@ -87,17 +99,30 @@ class MeatPage implements BrowserPage {
 
   present(packet: PackedScene) {
     const { view, lights, transforms, corners, overlays } = packet;
+    // Complete the render uniforms on the consumer, after worker transfer.
+    // Matrix4x4 is row-major. View depth is B / (depth + A).
+    view[52] = -(view[2]*view[3] + view[6]*view[7] + view[10]*view[11]);
+    view[53] = view[14] + view[52]*view[15];
+    view[54] = lights.length / 8;
     // The first four words of each transform already encode the draw item.
     const ints = new Int32Array(transforms.buffer, transforms.byteOffset, transforms.length);
     const stride = 20, many = transforms.length / stride;
-    for (let n = 0, at = 0; n < many; n++, at += stride) {
-      const item = this.items[n] ??= { slot: 0, material: 0, count: 0, shadow: false, worldOffset: at + 4 };
-      item.slot = ints[at];
+    let used = 0;
+    const add = (slot: number, count: number, at: number) => {
+      const item = this.items[used++] ??= { slot: 0, material: 0, count: 0, shadow: false, worldOffset: at + 4 };
+      item.worldOffset = at + 4;
+      item.slot = slot;
       item.material = ints[at + 1];
-      item.count = ints[at + 2];
-      item.shadow = !!ints[at + 3];
+      item.count = count;
+      // The four opaque base materials cast by default. Other slots opt in.
+      item.shadow = !!ints[at + 3] || item.material < 3 || item.material === 4;
+    };
+    for (let n = 0, at = 0; n < many; n++, at += stride) {
+      const slot = ints[at], count = ints[at+2], guides = this.guideCounts.get(slot);
+      if (count) add(slot,count,at);
+      if (guides) add(-slot,guides,at);
     }
-    this.items.length = many;
+    this.items.length = used;
     for (let n = 0, at = 0; at < overlays.length; n++, at += 3) {
       const run = this.runs[n] ??= { image: 0, first: 0, count: 0 };
       run.image = overlays[at];
@@ -109,7 +134,7 @@ class MeatPage implements BrowserPage {
     if (this.renderer.draw({
       view, night: !!view[39], lights, items: this.items, transforms, corners, runs: this.runs,
     })) {
-      this.drawn = many;
+      this.drawn = used;
       this.pictures++;
       if (this.stats) this.stats.drawMs += performance.now() - begin!;
     }
@@ -128,9 +153,10 @@ class MeatPage implements BrowserPage {
 // Synchronous drawing borrows WASM memory. A worker copies exactly these
 // ranges into its transferable packet before returning to the solver.
 function meshViews(heap: Uint8Array, vertices: number, count: number, capacity: number,
-                   indices: number, many: number, colors: number, tinted: number): MeshUpload {
+                   indices: number, many: number, colors: number, tinted: number, guides: number, length: number): MeshUpload {
   const { buffer, byteOffset } = heap;
   return {
+    guides: length ? new Float32Array(buffer, byteOffset + guides, length) : undefined,
     vertexCapacity: capacity,
     vertices: new Float32Array(buffer, byteOffset + vertices, count * 8),
     indices: indices ? new Uint32Array(buffer, byteOffset + indices, many) : undefined,

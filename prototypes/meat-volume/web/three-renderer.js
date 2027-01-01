@@ -1,4 +1,4 @@
-// Opt-in Three.js scene passes. The native WebGL2 path owns the shared
+// Default Three.js scene passes. The native WebGL2 path owns the shared
 // targets, 2D textures, Frame uniform buffer, post processing and photos.
 function createThreeRenderer(T, canvas, light) {
   class ThreeRenderer extends WebGL2Renderer {

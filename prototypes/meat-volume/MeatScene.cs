@@ -960,6 +960,9 @@ internal sealed partial class MeatScene
     // including the very tips of the hair, in this picture's pose.
     private static bool Outside(ForwardMesh mesh, Matrix4x4 view)
     {
+#if WEB
+        if (mesh.Guides != null) return false;
+#endif
         int planes = 31;
         foreach (ref readonly var v in mesh.Vertices.AsSpan())
         {
@@ -1144,7 +1147,11 @@ internal sealed partial class MeatScene
         {
             var mesh = pool ? huntSlots!.Bind(item.Mesh) : item.Mesh;
             bytes += mesh.Vertices.Length * 48L + mesh.Indices.Length * 4L; list.Add(mesh);
+#if WEB
+            instances.Add(new((uint)list.Count, list.Count - 1, item.Material, item.World, item.Shadow, mesh.Id));
+#else
             instances.Add(new((uint)list.Count, list.Count - 1, item.Material, item.World, item.Shadow || item.Material is not (3 or > 4), mesh.Id));
+#endif
         }
         if (CheckedMeshes is { } used)
         {

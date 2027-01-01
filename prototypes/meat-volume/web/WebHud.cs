@@ -57,10 +57,32 @@ internal static unsafe class WebHud
         return b.Reason == null && b.Id.Kind != ControlKind.MakePeek ? b.Id : null;
     }
 
+    [DllImport("__Internal", EntryPoint="web_result_menu")]
+    private static extern int ResultMenu(int album, int workshop);
+
+    // Bit order matches ResultButton. Use the same bounds for picking and presentation.
+    private static readonly (ControlKind Kind, UiBounds Box)[] results = [
+        (ControlKind.MakePhoto, new(1010, 50, 510, 128)),
+        (ControlKind.Resume, MeatWords.OnwardAt), (ControlKind.Review, MeatWords.ReviewAt),
+        (ControlKind.CloseReview, MeatWords.ReviewAt), (ControlKind.Photo, MeatWords.ShootAt),
+        (ControlKind.SameForest, MeatWords.SameForestAt), (ControlKind.OtherForest, MeatWords.OtherForestAt),
+        (ControlKind.Album, MeatWords.AlbumAt), (ControlKind.Restart, MeatWords.AnewAt)
+    ];
+    internal static IEnumerable<(ControlKind, string, UiBounds)> Results(bool workshop)
+    {
+        int mask = ResultMenu(MeatAlbum.Here ? 1 : 0, workshop ? 1 : 0);
+        for (int i = 0; i < results.Length; i++)
+        {
+            if ((mask & (1 << i)) == 0) continue;
+            var (kind, box) = results[i];
+            yield return (kind, kind == ControlKind.Photo ? "@DishPhoto" : "@" + kind, box);
+        }
+    }
+
     internal static void Controls(List<MeatControl> controls, bool saw, MeatWildSite site, bool making, bool creating = false)
     {
         // The workspace remains open while a gesture temporarily hides its controls.
-        Write(9, creating ? "調理場づくり" : null);
+        Write(9, creating ? "@Workshop" : null);
         count = 0;
         foreach (var b in controls)
         {
@@ -80,7 +102,7 @@ internal static unsafe class WebHud
                 ControlKind.Exact => 8,
                 // Material swatch, selection, and MakeKind in the high byte.
                 ControlKind.MakeDial => 1 << 16,
-                ControlKind.MakeBall => (1 << 17) | (b.Id.Part << 8),
+                ControlKind.MakeBall => (1 << 17) | (b.Id.Part << 8) | (b.Id.Grain << 18),
                 ControlKind.MakeMaterial => 128 | (b.Style == ControlStyle.Main ? 1 : 0) | (b.Id.Part << 8),
                 _ => 0
             };
@@ -105,10 +127,13 @@ internal static unsafe class WebHud
 
     internal static void Air(string[] lines)
     {
-        Write(0, "配信中");
+        Write(0, "@Live");
         Write(1, string.Join('\n', lines));
     }
 
+    // Slot 2 carries either literal text (value 0) or a typed editor label.
+    internal static void Advice(int code, string name, float x = 0, float y = 0, int twist = 0) =>
+        Write(2, name, new(x, y), code | (twist << 8));
     internal static void Hint(string text) => Write(2, text);
     internal static void Tag(string text, Vector2 at) => Write(3, text, at);
     internal static void Review(MeatVerdict v)

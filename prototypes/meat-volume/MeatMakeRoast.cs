@@ -24,6 +24,7 @@ internal sealed partial class MeatMake
     private MakePart? RackTinder => Parts.Where(p => p.Twigs && OnBed(p))
         .MinBy(p => Vector3.DistanceSquared(p.At,RoastCentre));
 
+#if !WEB
     private static void MakeFrame(IEnumerable<MakePart> branches)
     {
         foreach (var p in branches)
@@ -46,10 +47,15 @@ internal sealed partial class MeatMake
         Changed();
     }
 
+#endif
     private void RefreshFrame()
     {
         if (!Wild) return;
+#if WEB
+        bool built = QueryRig(RigOp.Built)!=0;
+#else
         bool built = Parts.Count(p => p.Rack) == 3;
+#endif
         if (built == RackBuilt) return;
         RoastFrame = built ? new MeatPole(Scene) : null;
         VisualRevision++;
@@ -72,6 +78,7 @@ internal sealed partial class MeatMake
         RoastPower(0) < .08f ? "火を竿の真下へ" : null;
 #endif
 
+#if !WEB
     internal string RackHint()
     {
         if (RackLoaded) return !RackHot ? "火が消えた　「火を起こす」で再点火" : "鹿をタップして竿から下ろせます";
@@ -83,6 +90,7 @@ internal sealed partial class MeatMake
         return RackBlock ?? "「鹿をくくる」で胴と脚を竿に固定して回す";
     }
 
+#endif
     // Project actual fuel, draft and screening onto stations along the spit.
     // Interpolate between stations during the much denser roast-cell solve.
     private readonly Vector3[] rackWeights = new Vector3[17];
@@ -123,10 +131,12 @@ internal sealed partial class MeatMake
     // Spread the kindling across the row, retaining the position and fuel of
     // each bundle. Separate fires away from the shaft are still lit by hand.
     private bool UnderShaft(MakePart p) => Math.Abs(p.At.Z - RoastCentre.Z) < .09f;
+#if !WEB
     private void LightRow(MakePart start)
     {
         if (!RackBuilt || !UnderShaft(start)) return;
         foreach (var p in Parts)
             if (p.Dry && OnBed(p) && UnderShaft(p)) p.Heat = 1;
     }
+#endif
 }

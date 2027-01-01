@@ -69,6 +69,8 @@ internal static class MeatFastChecks
         Say($"whole countdown, {quick.InitialLeft:F1} -> {quick.HalfLeft:F1} s by halfway",
             quick.HalfLeft > 0 && quick.HalfLeft < quick.InitialLeft && Math.Abs(quick.HalfLeft - normal.HalfLeft) < .01f);
         Say("whole, 40 to 60 s", quick.Frames / 60f is >= 40 and <= 60);
+        GC.Collect();
+        WildRack(Say);
         if (path != null) File.WriteAllText(path, log.ToString());
         return ok;
     }
@@ -107,6 +109,96 @@ internal static class MeatFastChecks
         throw new TimeoutException($"grate {gauge.Of(piece)?.Core}");
     }
 
+    private static void WildRack(Action<string, bool> say)
+    {
+        var (v, surface) = MeatFlank.Make(.002);
+        var soft = new MeatSoft(v, surface);
+        var scene = new MeatScene(v, surface, soft, skin: true, hide: true, fire: true,
+            spit: true, byHand: true, free: true, wild: true);
+        int anchor = Enumerable.Range(0, v.Inside.Length).First(v.IsBone);
+        var set = scene.Kitchen!.LoinSet;
+        soft.Nail(anchor, set.Turn, set.From, set.To);
+        soft.PrepareDrawing();
+        soft.Foot = scene.Foot();
+        scene.Kitchen.DressLegs();
+        var yard = scene.Make = new MeatMake(scene, new MeatWildSite(1));
+        yard.LightWholeExample();
+        var pole = soft.Pole = yard.RoastFrame!;
+        if (!pole.Mount(anchor, true, true, 0)) throw new InvalidOperationException("wild rack");
+        pole.Auto = true;
+        var fast = new MeatFastForward();
+        void Step()
+        {
+            int ticks = fast.Begin(pole, false, Speed);
+            yard.AdvanceHeat(MeatSoft.StepTime * ticks);
+            fast.AdvancePole(pole, Speed);
+        }
+        for (int i = 0; i < 240 && pole.Busy; i++) Step();
+        if (pole.Busy) throw new TimeoutException("wild binding");
+        var load = pole.Loads.Single();
+        fast.Toggle();
+        int frames = 0;
+        while (fast.Active && frames < 60 * 180) { Step(); frames++; }
+        var card = load.Card;
+        say($"wild ready: {fast.Reason}, {frames / 60f:F2}s at 60 Hz, {card.Core:F2} C, elapsed {card.Seconds:F2}s",
+            fast.Reason == "食べごろ" && card.Reading.Ready && !card.Reading.Dark &&
+            frames / 60f is >= 25 and <= 40);
+        if (fast.Active) return;
+        int piece = soft.PieceOf(anchor);
+        var score = MeatVerdict.Of(v, soft, scene.Heat, piece);
+        say($"wild serving: {score.Stars} stars, browned {score.Browned:P1}, black {score.Black:P1}",
+            score.Stars >= 4 && score.Black == 0);
+
+        // Sample both sides of three successive 16 cm bands, not just the mean
+        // over the animal. Inward rib faces are shielded in the thermal solve.
+        int[] all = new int[6], toasted = new int[6];
+        scene.Heat.ReadCorners();
+        float darkestHide = 0;
+        double hideSum = 0;
+        foreach (var q in soft.ThermalSkin(piece))
+        {
+            var d = q.At - pole.Centre;
+            if (Math.Abs(d.X) >= .24f || Vector3.Dot(q.Normal, d with { X = 0 }) < -.012f) continue;
+            int band = (d.X < -.08f ? 0 : d.X < .08f ? 1 : 2) * 2 + (d.Y < 0 ? 1 : 0);
+            all[band]++;
+            float stain = scene.Heat.HairAt(q.Grain, q.Original);
+            darkestHide = Math.Max(darkestHide, stain);
+            hideSum += stain;
+            if (scene.Heat.Lived(q.Grain).Brown > MeatGauge.Crust && stain >= .15f) toasted[band]++;
+        }
+        var coverage = all.Select((n,i) => toasted[i] / (float)Math.Max(1,n)).ToArray();
+        float meanHide = (float)(hideSum / Math.Max(1, all.Sum()));
+        say($"wild torso: {string.Join(" ", coverage.Select(x => x.ToString("P0")))}, peak {card.Darkest:F3}, " +
+            $"hide mean/max {meanHide:F3}/{darkestHide:F3}, sRGB {CoatRgb(meanHide)}",
+            coverage.Min() >= .70f && card.Darkest < 1.2f &&
+            meanHide is >= .24f and <= .43f && darkestHide is >= .30f and <= .52f);
+        float readyAt = load.Heat.Elapsed;
+        int normal = 0;
+        while (normal < 60 * 60 && !card.Reading.Dark) { Step(); normal++; }
+        float window = load.Heat.Elapsed - readyAt;
+        say($"wild turning: {window:F2}s after ready, peak {card.Darkest:F3}",
+            normal == 60 * 60 && window >= 60 - MeatSoft.StepTime && pole.Auto && load.Heat.HasFire);
+    }
+
+    // MeatSkin.Glsl at the middle of an unspotted chestnut patch: base .8,
+    // strand .5, neutral nap, before lighting and display tone mapping.
+    private static string CoatRgb(float stain)
+    {
+        static float Smooth(float a, float b, float x)
+        {
+            float t = Math.Clamp((x-a)/(b-a), 0, 1);
+            return t*t*(3-2*t);
+        }
+        static int Srgb(float x) => (int)MathF.Round(255 * (x <= .0031308f
+            ? 12.92f*x : 1.055f*MathF.Pow(x, 1/2.4f)-.055f));
+        var raw = new Vector3(.169f,.057f,.024f) * ((.77f+.39f*.8f)*.90f);
+        float deep = Smooth(.42f,.72f,stain);
+        var coat = Vector3.Lerp(new(.212f,.062f,.019f),new(.065f,.015f,.005f),deep);
+        coat = Vector3.Lerp(coat,new(.008f,.004f,.002f),Smooth(.73f,.95f,stain));
+        var rgb = Vector3.Lerp(raw,coat,Smooth(0,.30f,stain)*(.84f+.16f*deep));
+        return $"({Srgb(rgb.X)}, {Srgb(rgb.Y)}, {Srgb(rgb.Z)})";
+    }
+
     private static Result Whole(bool rush)
     {
         var (v, surface) = MeatFlank.Make(.002);
@@ -142,6 +234,18 @@ internal static class MeatFastChecks
                     load.Heat.Top, load.Heat.Bottom, fast.Reason, halfway!, initial, left);
         }
         throw new TimeoutException("roast");
+    }
+}
+
+internal sealed partial class MeatMake
+{
+    internal void LightWholeExample()
+    {
+        UsePlan(Example(WholeExample), false);
+        var start = RackTinder ?? throw new InvalidOperationException("no twigs under shaft");
+        start.Heat = 1;
+        LightRow(start);
+        Changed();
     }
 }
 #endif

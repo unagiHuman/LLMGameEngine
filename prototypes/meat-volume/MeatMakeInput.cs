@@ -12,18 +12,30 @@ internal sealed partial class MeatMake
     internal int DragRevision { get; private set; }
     // Keep a nonzero horizontal camera axis for LookAt at the overhead stop.
     internal const float OverheadPitch = MathF.PI / 2 - .001f;
+#if !WEB
     internal bool Snap { get; private set; } = true;
+    internal MakeKind? Palette { get; private set; }
+    private bool moved, palettePress;
+    private int tapThrough = -1;
+#endif
     private bool Assist => !Creating || Snap;
     private Vector2 grabOffset;
     internal void ToggleSnap()
     {
         if (Dragging) return;
+#if WEB
+        Edit(EditorEvent.Snap);
+#else
         Snap = !Snap;
+#endif
         MissedPlacement = false;
     }
     private Vector2 start;
-    private bool moved;
-    private bool creating, palettePress;
+#if WEB
+    private bool creating => editor.Active != 0;
+#else
+    private bool creating;
+#endif
     private MakePart? horizontal;
     internal MakePart HeldPart => horizontal ?? Parts[Held];
     internal bool Creating
@@ -35,19 +47,31 @@ internal sealed partial class MeatMake
             if (beforeDig != null) EndDig(false);
             if (Held != -1) FinishPreview();
             ClosePlans();
+#if WEB
+            Edit(EditorEvent.Enter,Bit(value));
+#else
+            Details = translating = false;
             ThermalView = 0;
+#endif
             CancelPlacement();
             Peek(false);
             Deselect();
+#if !WEB
             creating = value;
+#endif
             VisualRevision++;
         }
     }
-    internal MakeKind? Palette { get; private set; }
     internal bool MovingPart => Held >= 0 && moved;
     internal bool MovingFood => MovingPart && HeldPart.Kind == Food && !HeldPart.Wrap;
     internal bool OverRock { get; private set; }
-    internal bool MissedPlacement { get; private set; }
+    private enum PlacementMiss { None, General, Boundary, Roof, Height, Hanging }
+    private PlacementMiss miss;
+    internal bool MissedPlacement
+    {
+        get => miss != PlacementMiss.None;
+        private set => miss = value ? PlacementMiss.General : PlacementMiss.None;
+    }
 
     // The palette borrows the real loose pieces. A preview never removes an
     // item from stock, so cancelling, undoing and returning all agree.
@@ -59,6 +83,7 @@ internal sealed partial class MeatMake
         foreach (var p in Parts) if (InStock(p,kind)) count++;
         return count;
     }
+#if !WEB
     internal void Choose(MakeKind kind)
     {
         if (!Creating || Dragging || Available(kind) == 0) return;
@@ -67,12 +92,21 @@ internal sealed partial class MeatMake
         if (arm) Palette = kind;
     }
 
+#endif
     internal bool BeginPalette(MakeKind kind, Vector2 at) => TakeMaterial(kind,at,true);
     private bool TakeMaterial(MakeKind kind, Vector2 at, bool fromButton)
     {
         if (!Creating || Dragging || Parts.Find(p => InStock(p,kind)) is not { } stock) return false;
+#if WEB
+        Edit(EditorEvent.Take,Bit(fromButton));
+#else
         Selected = -1;
-        MissedPlacement = Digging = false;
+        Details = translating = false;
+        Digging = false;
+        palettePress = fromButton;
+        moved = !fromButton;
+#endif
+        MissedPlacement = false;
         StopRubbing();
         Held = stock.Id;
         // Loose pieces can lie north/south in the forest. Start a fresh beam
@@ -84,9 +118,7 @@ internal sealed partial class MeatMake
             horizontal.Angle = 0;
         }
         grabOffset = default;
-        palettePress = fromButton;
         start = at;
-        moved = !fromButton;
         if (fromButton) DragRevision++;
         else PreviewMaterial(HeldPart,at);
         return true;
@@ -168,23 +200,43 @@ internal sealed partial class MeatMake
     }
     internal bool Begin(Vector2 at, Func<Vector3,Vector2> screen, bool finger, bool blocked, Vector3? foodPoint = null)
     {
-        if (KindleId >= 0)
-        {
-            rubbing = true;
-            lastRub = at.X;
-            return true;
-        }
+#if WEB
+        var first = StartGesture(0, (KindleId >= 0 ? StartFact.Kindle : 0) |
+            (RackLoaded ? StartFact.Loaded : 0) | (blocked ? StartFact.Blocked : 0));
+        if (first == StartAction.Rub) { rubbing = true; lastRub = at.X; return true; }
+        if (first == StartAction.Ignore) return false;
+        Edit(EditorEvent.Begin);
+#else
+        if (KindleId >= 0) { rubbing = true; lastRub = at.X; return true; }
         if (RackLoaded) return false;
+        int previous = Selected;
+        tapThrough = -1;
+        Details = translating = moved = false;
         Selected = -1;
+#endif
         MissedPlacement = false;
+#if WEB
+        if (first == StartAction.Block) return false;
+        if (first == StartAction.Palette && Palette is { } kind) return TakeMaterial(kind,at,false);
+        var hit = First(at, foodPoint: foodPoint);
+        var soil = Digging && hit == null ? Level(at, Center.Y) : default;
+        var target = StartGesture(1, (hit != null ? StartFact.Hit : 0) |
+            (finger ? StartFact.Finger : 0) | (Digging && AtBed(soil) ? StartFact.Soil : 0));
+        if (target == StartAction.Dig)
+        {
+            beforeDig = Snapshot(); lastDig = soil; start = at; return true;
+        }
+        if (target == StartAction.Assist)
+#else
         if (blocked) return false;
         if (Palette is { } kind) return TakeMaterial(kind,at,false);
         var hit = First(at, foodPoint: foodPoint);
         if (Digging && hit == null && Level(at, Center.Y) is var soil && AtBed(soil))
         {
-            beforeDig = Snapshot(); lastDig = soil; start = at; moved = false; return true;
+            beforeDig = Snapshot(); lastDig = soil; start = at; return true;
         }
         if (hit == null && finger)
+#endif
         {
             float best = 57;
             foreach (var p in Parts)
@@ -208,6 +260,20 @@ internal sealed partial class MeatMake
         }
         // Scoop directly from the near edge of the camp fire, or take one
         // of the same three loads waiting alongside it in the closer view.
+#if WEB
+        var facts = Wild ? StartFact.Wild : 0;
+        bool scoop = hit == null && StartGesture(2, facts |
+            (!Wild && Vector3.Distance(Level(at,Fire.Y),Fire) < .092f ? StartFact.NearFire : 0)) == StartAction.Scoop;
+        if (scoop) hit = Parts.FirstOrDefault(p => p.Kind == Coal && !p.Placed);
+        var pickup = StartGesture(3, facts | (hit != null ? StartFact.Hit : 0) |
+            (hit?.Kind == Food ? StartFact.Food : 0) | (hit?.Placed == true ? StartFact.Placed : 0));
+        if (hit == null)
+        {
+            if (pickup == StartAction.Probe) ProbeAt(at);
+            return false;
+        }
+        grabOffset = pickup == StartAction.Offset ? screen(hit.At) - at : default;
+#else
         bool scoop = !Wild && hit == null && Vector3.Distance(Level(at,Fire.Y),Fire) < .092f;
         if (scoop) hit = Parts.FirstOrDefault(p => p.Kind == Coal && !p.Placed);
         if (hit == null)
@@ -215,10 +281,18 @@ internal sealed partial class MeatMake
             if (Creating && ThermalView != 0) ProbeAt(at);
             return false;
         }
-        Digging = false;
         // Picking up the end of a long branch must not jump its centre to the finger.
         grabOffset = (Creating || Wild && hit.Kind == Food) && hit.Placed ? screen(hit.At) - at : default;
-        Held = hit.Id; start = at; moved = false; Hover = scoop ? Fire : hit.At; DragRevision++;
+#endif
+        int innerId = OnBed(hit) && First(at,hit.Id) is { } inner && OnBed(inner) &&
+            inner.Order < hit.Order && Overlaps(inner,hit) ? inner.Id : -1;
+#if WEB
+        Edit(EditorEvent.Pick, hit.Id, innerId, Bit(Wild));
+#else
+        Digging = false;
+        if (Creating && Wild && previous == hit.Id) tapThrough = innerId;
+#endif
+        Held = hit.Id; start = at; Hover = scoop ? Fire : hit.At; DragRevision++;
         return true;
     }
 
@@ -236,23 +310,51 @@ internal sealed partial class MeatMake
         pending = Parts[^1].Copy();
         pending.Half = half;
         pending.Angle = 0;
-        aim = TripodPlan ? Center : Hottest?.At ?? Parts.Find(p => OnBed(p) && p.Kind == Slab && !p.Upright)?.At ?? Center;
-        Landing = TripodPlan ? TripodSeat(pending) : Seat(pending, aim, true);
+        int hot = Hottest?.Id ?? -1;
+        int slab = Parts.FindIndex(p => OnBed(p) && p.Kind == Slab && !p.Upright);
+#if WEB
+        int target = InitialTarget(Bit(TripodPlan),hot,slab);
+#else
+        int target = TripodPlan ? -2 : hot >= 0 ? hot : slab;
+#endif
+        bool tripod = target == -2;
+        aim = target >= 0 ? Parts[target].At : Center;
+        Landing = tripod ? TripodSeat(pending) : FoodLayers(pending, Seat(pending,aim,true), aim);
         if (Landing == null) RotatePlacement();
     }
     private void CancelPlacement()
     {
         PlacingGrain = -1;
-        pending = Landing = null;
+        pending = Landing = checkedLanding = placementAlternative = null;
         previewShape = null;
         previewLayer = null;
+    }
+    private MakePart? checkedLanding, placementAlternative;
+    private int checkedRevision = -1;
+    internal MakePart? PlacementLayer()
+    {
+        if (pending == null || Landing == null) return null;
+        if (checkedLanding == Landing && checkedRevision == Revision) return placementAlternative;
+        checkedLanding = Landing;
+        checkedRevision = Revision;
+        return placementAlternative = AlternateSeat(pending,Landing.At,Landing.Order <= Revision);
+    }
+    internal void SwitchPlacementLayer()
+    {
+        if (PlacementLayer() is not { } next) return;
+        placementAlternative = Landing;
+        checkedLanding = Landing = next;
+        aim = next.At;
+        DragRevision++;
     }
     internal void RotatePlacement()
     {
         if (pending == null) return;
         pending.Angle = (pending.Angle + 1) % 4;
         (pending.Half.X, pending.Half.Z) = (pending.Half.Z, pending.Half.X);
-        Landing = TripodPlan ? TripodSeat(pending) : Seat(pending, aim, true);
+        bool under = Landing != null && Landing.Order <= Revision;
+        Landing = FoodLayers(pending, Seat(pending,aim,true), aim, under);
+        if (Landing != null) aim = Landing.At;
     }
     internal void AimPlacement(Vector2 at)
     {
@@ -279,16 +381,52 @@ internal sealed partial class MeatMake
         return best;
     }
 
+    private MakePart? FoodLayers(MakePart source, MakePart? surface, Vector3 low, bool under = false)
+    {
+        // Prefer a vertical layer switch at the snapped position. With an
+        // oblique ray the opening may only be reachable on the lower plane.
+        var gap = surface == null ? null : InGap(source,surface.At);
+        gap ??= InGap(source,low);
+        var choice = SeatPolicy(SeatRequest.FoodLayers,source,gap != null,under,surface != null);
+        if (choice == SeatChoice.Tripod) return TripodSeat(source);
+        var seat = choice == SeatChoice.Gap ? gap : choice == SeatChoice.Surface ? surface : null;
+        if (source == pending)
+        {
+            checkedLanding = seat;
+            checkedRevision = Revision;
+            placementAlternative = seat == gap ? surface : gap;
+        }
+        return seat;
+    }
+
     private MakePart? BelowPointer(MakePart source, Vector2 at)
     {
-        if (source.Kind == Food && TripodPlan)
+        // Intersect the lower plane independently of the first visible surface.
+        MakePart? gap = null;
+        if (Creating && Wild)
         {
-            // Accept a drop on the fire or on the suspended preview above it.
-            // A failed fit must not fall through to the ordinary ember snap.
-            if (!AtBed(Level(at, Center.Y)) && !AtBed(Level(at, Center.Y + .142f))) return null;
-            return TripodSeat(source);
+            var ground = Level(at,Center.Y);
+            var low = Level(at,Floor(ground.X,ground.Z)+source.Extent.Y);
+            if (source.Kind == Food && !TripodPlan)
+                return FoodLayers(source, SurfaceAtPointer(source,at,null), low);
+            if (source.Kind != Food) gap = InGap(source,low);
         }
-        if (Wild && Assist && source.Kind == Food && FoodSnap(source, at) is { } snap) return snap;
+        return SurfaceAtPointer(source,at,gap);
+    }
+
+    private MakePart? SurfaceAtPointer(MakePart source, Vector2 at, MakePart? gap)
+    {
+        switch (SeatPolicy(SeatRequest.Pointer,source,gap != null,false))
+        {
+            case SeatChoice.Gap: return gap;
+            case SeatChoice.Tripod:
+                if (!AtBed(Level(at,Center.Y)) && !AtBed(Level(at,Center.Y+.142f))) return null;
+                return TripodSeat(source);
+            case SeatChoice.Fire:
+                if (FoodSnap(source,at) is { } snap) return snap;
+                break;
+            case SeatChoice.None: return null;
+        }
         var contact = First(at,source.Id);
         var point = Level(at, Center.Y);
         if (!Wild && source.Kind == Coal && Vector3.Distance(Level(at,Fire.Y),Fire)<.156f)
@@ -374,7 +512,9 @@ internal sealed partial class MeatMake
         if (MovingFood) Scene.Soft.EndBedDrag(false);
         OverRock = false;
         var candidate = Ghost;
+#if !WEB
         palettePress = false;
+#endif
         horizontal = null;
         Held = -1; Ghost = null; Hover = null; DragRevision++;
         return candidate;
@@ -387,59 +527,66 @@ internal sealed partial class MeatMake
             Rub(at.X, valid, done, lifted, sound);
             return -1;
         }
-        moved |= ((at-start)*new Vector2(1920,1080)).Length() > (palettePress ? 28 : 14);
+        float distance2 = ((at-start)*new Vector2(1920,1080)).LengthSquared();
+#if WEB
+        var stroke = (StrokeDecision)Edit(EditorEvent.Stroke,(int)MathF.Ceiling(Math.Min(distance2,10000)),
+            Bit(valid), Bit(beforeDig != null || HeldPart.Wrap));
+#else
+        moved |= distance2 > (palettePress ? 28*28 : 14*14);
+#endif
         if (beforeDig != null)
         {
             var pos = Level(at, Center.Y);
+#if WEB
+            var dig = (StrokeDecision)Edit(EditorEvent.DigStroke,Bit(valid),Bit(AtBed(pos)),
+                Bit(MeatCookingUi.InWorkspace(at)),Bit(lifted));
+            bool carve = dig.HasFlag(StrokeDecision.Dig);
+#else
             valid &= !Creating || MeatCookingUi.InWorkspace(at);
-            if (valid && AtBed(pos) && moved) Dig(pos);
+            bool carve = valid && AtBed(pos) && moved;
+#endif
+            if (carve) Dig(pos);
             if (done)
             {
-                bool commit = lifted && valid && AtBed(pos) && moved;
+#if WEB
+                bool commit = dig.HasFlag(StrokeDecision.Commit);
+#else
+                bool commit = lifted && carve;
+#endif
                 EndDig(commit);
                 if (commit) chat.Earth(MeatChat.About.Dig,tick,sound);
             }
             return -1;
         }
         var original = HeldPart;
+#if WEB
+        if (stroke.HasFlag(StrokeDecision.Preview)) PreviewMaterial(original,at);
+#else
         if (moved && valid && !original.Wrap) PreviewMaterial(original,at);
+#endif
         if (!done) return -1;
-        bool choose = palettePress && !moved;
-        if (MovingFood && OverRock && lifted && valid)
-        {
-            Scene.Soft.EndBedDrag(true);
-            FinishPreview();
-            RemoveFood();
-            sound?.Button();
-            return -1;
-        }
+        var action = Release(original,lifted && valid,MeatCookingUi.InWorkspace(at));
+        if (action == ReleaseKind.Rock) Scene.Soft.EndBedDrag(true);
         var seat = FinishPreview();
-        if (!lifted || !valid) return -1;
-        if (choose)
+        switch (action)
         {
-            Choose(original.Kind);
-            sound?.Button();
-            return -1;
+            case ReleaseKind.Cancel: return -1;
+            case ReleaseKind.Rock: RemoveFood(); sound?.Button(); return -1;
+            case ReleaseKind.Palette: Choose(original.Kind); sound?.Button(); return -1;
+            case ReleaseKind.TakeFood: return Grain;
+            case ReleaseKind.Select: sound?.Button(); return -1;
+            case ReleaseKind.Open: OpenLeaf(original.Id,chat,tick,sound); return -1;
         }
-        if (Creating && !MeatCookingUi.InWorkspace(at)) return -1;
-        if (!moved)
-        {
-            if (original.Kind == Food && !Creating) return Grain;
-            Selected = original.Kind == Food && original.Wrap
-                ? Parts.FindIndex(p => p.Kind == Leaf && p.Wrap) : original.Id;
-            sound?.Button(); return -1;
-        }
-        if (original.Wrap)
-        {
-            OpenLeaf(original.Id,chat,tick,sound);
-            return -1;
-        }
-        if (seat == null) { MissedPlacement = Creating; sound?.Cannot(); return -1; }
+        if (action != ReleaseKind.Place || seat == null) { MissedPlacement = Creating; sound?.Cannot(); return -1; }
         Scene.CookOn(true);
         Remember();
-        Parts[seat.Id] = seat;
+        Install(seat);
         Changed();
+#if WEB
+        Edit(EditorEvent.Committed,seat.Id);
+#else
         if (Creating) Selected = seat.Id;
+#endif
         if (seat.Wrap) chat.Earth(MeatChat.About.Wrap,tick,sound);
         else if (seat.Kind == Stone && seat.Bottom > Center.Y+.045f) chat.Tell(MeatChat.About.Stack,tick);
         else if (seat.Kind == Slab && seat.Bottom > Center.Y+.10f) chat.Tell(MeatChat.About.Roof,tick);

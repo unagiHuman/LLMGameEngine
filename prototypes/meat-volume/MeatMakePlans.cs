@@ -176,7 +176,11 @@ internal sealed partial class MeatMake
     {
         if (Dragging) return;
         Deselect();
+#if WEB
+        Edit(EditorEvent.HideHeat);
+#else
         ThermalView = 0;
+#endif
         hasBuild = !CapturePlan().Empty;
 #if WEB
         Menu(PlanEvent.Open);
@@ -198,13 +202,16 @@ internal sealed partial class MeatMake
     private void UsePlan(Plan plan, bool guided)
     {
         if (PlanRestriction != null || Dragging) return;
+#if WEB
+        int example = selectedExample;
+#endif
         ClosePlans();
         Clear(); // one undo restores the previous construction
         if (guided)
         {
             lesson = plan;
 #if WEB
-            Menu(PlanEvent.Guide, plan.Count);
+            Menu(PlanEvent.Guide, plan.Count, example);
 #else
             lessonStep = 0;
 #endif
@@ -235,7 +242,12 @@ internal sealed partial class MeatMake
 
     internal void LessonTap(Vector2 at, Func<Vector3, Vector2> screen)
     {
-        if (Learning && ((screen(LessonPoint()) - at) * new Vector2(1920, 1080)).Length() < 116)
-            NextStep();
+        if (!Learning) return;
+        float distance = ((screen(LessonPoint()) - at) * new Vector2(1920, 1080)).Length();
+#if WEB
+        if (LessonHit(distance) != 0) NextStep();
+#else
+        if (distance < 116) NextStep();
+#endif
     }
 }

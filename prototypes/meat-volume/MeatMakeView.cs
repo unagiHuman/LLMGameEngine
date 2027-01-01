@@ -208,12 +208,16 @@ internal sealed class MeatMakeView(MeatMake site)
             var p = site.HeldPart;
             if (site.Creating && site.MovingPart && site.Ghost == null && !p.Wrap)
             {
+#if WEB
+                s.Guide(4,at);
+#else
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     var line = new Vector3(.023f,0,sign*.023f);
                     var side = new Vector3(-sign*.004f,0,.004f);
                     s.Face(18.46f, new(1,.096f,.044f,1), at-line-side, at-line+side, at+line+side, at+line-side);
                 }
+#endif
             }
             if (p.Kind != MakeKind.Food && p.Half.X > 0)
             {
@@ -228,11 +232,19 @@ internal sealed class MeatMakeView(MeatMake site)
                 Part(s, p, at);
             }
         }
-        return foreground = s.V.Count == 0 ? null : s.Mesh("hunt-make-ghost", MeatScene.Hash);
+        if (s.V.Count == 0
+#if WEB
+            && s.Guides == null
+#endif
+        ) return foreground = null;
+        return foreground = s.Mesh("hunt-make-ghost", MeatScene.Hash);
     }
 
     private static void Marker(CampShape s, Vector3 pos)
     {
+#if WEB
+        s.Guide(3,pos);
+#else
         int k = s.V.Count;
         for (int i = 0; i < 12; i++)
         {
@@ -243,6 +255,7 @@ internal sealed class MeatMakeView(MeatMake site)
             uint a = (uint)(k + i * 2), b = (uint)(k + (i + 1) % 12 * 2);
             s.I.AddRange([a, b, b + 1, a, b + 1, a + 1]);
         }
+#endif
     }
 
     // Find an open edge above a source rather than puffing through the centre of the lid.
@@ -341,6 +354,9 @@ internal sealed class MeatMakeView(MeatMake site)
     // their perspective and occlusion follow the actual placement area.
     private void WorkArea(CampShape s, int nx, int nz)
     {
+#if WEB
+        s.Guide(1,site.Center,site.Step,nx,nz);
+#else
         void Edge(Vector3 step, Vector3 inward, int count, float radius)
         {
             Vector3 origin = site.Center + .002f * Vector3.UnitY - step*(count*.5f) - inward*radius;
@@ -362,6 +378,7 @@ internal sealed class MeatMakeView(MeatMake site)
             Edge(sign * site.Step * Vector3.UnitX, sign * Vector3.UnitZ, nx, site.RadiusZ);
             Edge(sign * site.Step * Vector3.UnitZ, -sign * Vector3.UnitX, nz, site.RadiusX);
         }
+#endif
     }
 
     private void Bank(CampShape s)
@@ -802,6 +819,11 @@ internal sealed class MeatMakeView(MeatMake site)
     // Amber rim and sloped sides describe the final pose without an alpha pass.
     private static void Footprint(CampShape s, MakePart p, bool creating)
     {
+#if WEB
+        var x=p.World(Vector3.UnitX); var y=p.World(Vector3.UnitY); var z=p.World(Vector3.UnitZ);
+        s.Guide(2,p.At,(int)p.Kind,creating ? 1 : 0,p.Tilt,p.Angle&1,p.Half.X,p.Half.Y,p.Half.Z,
+            x.X,x.Y,x.Z,y.X,y.Y,y.Z,z.X,z.Y,z.Z);
+#else
         var light = creating ? new Vector4(.42f, 1, .58f, 1) :
             p.Kind == MakeKind.Food ? new Vector4(.86f, .92f, .36f, 1) : new Vector4(1, .66f, .195f, 1);
         float inset = creating ? .84f : .93f;
@@ -823,5 +845,6 @@ internal sealed class MeatMakeView(MeatMake site)
             if (j % 4 == 0)
                 s.Face(5, light, Point(j, 1, false), Point(j + 1, 1, false), Point(j + 1, 1, true), Point(j, 1, true));
         }
+#endif
     }
 }

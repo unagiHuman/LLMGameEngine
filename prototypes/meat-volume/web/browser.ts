@@ -24,10 +24,15 @@ interface BrowserPage {
 }
 
 class MeatRules {
+  readonly loop = new GameLoop();
   readonly session = new GameSession();
+  readonly camera = new GameCamera(this.session);
   readonly yard = new CookingYard();
   readonly plans = new CookingPlans();
+  readonly guide = new CookingGuide(this.yard, this.plans);
   readonly cooking = new CookingRules();
+  readonly display = new CookingDisplay();
+  readonly play = new PlayFlow(this.session, this.cooking);
   readonly score = scoreDish;
 }
 

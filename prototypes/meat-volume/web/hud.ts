@@ -7,6 +7,65 @@ type HudTimer = {
   x: number; y: number; w: number; h: number; tipX: number; tipY: number;
 };
 
+const hudTitles: Readonly<Record<string, string>> = {
+  '@Binding': '鹿の胴と脚を竿にくくっています', '@Turning': '回転中　鹿をタップして岩か皿へ',
+  '@Live': '配信中', '@Workshop': '調理場づくり',
+  '@MakePhoto': '作った所も写す', '@Resume': 'この鹿を続ける',
+  '@Review': '評価を見る', '@CloseReview': '評価を閉じる', '@DishPhoto': '写真を撮る',
+  '@SameForest': '同じ森でもう一頭', '@OtherForest': '別の森へ', '@Album': 'アルバム',
+  '@Restart': 'もう一度さばく', '@Photo': '写真', '@Knife': '包丁', '@Saw': 'のこぎり',
+  '@Lay': '包丁を置く', '@RoastView': '竿を見る', '@Finish': 'これで完成', '@Continue': 'まだ続ける',
+  '@Rock': '岩に戻す', '@Pole': '竿で焼く', '@Net': '網で焼く'
+};
+
+const rotationText = {
+  help: '回転球　左右で水平、上下で傾き、外周でひねり',
+  yaw: '水平', pitch: '上下', roll: 'ひねり'
+};
+
+// Matches MeatMake.PlacementMiss. The solver reports the failed constraint.
+const enum PlacementMiss { None, General, Boundary, Roof, Height, Hanging }
+function editorCaption(code: EditorAdvice, name: string, x: number, y: number, twist: number) {
+  switch (code) {
+    case EditorAdvice.TripodMissing: return '広場の中央をタップして吊り位置に戻す';
+    case EditorAdvice.TripodSeat: return '火から離して固定します　「枝に吊るす」で決定';
+    case EditorAdvice.GapSeat: return '隙間に置きます　「ここに置く」で決定';
+    case EditorAdvice.Blocked: return '置けません　枠の中をタップするか回転';
+    case EditorAdvice.Seat: return '緑は焼く部分　タップで位置を調整';
+    case EditorAdvice.Rub: return x === 100 ? '指を離して着火' : '左右にこすって火を起こす　' + x + '%';
+    case EditorAdvice.Dig: return '土をなぞって掘る　掘った土は左下の「土」から';
+    case EditorAdvice.OpenLeaf: return '離して葉を開く';
+    case EditorAdvice.Small: return '包むには肉を小さく切り分けよう';
+    case EditorAdvice.Outside: return '枠の中へ移動　枠の外で離すとキャンセル';
+    case EditorAdvice.Wrap: return '離して肉を葉で包む';
+    case EditorAdvice.Gap: return '離すと隙間に入る';
+    case EditorAdvice.Stack: return '離して上に重ねる';
+    case EditorAdvice.Place: return 'ここで離して置く';
+    case EditorAdvice.Miss:
+      switch (x) {
+        case PlacementMiss.Boundary: return '枠からはみ出します　中央へ移動しよう';
+        case PlacementMiss.Roof: return '上の素材にぶつかります';
+        case PlacementMiss.Height: return '高さの上限を超えます';
+        case PlacementMiss.Hanging: return '吊るした肉にぶつかります';
+        default: return 'ここには置けません　枠の内側でもう一度';
+      }
+    case EditorAdvice.Hidden: return '平石　隠れた素材の位置をもう一度タップで選択';
+    case EditorAdvice.Under: return name + '　隙間に配置　上に置くなら「上に移す」';
+    case EditorAdvice.Spatial: return name + '　水平 ' + x + '°　上下 ' + y + '°　ひねり ' + twist + '°';
+    case EditorAdvice.Move: return name + '　中心から X ' + x + ' / Z ' + y + ' mm　矢印で移動';
+    case EditorAdvice.Details: return name + '　軸を選んで＋−で回転';
+    case EditorAdvice.Rotate: return name + '　' + x + '°　左右で水平・上下で傾き';
+    case EditorAdvice.Coal: return '火を起こしたい場所をタップ';
+    case EditorAdvice.Stone: return '火の両側に置く　石の上をタップで積む';
+    case EditorAdvice.Slab: return '平石を置いて、天板にするか壁に立てよう';
+    case EditorAdvice.Branch: return '地面をタップ　吊るし焼きには長い枝が3本';
+    case EditorAdvice.Leaf: return '肉をタップして包む　土に置いて敷く';
+    case EditorAdvice.Spread: return '葉を敷く場所をタップ　包むときは吸着入';
+    case EditorAdvice.Soil: return '土をかぶせたい場所をタップ';
+    default: throw Error('Unknown editor advice ' + code);
+  }
+}
+
 class CookingHud {
   private root = document.getElementById('hud')!;
   private actions = document.getElementById('actions')!;
@@ -48,6 +107,8 @@ class CookingHud {
 
   button(slot: number, action: number, style: number, flags: number, forest: number,
          x: number, y: number, w: number, h: number, title: string, reason: string) {
+    if (title.startsWith("@")) title = hudTitles[title] ?? cookingTitles[title] ?? title;
+    if (reason.startsWith("@")) reason = cookingTitles[reason] ?? reason;
     // ControlStyle from MeatControls.cs. Flag bits are assigned in WebHud.Controls.
     if (flags & (1 << 17)) {
       const part = (flags >>> 8) & 255;
@@ -57,7 +118,7 @@ class CookingHud {
         if (old) old.replaceWith(this.rotation.node); else this.actions.append(this.rotation.node);
       }
       this.place(this.rotation.node, x, y, w, h);
-      this.rotation.update(Number(title));
+      this.rotation.update(Number(title), flags >>> 18);
       return;
     }
     if (flags & (1 << 16)) {
@@ -150,6 +211,8 @@ class CookingHud {
   }
 
   label(slot: number, text: string, x: number, y: number, value: number) {
+    if (slot === 2 && value) text = editorCaption(value & 255, text, x, y, value >> 8);
+    if (slot === 0 || slot === 2 || slot === 9) text = hudTitles[text] ?? text;
     if (slot === 9) {
       this.root.classList.toggle('creating', !!text);
       this.actions.setAttribute('aria-label', text || 'ゲーム操作');
@@ -250,5 +313,80 @@ class CookingHud {
       }
       t.stem.setAttribute('d', path + ' L' + t.tipX + ' ' + t.tipY);
     }
+  }
+}
+
+// Keys correspond to CookingAction names. The native picker only needs the
+// action, rectangle, subject and presence of a disabled reason.
+const cookingTitles: Readonly<Record<string,string>> = {
+  '@Visit':'作る場所へ', '@Clearing':'調理場を作る', '@Side':'横から', '@Overhead':'上から',
+  '@Dig':'掘る', '@StopDig':'やめる', '@Undo':'ひとつ戻す', '@Clear':'ぜんぶ片づける',
+  '@Rotate':'向きを変える', '@Return':'戻す', '@Replace':'取りかえる', '@Open':'葉を開く',
+  '@Peek':'のぞく', '@Hang':'枝で吊るす', '@Raise':'高くする', '@Lower':'低くする', '@Untie':'下ろす',
+  '@DigPit':'穴を掘る', '@Uncover':'掘り出す', '@StopDigPit':'やめる', '@StopUncover':'やめる',
+  '@ReturnLeaf':'葉を戻す', '@ReturnWrap':'包みを戻す', '@TurnLeaf':'向きを変える', '@ToRock':'岩に戻す',
+  '@Spin':'回し続ける', '@StopSpin':'止める', '@Fast':'早送り', '@Normal':'通常速度',
+  '@Kindle':'火を起こす', '@StopKindle':'やめる', '@TooWide':'穴から出る大きさ',
+  '@Full':'空きがない', '@Large':'大きすぎる'
+};
+
+function cookingCaption(op: CookCaption, f: number, bits: number, n: number, a: number, b: number, c: number) {
+  const ready = bits & CookFlag.Ready, over = bits & CookFlag.Over, rare = bits & CookFlag.Rare;
+  const scorched = bits & CookFlag.Scorched, dark = bits & CookFlag.Dark, black = bits & CookFlag.Black;
+  const shaft = f & TimerFact.Shaft, hot = f & TimerFact.Hot, fire = f & TimerFact.Fire;
+  switch (op) {
+    case CookCaption.Hearth: {
+      let mood = !ready ? 0 : over ? 2 : 1;
+      let state = !(f & TimerFact.Sample) ? '計測中' : !rare ? '生' : !ready ? 'レア' :
+        !(bits & CookFlag.Late) ? '食べごろ' : !over ? 'よく焼けた' : '焼きすぎ';
+      if (!shaft && bits & CookFlag.Turn && !mood) state = '裏返しどき';
+      if (black || dark) { mood=2; state=black ? '焦げてきた' : '焦げそう'; }
+      let time = '';
+      if (a >= 0) {
+        const s = a > 10 ? Math.round(a/5)*5 : Math.max(1,Math.ceil(a));
+        time = (f & TimerFact.Brief ? '' : 'あと') + (s >= 60 ? Math.ceil(s/60)+'分' : s+'秒');
+      }
+      if ((f & TimerFact.Rack) && (f & TimerFact.Sample)) {
+        if (!fire) { mood=0; state='火なし'; time='再点火'; }
+        else if (!mood) {
+          state = rare ? 'レア' : '丸焼き中';
+          time = a >= 0 ? 'あと約'+Math.ceil(a)+'秒' : '経過'+Math.trunc(b)+'秒';
+        }
+      }
+      if (mood===2) time = dark && !black && !ready ? shaft ? '回して' : '裏返して' : '';
+      return {state:(n ? n+'枚　' : '')+state, time, mood};
+    }
+    case CookCaption.Yard: {
+      const state = scorched ? '焦げ' : over ? '焼きすぎ' : ready ? '食べごろ' : !hot ? '生' :
+        bits & CookFlag.Turn ? '裏返しどき' : rare ? 'レア' : c > Math.fround(.4) ? '蒸し焼き中' : '加熱中';
+      const method = f & TimerFact.Wrap ? '葉包み' : f & TimerFact.Hanging ? '吊るし' :
+        !fire && hot ? '余熱' : f & TimerFact.Head ? '頭' : '鹿肉';
+      const elapsed = Math.trunc(b);
+      const time = !hot ? fire ? '火が遠い' : '火なし' : a>0 && !ready && !scorched ?
+        'あと約'+Math.ceil(a)+'秒' : '経過'+Math.trunc(elapsed/60)+':'+String(elapsed%60).padStart(2,'0');
+      return {state:method+'・'+state,time,mood:over || scorched ? 2 : ready ? 1 : 0};
+    }
+    case CookCaption.Readout: {
+      const method = n>0 ? n===1 ? '吊るし・低　' : '吊るし・高　' : f & TimerFact.Wrap ? '葉包み　' : f & TimerFact.Inside ? '囲いの中　' : '';
+      const heat = a<Math.fround(.035) ? fire ? '火が遠い' : '火なし' : b>Math.fround(.4) ? '蒸し焼き' :
+        c>Math.fround(.47) ? '熱がこもる' : a>Math.fround(.7) ? '強火' : '弱火';
+      return method+heat+'　'+(scorched ? '焦げ' : !(bits & CookFlag.Warming) ? '生' :
+        !ready ? '火が通りかけ' : !over ? 'そろそろ' : 'よく火が通った');
+    }
+    case CookCaption.Oven:
+      if ((f & OvenFact.Blocked) && (f & OvenFact.Dug) && (f & OvenFact.HasStone) && !(f & OvenFact.Lined)) return '「まだ続ける」で葉を敷く';
+      if (f & OvenFact.Highlight) return f & OvenFact.Covered ? '土を横に払う' : '光る土をなぞる';
+      if (f & OvenFact.Covered) return !(f & OvenFact.Hot) ? '石が冷めた' : f & OvenFact.Ready ? 'そろそろ' : '蒸している';
+      if (f & OvenFact.Cleared) return '葉の端を引いて開く';
+      if (f & OvenFact.Wrapped) return '土の山を包みへ引く';
+      if (f & OvenFact.OnLeaf) return f & OvenFact.Opened ? '肉を押して取り出す' : '葉の端を反対側へ引く';
+      if (f & OvenFact.Lined) return '岩の肉を選んで葉で包む';
+      if (f & OvenFact.HoldingStone) return '火で焼く　穴に置く';
+      if ((f & OvenFact.CoalA && a<Math.fround(.99)) || (f & OvenFact.CoalB && b<Math.fround(.99))) return '石を焼いている';
+      return f & OvenFact.HasStone ? '葉を穴に敷く' : f & OvenFact.Dug ? '石を穴へ引く' : '石を火へ引く';
+    case CookCaption.Notice:
+      return (shaft ? '竿の肉　' : '網の肉　')+(n===3 ? '焦げそう' : n===2 ? '食べごろ' : shaft ? '回しどき' : '裏返しどき');
+    case CookCaption.Stop:
+      return ['','裏返しどき','竿を回すころ','食べごろ','もうすぐ焦げる'][n];
   }
 }

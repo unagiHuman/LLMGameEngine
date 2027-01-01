@@ -10,9 +10,6 @@ internal static class WebCooking
     [DllImport("__Internal", EntryPoint = "web_cook_read")]
     internal static extern int Read(float core, float up, float down, float darkest, float black, float brown);
 
-    internal enum Access { Blocked, Allowed, CheckView }
-    [DllImport("__Internal", EntryPoint = "web_fire_access")]
-    internal static extern Access FireAccess(int oven, int busy, int nearView, int yard, int wild, int rack);
 }
 
 // Browser-only transport. The pole owns the solver's stability limit and
@@ -31,11 +28,7 @@ internal sealed partial class MeatFastForward
         int marks = Dispatch(action, a, b, c, state);
         Active = state[0] != 0;
         Ticks = state[1];
-        Reason = state[2] switch
-        {
-            0 => null, 1 => "裏返しどき", 2 => "竿を回すころ", 3 => "食べごろ", 4 => "もうすぐ焦げる",
-            _ => throw new InvalidOperationException("Unknown cooking stop")
-        };
+        Reason = state[2] == 0 ? null : WebCookingHud.Read(CookCaption.Stop,n:state[2]).State;
         return marks;
     }
 

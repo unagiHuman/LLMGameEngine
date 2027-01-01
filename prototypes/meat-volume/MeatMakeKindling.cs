@@ -27,6 +27,7 @@ internal sealed partial class MeatMake
         }
     }
 
+#if !WEB
     internal string? FireHint(bool near)
     {
         if (KindleId >= 0) return RubPercent == 100 ? "指を離して着火" : $"左右にこすって火を起こす　{RubPercent}%";
@@ -52,6 +53,7 @@ internal sealed partial class MeatMake
         return carried < 3 ? $"吊るし焼きには長い枝をあと{3 - carried}本" : "吊るすには広場の内側に足場を空けよう";
     }
 
+#endif
     internal void StartRubbing(int id)
     {
         if (Tinder?.Id != id) return;

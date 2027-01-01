@@ -30,29 +30,42 @@ internal readonly partial record struct MeatCookingUi
             return;
         }
         bool soil = yard.Available(MakeKind.Soil) > 0;
-        bool meter = yard.Wild && yard.KindleId < 0 && yard.PlacingGrain < 0;
+        var mask = yard.Tools();
+        bool Show(EditTool tool) => (mask & tool) != 0;
+        bool meter = Show(EditTool.Menu);
+        bool tools = meter && yard.Details;
+        bool simple = meter && !tools;
+        bool edit = yard.Editable != null;
         if (meter)
+            controls.Add(new(new(ControlKind.MakeDetails,-1,view,yard.Selected),
+                tools ? "閉じる" : edit ? "微調整" : "その他", new(Margin,927,Rail,128),
+                yard.ToggleDetails, tools ? ControlStyle.Main : ControlStyle.Button));
+        if (Show(EditTool.Heat))
         {
             controls.Add(new(new(ControlKind.MakeThermal,-1,view,-1),
-                yard.ThermalView switch { 0 => "熱を見る", 1 => "放射へ", _ => "閉じる" },
-                new(Margin+147,927,163,128),yard.ToggleThermal,
+                yard.ThermalView switch { 0 => "熱を見る", 1 => "放射へ", _ => "熱を隠す" },
+                RightSlot(3),yard.ToggleThermal,
                 yard.ThermalView == 0 ? ControlStyle.Button : ControlStyle.Main));
-            if (yard.ThermalView != 0 && yard.Selected < 0 && yard.Meat is not { Suspension: > 0 })
+            if (Show(EditTool.Height))
                 controls.Add(new(new(ControlKind.MakeHeight,-1,view,-1),$"高さ {yard.HeightCm}cm",
                     RightSlot(1),yard.ChangeHeight,ControlStyle.Option));
         }
-        if (yard.KindleId < 0)
+        if (Show(EditTool.Snap))
             controls.Add(new(new(ControlKind.MakeSnap, yard.PlacingGrain, view, -1),
-                meter ? yard.Snap ? "吸着入" : "吸着切" : yard.Snap ? "吸着 ON" : "吸着 OFF", new(Margin, 927, meter ? 138 : Rail, 128), yard.ToggleSnap,
+                yard.Snap ? "吸着入" : "吸着切", tools ? RightSlot(4) : new(Margin,927,Rail,128), yard.ToggleSnap,
                 yard.Snap ? ControlStyle.Option : ControlStyle.Button));
-        if (yard.PlacingGrain is >= 0 and var grain)
+        if (Show(EditTool.Confirm))
         {
+            int grain = yard.PlacingGrain;
             controls.Add(new(new(ControlKind.MakeDone, grain, view, -1), "キャンセル",
                 new(Margin, 20, Rail, 128), finish));
             controls.Add(new(new(ControlKind.MakePlace, grain, view, -1), yard.TripodPlan ? "枝に吊るす" : "ここに置く",
                 RightSlot(0), place, ControlStyle.Main, yard.Landing == null ? "置けません" : null));
             controls.Add(new(new(ControlKind.MakeTurn, grain, view, -1), "90°回す",
                 RightSlot(1), yard.RotatePlacement));
+            if (Show(EditTool.Layer) && yard.Landing is { } landing && yard.PlacementLayer() is { } other)
+                controls.Add(new(new(ControlKind.MakeLayer,grain,view,-1),
+                    other.At.Y < landing.At.Y ? "下に入れる" : "上に置く",RightSlot(2),yard.SwitchPlacementLayer));
             return;
         }
         void Material(MakeKind kind, UiBounds box)
@@ -65,19 +78,29 @@ internal readonly partial record struct MeatCookingUi
         }
         controls.Add(new(new(ControlKind.MakeDone, -1, view, -1), "完了", new(Margin, 20, Rail, 128),
             finish, ControlStyle.Main));
-        if (yard.KindleId < 0)
+        if (Show(EditTool.Materials))
         {
             for (int i = 0; i < Materials.Length; i++)
                 Material(Materials[i], new(Margin, 172 + 151 * i, Rail, 128));
-            if (soil) Material(MakeKind.Soil, RightSlot(3));
-            if (yard.Wild)
+            if (soil) Material(MakeKind.Soil, meter ? new(354,777,240,128) : RightSlot(3));
+            if (Show(EditTool.Plans))
                 controls.Add(new(new(ControlKind.MakePlan, -1, view, -1), "保存・見本",
-                    RightSlot(soil ? 4 : 3), yard.OpenPlans, ControlStyle.Option));
+                    new(354,927,Rail,128), yard.OpenPlans, ControlStyle.Option));
         }
 
-        yard.AdjustControls(controls,view);
+        if (Show(EditTool.Ball | EditTool.Precision)) yard.AdjustControls(controls,view,mask);
+        if (Show(EditTool.Layer) && yard.Selected >= 0 && yard.Parts[yard.Selected] is { } current &&
+            yard.OtherLayer(current) is { } next)
+            controls.Add(new(new(ControlKind.MakeLayer,-1,view,current.Id,Part:current.Id),
+                next.At.Y < current.At.Y ? "下に入れる" : "上に移す",RightSlot(2),yard.SwitchLayer,ControlStyle.Main));
         foreach (var choice in MeatCookingFlow.Yard(yard, side, workshop:true))
         {
+#if !WEB
+            if (simple && (choice.Action == CookingAction.Clear ||
+                edit && choice.Action is CookingAction.Rotate or CookingAction.Edge ||
+                yard.Selected >= 0 && choice.Action == CookingAction.Dig)) continue;
+            if (tools && (choice.Action == CookingAction.Undo || edit && choice.Action == CookingAction.Clear)) continue;
+#endif
             switch (choice.Action)
             {
                 case CookingAction.Bind:
@@ -103,7 +126,7 @@ internal readonly partial record struct MeatCookingUi
                 CookingAction.Side or CookingAction.Overhead => new(Right, 20, Rail, 128),
                 CookingAction.Return or CookingAction.Untie => RightSlot(1),
                 CookingAction.Dig or CookingAction.StopDig => RightSlot(2),
-                CookingAction.Undo => RightSlot(4),
+                CookingAction.Undo => simple ? new(1256,927,Rail,128) : RightSlot(4),
                 CookingAction.Clear => RightSlot(5),
                 _ => RightSlot(0)
             };
@@ -116,12 +139,6 @@ internal readonly partial record struct MeatCookingUi
                 CookingAction.Clear => "全部片づける",
                 _ => button.Text
             };
-            if (yard.Wild && soil && choice.Action is CookingAction.Undo or CookingAction.Clear)
-            {
-                bool undo = choice.Action == CookingAction.Undo;
-                box = new(Right + (undo ? 0 : 162), RightSlot(5).Y, 148, 128);
-                label = undo ? "戻す" : "片づけ";
-            }
             var id = new ControlId(button.Kind, -1, view, -1, choice.Action, choice.Part);
             controls.Add(new(id, label, box, () => apply(choice),
                 choice.Action is CookingAction.Kindle or CookingAction.Hang or CookingAction.StopDig
@@ -230,16 +247,18 @@ internal sealed partial class MeatMake
         layers.Add(ring);
     }
 
+#if !WEB
     internal string CreateHint()
     {
         if (PlansOpen || Learning) return PlansHint();
         if (pending != null && TripodPlan) return Landing == null ?
             "広場の中央をタップして吊り位置に戻す" : "火から離して固定します　「枝に吊るす」で決定";
+        if (pending != null && Landing != null && Landing.Order <= Revision) return "隙間に置きます　「ここに置く」で決定";
         if (pending != null) return Landing == null
             ? "置けません　枠の中をタップするか回転"
             : "緑は焼く部分　タップで位置を調整";
         if (KindleId >= 0) return FireHint(true)!;
-        if (Digging) return "土をなぞって掘る　掘った土は右の「土」から";
+        if (Digging) return "土をなぞって掘る　掘った土は左下の「土」から";
         if (MovingPart)
         {
             if (HeldPart.Wrap) return "離して葉を開く";
@@ -247,6 +266,7 @@ internal sealed partial class MeatMake
                 return "包むには肉を小さく切り分けよう";
             if (Ghost is not { } ghost) return "枠の中へ移動　枠の外で離すとキャンセル";
             if (ghost.Wrap) return "離して肉を葉で包む";
+            if (ghost.Order <= Revision && Wild) return "離すと隙間に入る";
             if (ghost.Bottom > Center.Y + .025f) return "離して上に重ねる";
             return "ここで離して置く";
         }
@@ -255,14 +275,15 @@ internal sealed partial class MeatMake
         if (Editable is { } edit)
         {
             var offset = (edit.At-Center)*1000;
+            if (!Details && !edit.Spatial && edit.Kind == MakeKind.Slab &&
+                Parts.Exists(b => OnBed(b) && b.Order < edit.Order && b.Top < edit.Bottom-Epsilon && Overlaps(edit,b)))
+                return "平石　隠れた素材の位置をもう一度タップで選択";
+            if (!Details && !edit.Spatial && Covered(edit) && OtherLayer(edit) != null)
+                return $"{edit.Name}　隙間に配置　上に置くなら「上に移す」";
             if (!translating && edit.Spatial)
                 return $"{edit.Name}　水平 {edit.Degrees}°　上下 {edit.Elevation}°　ひねり {edit.Twist}°";
             return translating ? $"{edit.Name}　中心から X {offset.X:0} / Z {offset.Z:0} mm　矢印で移動"
-#if WEB
-                : $"{edit.Name}　{edit.Degrees}°　球で回転・外周でひねる";
-#else
-                : $"{edit.Name}　{edit.Degrees}°　軸を選んで＋−で回転";
-#endif
+                : Details ? $"{edit.Name}　{edit.Degrees}°　軸を選んで＋−で回転" : $"{edit.Name}　{edit.Degrees}°　「微調整」で軸を選択";
         }
         if (Palette is { } kind)
             return kind switch
@@ -274,6 +295,10 @@ internal sealed partial class MeatMake
                 MakeKind.Leaf => Snap ? "肉をタップして包む　土に置いて敷く" : "葉を敷く場所をタップ　包むときは吸着入",
                 _ => "土をかぶせたい場所をタップ"
             };
+        return SiteHint();
+    }
+    private string SiteHint()
+    {
         if (RackBuilt && Selected < 0) return RackHint();
         if (Tinder != null) return "「火を起こす」を押して、左右にこする";
         if (Hottest is { } ember && InPit(ember) && Meat is { } roast && Overlaps(roast, ember) &&
@@ -281,7 +306,7 @@ internal sealed partial class MeatMake
         {
             if (OnBed(Soil) && Soil.Order > roast.Order && Overlaps(Soil, roast))
                 return "穴焼き　土を動かすと肉を取り出せます";
-            return OnBed(Soil) ? "穴焼き　土を肉の上に移そう" : "穴焼き　右の「土」を肉にかぶせよう";
+            return OnBed(Soil) ? "穴焼き　土を肉の上に移そう" : "穴焼き　左下の「土」を肉にかぶせよう";
         }
         if (Selected >= 0)
         {
@@ -317,6 +342,7 @@ internal sealed partial class MeatMake
             if (part.Kind == MakeKind.Coal) return "火をドラッグで移動　素材に戻すと消火";
             return "ドラッグで移動　空いた地面をタップで選択解除";
         }
+        if (Details) return "「閉じる」で素材の配置に戻る";
         if (Hottest is not { } heat) return "左の枯れ枝を置こう　迷ったら「保存・見本」";
         if (Meat == null)
         {
@@ -379,6 +405,7 @@ internal sealed partial class MeatMake
         return $"保存{selectedSlot + 1}　素材{plan.Steps.Length}点{(plan.Pit ? "・穴あり" : "")}　火は起こし直します";
     }
 
+#endif
     internal void PlanControls(List<MeatControl> controls, int view)
     {
         void Button(int key, string text, float x, float y, Action action, bool main = false, string? why = null) =>

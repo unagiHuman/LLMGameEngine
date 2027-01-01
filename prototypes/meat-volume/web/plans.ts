@@ -9,7 +9,55 @@ const enum PlanEvent { Close, Open, Example, Slot, Save, Guide, Next }
 const enum PlanIO { Read, Write, Example }
 const enum PlanResult { Missing = -1, Invalid = -2, Failed = -3, PageOnly = -4 }
 
+const enum PlanFlag { Meat=1, Whole=2, Build=4, Occupied=8, Pit=16, Rack=32, Slab=64 }
 class CookingPlans {
+  canAdvance(distance: number) {
+    return this.step >= 0 && this.step < this.total && distance >= 0 && distance < 116;
+  }
+
+  stepTitle(kind: number, frame: number, x: number) {
+    if (kind < 0) return '穴を掘る';
+    if (kind === MaterialKind.Coal) {
+      if (this.guideExample === 3) return (x < 0 ? '左' : x > 0 ? '右' : '中央') + 'に枯れ枝を置く';
+      return '枯れ枝を置く';
+    }
+    if (kind === MaterialKind.Stone) return x < 0 ? '左に石を置く' : '右に石を置く';
+    if (kind === MaterialKind.Slab) return '平石を渡す';
+    if (frame) return x === 0 ? '竿を渡して結ぶ' : x < 0 ? '左の支柱を用意' : '右の支柱を用意';
+    return (x < 0 ? '左' : x > 0 ? '右' : '奥') + 'に長い枝を置く';
+  }
+
+  lessonTitle(kind: number, frame: number, x: number) {
+    return (this.step + 1) + '/' + this.total + '　' + this.stepTitle(kind,frame,x) + '　光る輪をタップ';
+  }
+
+  description(f: PlanFlag, count: number) {
+    if (this.slot < 0 && this.example < 0) return '左は見本　右は自分の調理場を保存・呼び出し';
+    if (this.confirm) return '保存' + (this.slot + 1) + 'を今の調理場で上書きしますか？';
+    if (f & PlanFlag.Meat) return '配置だけ保存できます　入れ替える前に肉を岩へ戻そう';
+    switch (this.example) {
+      case 0: return '石のかまど　枯れ枝の両側に石を置き、平石を渡す';
+      case 1: return '小肉用　岩で肉を選び「枝に吊るす」で固定';
+      case 2: return '穴焼き　穴の底に火を起こし、肉を入れて土をかぶせる';
+      case 3: return f & PlanFlag.Whole ? '鹿を切らずに火を起こし、胴と脚を竿にくくる' : '丸焼きは鹿を切る前に選んでください';
+    }
+    if (count < 0) return f & PlanFlag.Occupied ? 'この保存は読み込めません' :
+      f & PlanFlag.Build ? '今の配置と穴を保存します　肉と火は含みません' : '素材を置くか、穴を掘ってから保存しよう';
+    return '保存' + (this.slot+1) + '　素材' + count + '点' + (f & PlanFlag.Pit ? '・穴あり' : '') + '　火は起こし直します';
+  }
+
+  slotTitle(f: PlanFlag, count: number, branches: number) {
+    if (count < 0) return f & PlanFlag.Occupied ? '読込不可' : '空き';
+    const type = f & PlanFlag.Rack ? '丸焼き' : f & PlanFlag.Pit ? '穴' : f & PlanFlag.Slab ? '平石' : branches >= 3 ? '枝' : '素材';
+    return type + '・' + count + '点';
+  }
+
+  saveTitle(slot: number, result: number) {
+    if (result >= 0) return '保存' + (slot+1) + 'に記録しました　次は「呼び出す」で使えます';
+    return result === PlanResult.PageOnly ? '端末に保存できません　このページ内だけで使えます' :
+      '保存できません　配置と端末の空き容量を確認してください';
+  }
+
   private static readonly legacy = 0x31434c57;
   private static readonly yawOnly = 0x32434c57; // WLC2, 16-bit orientation
   private static readonly magic = 0x33434c57; // WLC3 adds two 9-bit rotations
@@ -19,16 +67,18 @@ class CookingPlans {
   private slot = -1;
   private confirm = false;
   private step = -1;
+  private guideExample = -1;
   private total = 0;
   private open = false;
 
   close() {
     this.example = this.slot = this.step = -1;
     this.confirm = this.open = false;
+    this.guideExample = -1;
     this.total = 0;
   }
 
-  menu(event: PlanEvent, value: number, out: Int32Array, at: number) {
+  menu(event: PlanEvent, value: number, example: number, out: Int32Array, at: number) {
     let save = false;
     switch (event) {
       case PlanEvent.Close: this.close(); break;
@@ -43,6 +93,7 @@ class CookingPlans {
         break;
       case PlanEvent.Guide:
         this.close();
+        this.guideExample = example;
         this.total = value;
         this.step = 0;
         break;

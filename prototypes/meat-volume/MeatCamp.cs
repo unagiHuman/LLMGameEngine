@@ -10,6 +10,16 @@ namespace MeatVolumePrototype;
 /// </summary>
 internal sealed class CampShape
 {
+#if WEB
+    // Small analytic descriptions. The render thread expands them into meshes.
+    internal List<float>? Guides;
+    internal void Guide(float type, Vector3 position, params ReadOnlySpan<float> data)
+    {
+        Guides ??= [];
+        Guides.Add(type); Guides.Add(position.X); Guides.Add(position.Y); Guides.Add(position.Z);
+        foreach (float value in data) Guides.Add(value);
+    }
+#endif
     public readonly List<ForwardVertex> V = []; public readonly List<uint> I = []; public readonly List<Vector4> C = [];
     public void Face(float kind, Vector4 colour, params ReadOnlySpan<Vector3> p) { var n = Vector3.Normalize(Vector3.Cross(p[1] - p[0], p[2] - p[0])); uint s = (uint)V.Count; foreach (var q in p) { V.Add(new(q, n, new(kind, 0))); C.Add(colour); } for (uint k = 2; k < p.Length; k++) I.AddRange([s, s + k - 1, s + k]); }
     /// <summary>A grid of points that share smooth normals; the first direction may close on itself.</summary>
@@ -75,7 +85,12 @@ internal sealed class CampShape
             }
             return new(c * r * halfX * (o + chip), Math.Max(ground - .02f, top - d), s * r * halfZ * (o + chip)); }, 2, burnt ?? Vector4.One, true);
     }
-    public ForwardMesh Mesh(string id, string hash) => new(id, [.. V], [.. I], hash, "MeatCamp") { VertexColors = [.. C] };
+    public ForwardMesh Mesh(string id, string hash) => new(id, [.. V], [.. I], hash, "MeatCamp") {
+        VertexColors = [.. C]
+#if WEB
+        , Guides = Guides?.ToArray()
+#endif
+    };
 }
 
 internal sealed class MeatCamp(MeatFire fire)

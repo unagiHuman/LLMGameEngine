@@ -133,12 +133,13 @@ public sealed partial class MeatSoft
     }
 
     // Include the actual antler tips, ears and muzzle, plus the existing foot balls.
-    internal (Vector3 Low, Vector3 High) BoundsOf(int piece, Quaternion turn, Vector3 about, bool drawn = true)
+    internal (Vector3 Low, Vector3 High) BoundsOf(int piece, Quaternion turn, Vector3 about, bool drawn = true, Vector3? onBoard = null)
     {
         Vector3 low = new(9), high = new(-9);
         void Include(Vector3 point, float radius)
         {
             var p = Vector3.Transform(point - about, turn);
+            if (onBoard is { } at && (Math.Abs(at.X+p.X) > BoardHalf.X || Math.Abs(at.Z+p.Z) > BoardHalf.Y)) return;
             low = Vector3.Min(low, p - new Vector3(radius));
             high = Vector3.Max(high, p + new Vector3(radius));
         }
@@ -216,37 +217,60 @@ public sealed partial class MeatSoft
         }
     }
 
-    private Vector3 FreePlace(RigidLoad block, Vector3 lo, Vector3 hi)
+    private Vector3 FreePlace(RigidLoad block, Vector3 lo, Vector3 hi, bool recut = false)
     {
-        var want = OnRock(lo, hi, block.At, BoardTop);
-        // A long plate frees the space formerly reserved for the small bowl.
+        var min = OnRock(lo, hi, new(-9), BoardTop);
+        var max = OnRock(lo, hi, new(9), BoardTop);
         if (Dish is { LongPlate: true })
         {
-            var centre = block.At + (lo + hi) * .5f;
+            var centre = (lo + hi) * .5f;
             var edge = BoardHalf - new Vector2(.035f);
-            if (Math.Abs(centre.X) <= edge.X + .005f && Math.Abs(centre.Z) <= edge.Y + .005f)
-                want = block.At with { Y = BoardTop - lo.Y };
+            min.X = -edge.X - centre.X; max.X = edge.X - centre.X;
+            min.Z = -edge.Y - centre.Z; max.Z = edge.Y - centre.Z;
+        }
+        if (recut)
+        {
+            // The two fresh cut faces can share a bounding box. Keep the search
+            // local, even when a large piece already overhangs the stone.
+            var reach = new Vector3(.018f, 0, .018f);
+            var origin = block.At with { Y = BoardTop - lo.Y };
+            min = Vector3.Clamp(min, origin - reach, origin);
+            max = Vector3.Clamp(max, origin, origin + reach);
+        }
+        var want = Vector3.Clamp(block.At, min, max);
+        if (block.Resting.Count == 0) return want;
+
+        // The sum of footprint intersections is bilinear between edge contacts.
+        // Include the requested coordinates to break ties by shortest travel.
+        List<float> xs = [want.X, min.X, max.X], zs = [want.Z, min.Z, max.Z];
+        foreach (var (_, low, high) in block.Resting)
+        {
+            Edges(xs, low.X, high.X, lo.X, hi.X, min.X, max.X);
+            Edges(zs, low.Z, high.Z, lo.Z, hi.Z, min.Z, max.Z);
+        }
+        static void Edges(List<float> axis, float a, float b, float l, float h, float start, float end)
+        {
+            void Add(float t) { if (t > start && t < end) axis.Add(t); }
+            Add(a-h); Add(a-l); Add(b-h); Add(b-l);
+            Add(a-h-.005f); Add(b-l+.005f);
         }
         var best = want;
-        float least = Cost(want);
-        if (least > 0)
-            for (int x = -8; x <= 8; x++) for (int z = -6; z <= 6; z++)
-            {
-                var at = OnRock(lo, hi, want + new Vector3(x * .056f, 0, z * .042f), BoardTop);
-                float cost = Cost(at);
-                if (cost < least) (best, least) = (at, cost);
-            }
-        return best;
-        float Cost(Vector3 at)
+        float least = float.PositiveInfinity, nearest = float.PositiveInfinity;
+        foreach (float x in xs) foreach (float z in zs)
         {
-            float cost = Vector3.Distance(want, at);
+            var at = new Vector3(x, want.Y, z);
+            float overlap = 0;
             foreach (var (_, low, high) in block.Resting)
             {
-                var over = Vector3.Min(at + hi - low, high - at - lo);
-                cost += 6 * Math.Max(0, Math.Min(over.X, over.Z) + .005f);
+                var size = Vector3.Min(at + hi, high) - Vector3.Max(at + lo, low);
+                if (size.X > 0 && size.Z > 0) overlap += size.X * size.Z;
             }
-            return cost;
+            float distance = Vector3.DistanceSquared(want, at);
+            if (overlap < least || overlap == least && distance < nearest)
+                (best, least, nearest) = (at, overlap, distance);
+            if (least == 0 && nearest == 0) return best;
         }
+        return best;
     }
 
     private static Vector3 OnRock(Vector3 low, Vector3 high, Vector3 at, float top)
@@ -256,13 +280,6 @@ public sealed partial class MeatSoft
         var room = Vector2.Max(Vector2.Zero, half - new Vector2(high.X - low.X, high.Z - low.Z) * .5f - new Vector2(.004f));
         var centre = Vector2.Clamp(new Vector2(at.X, at.Z) + offset, mid - room, mid + room) - offset;
         return new(centre.X, top - low.Y, centre.Y);
-    }
-
-    private void Land(RigidLoad block)
-    {
-        var (low, high) = BoundsOf(block.Piece, Quaternion.Identity, block.At);
-        Move(block, block.Turn, OnRock(low, high, block.At, BoardTop));
-        ClearRockByDish(block.Piece);
     }
 
     // Keep the workshop layout intact until the finger is lifted. Move the same
@@ -281,20 +298,21 @@ public sealed partial class MeatSoft
         else Move(block, Quaternion.Identity, block.Start);
     }
 
-    // A head stays rigid. Find a nearby stable resting plane rather than
-    // balancing it on the lowest antler or the tip of the muzzle.
-    private Quaternion HeadRest(int piece)
+    // Let a rigid head or forequarter settle onto a stable side instead of
+    // balancing on the lowest antler, muzzle or hoof.
+    private Quaternion RockTurn(int piece)
     {
-        if (HuntScene?.Make is not { Wild:true } || !UsedSaw || SkullGrain < 0 ||
-            PieceOf(SkullGrain) != piece || piece == NailedPiece) return Quaternion.Identity;
+        if (HuntScene?.Make is not { Wild:true } || !UsedSaw || piece == NailedPiece) return Quaternion.Identity;
+        bool head = SkullGrain >= 0 && PieceOf(SkullGrain) == piece;
+        bool foreleg = tips != null && tips.Skip(2).Any(i => i >= 0 && PieceOf(i) == piece);
+        if (!head && !foreleg) return Quaternion.Identity;
         Vector3 centre = default;
         int grains = 0;
         for (int i = 0; i < cellCount; i++)
         {
             ref readonly var c = ref cells[i];
             if (!c.Alive || c.Piece != piece) continue;
-            // A cut including the chest is a whole forequarter.
-            if (Uncut(c.First).X >= -.34f) return Quaternion.Identity;
+            if (!foreleg && Uncut(c.First).X >= -.34f) return Quaternion.Identity;
             centre += At(c.First) * c.Grains;
             grains += c.Grains;
         }
@@ -317,6 +335,11 @@ public sealed partial class MeatSoft
             height = h;
         }
         Try(down);
+        if (foreleg)
+        {
+            Try(Vector3.UnitZ);
+            Try(-Vector3.UnitZ);
+        }
         for (float step = .32f; step > .002f; step *= .5f)
         {
             var axis = down;
@@ -329,17 +352,36 @@ public sealed partial class MeatSoft
         return Quaternion.Normalize(new Quaternion(Vector3.Cross(down, -Vector3.UnitY), 1 - down.Y));
     }
 
-    private void RestOnRock(RigidLoad block, (Vector3 Low, Vector3 High)? bounds = null)
+    private void RestOnRock(RigidLoad block, (Vector3 Low, Vector3 High)? bounds = null, bool recut = false)
     {
-        var turn = HeadRest(block.Piece);
+        var turn = recut ? Quaternion.Identity : RockTurn(block.Piece);
         var (lo, hi) = turn == Quaternion.Identity && bounds.HasValue ? bounds.Value :
             BoundsOf(block.Piece, turn, block.At);
-        WatchRock(block);
-        var place = FreePlace(block, lo, hi);
+        // Unlike nudging during a grip, reserve the complete outline on release,
+        // including the head, antlers and feet above the lower contact band.
+        block.Resting.Clear();
+        foreach (var other in RockCuts(block.Piece))
+            if (cells[other.Id].Asleep && other.Low.Y <= BoardTop + .022f)
+                block.Resting.Add(other);
+        var place = FreePlace(block, lo, hi, recut);
         if (block.FromDish != null && Dish is { LongPlate: false } bowl)
             place = LeftOfBowl(bowl, place, lo, hi);
+        if (place.X + lo.X < -BoardHalf.X || place.X + hi.X > BoardHalf.X ||
+            place.Z + lo.Z < -BoardHalf.Y || place.Z + hi.Z > BoardHalf.Y)
+        {
+            // Overhanging tips do not support the load.
+            var contact = BoundsOf(block.Piece, turn, block.At, onBoard: place);
+            if (contact.Low.Y <= contact.High.Y) place.Y = BoardTop - contact.Low.Y;
+        }
+        // A recut on the rim may still need vertical support, but must never
+        // be sent across the board by the platter's independent space search.
+        if (recut && Dish is { LongPlate: true } dish && AcrossRim(dish, place + lo, place + hi))
+        {
+            spansRim = true;
+            place.Y += RaiseOverWood(block.Piece, place - block.At);
+        }
         Move(block, Quaternion.Normalize(turn * block.Turn), place);
-        ClearRockByDish(block.Piece);
+        if (!recut) ClearRockByDish(block.Piece);
     }
 
     private void SetDown()
@@ -421,7 +463,7 @@ public sealed partial class MeatSoft
             var (low, _) = BoundsOf(block.Piece, turn * Quaternion.Conjugate(block.Turn), block.At);
             at.Y = Math.Max(at.Y, BoardTop - low.Y);
             Move(block, turn, at);
-            if (t >= 1) Land(block);
+            if (t >= 1) RestOnRock(block);
         }
         if (t < 1) return false;
         falling.Clear();

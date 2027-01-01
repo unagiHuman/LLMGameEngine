@@ -104,10 +104,11 @@ class SimulationWorker {
     this.changes.push(['texture', args]);
   }
   mesh(heap: Uint8Array, slot: number, vertices: number, count: number, capacity: number,
-       indices: number, many: number, colors: number, tinted: number) {
-    const m = meshViews(heap, vertices, count, capacity, indices, many, colors, tinted);
+       indices: number, many: number, colors: number, tinted: number, guides: number, length: number) {
+    const m = meshViews(heap, vertices, count, capacity, indices, many, colors, tinted, guides, length);
     m.vertices = this.arena.copy(m.vertices);
     if (m.indices) m.indices = this.arena.copy(m.indices);
+    if (m.guides) m.guides = this.arena.copy(m.guides);
     if (m.colors) m.colors = this.arena.copy(m.colors);
     this.changes.push(['upload', [slot, m]]);
   }

@@ -1293,8 +1293,12 @@ public sealed partial class MeatSkin
     }
 
     private readonly HashSet<(int, int, int)> raised = []; private static (int, int, int) Lump(Vector3 p) => ((int)MathF.Floor(p.X * 50), (int)MathF.Floor(p.Y * 50), (int)MathF.Floor(p.Z * 50));
+    // Guard hair tones use at most 3.9 + 2*16. Reserve a disjoint UV band
+    // for the outdoor roast, including once the hide is off the pole.
+    private bool RoastCoat => off && soft.PoleHeat?.Fire is { Wild:true };
     private ForwardMesh RackHair(string hash, int g, int first, int many, ForwardVertex[] outside, Vector3[] ups)
     {
+        bool roastCoat = RoastCoat;
         var set = combs[g]; var vertices = new ForwardVertex[set.Tint.Length];
         var stamp = set.Stamp; Array.Clear(stamp); var above = set.Above;
         for (int f = first; f < first + many; f++)
@@ -1319,7 +1323,7 @@ public sealed partial class MeatSkin
                     float curl = blade.Tilt * 3.1f + blade.Root.Y - .5f;
                     length *= 1 - burnt * (.63f + .24f * blade.Root.X);
                     d.Y += d.X * curl * burnt; d.Z += .0024f * burnt * blade.Root.X;
-                    float soot = Math.Min(1, (1.05f + .28f * blade.Root.Y) * burnt);
+                    float soot = roastCoat ? burnt : Math.Min(1, (1.05f + .28f * blade.Root.Y) * burnt);
                     // A singed lock keeps its own colour and darkens from it, sixteen steps on top of the tone.
                     tone = Deer > 0 ? tone + 2 * MathF.Round(16 * soot) : -2 - soot;
                 }
@@ -1329,6 +1333,7 @@ public sealed partial class MeatSkin
                 var tip = root + (along * d.X + across * d.Y + normal * d.Z) * length;
                 var wide = along * w.X + across * w.Y + normal * w.Z;
                 if (tone >= 0) tone += Deer;
+                if (roastCoat) tone += 40;
                 var shine = up + across * blade.Tilt;
                 int i = j * 3;
                 vertices[i] = new(root - wide, shine, new(10, tone));
@@ -1411,6 +1416,7 @@ public sealed partial class MeatSkin
         int strands = rack && Holding ? PeelFront(threads) : 0;
         int web = edge + border.Count * 4, start = faces.Count * 6 + border.Count * 6;
         var vertices = new ForwardVertex[web + strands * 6]; var tint = new Vector4[vertices.Length]; var indices = new uint[start + strands * 24];
+        float outerBand = RoastCoat ? 42 : 2;
         bool newPress = off && pressAt != (soft.Pole?.BeltRevision ?? 0);
         pressAt = soft.Pole?.BeltRevision ?? 0;
         if (off && soft.Pole?.Occupied == true) { if (compressed.Length != count) compressed = new float[count]; }
@@ -1427,7 +1433,7 @@ public sealed partial class MeatSkin
             }
             float press = compressed.Length == 0 ? 0 : (compressed[n] = soft.Pole!.Press(x[n]));
             var lap = shut && stuck[n] && OnMiddle(n) ? Across6 * (-.0009f * this.half) : default; /* the halves lie over each other by a hair, or the seam is seen */
-            vertices[n] = new(x[n] + lap + up * float.Lerp(fat ? half + Leather0 * thickness[n] : half, -.001f, press), up, new(tone, 2 + .4f * burnt));
+            vertices[n] = new(x[n] + lap + up * float.Lerp(fat ? half + Leather0 * thickness[n] : half, -.001f, press), up, new(tone, outerBand + .4f * burnt));
             vertices[n + count] = new(x[n] - up * (fat ? seam7.Contains(n) ? Math.Min(half + Fat * thickness[n], Gap * .9f) /* at a sawn edge it lies on the meat and not in it */ : half + Fat * thickness[n] : half), -up, new(loose, 3));
             tint[n] = tint[n + count] = FurPlace(rest[n].Position, scale, shades[n].Pale);
         }
@@ -1707,8 +1713,10 @@ public sealed partial class MeatSkin
         }
         void main() {
             vec3 p = (vColor.rgb - 0.5) * 0.4;
-            bool hair = vUv.x > 5.0, coat = hair || vUv.y > 1.5, down = !hair && vUv.y < 2.5;
-            float tone = hair ? vUv.y : vUv.x, singed = 0.0;
+            bool roastCoat = vUv.y >= 40.0;
+            float coatY = roastCoat ? vUv.y - 40.0 : vUv.y;
+            bool hair = vUv.x > 5.0, coat = hair || coatY > 1.5, down = !hair && coatY < 2.5;
+            float tone = hair ? coatY : vUv.x, singed = 0.0;
             if (hair && tone > 4.4) { singed = floor((tone - 2.65) * 0.5); tone -= 2.0 * singed; singed /= 16.0; }
             bool deer = (hair || down) && tone > 1.5;
             if (deer) p = (vColor.rgb - 0.5) * vec3(1.388889, 0.5, 0.5) - vec3(0.25, 0.0, 0.0);
@@ -1780,8 +1788,16 @@ public sealed partial class MeatSkin
                     color *= deer ? 0.90 + 0.53 * tuft + 0.24 * nap : 0.69 + 0.39 * nap;
                 }
                 if (tone < 0.0 && tone >= -1.0) color = mix(color, vec3(0.015, 0.009, 0.005), -tone);
-                float soot = hair ? max(singed, clamp(-tone - 2.0, 0.0, 1.0)) : clamp((vUv.y - 2.0) * 2.5, 0.0, 1.0);
-                if (soot > 0.0) {
+                float soot = hair ? max(singed, clamp(-tone - 2.0, 0.0, 1.0)) : clamp((coatY - 2.0) * 2.5, 0.0, 1.0);
+                if (roastCoat && deer) {
+                    // Leave some of the original pale flecks under the glaze.
+                    float deep = smoothstep(0.42, 0.72, soot);
+                    vec3 roast = mix(vec3(0.212, 0.062, 0.019), vec3(0.065, 0.015, 0.005), deep);
+                    roast = mix(roast, vec3(0.008, 0.004, 0.002), smoothstep(0.73, 0.95, soot));
+                    float edge = smoothstep(0.20, 0.32, abs(p.x + 0.05));
+                    roast *= (1.0 - 0.13 * edge) * (0.96 + 0.08 * strand);
+                    color = mix(color, roast, smoothstep(0.0, 0.30, soot) * (0.84 + 0.16 * deep));
+                } else if (soot > 0.0) {
                     float flecks = fast(p * vec3(86.0, 140.0, 96.0) + 6.0);
                     float ash = smoothstep(0.54, 0.81, 0.59 * flecks + 0.25 * line + 0.16 * strand);
                     vec3 burntNap = mix(vec3(0.014, 0.009, 0.006), vec3(0.105, 0.093, 0.077), ash);

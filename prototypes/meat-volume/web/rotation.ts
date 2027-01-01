@@ -4,7 +4,8 @@ class RotationBall {
   readonly node = document.createElement('canvas');
   private ctx = this.node.getContext('2d')!;
   private pose = 0;
-  private drag?: { id: number; x: number; y: number; rim: boolean; yaw: number; pitch: number; roll: number };
+  private step = 15;
+  private drag?: { base: number; id: number; x: number; y: number; rim: boolean; axes: number; preview: number; yaw: number; pitch: number; roll: number };
   private frame = 0;
   private sent = 0;
   private continued = false;
@@ -14,7 +15,7 @@ class RotationBall {
     node.width = node.height = 300;
     node.className = 'rotation-ball';
     node.setAttribute('role', 'img');
-    node.setAttribute('aria-label', '回転球　左右で水平、上下で傾き、外周でひねり');
+    node.setAttribute('aria-label', rotationText.help);
     const point = (e: PointerEvent) => {
       const rect = node.getBoundingClientRect();
       return {x: (e.clientX - rect.left) * 2 / rect.width - 1, y: (e.clientY - rect.top) * 2 / rect.height - 1};
@@ -28,7 +29,7 @@ class RotationBall {
       this.frame = 0;
       this.continued = false;
       this.sent = this.pose;
-      this.drag = {id:e.pointerId,x,y,rim: Math.hypot(x,y) >= .71,
+      this.drag = {base:this.pose,id:e.pointerId,x,y,axes:0,preview:this.pose,rim: Math.hypot(x,y) >= .71,
         yaw:this.pose%360, pitch:Math.floor(this.pose/360)%360, roll:Math.floor(this.pose/129600)};
       this.paint(this.pose);
     };
@@ -43,9 +44,23 @@ class RotationBall {
         d.yaw += (x-d.x)*90;
         d.pitch -= (y-d.y)*90;
       }
+      const dx = Math.abs(x-d.x), dy = Math.abs(y-d.y);
       d.x=x; d.y=y;
-      const degree = (a: number) => (Math.round(a)%360+360)%360;
-      const pose = degree(d.yaw) + 360*(degree(d.pitch) + 360*degree(d.roll));
+      // Only snap axes actually moved. A saved 37° pitch survives a yaw
+      // gesture, and a tap or a little finger jitter cannot change the pose.
+      const degree = (a: number, scale: number) => {
+        const initial = Math.floor(d.base / scale) % 360;
+        if (Math.abs(a - initial) < this.step / 2) return initial;
+        return ((Math.round(a / this.step) * this.step) % 360 + 360) % 360;
+      };
+      const pose = degree(d.yaw,1) + 360*degree(d.pitch,360) + 129600*degree(d.roll,129600);
+      if (pose !== d.preview) {
+        d.axes = d.rim ? 4 : (pose%360 !== d.preview%360 ? 1 : 0) |
+          (Math.floor(pose/360)%360 !== Math.floor(d.preview/360)%360 ? 2 : 0);
+        d.preview = pose;
+      } else if (dx + dy > 0 && !d.axes) {
+        d.axes = d.rim ? 4 : dx >= dy ? 1 : 2;
+      }
       this.paint(pose);
       this.queue(pose);
     };
@@ -82,7 +97,8 @@ class RotationBall {
     this.frame = requestAnimationFrame(submit);
   }
 
-  update(pose: number) {
+  update(pose: number, step: number) {
+    this.step = step || 1;
     this.pose = pose;
     if (!this.drag) this.paint(pose);
   }
@@ -98,7 +114,8 @@ class RotationBall {
       c.beginPath(); c.arc(0,0,r,0,tau); c.fillStyle = fill; c.fill();
       c.strokeStyle = line; c.lineWidth = 4; c.stroke();
     };
-    disc(147, this.drag?.rim ? '#795023' : '#20180ff5','#daa961');
+    const active = this.drag?.axes ?? 0;
+    disc(147, active & 4 ? '#795023' : '#20180ff5','#daa961');
     c.save(); c.rotate(roll);
     for (let i=0;i<24;i++) {
       c.fillStyle = i%6 ? '#be9866' : '#ffdc92';
@@ -109,20 +126,43 @@ class RotationBall {
     c.fillStyle = '#ffda80'; c.fill(); c.restore();
     const light = c.createRadialGradient(-36,-52,0,0,0,130);
     light.addColorStop(0,'#846c50'); light.addColorStop(1,'#221a13');
-    disc(105,light, this.drag && !this.drag.rim ? '#fff2bd' : '#a27d4e');
+    disc(105,light,'#a27d4e');
     const pair = (a:number,b:number,t:number) => [a*Math.cos(t)-b*Math.sin(t),a*Math.sin(t)+b*Math.cos(t)];
     const axes = ['#ffae76','#a4e8bc','#99ceff'].map((colour,i) => {
       let x=+(i===0), y=+(i===1), z=+(i===2);
       [y,z]=pair(y,z,roll); [x,y]=pair(x,y,pitch); [x,z]=pair(x,z,yaw);
       [y,z]=pair(y,z,.63);
-      return {colour,x:x*80,y:-y*80,z};
+      return {colour,x:x*46,y:-y*46,z};
     });
     c.lineCap = 'round';
     for (const {x,y,z,colour} of axes.sort((a,b)=>a.z-b.z)) {
-      c.strokeStyle=colour; c.lineWidth=9; c.globalAlpha=z<0?.65:1;
+      c.strokeStyle=colour; c.lineWidth=7; c.globalAlpha = active ? .48 : z < 0 ? .65 : 1;
       c.beginPath(); c.moveTo(0,0); c.lineTo(x,y); c.stroke();
-      c.beginPath(); c.arc(x,y,13,0,tau); c.fillStyle=colour; c.fill();
+      c.beginPath(); c.arc(x,y,9,0,tau); c.fillStyle=colour; c.fill();
     }
-    c.globalAlpha=1; disc(11,'#fff0cb','#473c2e');
+    c.globalAlpha=1; disc(8,'#fff0cb','#473c2e');
+
+    // Screen-space directions stay fixed even when the model is seen from above.
+    const ink = (axis: number) => active & axis ? '#ffde69' : active ? '#a39883' : '#fff5dc';
+    c.lineJoin='round';
+    for (let i=0;i<4;i++) {
+      const axis = i%2 ? 2 : 1;
+      c.save(); c.rotate(i*tau/4);
+      c.beginPath(); c.moveTo(57,0); c.lineTo(90,0);
+      c.moveTo(77,-13); c.lineTo(90,0); c.lineTo(77,13);
+      c.lineWidth=14; c.strokeStyle='#24180e'; c.stroke();
+      c.lineWidth=active & axis ? 10 : 7; c.strokeStyle=ink(axis); c.stroke();
+      c.restore();
+    }
+    c.font='bold 30px sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+    c.lineWidth=9; c.strokeStyle='#24180e'; c.fillStyle=ink(4);
+    c.strokeText(rotationText.roll,0,120); c.fillText(rotationText.roll,0,120);
+    if (active) {
+      const title = active === 4 ? rotationText.roll + Math.floor(pose/129600) + '°' :
+        active === 3 ? pose%360 + '° / ' + Math.floor(pose/360)%360 + '°' :
+        active === 2 ? rotationText.pitch + Math.floor(pose/360)%360 + '°' : rotationText.yaw + pose%360 + '°';
+      c.fillStyle=ink(active);
+      c.strokeText(title,0,-117,141); c.fillText(title,0,-117,141);
+    }
   }
 }

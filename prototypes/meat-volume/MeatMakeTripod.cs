@@ -12,9 +12,11 @@ internal sealed partial class MeatMake
     internal static bool FitsStand(MakePart cut) =>
         FitsStand(cut.Half);
 
+#if !WEB
     private static bool FitsStand(Vector3 half) =>
         half.X > 0 && half.Y <= .058f && Math.Max(half.X, half.Z) <= .138f;
 
+#endif
     // Recognise the physical layout, including earlier saved copies of the
     // three-branch example. Loose branches elsewhere stay free to use by hand.
     private const float TripodSide = .225f, TripodBack = .215f;
@@ -29,6 +31,7 @@ internal sealed partial class MeatMake
         return d.X < 0 ? LegSlot.Left : LegSlot.Right;
     }
 
+#if !WEB
     internal bool TripodPlan
     {
         get
@@ -117,6 +120,7 @@ internal sealed partial class MeatMake
         Changed();
     }
 
+#endif
     internal Vector3 Foot(MakePart food, int n)
     {
         var (sin,cos) = MathF.SinCos(n*MathF.Tau/3 - MathF.PI/2);

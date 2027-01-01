@@ -10,12 +10,35 @@ const enum SessionFlag {
 }
 const enum Route { Bench = 1, Deer = 2 }
 
+const enum ResultButton {
+  Workshop=1, Resume=2, Review=4, CloseReview=8, Photo=16, SameForest=32,
+  OtherForest=64, Album=128, Restart=256
+}
+
 class GameSession {
+  resultMenu(album: number, workshop: number) {
+    if (!this.results) return 0;
+    const reviewing = this.reviewAt >= 0;
+    let buttons = ResultButton.Resume | ResultButton.SameForest | ResultButton.OtherForest;
+    buttons |= reviewing ? ResultButton.CloseReview | ResultButton.Restart : ResultButton.Review;
+    if (album) {
+      buttons |= ResultButton.Photo;
+      if (reviewing) buttons |= ResultButton.Album;
+      else if (workshop) buttons |= ResultButton.Workshop;
+    }
+    return buttons;
+  }
+
+  readonly interaction = new GameInteraction();
+  readonly hunt = new HuntRules(this.interaction);
+  get finishing() { return this.ending >= 0; }
+  get offering() { return this.offered && this.plated > 0 && !this.finishing; }
   private plated = 0;
   private offered = false;
   private ending = -1;
   private scored = false;
   private platterShot = false;
+  get showingPlatter() { return this.platterShot; }
   private reviewAt = -1;
   private static readonly broadcastEnd = 520;
 
@@ -85,7 +108,7 @@ class GameSession {
     heap[at] = this.plated;
     heap[at + 1] = this.ending;
     heap[at + 2] = this.reviewAt;
-    heap[at + 3] = (this.offered && this.plated > 0 && this.ending < 0 ? SessionFlag.Offering : 0)
+    heap[at + 3] = (this.offering ? SessionFlag.Offering : 0)
       | (this.scored ? SessionFlag.Scored : 0)
       | (this.platterShot ? SessionFlag.PlatterShot : 0)
       | (this.results ? SessionFlag.Results : 0)

@@ -63,7 +63,15 @@ namespace MeatVolumePrototype
     internal static class FireChecks { public static bool Run(string? path) => false; }
 }
 
-/// <summary>A page cannot wait: it calls once for every picture, and the game's loop does one round.</summary>
+internal enum FramePhase { Input, Controls, Advance, Present, Simulate, Restart }
+[Flags] internal enum FrameFact {
+    Preparing=1, Leaving=2, Next=4, Exit=8, Reading=16, Chosen=32, Choosing=64,
+    Free=128, Hunt=256, Reset=512, Night=1024, Mute=2048, Wheel=4096, Pointer=8192
+}
+[Flags] internal enum FrameCommand {
+    Discard=1, CloseBook=2, Choose=4, Stages=8, Interrupt=16,
+    Camp=32, Night=64, Meat=128, Mute=256
+}
 internal static unsafe class WebMain
 {
     public static int Main(string[] args)
@@ -88,7 +96,7 @@ internal static unsafe class WebMain
     [DllImport("__Internal", EntryPoint = "web_input_mode")] private static extern void InputMode(int multiTouch, int cancelOutside);
     private static void Start(string[] args)
     {
-        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Once = null; Commands = null;
+        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Execute = null; Commands = null;
         // Reapply the page's pointer mode when another deer is started.
         // The page may also ask for one of the four forests (?woods=1..4), to look at it again.
         int page = Options();
@@ -102,24 +110,27 @@ internal static unsafe class WebMain
     /// <summary>The graphics were lost and are new: every mesh has to be sent again.</summary>
     [UnmanagedCallersOnly] private static short* Hear(int frames) => Engine.Platform.Windows.WindowsAudioOutput.Hear(frames);
     [UnmanagedCallersOnly] private static void Renew() => ForwardWindowPresenter.Forget();
-    /// <returns>0 while the same stage goes on, 1 when another one begins with the next call.</returns>
+    /// <summary>Execute one phase. Negative results stop this stage immediately.</summary>
     [UnmanagedCallersOnly]
-    private static int Frame()
+    private static int Frame(int operation, int steps)
     {
         // Before the first picture the sounds are made, a few in every turn, so that the page can show that it is alive.
-        if (sounds is not null) try { MeatVolumePrototype.MeatMusic.Hunt = MeatVolumePrototype.MeatStage.Home.StartsWith("hunt"); GC.Collect(); long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 12) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return 2; } catch (Exception e) { sounds = null; Console.WriteLine(e); return 2; }
+        if (operation == (int)FramePhase.Input && sounds is not null) try { MeatVolumePrototype.MeatMusic.Hunt = MeatVolumePrototype.MeatStage.Home.StartsWith("hunt"); GC.Collect(); long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 12) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return (int)FrameFact.Preparing; } catch (Exception e) { sounds = null; Console.WriteLine(e); return (int)FrameFact.Preparing; }
         try
         {
-            WebHud.Begin();
-            bool running = MeatProgram.Once!();
-            Task.Catch();
-            if (!running)
+            var phase = (FramePhase)operation;
+            if (phase == FramePhase.Restart)
             {
-                WebHud.Begin(); // Discard the previous stage's controls.
+                Task.Catch();
+                WebHud.Begin();
                 Start(MeatProgram.Next is { } next ? next.Split(' ') : MeatVolumePrototype.MeatStage.Home.Split(' '));
+                WebHud.End();
+                return 0;
             }
-            WebHud.End();
-            return running ? 0 : 1;
+            if (phase == FramePhase.Input) WebHud.Begin();
+            int result = MeatProgram.Execute!(phase, steps);
+            if (phase == FramePhase.Simulate) { Task.Catch(); WebHud.End(); }
+            return result;
         }
         catch (Exception e) { Console.WriteLine("STOPPED " + e); return -1; }
     }

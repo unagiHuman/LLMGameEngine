@@ -2,14 +2,15 @@
 // each action so a release on a different object still cancels the press.
 const enum MaterialKind { Stone, Slab, Branch, Leaf, Coal, Soil, Food }
 const enum YardAction {
-  Side = 2, Overhead, Dig, StopDig, Undo, Clear, Rotate, Return, Replace,
-  Open, Peek, Hang, Raise, Lower, Untie, Kindle = 30, StopKindle, Assemble, Bind, Dismantle, Edge
+  Visit = 1, Side, Overhead, Dig, StopDig, Undo, Clear, Rotate, Return, Replace,
+  Open, Peek, Hang, Raise, Lower, Untie, DigPit, Uncover, StopDigPit, StopUncover, ReturnLeaf, ReturnWrap, TurnLeaf, ToRock,
+  Spin, StopSpin, Fast, Normal, Clearing, Kindle, StopKindle, Assemble, Bind, Dismantle, Edge
 }
 const enum YardFact {
-  Wild = 1, Creating = 2, Side = 4, Digging = 8, Palette = 16, Undo = 32,
+  Wild = 1, Side = 4, Undo = 32,
   Placed = 64, Soil = 128, CanHang = 256, Wrap = 512, Roof = 1024,
   OnPlate = 2048, Suspended = 4096, SelectedPlaced = 8192, Rack = 16384,
-  CanAssemble = 32768, Thermal = 65536, Workshop = 131072, Loaded = 262144
+  CanAssemble = 32768, Workshop = 131072, Loaded = 262144, Adjustable = 1048576
 }
 
 // Preserve the stale-slot check for angle changes on both sides of the worker.
@@ -20,27 +21,38 @@ function displayedHandle(request: number) {
 }
 
 class CookingYard {
+  readonly rig = cookingRig;
+  readonly action = cookingAction;
+  editor = new Workshop();
   private left = 0;
   private right = 0;
   private intactVersion = -1;
 
   reset() {
+    this.editor = new Workshop();
     this.intactVersion = -1;
     this.stopRubbing();
   }
 
-  choices(facts: number, selected: number, kind: MaterialKind, wood: number, rubbing: number,
+  choices(facts: number, kind: MaterialKind, wood: number, rubbing: number,
           meat: number, level: number, out: Int32Array, start: number, capacity: number): number {
+    const selected = this.editor.selection;
     let at = start;
     const has = (flag: YardFact) => (facts & flag) !== 0;
+    const workshop = has(YardFact.Workshop) && has(YardFact.Wild);
+    const simple = workshop && !this.editor.showingDetails;
     const add = (action: YardAction, part = -1) => {
+      if (simple && has(YardFact.Adjustable) && (action === YardAction.Rotate || action === YardAction.Edge)) return;
+      if (simple && selected >= 0 && action === YardAction.Dig) return;
+      if (workshop && !simple && action === YardAction.Undo) return;
+      if (workshop && (simple || has(YardFact.Adjustable)) && action === YardAction.Clear) return;
       if (at >= start + 2 * capacity) throw new Error('Too many cooking choices');
       out[at++] = action;
       out[at++] = part;
     };
-    const editing = !has(YardFact.Wild) || has(YardFact.Creating);
-    const free = !has(YardFact.Digging | YardFact.Palette) && selected < 0;
-    if (has(YardFact.Workshop) && rubbing < 0 && free && !has(YardFact.Thermal)) {
+    const editing = !has(YardFact.Wild) || this.editor.creating;
+    const free = !this.editor.usingTool && selected < 0;
+    if (has(YardFact.Workshop) && rubbing < 0 && free && !this.editor.showingHeat) {
       if (has(YardFact.Rack)) add(YardAction.Bind);
       else if (has(YardFact.CanAssemble)) add(YardAction.Assemble);
     }
@@ -49,7 +61,7 @@ class CookingYard {
       add(YardAction.StopKindle, rubbing);
       return (at - start) / 2;
     }
-    if (wood >= 0 && (has(YardFact.Loaded) || !has(YardFact.Digging | YardFact.Palette)))
+    if (wood >= 0 && (has(YardFact.Loaded) || !this.editor.usingTool))
       add(YardAction.Kindle, wood);
     if (has(YardFact.Loaded)) return (at - start) / 2;
 
@@ -61,15 +73,15 @@ class CookingYard {
       if (kind !== MaterialKind.Food)
         add(kind === MaterialKind.Coal && has(YardFact.SelectedPlaced) && !has(YardFact.Wild)
           ? YardAction.Replace : YardAction.Return, selected);
-      if (!has(YardFact.Creating)) return (at - start) / 2;
+      if (!this.editor.creating) return (at - start) / 2;
     }
     if (editing) {
-      if (has(YardFact.Digging)) add(YardAction.StopDig);
+      if (this.editor.diggingSoil) add(YardAction.StopDig);
       else if (has(YardFact.Workshop) && has(YardFact.Rack) && selected < 0) add(YardAction.Dismantle);
       else if (has(YardFact.Workshop) && has(YardFact.Wild) && kind === MaterialKind.Slab) add(YardAction.Edge, selected);
       else add(YardAction.Dig);
     }
-    if (free && (!has(YardFact.Creating) || wood < 0) && meat >= 0 && (level > 0 || has(YardFact.CanHang))) {
+    if (free && (!this.editor.creating || wood < 0) && meat >= 0 && (level > 0 || has(YardFact.CanHang))) {
       add(level === 0 ? YardAction.Hang : level === 1 ? YardAction.Raise : YardAction.Lower, meat);
       if (level > 0) add(YardAction.Untie, meat);
     }
@@ -78,25 +90,6 @@ class CookingYard {
       if (!has(YardFact.Wild) || has(YardFact.Placed | YardFact.Soil)) add(YardAction.Clear);
     }
     return (at - start) / 2;
-  }
-
-  // Commands match MeatMake.Adjust. Angle snap is independent of contact
-  // snapping. The range control always permits an exact one-degree value.
-  adjust(command: number, move: boolean, step: number, degrees: number, value: number) {
-    switch (command) {
-      case 9: return (degrees + 1) % 3;
-      case 0: return +!move;
-      case 1: {
-        const steps = move ? [10, 5, 1] : [15, 5, 1, 45];
-        return steps[(steps.indexOf(step) + 1) % steps.length];
-      }
-      case 2: return (degrees + 360 - step) % 360;
-      case 3: return (degrees + step) % 360;
-      case 4: return Number.isInteger(value) && value >= 0 && value < 360 ? value : degrees;
-      case 5: case 7: return -step;
-      case 6: case 8: return step;
-      default: throw new Error('Unknown placement command');
-    }
   }
 
   stopRubbing() { this.left = this.right = 0; }
@@ -117,10 +110,6 @@ class CookingYard {
     return !meat && !loaded && pieces === 1 && (nailed || this.intactVersion === version);
   }
 
-  canAssemble(wild: boolean, rack: boolean, meat: boolean, branches: number, tripod: boolean) {
-    return wild && !rack && !meat && branches >= 3 && !tripod;
-  }
-
   // Geometry and heat are sampled by the simulation. Only the game decides if the deer can be tied.
   rackBlock(whole: boolean, fire: boolean, obstructed: boolean, power: number) {
     if (!whole) return 1;
@@ -133,10 +122,11 @@ class CookingYard {
     return loaded && fire && (!prepared || receivingHeat);
   }
 
-  tinder(loaded: boolean, hot: boolean, rackWood: number, selected: number, dry: boolean,
-         creating: boolean, fire: boolean, hanging: boolean, canHang: boolean, lastWood: number) {
+  tinder(loaded: boolean, hot: boolean, rackWood: number, dry: boolean,
+         fire: boolean, hanging: boolean, canHang: boolean, lastWood: number) {
+    const selected = this.editor.selection;
     if (loaded) return hot ? -1 : rackWood;
     if (selected >= 0) return dry ? selected : -1;
-    return creating && fire && (hanging || canHang) ? -1 : lastWood;
+    return this.editor.creating && fire && (hanging || canHang) ? -1 : lastWood;
   }
 }

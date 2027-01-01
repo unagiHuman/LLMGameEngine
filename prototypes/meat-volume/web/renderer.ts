@@ -1,6 +1,7 @@
 // Renderers consume these views synchronously. Copy any data needed after
 // returning (including texture pixels for recovery). No WASM addresses escape.
 interface MeshUpload {
+  guides?: Float32Array;
   vertexCapacity: number; // GPU storage in vertices, independent of the live prefix
   vertices: Float32Array; // xyz, normal xyz, uv
   indices?: Uint32Array; // absent = keep this slot's index buffer
@@ -51,7 +52,7 @@ interface GameRenderer {
 }
 
 function createRenderer(canvas: HTMLCanvasElement,
-    light: { night: ArrayBuffer; room: ArrayBuffer; table: ArrayBuffer }, three?: object): GameRenderer {
-  if (three) return createThreeRenderer(three, canvas, light);
-  return new WebGL2Renderer(canvas, light);
+    light: { night: ArrayBuffer; room: ArrayBuffer; table: ArrayBuffer }, three: object | null): GameRenderer {
+  // Null is reserved for the explicit WebGL2 comparison mode.
+  return three === null ? new WebGL2Renderer(canvas, light) : createThreeRenderer(three, canvas, light);
 }

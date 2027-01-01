@@ -16,8 +16,8 @@ public sealed partial class MeatSoft
         {
             ref readonly var r = ref heat[i];
             if (!cells[i].Alive || r.Peak <= 0) continue;
-            bool skin = r.Surface != default || r.Brown > 0 || r.Char > 0;
-            var value = new Vector4(r.Cooked, r.Brown, r.Char, skin ? 1 : 0);
+            bool skin = r.Surface != default || r.Brown > 0 || r.Worn > 0;
+            var value = new Vector4(r.Cooked, r.Brown, r.Worn, skin ? 1 : 0);
             for (int j = i * 8; j < i * 8 + 8; j++)
             {
                 field[corners[j]] += value;
@@ -68,7 +68,7 @@ public sealed partial class MeatHeat
 {
     internal struct RoastCell
     {
-        internal float T, Peak, Cooked, Firm, Water, Brown, Dry, Skin, Char;
+        internal float T, Peak, Cooked, Firm, Water, Brown, Dry, Skin, Worn, FilmHeat;
         internal Vector3 Surface;
     }
     private RoastCell[]? roast;
@@ -103,10 +103,13 @@ public sealed partial class MeatHeat
         if (Saved(grain).Peak <= 0) return 0;
         var f = soft.RoastAt(colours, soft.CellOf(grain), at);
         float surface = Math.Max(.06f, f.W);
-        // Singed fur darkens first. On a raised spit reserve the darkest
-        // tones for actual browning of the underlying surface.
-        float stain = Fire is { Wild:true } ? .42f * f.Z + .48f * f.Y : f.Z;
-        return Math.Clamp(stain / surface, 0, 1);
+        // Losing the insulating nap (Z) is not carbonisation. Its initial
+        // singe is slight. The film on the exposed hair then browns on the
+        // fuel clock, independently of the accelerated core diffusion clock.
+        float worn = f.Z / surface;
+        if (Fire is not { Wild:true }) return Math.Clamp(worn, 0, 1);
+        float coatChar = .08f * worn + .43f * f.Y / surface;
+        return Math.Clamp(coatChar, 0, 1);
     }
     internal float LegColour(int grain, out float brown)
     {
@@ -152,7 +155,7 @@ public sealed partial class MeatHeat
         private struct Node
         {
             internal int Cell, Grain, Count;
-            internal float Flesh, Fill, Area, Fuel;
+            internal float Flesh, Fill, Area, Fuel, Scatter;
             internal Vector3 Local, Rest, Way;
         }
         private readonly MeatHeat heat;
@@ -269,7 +272,11 @@ public sealed partial class MeatHeat
                 area += q.Area;
                 var radial = q.Local with { X = 0 };
                 if (item.Body)
+                {
                     q.Way = Vector3.Normalize(q.Way + radial * 30 + Vector3.UnitY * .0001f);
+                    // The row also irradiates sloping shoulders from either side.
+                    q.Scatter = .10f + .09f * q.Way.X * q.Way.X;
+                }
                 else
                 {
                     // On a tied joint the pole can be outside the meat. Use the
@@ -341,6 +348,29 @@ public sealed partial class MeatHeat
             }
         }
 
+        // Thin outer film on a raised body, J/m². Use the projected solid angle
+        // of the broad fire line, not the lowest point of a whole lattice cell.
+        // Surface exposure follows the crank and fuel clock. Tempo compresses
+        // diffusion through thick meat and must not amplify each pass of the skin.
+        private static void ToastFilm(ref RoastCell r, float exposure, float seconds)
+        {
+            // First evaporate 60 g/m² of free moisture, then integrate the
+            // energy absorbed by the exposed layer, including across remounts.
+            const float evaporation = .060f * BoilHeat, browning = 500000;
+            // The drying layer initially spends some incident energy warming
+            // the hide. Absorption rises as it darkens. Integrate the difference
+            // in cumulative dose so the result is independent of slice length.
+            static float Toast(float energy)
+            {
+                float dose = Math.Max(0, energy - evaporation) / browning;
+                float dark = Math.Min(1, dose / 2.2f);
+                return dose * (.68f + .32f * dark * dark);
+            }
+            float before = Toast(r.FilmHeat);
+            r.FilmHeat += MeatFire.Radiance * exposure * seconds;
+            r.Brown = Math.Min(4, r.Brown + (Toast(r.FilmHeat) - before));
+        }
+
         // One explicit conduction step. No heat crosses an open link.
         private void HeatStep(RoastCell[] state, float[] flow, float dt, float angle, bool actual, int slice, int count, int batch = 1)
         {
@@ -380,15 +410,19 @@ public sealed partial class MeatHeat
                     // Raised above three small bundles, the spit sees a smaller
                     // radiant source and some diffuse heat on the far side.
                     if (yard != null) glow = .78f * glow + .036f * fuel;
-                    float hide = meat.Hair ? .48f * (1 - r.Char * .55f) : 0;
+                    float hide = meat.Hair ? .48f * (1 - r.Worn * .55f) : 0;
                     Face f = new() { Glow = glow, Dry = r.Dry, Skin = r.Skin };
                     r.Skin = heat.FireSkin(ref f, dt, inner, r.T, r.T, hide, room, out float crust, out float mist);
                     if (actual) vapor += f.Steam * q.Area * 1000;
                     r.Dry = f.Dry;
                     float m = Math.Min(q.Area / (side * side * side), q.Fill * 2 / side);
                     delta += (r.Skin - r.T) * inner * m * dt / HeatPerVolume;
-                    if (meat.Hair) r.Char = Math.Min(1, r.Char + glow * dt / (yard == null ? 34 : 260));
-                    if (crust > 115) r.Brown = Math.Min(4, r.Brown + Crust(1, f.Dry, dt, crust));
+                    if (meat.Hair) r.Worn = Math.Min(1, r.Worn + glow * dt / (yard == null ? 34 : 260));
+                    if (yard != null && meat.Body)
+                    {
+                        if (actual) ToastFilm(ref r, fuel * (q.Scatter + .75f * Math.Max(0, -face)), realSeconds / steps);
+                    }
+                    else if (crust > 115) r.Brown = Math.Min(4, r.Brown + Crust(1, f.Dry, dt, crust));
                     r.Water = Math.Max(.1f, r.Water - mist * m * dt / (q.Fill * WaterPerVolume));
                 }
                 float t = r.T + delta / q.Fill;

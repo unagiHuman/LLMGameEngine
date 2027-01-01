@@ -5,10 +5,12 @@ namespace MeatVolumePrototype;
 
 internal sealed partial class MeatMake
 {
+#if !WEB
     internal int ThermalView { get; private set; }
     private static readonly int[] Heights = [6, 12, 20, 30, -4, 2];
     private int heightIndex;
     internal int HeightCm => Heights[heightIndex];
+#endif
     private Vector3 probeOffset;
     private Vector3 Probe => Center + probeOffset + Vector3.UnitY * (.01f * HeightCm);
     private readonly List<HeatPath> meterPaths = [];
@@ -19,9 +21,15 @@ internal sealed partial class MeatMake
     {
         if (ThermalView == 0 && Hottest is { } fire)
             probeOffset = (fire.At - Center) with { Y = 0 };
+#if WEB
+        Edit(EditorEvent.Thermal);
+#else
         ThermalView = (ThermalView + 1) % 3;
+#endif
     }
+#if !WEB
     internal void ChangeHeight() => heightIndex = (heightIndex + 1) % Heights.Length;
+#endif
     private void ProbeAt(Vector2 at)
     {
         var offset = Level(at,Probe.Y) - Center;
@@ -42,6 +50,7 @@ internal sealed partial class MeatMake
         return (direct,reflected);
     }
 
+#if !WEB
     private string ThermalHint()
     {
         if (ThermalView == 2)
@@ -63,6 +72,7 @@ internal sealed partial class MeatMake
         return $"熱気 {20+196*HotAir(cell):0}℃　空いた場所をタップして測定";
     }
 
+#endif
     private void DrawThermal(List<UiLayer> layers)
     {
         var view = Scene.Camera().ViewProjection;
