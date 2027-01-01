@@ -45,6 +45,7 @@ function selectedHelpers(game) {
 }
 const helpers = split('prepare lamps lamp-shadows light');
 const core = split('game page dom events elements scripts resources sheets fonts canvas2d canvaspaint gl ops media network worker xml mutations observers ui edit linebreak grid scroll table clip animate svg audio storage gamepad png collect');
+const simulationFiles = ['simulation.js', 'simulation.mjs'];
 const engineFiles = ['import.cjs', 'glconst.json', ...[...core, ...helpers].map(name => name + '.js')];
 const allowedBuiltin = split('assert assert/strict buffer crypto events path path/posix perf_hooks querystring stream stream/promises stream/web string_decoder timers timers/promises url util util/types zlib');
 const asset = /\.(?:png|jpe?g|webp|gif|avif|svg|ktx2|basis|hdr|exr|glb|gltf|obj|mtl|drc|fbx|stl|ply|dae|bin|data|wasm|wav|ogg|txt|csv|json|atlas|xml|css|glsl|frag|vert)$/i;
@@ -386,6 +387,10 @@ function references(game, staged, npmImports) {
     portable(file);
     if (file.startsWith('js/engine/')) {
       const name = file.slice(10);
+      if (simulationFiles.includes(name)) {
+        if (staged && !staged.has(file)) fail(loc, 'engine/simulation needs a newer SDK');
+        return;
+      }
       if (name === 'room.js') firstNetwork ??= loc;
       if (!engineFiles.includes(name) && !game.helpers.has(name)) {
         const addon = Object.keys(addonHelpers).find(id => addonHelpers[id].includes(name));
@@ -474,7 +479,10 @@ function stage(game, manifest, product, dest) {
     for (const name of ['engine.modules.json', 'engine.modules.lock.json'])
       if (pins?.[name] !== hash(game.get(name))) fail(name, 'module selection changed after Windows build');
   }
-  for (const name of [...engineFiles, ...game.helpers.keys()]) {
+  // Older SDKs have no portable entry. Keep their games buildable. New
+  // products must carry the implementation together with the entry point.
+  const simulation = product.files.has('js/engine/simulation.js') ? simulationFiles : [];
+  for (const name of [...engineFiles, ...simulation, ...game.helpers.keys()]) {
     const data = take('js/engine/' + name);
     if (game.helpers.has(name) && game.helpers.get(name) !== hash(data)) fail(name, 'add-on differs from module lock');
     if (modular && pins[name] !== hash(data)) fail(name, 'SDK helper differs from Windows build');

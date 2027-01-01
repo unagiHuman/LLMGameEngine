@@ -107,6 +107,8 @@ g.fetch = async (input, init) => {
   else { console.error('JS_FETCH_NETWORK ' + displayUrl(url) + ' (Engine.Js reads file:, data: and blob: URLs only)'); throw TypeError('Failed to fetch'); }
   const r = new Response(bytes, {status: 200, statusText: 'OK', headers: {'content-type': type}}); Object.defineProperty(r, 'url', {value: url.href}); return r;
 };
+// Resolve Node's lazy undici globals while its bootstrap can still see global.
+void g.MessageEvent; void g.Response;
 // Buffer stays: Node's own fetch / Response use it.
 // localStorage: a browser's workers have none either (J28).
 for (const k of ['localStorage', 'sessionStorage', 'Storage', 'process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }

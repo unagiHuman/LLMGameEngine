@@ -135,3 +135,83 @@ export class TransferArena {
     return best
   }
 }
+
+// A portable, synchronous numeric step. Only the function travels: keep
+// persistent state in the fourth argument, not in a closure on the page.
+// The per-host transports never share a mutable view with the solver.
+export function createPhysicsSimulation(step, options) {
+  if (typeof step !== 'function') throw TypeError('Expected a physics step')
+  const source = Function.prototype.toString.call(step)
+  const body = `(() => {
+    "use strict"
+    const step = (${source}), state = Object.create(null)
+    return (input, id, time) => {
+      const output = step(input, id, time, state)
+      if (!(output instanceof Float32Array)) throw TypeError("Expected Float32Array physics output")
+      return output
+    }
+  })()`
+  const local = globalThis.__native?.physics
+  let endpoint, timer, request, url
+  function close() {
+    clearTimeout(timer)
+    endpoint?.terminate()
+    if (url) URL.revokeObjectURL(url)
+    endpoint = request = url = undefined
+  }
+  // JSC has no browser Worker. Poll during boot, then once per frame.
+  // The native bridge copies only the selected range of each typed array.
+  function poll() {
+    if (!request) return
+    try {
+      const bytes = endpoint.poll()
+      if (bytes === null) {
+        if (request.id === 0) timer = setTimeout(poll, 1)
+        return
+      }
+      const {id} = request
+      request = undefined
+      transport.onmessage({data:{id, value:new Float32Array(bytes)}})
+    } catch (e) { transport.onerror(e) }
+  }
+  const transport = {
+    terminate: close,
+    postMessage(packet) {
+      const {value, id, time} = packet
+      if (!(value instanceof Float32Array) || !(value.buffer instanceof ArrayBuffer))
+        throw TypeError('Expected Float32Array physics input on a private buffer')
+      if (local) {
+        endpoint ??= local(body)
+        endpoint.submit(value, id, time ?? 0)
+        request = {id}
+        if (id === 0) timer = setTimeout(poll, 1)
+      } else {
+        if (!endpoint) {
+          const script = `const advance = ${body};
+            self.onmessage = ({data:{value, id, time}}) => {
+              try {
+                const result = advance(value, id, time ?? 0)
+                // State may retain a view, so transfer a private copy.
+                const output = new Float32Array(result)
+                self.postMessage({id, value:output}, [output.buffer])
+              } catch (e) { self.postMessage({id, error:String(e)}) }
+            }`
+          url = URL.createObjectURL(new Blob([script], {type:'text/javascript'}))
+          endpoint = new Worker(url, {name:'physics'})
+          endpoint.onmessage = transport.onmessage
+          endpoint.onmessageerror = transport.onmessageerror
+          endpoint.onerror = transport.onerror
+        }
+        const input = new Float32Array(value)
+        endpoint.postMessage({id, time, value:input}, [input.buffer])
+      }
+    }
+  }
+  const sim = createSimulation(transport, options)
+  return {
+    start: value => sim.start(value),
+    begin(time) { poll(); return sim.begin(time) },
+    submit: value => sim.submit(value),
+    stop: sim.stop
+  }
+}
