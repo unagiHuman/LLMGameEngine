@@ -1089,7 +1089,7 @@ internal sealed partial class MeatScene
         {
             if (Soft.FootGone(leg0) || Parcel >= 0 && Wrapped(Soft.FootGrain(leg0))) continue;
             bool off0 = Soft.FootOff(leg0) || Lifted(leg0), flesh = false;
-            var mesh0 = kitchen.LegMesh(leg0, Hash);
+            var mesh0 = Soft.PoleHeat == null ? kitchen.LegDrawing(leg0, Hash) : kitchen.LegMesh(leg0, Hash);
             if (Soft.PoleHeat != null) mesh0 = RoastedFoot(leg0, mesh0, out flesh);
             if (!ReferenceEquals(legsSeen[leg0], mesh0))
             {

@@ -127,7 +127,7 @@ public sealed partial class MeatSoft
         (this.volume, this.surface) = (volume, surface); size = (float)(volume.H * Side); corner = (volume.Origin - new P3(.5, .5, .5) * volume.H).ToVector3();
         (cx, cy, cz) = ((volume.Nx + Side - 1) / Side, (volume.Ny + Side - 1) / Side, (volume.Nz + Side - 1) / Side);
         grainCell = new(volume.Nx * volume.Ny * volume.Nz, -1); copies = new List<int>[cx * cy * cz]; joins = new List<(int, int)>?[copies.Length * 3];
-        for (int n = 0; n < copies.Length; n++) copies[n] = [];
+        // The initial Regroup fills every lattice slot.
         var all = new HashSet<int>(Enumerable.Range(0, copies.Length)); Regroup(all); Rewire(all); Resample([.. Enumerable.Range(0, volume.DirtyBlocks.Length)]);
     }
 
@@ -173,7 +173,11 @@ public sealed partial class MeatSoft
         var queue = new int[Side * Side * Side]; var retired = new List<int>(); int sy = volume.Nx, sz = volume.Nx * volume.Ny; var inherit = new List<(int New, int Old)>();
         foreach (int lattice in lattices)
         {
-            var old = copies[lattice].ToArray(); copies[lattice].Clear(); int x0 = lattice % cx * Side, y0 = lattice / cx % cy * Side, z0 = lattice / (cx * cy) * Side;
+            // Unchanged lattice lists can be shared by both hip candidates.
+            // Replace affected lists instead of clearing the source in place.
+            var old = copies[lattice];
+            copies[lattice] = [];
+            int x0 = lattice % cx * Side, y0 = lattice / cx % cy * Side, z0 = lattice / (cx * cy) * Side;
             int x1 = Math.Min(x0 + Side, volume.Nx), y1 = Math.Min(y0 + Side, volume.Ny), z1 = Math.Min(z0 + Side, volume.Nz);
             var fresh = new List<int>();
             for (int z = z0; z < z1; z++) for (int y = y0; y < y1; y++) for (int px = x0; px < x1; px++)
@@ -192,7 +196,7 @@ public sealed partial class MeatSoft
                 if (from >= 0) Array.Copy(corners, from * 8, corners, id * 8, 8); else for (int k = 0; k < 8; k++) corners[id * 8 + k] = -1;
                 void Visit(int to, int low, int axis) { if (grainCell[to] != id && volume.Inside[to] && volume.Linked(low, axis)) { grainCell[to] = id; queue[tail++] = to; } }
             }
-            retired.AddRange(old);
+            if (old != null) retired.AddRange(old);
         }
         foreach (int id in retired) { cells[id].Alive = false; free.Push(id); } // only now, so no number is reused while old grains still refer to it
     }
@@ -225,7 +229,17 @@ public sealed partial class MeatSoft
             int l = cells[n].Lattice, x0 = l % cx * Side, y0 = l / cx % cy * Side, z0 = l / (cx * cy) * Side;
             for (int z = z0; z < Math.Min(z0 + Side, volume.Nz); z++) for (int y = y0; y < Math.Min(y0 + Side, volume.Ny); y++) for (int px = x0; px < Math.Min(x0 + Side, volume.Nx); px++)
             { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); Swept++; grainCell[i] = -1; } }
-            cells[n].Alive = false; copies[l].Remove(n); free.Push(n); for (int axis = 0; axis < 3; axis++) { joins[l * 3 + axis]?.RemoveAll(j => j.Low == n); if (Along(l, axis) > 0) joins[(l - step[axis]) * 3 + axis]?.RemoveAll(j => j.High == n); }
+            cells[n].Alive = false;
+            copies[l] = copies[l].FindAll(id => id != n);
+            free.Push(n);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int low = l * 3 + axis;
+                if (joins[low] is { } a) joins[low] = a.FindAll(j => j.Low != n);
+                if (Along(l, axis) == 0) continue;
+                int high = (l - step[axis]) * 3 + axis;
+                if (joins[high] is { } b) joins[high] = b.FindAll(j => j.High != n);
+            }
         }
         if (wholeCuts || Pole?.Occupied == true || served.Count > 0) Refit(weight, previous, board);
         // A lump sleeps or wakes as a whole. Its number may have changed; what it rests on has not.
@@ -906,18 +920,21 @@ public sealed partial class MeatSoft
         // While a piece is drawn off, it is asked for again every few millimetres: which links lead out of it stays the same.
         if (ReferenceEquals(outOf, grains)) return;
         outOf = grains; var all = new List<(int, int, bool, Vector3)>();
-        // A table and not the set: a leg has hundreds of thousands of grains, each with six neighbours.
-        var own = new bool[volume.Inside.Length]; foreach (int i in grains) own[i] = true;
+        // One bit per grain. Membership is probed six times per grain,
+        // in the selection's original order, including the boundary.
+        var own = new uint[(volume.Inside.Length + 31) >> 5];
+        foreach (int i in grains) own[i >> 5] |= 1u << (i & 31);
+        bool Has(int i) => (own[i >> 5] & (1u << (i & 31))) != 0;
         Span<int> steps = [volume.Step(0), volume.Step(1), volume.Step(2)];
         foreach (int i in grains)
         {
-            if (own[i + steps[0]] && own[i - steps[0]] && own[i + steps[1]] && own[i - steps[1]] && own[i + steps[2]] && own[i - steps[2]]) continue;
+            if (Has(i + steps[0]) && Has(i - steps[0]) && Has(i + steps[1]) && Has(i - steps[1]) && Has(i + steps[2]) && Has(i - steps[2])) continue;
             var at = Uncut(i).ToVector3();
             for (int axis = 0; axis < 3; axis++)
             {
                 int s = steps[axis];
-                if (!own[i + s]) all.Add((i, axis, false, at));
-                if (!own[i - s]) all.Add((i - s, axis, true, at));
+                if (!Has(i + s)) all.Add((i, axis, false, at));
+                if (!Has(i - s)) all.Add((i - s, axis, true, at));
             }
         }
         outward = all;
@@ -1238,7 +1255,8 @@ public sealed partial class MeatSoft
     private int Along(int lattice, int axis) => axis == 0 ? lattice % cx : axis == 1 ? lattice / cx % cy : lattice / (cx * cy);
     private void JoinFace(int lattice, int axis)
     {
-        var list = joins[lattice * 3 + axis]; list?.Clear(); int count = axis == 0 ? cx : axis == 1 ? cy : cz; if (Along(lattice, axis) + 1 >= count || copies[lattice].Count == 0) return;
+        var list = joins[lattice * 3 + axis] = null;
+        int count = axis == 0 ? cx : axis == 1 ? cy : cz; if (Along(lattice, axis) + 1 >= count || copies[lattice].Count == 0) return;
         Span<int> g = stackalloc int[3]; Span<int> lo = [lattice % cx * Side, lattice / cx % cy * Side, lattice / (cx * cy) * Side], n = [volume.Nx, volume.Ny, volume.Nz]; int p = (axis + 1) % 3, q = (axis + 2) % 3;
         g[axis] = lo[axis] + Side - 1; if (g[axis] + 1 >= n[axis]) return;
         for (g[p] = lo[p]; g[p] < Math.Min(lo[p] + Side, n[p]); g[p]++) for (g[q] = lo[q]; g[q] < Math.Min(lo[q] + Side, n[q]); g[q]++)

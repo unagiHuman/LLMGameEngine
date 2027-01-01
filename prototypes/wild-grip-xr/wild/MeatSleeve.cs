@@ -18,6 +18,34 @@ internal sealed partial class MeatKitchen
         /// <summary>How far the edge of the hide has come, from above and from a cut; a part that is gone ends where the next begins.</summary>
         public float Upper, Lower = 1, Cut = 1, Speed, SpeedLow; public bool Going, GoingLow, Covered;
         public (ForwardMesh Mesh, int Age, float Turn)? Falls; public ForwardMesh? Now; public (float, float, float, int) Drawn = (-1, -1, -1, -1);
+        // Each leg owns its scratch buffers. CPU consumers get a compact
+        // snapshot, independent of the next rolling or falling frame.
+        public readonly CampShape Draft = new(), Fold = new();
+        public uint[] Place = [];
+#if WEB
+        public ForwardMesh? Snapshot;
+        private ForwardVertex[] vertices = [];
+        private Vector4[] colors = [];
+        private uint[] indices = [];
+
+        public ForwardMesh Draw(string id, string hash)
+        {
+            int v = Draft.V.Count, i = Draft.I.Count;
+            if (vertices.Length < v)
+            {
+                vertices = new ForwardVertex[Draft.V.Capacity];
+                colors = new Vector4[vertices.Length];
+            }
+            if (indices.Length < i) indices = new uint[(Draft.I.Capacity + 2) / 3 * 3];
+            Draft.V.CopyTo(vertices); Draft.C.CopyTo(colors); Draft.I.CopyTo(indices);
+            // The CPU bounds and the optional draw packer see whole arrays.
+            // Padding cannot enlarge the bounds or form visible triangles.
+            vertices.AsSpan(v).Fill(vertices[0]);
+            indices.AsSpan(i).Clear();
+            return new(id, vertices, indices, hash, "MeatSleeve")
+                { VertexColors = colors, ActiveRange = (v, i) };
+        }
+#endif
         public bool Whole => Upper == 0 && Cut == 1;
         public float Long => MathF.Abs(Y1 - Y0);
     }
@@ -100,9 +128,11 @@ internal sealed partial class MeatKitchen
     }
 
     /// <summary>The part that is turned inside out: its milky inner side looks outwards and it gathers in folds.</summary>
-    private ForwardMesh Cuff(LegHide l, float edge, float begun, string id, string hash)
+    private CampShape Roll(LegHide l, float edge, float begun)
     {
-        var s = new CampShape(); const int down = 15; float far = Math.Clamp((edge - begun) * l.Long, .004f, .080f);
+        var s = l.Fold;
+        s.V.Clear(); s.C.Clear(); s.I.Clear();
+        const int down = 15; float far = Math.Clamp((edge - begun) * l.Long, .004f, .080f);
         Vector3 On(int a, int b)
         {
             float u = a / (float)LegAround, t = Math.Min(1, b / (float)(down - 2)), q = edge + t * far / l.Long; var arm = Arm(l, u, q); float r = Math.Max(1e-4f, arm.Length()); var (sn, cs) = MathF.SinCos(u * MathF.Tau * 3 + edge * 9);
@@ -110,24 +140,63 @@ internal sealed partial class MeatKitchen
             return Core(l, q) + arm / r * (r + over);
         }
         Skin(s, LegAround, down, On, Gloss(.42f), (_, b, p) => { if (b >= down - 1) return new(.055f, .034f, .021f); float cloud = Spot(p * 70), web = Spot(p * 210 + new Vector3(9)); return Mix(new(.62f, .515f, .440f), new(.52f, .300f, .250f), (cloud - .45f) * 1.9f) * (.80f + .30f * web) * (b == 0 ? .6f : 1); }, true, _ => -Vector3.UnitX);
-        Place(s, 0, DeerWorld); return s.Mesh(id, hash);
+        Place(s, 0, DeerWorld); return s;
     }
 
     /// <summary>A leg as it is now, always one mesh under one name: the renderer never gives a name back, and it takes 128 of them.</summary>
     internal ForwardMesh LegMesh(int n, string hash)
     {
+        var frame = LegDrawing(n, hash);
+#if WEB
+        if (frame.ActiveRange is { } used)
+            return Legs[n].Snapshot ??= new ForwardMesh(frame.Id, frame.Vertices[..used.Vertices],
+                frame.Indices[..used.Indices], hash, "MeatSleeve")
+                { VertexColors = frame.VertexColors![..used.Vertices] };
+#endif
+        return frame;
+    }
+
+    internal ForwardMesh LegDrawing(int n, string hash)
+    {
         var l = Legs[n]; if (l.Whole && l.Falls is null) return CoatOf(l, n, hash); var bare = BareOf(l, n, hash); var state = (l.Upper, l.Lower, l.Cut, l.Falls?.Age ?? -1); if (l.Drawn == state && l.Now is { } same) return same; l.Drawn = state;
-        var coat = CoatOf(l, n, hash); var (points, tints, corners, along) = (coat.Vertices.ToArray(), coat.VertexColors!.ToArray(), coat.Indices.ToArray(), l.Along); var v = new List<ForwardVertex>(bare.Vertices); var c = new List<Vector4>(bare.VertexColors!); var idx = new List<uint>(bare.Indices); const float slit = .010f; float low = l.Cut < 1 ? l.Lower > l.Cut ? l.Lower : l.Cut + slit : 1; bool any = false;
-        var place = new uint[points.Length]; uint Own(uint i) { if (place[i] == 0) { v.Add(points[(int)i]); c.Add(tints[(int)i]); place[i] = (uint)v.Count; } return place[i] - 1; }
+#if WEB
+        l.Snapshot = null;
+#endif
+        if (Bared(n) && l.Falls is null) return l.Now = bare;
+        var coat = CoatOf(l, n, hash);
+        var (points, tints, corners, along) = (coat.Vertices, coat.VertexColors!, coat.Indices, l.Along);
+        var (v, c, idx) = (l.Draft.V, l.Draft.C, l.Draft.I);
+        v.Clear(); c.Clear(); idx.Clear();
+        v.AddRange(bare.Vertices); c.AddRange(bare.VertexColors!); idx.AddRange(bare.Indices);
+        const float slit = .010f;
+        float low = l.Cut < 1 ? l.Lower > l.Cut ? l.Lower : l.Cut + slit : 1;
+        bool any = false;
+        if (l.Place.Length < points.Length) l.Place = new uint[points.Length];
+        else Array.Clear(l.Place);
+        var place = l.Place;
+        uint Own(uint i) { if (place[i] == 0) { v.Add(points[(int)i]); c.Add(tints[(int)i]); place[i] = (uint)v.Count; } return place[i] - 1; }
         for (int i = 0; i < corners.Length; i += 3)
         {
             float p = along[corners[i]], q = along[corners[i + 1]], r = along[corners[i + 2]], q0 = Math.Min(p, Math.Min(q, r)), q1 = Math.Max(p, Math.Max(q, r)); if (q0 > 1.004f) continue; // the hoof is drawn with the bare leg
             if (l.Upper < l.Cut && q0 >= l.Upper && (l.Cut == 1 || q1 <= l.Cut) || l.Cut < 1 && l.Lower < 1 && q0 >= low) { idx.Add(Own(corners[i])); idx.Add(Own(corners[i + 1])); idx.Add(Own(corners[i + 2])); any = true; }
         }
         void Join(ForwardMesh m, Matrix4x4 move) { uint from = (uint)v.Count; foreach (var q in m.Vertices) v.Add(q with { Position = Vector3.Transform(q.Position, move), Normal = Vector3.TransformNormal(q.Normal, move) }); c.AddRange(m.VertexColors!); foreach (uint i in m.Indices) idx.Add(from + i); any = true; }
-        if (l.Going && l.Upper < l.Cut) Join(Cuff(l, l.Upper, 0, "cuff", hash), Matrix4x4.Identity); if (l.GoingLow && l.Lower < 1) Join(Cuff(l, l.Lower, l.Cut, "cuff", hash), Matrix4x4.Identity);
+        void AddRoll(float edge, float start)
+        {
+            var roll = Roll(l, edge, start);
+            uint from = (uint)v.Count;
+            v.AddRange(roll.V); c.AddRange(roll.C);
+            foreach (uint i in roll.I) idx.Add(from + i);
+            any = true;
+        }
+        if (l.Going && l.Upper < l.Cut) AddRoll(l.Upper, 0);
+        if (l.GoingLow && l.Lower < 1) AddRoll(l.Lower, l.Cut);
         if (l.Falls is { } f) { float t = f.Age / 60f; var mid = Vector3.Zero; foreach (var q in f.Mesh.Vertices) mid += q.Position / f.Mesh.Vertices.Length; Join(f.Mesh, Matrix4x4.CreateTranslation(-mid) * Matrix4x4.CreateRotationX(f.Turn * t) * Matrix4x4.CreateTranslation(mid + new Vector3(.02f * t, -.25f * t - 4.905f * t * t, .10f * t))); }
+#if WEB
+        return l.Now = any ? l.Draw($"hunt-leg-{n}", hash) : bare;
+#else
         return l.Now = any ? new ForwardMesh($"hunt-leg-{n}", [.. v], [.. idx], hash, "MeatSleeve") { VertexColors = [.. c] } : bare;
+#endif
     }
     /// <summary>For the parts of the deer that are drawn as they are: which leg one of them stands for.</summary>
     internal static int LegOf(string part) => !Sleeved ? -1 : part switch { "hunt-deer-shank" => 0, "hunt-deer-shank-far" => 1, "hunt-deer-fore" => 2, "hunt-deer-fore-far" => 3, _ => -1 };
@@ -146,9 +215,9 @@ internal sealed partial class MeatKitchen
                 bool on = false; foreach (float u in new[] { 0f, .25f, .5f, .75f }) { var p = Core(l, .01f) + Arm(l, u, .03f); p.Y += l.Fore ? .012f : -.012f; if (holds(n, Rest(p))) { on = true; break; } }
                 if (on) l.Covered = true; else if (l.Covered || bare(n)) l.Going = true;
             }
-            if (l.Going && l.Upper < l.Cut) { l.Speed = Math.Min(1.9f, l.Speed + .055f); l.Upper = Math.Min(l.Cut, l.Upper + l.Speed / 60 * .44f / l.Long); busy++; if (l.Upper >= l.Cut) { l.Falls = (Cuff(l, l.Cut, 0, "falls", MeatScene.Hash), 0, 3.0f); done(n); } }
+            if (l.Going && l.Upper < l.Cut) { l.Speed = Math.Min(1.9f, l.Speed + .055f); l.Upper = Math.Min(l.Cut, l.Upper + l.Speed / 60 * .44f / l.Long); busy++; if (l.Upper >= l.Cut) { l.Falls = (Roll(l, l.Cut, 0).Mesh("falls", MeatScene.Hash), 0, 3.0f); done(n); } }
             if (l.Cut < 1 && l.Upper >= l.Cut && l.Falls is null) l.GoingLow = true; // what is left below a cut comes along
-            if (l.GoingLow && l.Lower < 1) { l.SpeedLow = Math.Min(1.9f, l.SpeedLow + .055f); l.Lower = Math.Min(1, l.Lower + l.SpeedLow / 60 * .44f / l.Long); busy++; if (l.Lower >= 1) { l.Falls = (Cuff(l, 1, l.Cut, "falls", MeatScene.Hash), 0, -3.0f); done(n); } }
+            if (l.GoingLow && l.Lower < 1) { l.SpeedLow = Math.Min(1.9f, l.SpeedLow + .055f); l.Lower = Math.Min(1, l.Lower + l.SpeedLow / 60 * .44f / l.Long); busy++; if (l.Lower >= 1) { l.Falls = (Roll(l, 1, l.Cut).Mesh("falls", MeatScene.Hash), 0, -3.0f); done(n); } }
         }
         return busy;
     }

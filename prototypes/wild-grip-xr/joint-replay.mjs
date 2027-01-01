@@ -1,6 +1,6 @@
 // Only the fixture synthesizes controller poses. Both tests use the same
 // world coordinates as the submitted view and the simulation's current joint.
-export function replayHands(n,reply,view,origin,cameraRig,Vector3,Quaternion) {
+export function replayHands(n,reply,view,origin,cameraRig,Vector3,Quaternion,advance=0) {
   const rig=cameraRig(view), inv=rig.clone().invert();
   const point=new Vector3().fromArray(reply,33), center=new Vector3().fromArray(reply,36);
   const axis=new Vector3().fromArray(reply,39);
@@ -11,7 +11,10 @@ export function replayHands(n,reply,view,origin,cameraRig,Vector3,Quaternion) {
     return {aim:grip,grip,squeeze,trigger};
   };
   const pull=n<7?0:Math.min(.045,(n-7)*.006);
-  const off=n<19?-.034:Math.min(.034,-.034+(n-19)*.004);
+  // Move only the knife earlier. The pull and the speed of the blade
+  // stay identical when testing a crossing during the sliding hide.
+  const blade=n+advance;
+  const off=blade<19?-.034:Math.min(.034,-.034+(blade-19)*.004);
   if(Quaternion){
     // Keep both controllers within arm's reach. Translate the left hand
     // after acquisition and rotate only the right wrist through the cut.
@@ -23,10 +26,10 @@ export function replayHands(n,reply,view,origin,cameraRig,Vector3,Quaternion) {
       return {aim:grip,grip,squeeze,trigger};
     };
     return [aim(new Vector3(-.19,-.16,-.34),point,pull,n>=2 ? .9 : 0,0),
-      aim(new Vector3(.23,-.18,-.36),center.addScaledVector(axis,off),0,0,n>=16 ? .95 : 0)];
+      aim(new Vector3(.23,-.18,-.36),center.addScaledVector(axis,off),0,0,blade>=16 ? .95 : 0)];
   }
   const left=controller(point.clone().addScaledVector(outward,pull),.055,n>=2 ? .9 : 0,0);
-  const right=controller(center.clone().addScaledVector(axis,off),.12,0,n>=16 ? .95 : 0);
+  const right=controller(center.clone().addScaledVector(axis,off),.12,0,blade>=16 ? .95 : 0);
   return [left,right];
 }
 

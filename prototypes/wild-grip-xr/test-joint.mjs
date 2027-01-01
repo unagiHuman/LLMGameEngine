@@ -1,5 +1,6 @@
-// Usage: node test-joint.mjs <SDK-built game product> [--quick] [--immediate] [--far] [--grill]
+// Usage: node test-joint.mjs <SDK-built game product> [--quick] [--immediate] [--far] [--grill] [--sleeve]
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -14,9 +15,19 @@ const {host}=await load('src/native.js');
 const {default:createMeat}=await load('src/wild-module.js');
 const bake=process.argv[3]==='--bake'?(await import('./bake-joint.mjs')).recorder(process.argv[4]):null;
 const stats={ticks:0},labels=new Map();
+const sleeve=process.argv.includes('--sleeve');
+const tracked=new Map();
+function capture(slot,upload){
+  if(!sleeve||upload.density)return;
+  const mesh=tracked.get(slot)??{};
+  for(const key of ['vertices','indices','colors']){
+    if(upload[key])mesh[key]=createHash('sha256').update(upload[key]).digest('hex');
+  }
+  tracked.set(slot,mesh);
+}
 let scene,stamp=123456,pressed=false;
 const page=host(new MeatPage(null,{gpuHair:true,colorOnly:true,program(){},material(){},texture(){},
-  mesh(){},freeTexture(){},freeMesh(){},...bake,text(i,t){labels.set(i,t)},draw(s){scene=s;return true}
+  mesh:capture,freeTexture(){},freeMesh(slot){tracked.delete(slot)},...bake,text(i,t){labels.set(i,t)},draw(s){scene=s;return true}
 }),stats);
 const real=performance.now.bind(performance);
 page.solverClock=real;
@@ -69,7 +80,7 @@ for(let n=1;n<=235;n++){
   if(n>=99&&n<=102)point(far ? .405 : .595,.496,n<=101);
   if(n>=160&&n<=198)point(far ? .52-.22*(n-160)/38 : .48+.22*(n-160)/38,.50-.11*(n-160)/38,n<=197);
   step();
-  if(immediate&&page.xrGrip[32]===1){
+  if((immediate||sleeve)&&page.xrGrip[32]===1){
     if(pressed)point(.5,.5,false);
     assert(page.xrGrip[48]>0,'missing split on first peeled frame');
     assert(page.xrGrip[53]>0&&scene.items.some(one=>one.slot===page.xrGrip[53]),'missing live shank');
@@ -80,6 +91,28 @@ for(let n=1;n<=235;n++){
 console.log('ready',page.xrGrip.slice(32),text());
 assert.equal(page.xrGrip[32],1);
 assert.equal(page.xrGrip[47],far?-1:1);
+if(sleeve){
+  const digest=createHash('sha256'),counts=new Set(),times=[];
+  const start=page.xrGrip[54],allocated=page.xrGrip[55],full=page.xrGrip[56];
+  for(let frame=0;frame<110;frame++){
+    const slot=page.xrGrip[53],mesh=tracked.get(slot);
+    const part=scene.items.find(m=>m.slot===slot);
+    assert(part&&mesh?.vertices&&mesh.indices&&mesh.colors);
+    counts.add(part.count);
+    digest.update(JSON.stringify([frame,part.count,mesh.vertices,mesh.indices,mesh.colors]));
+    const t=real();
+    step();
+    times.push(real()-t);
+    assert.equal(page.xrGrip[32],1);
+  }
+  assert(counts.size>8,'sleeve did not roll off');
+  times.sort((a,b)=>a-b);
+  console.log('Sleeve frames',counts.size,digest.digest('hex'));
+  console.log('Worker including hashing',times[54],times.at(-1),'ms');
+  if(start!=null)console.log('Collections',page.xrGrip[54]-start,'allocated KiB',page.xrGrip[55]-allocated);
+  if(full!=null)console.log('Gen 2 collections',page.xrGrip[56]-full);
+  process.exit(0);
+}
 const knife=new JointKnife(),origin=new Vector3();
 const pulses=[];
 globalThis.EngineXR={pulse:(...p)=>pulses.push(p)};

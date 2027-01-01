@@ -2,6 +2,7 @@
 param(
     [switch]$Reach, [switch]$Far, [switch]$Immediate,
     [ValidateSet('Blade','Carry','Drop','Early','Grill')][string]$Until='Carry',
+    [ValidateRange(0,8)][int]$Advance=0,
     [string]$Product,
     [string]$Simulator="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/dynamic-streams/src/Engine.Quest.Simulator"
 )
@@ -10,7 +11,8 @@ $base=Join-Path $PSScriptRoot 'Wild-72'
 if(!$Product){$Product=(Get-Content "$base/wild-product.txt" -Raw).Trim()}
 $id=[guid]::NewGuid().ToString('N').Substring(0,8)
 $stage="$base/joint-$id"
-$flags=@()
+if($Until -eq 'Blade' -and $Advance){throw 'Advance requires a full sweep'}
+$flags=@("--advance=$Advance")
 if($Immediate){$flags+='--immediate'}
 if($Far){$flags+='--far'}
 if($Reach){$flags+='--reach'}
@@ -44,6 +46,9 @@ try{
     if($s.eyes -ne 2*$frames){throw 'Incomplete stereo frames'}
     if($Immediate){
         Write-Output "Load $($s.hipLoadMs) ms, ready $($s.readyGrains) grains, grip $($s.grabMs) ms, max joint work $($s.maxJointWorkMs) ms"
+        if($null -ne $s.jointCollections){
+            Write-Output "Managed allocation $($s.jointAllocatedKiB) KiB, GC count $($s.jointCollections), gen 2 $($s.jointFullGC), peak at frame +$($s.peakRelativeFrame)"
+        }
         if($s.gripEyes -ne 2 -or $s.missingPullEyes){throw 'Missing stereo response while pulling'}
         if(!$s.readyGrains -or $s.firstPrepared -ne $s.readyFrame){throw 'First peeled frame missing split'}
         if($s.pressFrame -ne $s.readyFrame+1 -or !$s.grabFrame -or $s.grabFrame-$s.pressFrame -gt 2 -or $s.grabMs -gt 28){

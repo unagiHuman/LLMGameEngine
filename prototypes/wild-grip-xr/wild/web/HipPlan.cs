@@ -73,13 +73,46 @@ public sealed partial class MeatSoft
         foreach (int i in load.Nodes) v[i] = default;
     }
 
+    // Post-trim cells give an exact count and a tight scan interval for
+    // each row of cells. Visit in volume order to preserve heat link IDs.
+    internal int[] HipGrainsInOrder(int piece)
+    {
+        var rows = new (int Start, int End)[cy * cz];
+        int count = 0;
+        for (int i = 0; i < cellCount; i++)
+        {
+            ref readonly var cell = ref cells[i];
+            if (!cell.Alive || cell.Piece != piece) continue;
+            count += cell.Grains;
+            ref var row = ref rows[cell.Lattice / cx];
+            int start = cell.Lattice % cx * Side;
+            if (row.End == 0 || start < row.Start) row.Start = start;
+            row.End = Math.Max(row.End, Math.Min(volume.Nx, start + Side));
+        }
+        var result = new int[count];
+        int next = 0;
+        for (int z = 0; z < volume.Nz; z++)
+        for (int y = 0; y < volume.Ny; y++)
+        {
+            var row = rows[z / Side * cy + y / Side];
+            if (row.End == 0) continue;
+            int offset = volume.Index(0, y, z);
+            for (int i = offset + row.Start; i < offset + row.End; i++)
+                if (volume.Inside[i] && PieceOf(i) == piece) result[next++] = i;
+        }
+        if (next != count) throw new InvalidOperationException("Hip grain count differs from trimmed cell count");
+        return result;
+    }
+
     internal MeatSoft ForkJoint(MeatVolume fork, MeatSurface skin)
     {
         var p = (MeatSoft)MemberwiseClone();
         p.volume = fork; p.surface = skin;
         p.grainCell = grainCell.Fork();
-        p.copies = Array.ConvertAll(copies, list => new List<int>(list));
-        p.joins = Array.ConvertAll(joins, list => list == null ? null : new List<(int, int)>(list));
+        // Regroup, JoinFace and crumb removal replace the lists they edit.
+        // Preserve all untouched lists, including the empty lattice slots.
+        p.copies = (List<int>[])copies.Clone();
+        p.joins = (List<(int, int)>?[])joins.Clone();
         p.free = new(free.Reverse());
         p.cells = (Cell[])cells.Clone(); p.corners = (int[])corners.Clone();
         p.born = (int[])born.Clone(); p.forms = (Form[])forms.Clone();
@@ -146,7 +179,7 @@ internal sealed partial class MeatScene
         staged.Soft.Loosened(350);
         staged.OpenHip();
         staged.Refresh();
-        var graph = MeatHeat.HipGraph.Build(staged.volume, staged.Soft, leg.Grain, leg.Own.Count);
+        var graph = MeatHeat.HipGraph.Build(staged.volume, staged.Soft, leg.Grain);
         return graph.Grains.Length > 0 ? new(staged, count, MeatFlank.Near, valid, graph) : null;
     }
 
@@ -164,23 +197,16 @@ public sealed partial class MeatHeat
 {
     internal sealed record HipGraph(int Version, int Piece, int[] Grains, byte[] Links, Face[] Faces, float[] Fill)
     {
-        internal static HipGraph Build(MeatVolume volume, MeatSoft soft, int thigh, int estimate)
+        internal static HipGraph Build(MeatVolume volume, MeatSoft soft, int thigh)
         {
             int piece = soft.PieceOf(thigh);
-            // Trimming can change the count. Reserve once from the preview
-            // and still test membership on the final volume.
-            var grains = new List<int>(estimate);
-            var links = new List<byte>(estimate);
-            var open = new List<Face>(estimate / 4);
-            var fill = new List<float>(estimate);
-            for (int i = 0; i < volume.Inside.Length; i++)
-            {
-                if (!volume.Inside[i] || soft.PieceOf(i) != piece) continue;
-                grains.Add(i);
-                links.Add(GrainShape(volume, i, open, out float fraction));
-                fill.Add(fraction);
-            }
-            return new(soft.Version, piece, [..grains], [..links], [..open], [..fill]);
+            var grains = soft.HipGrainsInOrder(piece);
+            var links = new byte[grains.Length];
+            var open = new List<Face>(grains.Length / 4);
+            var fill = new float[grains.Length];
+            for (int k = 0; k < grains.Length; k++)
+                links[k] = GrainShape(volume, grains[k], open, out fill[k]);
+            return new(soft.Version, piece, grains, links, [..open], fill);
         }
     }
 

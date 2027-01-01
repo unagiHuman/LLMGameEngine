@@ -67,14 +67,18 @@ namespace Engine.Rendering
         private ForwardVertex[] storage = Vertices;
         public Vector4[]? VertexColors { get; init; }
         internal FurFrame? Fur { get; init; }
+        // Frame-local buffers have spare capacity. CPU consumers use a
+        // compact snapshot and the presenter uploads only the active range.
+        internal (int Vertices, int Indices)? ActiveRange { get; init; }
+        internal int IndexCount => ActiveRange?.Indices ?? Procedural?.Count ?? Indices.Length;
         // A CPU split, packing operation or diagnostic can still request real
         // vertices. A newly assigned vertex array always describes a plain mesh.
         public ForwardVertex[] Vertices
         {
             get => Fur?.Expanded ?? storage;
-            init { storage = value; Fur = null; }
+            init { storage = value; Fur = null; ActiveRange = null; }
         }
-        internal int VertexCount => Fur?.Count ?? storage.Length;
+        internal int VertexCount => ActiveRange?.Vertices ?? Fur?.Count ?? storage.Length;
         internal FurFrame? Procedural => Fur is { } f && ReferenceEquals(f.Indices, Indices) ? f : null;
     }
     public sealed record ForwardInstance(uint ObjectId, int MeshIndex, int MaterialIndex, Matrix4x4 World, bool CastShadow, string SourceEntityId);
@@ -213,6 +217,13 @@ namespace Engine.Rendering.Vulkan
                 (s.Mesh, s.Indices, s.Colors, s.LastVertices) = (mesh, null, fur.Guides, null);
                 return s.Number;
             }
+            if (mesh.ActiveRange is { } used)
+            {
+                fixed (ForwardVertex* v = mesh.Vertices) fixed (uint* i = mesh.Indices) fixed (Vector4* c = mesh.VertexColors)
+                    Page.Mesh(s.Number, v, used.Vertices, i, used.Indices, c, 1, 0);
+                (s.Mesh, s.Indices, s.Colors, s.LastVertices) = (mesh, null, null, null);
+                return s.Number;
+            }
             bool list = !ReferenceEquals(s.Indices, mesh.Indices), tint = !ReferenceEquals(s.Colors, mesh.VertexColors);
             bool recolor = false;
             // Cache the initial coloured mesh too. Cutting replaces the mesh
@@ -248,7 +259,7 @@ namespace Engine.Rendering.Vulkan
                 told = scene.Materials; for (int n = 0; n < told.Length; n++) { var m = told[n]; var own = m.ProgramBinding!; string line = own.Program + string.Concat(own.Textures.Select(t => $" {t.Key}={t.Value.Number}")); fixed (char* s = line) Page.Material(n, s, line.Length, m.Blend == ForwardMaterialBlend.Premultiplied ? 1 : 0); }
             }
             if (items.Length < scene.Instances.Length) items = new Item[scene.Instances.Length * 2]; int many = 0;
-            foreach (var one in scene.Instances) { var mesh = scene.Meshes[one.MeshIndex]; if (mesh.Indices.Length > 0) items[many++] = new() { Slot = Send(mesh), Material = one.MaterialIndex, Count = mesh.Procedural?.Count ?? mesh.Indices.Length, Shadow = one.CastShadow ? 1 : 0, World = one.World }; }
+            foreach (var one in scene.Instances) { var mesh = scene.Meshes[one.MeshIndex]; if (mesh.Indices.Length > 0) items[many++] = new() { Slot = Send(mesh), Material = one.MaterialIndex, Count = mesh.IndexCount, Shadow = one.CastShadow ? 1 : 0, World = one.World }; }
             foreach (var (id, s) in slots) if (s.Used < picture - 240) { Page.FreeMesh(s.Number); slots.Remove(id); }
             var k = scene.Camera; var view = new View { Eye = k.ViewProjection, Sun = k.LightViewProjection, At = new(k.Eye, k.Exposure), Way = new(k.ViewDirection, scene.Environment?.Lighting.Night == true ? 1 : 0), ToSun = new(k.DirectionToLight, k.LightIntensity), SunColor = new(k.LightColor, k.Ambient), Tone = new(tones.Exposure, tones.Contrast, tones.Saturation, tones.Fxaa ? 1 : 0) }; var q = k.ViewProjection; float da = -(q.M13 * q.M14 + q.M23 * q.M24 + q.M33 * q.M34); /* distance = B / (depth + A) */
             var lights = scene.Lighting?.Direct.Lights ?? []; var lamps = stackalloc Lamp[16]; int lit = Math.Min(16, lights.Count); for (int n = 0; n < lit; n++) lamps[n] = new() { At = new(lights[n].Position, lights[n].Range), Color = new(lights[n].Color * lights[n].Power, 2) }; view.Depth = new(da, q.M43 + da * q.M44, lit, MeatVolumePrototype.MeatScene.XrFocus);

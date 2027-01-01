@@ -9,6 +9,8 @@ cpSync(product,target,{recursive:true});
 copyFileSync(new URL('./joint-replay.mjs',import.meta.url),join(target,'src/joint-replay.mjs'));
 const source=readFileSync(path,'utf8');
 assert(source.includes('  stats.updates++;'));
+const advance=Number(process.argv.find(p=>p.startsWith('--advance='))?.slice(10)??0);
+assert(Number.isInteger(advance)&&advance>=0&&advance<=8);
 const replay=`
   const far=${process.argv.includes('--far')};
   let n=stats.ticks+1;
@@ -36,8 +38,17 @@ const replay=`
     stats.readyFrame=stats.updates;
     stats.readyGrains=stats.xrGrip[48];
     stats.hipLoadMs=stats.xrGrip[52];
+    stats.advance=${advance};
+    stats.startCollections=stats.xrGrip[54];
+    stats.startKiB=stats.xrGrip[55];
+    stats.startFullGC=stats.xrGrip[56];
   }
   if(stats.readyFrame!=null&&!stats.handOff){
+    if(stats.startCollections!=null){
+      stats.jointCollections=stats.xrGrip[54]-stats.startCollections;
+      stats.jointAllocatedKiB=stats.xrGrip[55]-stats.startKiB;
+      if(stats.startFullGC!=null)stats.jointFullGC=stats.xrGrip[56]-stats.startFullGC;
+    }
     if(stats.lastJointTick!==stats.ticks){
       if(stats.lastReply!=null)stats.maxReplyGapMs=Math.max(stats.maxReplyGapMs||0,time-stats.lastReply);
       stats.lastJointTick=stats.ticks;stats.lastReply=time;
@@ -47,6 +58,7 @@ const replay=`
     if(stats.physicsMs>(stats.maxJointWorkMs||0)){
       stats.maxJointWorkMs=stats.physicsMs;
       stats.maxJointWorkFrame=stats.updates;
+      stats.peakRelativeFrame=stats.updates-stats.readyFrame;
     }
     if(stats.xrGrip[48]&&!stats.firstPrepared)stats.firstPrepared=stats.updates;
     if(phase===2&&stats.grabFrame==null&&stats.pressFrame!=null){
@@ -84,7 +96,7 @@ const replay=`
     stats.jointStart??=n;
     const elapsed=${process.argv.includes('--immediate')?'(stats.updates===stats.readyFrame?0:stats.updates-stats.readyFrame+1)':'n-stats.jointStart'};
     [left,right]=replayHands(${process.argv.includes('--hold')?'Math.min(23,elapsed)':'elapsed'},
-      stats.xrGrip,scene.view,origin,cameraRig,Vector3,${process.argv.includes('--reach')?'Quaternion':'undefined'});
+      stats.xrGrip,scene.view,origin,cameraRig,Vector3,${process.argv.includes('--reach')?'Quaternion':'undefined'},${advance});
     if(left.squeeze>=.55&&stats.pressFrame==null){
       stats.pressFrame=stats.updates;stats.pressTime=time;
     }

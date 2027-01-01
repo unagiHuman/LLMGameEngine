@@ -76,7 +76,7 @@ internal sealed class XrHold
     public unsafe void Publish(MeatSkin? available, Vector3 eye, Vector3 look)
     {
         if (!Enabled) return;
-        Span<float> v=stackalloc float[54]; v.Clear();
+        Span<float> v=stackalloc float[57]; v.Clear();
         v[0]=owner; v[1]=last; v[2]=cuts; v[3]=done; v[4]=version;
         if (available != null) {
             v[5]=available.Free;
@@ -93,6 +93,9 @@ internal sealed class XrHold
         }
         v[30]=solves; v[31]=MeatSkin.StepsAtFrame;
         Joint.AsSpan().CopyTo(v[32..]);
+        v[54] = GC.CollectionCount(0);
+        v[55] = GC.GetTotalAllocatedBytes(false) / 1024f;
+        v[56] = GC.CollectionCount(2);
         fixed(float* p=v) Ack(p);
     }
 }

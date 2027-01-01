@@ -16,7 +16,18 @@ internal sealed class CampShape
     public void Smooth(int across, int down, Func<int, int, Vector3> at, float kind, Vector4 colour, bool closed)
     {
         var p = new Vector3[(across + 1) * (down + 1)]; var n = new Vector3[p.Length]; for (int b = 0; b <= down; b++) for (int a = 0; a <= across; a++) p[b * (across + 1) + a] = at(closed ? a % across : a, b); uint s = (uint)V.Count;
-        for (int b = 0; b < down; b++) for (int a = 0; a < across; a++) { int i = b * (across + 1) + a, j = i + across + 1; foreach (var (x, y, z) in new[] { (i, i + 1, j + 1), (i, j + 1, j) }) { var f = Vector3.Cross(p[y] - p[x], p[z] - p[x]); n[x] += f; n[y] += f; n[z] += f; I.AddRange([s + (uint)x, s + (uint)y, s + (uint)z]); } }
+        void Triangle(int x, int y, int z)
+        {
+            var f = Vector3.Cross(p[y] - p[x], p[z] - p[x]);
+            n[x] += f; n[y] += f; n[z] += f;
+            I.Add(s + (uint)x); I.Add(s + (uint)y); I.Add(s + (uint)z);
+        }
+        for (int b = 0; b < down; b++) for (int a = 0; a < across; a++)
+        {
+            int i = b * (across + 1) + a, j = i + across + 1;
+            Triangle(i, i + 1, j + 1);
+            Triangle(i, j + 1, j);
+        }
         if (closed) for (int b = 0; b <= down; b++) { int i = b * (across + 1), j = i + across; n[i] = n[j] = n[i] + n[j]; }
         for (int i = 0; i < p.Length; i++) { V.Add(new(p[i], n[i].LengthSquared() > 1e-20f ? Vector3.Normalize(n[i]) : Vector3.UnitY, new(kind, 0))); C.Add(colour); }
     }
