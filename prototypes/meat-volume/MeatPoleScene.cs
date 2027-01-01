@@ -126,6 +126,9 @@ internal sealed partial class MeatScene
         burntFeet ??= new (ForwardMesh?, ForwardMesh?, int, int)[4];
         ref var last = ref burntFeet[leg];
         if (ReferenceEquals(last.Source, original) && last.Shade == shade && last.Glaze == glaze) return last.Mesh!;
+#if WEB
+        last = (original, MeatKitchen.Roasted(original, shade, glaze, flesh), shade, glaze);
+#else
         var tint = original.VertexColors!.ToArray();
         var hung = k.LoinSet;
         var back = Quaternion.Conjugate(hung.Turn);
@@ -183,6 +186,7 @@ internal sealed partial class MeatScene
             vertex = vertex with { Position = pos, Uv = new(float.Lerp(vertex.Uv.X, 18.27f + .14f * u, amount), vertex.Uv.Y) };
         }
         last = (original, original with { Vertices = vertices, VertexColors = tint }, shade, glaze);
+#endif
         return last.Mesh;
     }
 

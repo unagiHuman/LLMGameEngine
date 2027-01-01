@@ -205,6 +205,7 @@ async function get(name) {
       useWebGL2 ? null : import('./three.module.js')
     ]);
     const page = window.meatPage = new MeatPage(canvas, createRenderer(canvas, { night, room, table }, three));
+    setTimeout(() => page.prepare());
     page.host = host; page.sound = sound; page.album = new MeatAlbum(ui.note); page.stopped = ui.stopped;
     page.first = () => { ui.ready(); page.began = performance.now(); };
     page.lost = () => { sound.sleep(); ui.lost(); };

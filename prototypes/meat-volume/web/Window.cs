@@ -53,7 +53,10 @@ namespace MeatVolumePrototype
         public static void Write(string folder, MaterialProgramLibrary programs, MaterialShaderPackage standard) => throw new NotSupportedException();
         public static (MaterialProgramLibrary, MaterialShaderPackage) Read(string folder)
         {
-            foreach (var (fire, leg) in new[] { (true, true), (true, false), (false, false) }) if (folder.EndsWith("/" + MeatStage.Materials(fire, leg))) { var cooker = new ShaderDevelopmentCooker(); return (MeatScene.Cook(cooker, false, leg, fire, leg), cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment()).Package); }
+            // The page has the surfaces of the deer stage itself: see materials.ts.
+            if (folder.EndsWith("/" + MeatStage.Materials(true, true)))
+                return (new(new[] { "smoke", "beads", "pool", "meat", "board", "skin", "flame", "camp" }.ToDictionary(n => n, n => new MaterialShaderPackage(new(n, "", n is "meat" or "board" or "skin" or "camp"), true))), new(new("standard", "", true), true));
+            foreach (var (fire, leg) in new[] { (true, false), (false, false) }) if (folder.EndsWith("/" + MeatStage.Materials(fire, leg))) { var cooker = new ShaderDevelopmentCooker(); return (MeatScene.Cook(cooker, false, leg, fire, leg), cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment()).Package); }
             throw new ArgumentException(folder);
         }
     }
@@ -129,7 +132,7 @@ internal static unsafe class WebMain
             }
             if (phase == FramePhase.Input) WebHud.Begin();
             int result = MeatProgram.Execute!(phase, steps);
-            if (phase == FramePhase.Simulate) { Task.Catch(); WebHud.End(); }
+            if (phase == FramePhase.Simulate) { Task.Catch(); WebHud.End(); MeatVolumePrototype.MeatTissue.Ahead(2); }
             return result;
         }
         catch (Exception e) { Console.WriteLine("STOPPED " + e); return -1; }

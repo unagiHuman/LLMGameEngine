@@ -71,8 +71,23 @@ internal static class MeatFastChecks
         Say("whole, 40 to 60 s", quick.Frames / 60f is >= 40 and <= 60);
         GC.Collect();
         WildRack(Say);
+        GC.Collect();
+        WildRack(Say, true);
         if (path != null) File.WriteAllText(path, log.ToString());
         return ok;
+    }
+
+    /// <summary>The whole deer as it is made at the start: shape, flesh, hide and the pattern of the meat. Whoever makes it quicker must make the same.</summary>
+    internal static bool Made()
+    {
+        MeatKitchen.On = true; MeatKitchen.Deer = 3;
+        MeatFlank.On = MeatFlank.Hip = MeatFlank.Socket = MeatFlank.Both = MeatFlank.Head = true; MeatFlank.Long = .55;
+        long t = System.Diagnostics.Stopwatch.GetTimestamp(); void Say(string what) { Console.WriteLine($"{what} ({System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds:F0} ms)"); t = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        var (v, surface) = MeatFlank.Make(.002); Say("deer    " + v.Fingerprint());
+        var soft = new MeatSoft(v, surface); var tissue = MeatTissue.For(v); Say("tissue  " + tissue.Fingerprint());
+        soft.PrepareDrawing(); foreach (int side in new[] { 1, -1 }) Say($"hide {side,2} " + new MeatSkin(soft, surface, tissue, true, side).Fingerprint());
+        Say("bumps   " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(MeatScene.Bumps))[..16]);
+        return true;
     }
 
     private static Result Grate(bool rush)
@@ -109,7 +124,7 @@ internal static class MeatFastChecks
         throw new TimeoutException($"grate {gauge.Of(piece)?.Core}");
     }
 
-    private static void WildRack(Action<string, bool> say)
+    private static void WildRack(Action<string, bool> say, bool stopped = false)
     {
         var (v, surface) = MeatFlank.Make(.002);
         var soft = new MeatSoft(v, surface);
@@ -125,7 +140,7 @@ internal static class MeatFastChecks
         yard.LightWholeExample();
         var pole = soft.Pole = yard.RoastFrame!;
         if (!pole.Mount(anchor, true, true, 0)) throw new InvalidOperationException("wild rack");
-        pole.Auto = true;
+        pole.Auto = !stopped;
         var fast = new MeatFastForward();
         void Step()
         {
@@ -136,6 +151,21 @@ internal static class MeatFastChecks
         for (int i = 0; i < 240 && pole.Busy; i++) Step();
         if (pole.Busy) throw new TimeoutException("wild binding");
         var load = pole.Loads.Single();
+        if (stopped)
+        {
+            // Hung still, one side browns and then chars while the core stays raw.
+            for (int n = 1; n <= 60 * 40; n++)
+            {
+                if (!fast.Active) fast.Toggle();
+                Step();
+                if (n % 600 != 0) continue;
+                var half = MeatVerdict.Of(v, soft, scene.Heat, soft.PieceOf(anchor));
+                string told = $"hung still {n / 60}s: around/along {half.Uneven.Around:F2}/{half.Uneven.Along:F2}, browned {half.Browned:P0}, {half.Stars} stars, {half.Inside} / {half.Outside} / {half.Words}";
+                if (n == 600) Console.WriteLine("     " + told);
+                else say(told, half.Words.Contains("竿を止めずに") && half.Outside is ("片側だけ、こんがり" or "焦げている") && half.Stars <= 2);
+            }
+            return;
+        }
         fast.Toggle();
         int frames = 0;
         while (fast.Active && frames < 60 * 180) { Step(); frames++; }
@@ -146,8 +176,8 @@ internal static class MeatFastChecks
         if (fast.Active) return;
         int piece = soft.PieceOf(anchor);
         var score = MeatVerdict.Of(v, soft, scene.Heat, piece);
-        say($"wild serving: {score.Stars} stars, browned {score.Browned:P1}, black {score.Black:P1}",
-            score.Stars >= 4 && score.Black == 0);
+        say($"wild serving: {score.Stars} stars, browned {score.Browned:P1}, black {score.Black:P1}, around/along {score.Uneven.Around:F2}/{score.Uneven.Along:F2}, {score.Outside}",
+            score.Stars >= 4 && score.Black == 0 && score.Outside == "満遍なく、こんがり");
 
         // Sample both sides of three successive 16 cm bands, not just the mean
         // over the animal. Inward rib faces are shielded in the thermal solve.

@@ -1,3 +1,23 @@
+// The light around a place, from night.bin or room.bin: 16 points of soft light, then 64, 32, 16 and 8 of mirrored light.
+function lightCubes(T, data) {
+  const half = new Uint16Array(data);
+  let at = 0;
+  const level = size => new T.CubeTexture(Array.from({ length: 6 }, () => {
+    const face = half.subarray(at, at += size * size * 4);
+    return new T.DataTexture(face, size, size, T.RGBAFormat, T.HalfFloatType);
+  }));
+  const cube = (size, mips) => {
+    const texture = level(size);
+    texture.type = T.HalfFloatType;
+    texture.generateMipmaps = false;
+    texture.mipmaps = mips.map(level);
+    texture.minFilter = mips.length ? T.LinearMipmapLinearFilter : T.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  return { soft: cube(16, []), sharp: cube(64, [32, 16, 8]) };
+}
+
 // Default Three.js scene passes. The native WebGL2 path owns the shared
 // targets, 2D textures, Frame uniform buffer, post processing and photos.
 function createThreeRenderer(T, canvas, light) {
@@ -28,24 +48,7 @@ function createThreeRenderer(T, canvas, light) {
       super.rebuild();
     }
 
-    cubes(data) {
-      const half = new Uint16Array(data);
-      let at = 0;
-      const level = size => new T.CubeTexture(Array.from({ length: 6 }, () => {
-        const face = half.subarray(at, at += size * size * 4);
-        return new T.DataTexture(face, size, size, T.RGBAFormat, T.HalfFloatType);
-      }));
-      const cube = (size, mips) => {
-        const texture = level(size);
-        texture.type = T.HalfFloatType;
-        texture.generateMipmaps = false;
-        texture.mipmaps = mips.map(level);
-        texture.minFilter = mips.length ? T.LinearMipmapLinearFilter : T.LinearFilter;
-        texture.needsUpdate = true;
-        return texture;
-      };
-      return { soft: cube(16, []), sharp: cube(64, [32, 16, 8]) };
-    }
+    cubes(data) { return lightCubes(T, data); }
 
     image(texture) {
       if (!texture) return null;

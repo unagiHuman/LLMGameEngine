@@ -13,11 +13,17 @@ internal sealed partial class MeatKitchen
     /// <summary>One lower leg. Places on it are given from 0, where the real meat ends, to 1 at the hoof.</summary>
     private sealed class LegHide
     {
-        public required bool Fore; public required int Side; public required Func<float, float, Vector3> At; public required float Y0, Y1;
+        public required bool Fore; public required int Side; public required float Y0, Y1;
+#if WEB
+        /// <summary>The middle and both half widths, evenly from 0 to 1.</summary>
+        public (Vector3 Middle, Vector2 Half)[] Ovals = [];
+#else
+        public required Func<float, float, Vector3> At;
+#endif
         public float[] Rows = []; public ForwardMesh? Coat, Bare; public float[] Along = [];
         /// <summary>How far the edge of the hide has come, from above and from a cut; a part that is gone ends where the next begins.</summary>
         public float Upper, Lower = 1, Cut = 1, Speed, SpeedLow; public bool Going, GoingLow, Covered;
-        public (ForwardMesh Mesh, int Age, float Turn)? Falls; public ForwardMesh? Now; public (float, float, float, int) Drawn = (-1, -1, -1, -1);
+        public (ForwardMesh? Mesh, int Age, float Turn)? Falls; public ForwardMesh? Now; public (float, float, float, int) Drawn = (-1, -1, -1, -1);
         public bool Whole => Upper == 0 && Cut == 1;
         public float Long => MathF.Abs(Y1 - Y0);
     }
@@ -25,6 +31,7 @@ internal sealed partial class MeatKitchen
     private Matrix4x4 DeerWorld => Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot);
     internal static bool Sleeved => MeatFlank.Head && MeatFlank.Both && MeatFlank.Hip;
     private LegHide[] Legs => legs ??= [.. new[] { (false, 1), (false, -1), (true, 1), (true, -1) }.Select(q => Made(q.Item1, q.Item2))];
+#if !WEB // the page makes the deer: see web/deer.ts
     private static LegHide Made(bool fore, int side)
     {
         var at = fore ? FrontDrawn(side) : HindDrawn(side); var leg = new LegHide { Fore = fore, Side = side, At = at, Y0 = fore ? ElbowDrawn - .006f : HindTop, Y1 = fore ? .118f : 1.680f };
@@ -141,11 +148,17 @@ internal sealed partial class MeatKitchen
         }
         void Join(ForwardMesh m, Matrix4x4 move) { uint from = (uint)v.Count; foreach (var q in m.Vertices) v.Add(q with { Position = Vector3.Transform(q.Position, move), Normal = Vector3.TransformNormal(q.Normal, move) }); c.AddRange(m.VertexColors!); foreach (uint i in m.Indices) idx.Add(from + i); any = true; }
         if (l.Going && l.Upper < l.Cut) Join(Cuff(l, l.Upper, 0, "cuff", hash), Matrix4x4.Identity); if (l.GoingLow && l.Lower < 1) Join(Cuff(l, l.Lower, l.Cut, "cuff", hash), Matrix4x4.Identity);
-        if (l.Falls is { } f) { float t = f.Age / 60f; var mid = Vector3.Zero; foreach (var q in f.Mesh.Vertices) mid += q.Position / f.Mesh.Vertices.Length; Join(f.Mesh, Matrix4x4.CreateTranslation(-mid) * Matrix4x4.CreateRotationX(f.Turn * t) * Matrix4x4.CreateTranslation(mid + new Vector3(.02f * t, -.25f * t - 4.905f * t * t, .10f * t))); }
+        if (l.Falls is { } f) { float t = f.Age / 60f; var mid = Vector3.Zero; foreach (var q in f.Mesh!.Vertices) mid += q.Position / f.Mesh.Vertices.Length; Join(f.Mesh, Matrix4x4.CreateTranslation(-mid) * Matrix4x4.CreateRotationX(f.Turn * t) * Matrix4x4.CreateTranslation(mid + new Vector3(.02f * t, -.25f * t - 4.905f * t * t, .10f * t))); }
         return l.Now = any ? new ForwardMesh($"hunt-leg-{n}", [.. v], [.. idx], hash, "MeatSleeve") { VertexColors = [.. c] } : bare;
     }
+#endif
     /// <summary>For the parts of the deer that are drawn as they are: which leg one of them stands for.</summary>
     internal static int LegOf(string part) => !Sleeved ? -1 : part switch { "hunt-deer-shank" => 0, "hunt-deer-shank-far" => 1, "hunt-deer-fore" => 2, "hunt-deer-fore-far" => 3, _ => -1 };
+#if WEB
+    private static ForwardMesh? Fallen(LegHide l, float edge, float begun) => null; // the page knows it from the state of the leg
+#else
+    private ForwardMesh? Fallen(LegHide l, float edge, float begun) => Cuff(l, edge, begun, "falls", MeatScene.Hash);
+#endif
     internal bool Bared(int n) => Legs[n] is var l && l.Upper >= l.Cut && (l.Cut >= 1 || l.Lower >= 1);
     internal static int SideOfLeg(int n) => n % 2 == 0 ? 1 : -1;
 
@@ -161,9 +174,9 @@ internal sealed partial class MeatKitchen
                 bool on = false; foreach (float u in new[] { 0f, .25f, .5f, .75f }) { var p = Core(l, .01f) + Arm(l, u, .03f); p.Y += l.Fore ? .012f : -.012f; if (holds(n, Rest(p))) { on = true; break; } }
                 if (on) l.Covered = true; else if (l.Covered || bare(n)) l.Going = true;
             }
-            if (l.Going && l.Upper < l.Cut) { l.Speed = Math.Min(1.9f, l.Speed + .055f); l.Upper = Math.Min(l.Cut, l.Upper + l.Speed / 60 * .44f / l.Long); busy++; if (l.Upper >= l.Cut) { l.Falls = (Cuff(l, l.Cut, 0, "falls", MeatScene.Hash), 0, 3.0f); done(n); } }
+            if (l.Going && l.Upper < l.Cut) { l.Speed = Math.Min(1.9f, l.Speed + .055f); l.Upper = Math.Min(l.Cut, l.Upper + l.Speed / 60 * .44f / l.Long); busy++; if (l.Upper >= l.Cut) { l.Falls = (Fallen(l, l.Cut, 0), 0, 3.0f); done(n); } }
             if (l.Cut < 1 && l.Upper >= l.Cut && l.Falls is null) l.GoingLow = true; // what is left below a cut comes along
-            if (l.GoingLow && l.Lower < 1) { l.SpeedLow = Math.Min(1.9f, l.SpeedLow + .055f); l.Lower = Math.Min(1, l.Lower + l.SpeedLow / 60 * .44f / l.Long); busy++; if (l.Lower >= 1) { l.Falls = (Cuff(l, 1, l.Cut, "falls", MeatScene.Hash), 0, -3.0f); done(n); } }
+            if (l.GoingLow && l.Lower < 1) { l.SpeedLow = Math.Min(1.9f, l.SpeedLow + .055f); l.Lower = Math.Min(1, l.Lower + l.SpeedLow / 60 * .44f / l.Long); busy++; if (l.Lower >= 1) { l.Falls = (Fallen(l, 1, l.Cut), 0, -3.0f); done(n); } }
         }
         return busy;
     }

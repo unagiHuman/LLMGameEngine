@@ -44,7 +44,8 @@ class MeatPage implements BrowserPage {
   }
 
   program(name: string, glsl: string, lit: number, lamps: number) {
-    this.renderer.program(name, glsl, !!lit, !!lamps);
+    // The deer stage only names its surfaces. Earlier stages still send the text.
+    this.renderer.program(name, glsl || surfaceGlsl[name], !!lit, !!lamps);
   }
 
   material(id: number, line: string, clear: number) {
@@ -68,6 +69,9 @@ class MeatPage implements BrowserPage {
   // Solver slots are positive. Their optional guide meshes use negative slots.
   private readonly guideCounts = new Map<number, number>();
   private readonly guides = new WorkshopGuides();
+  private readonly deer = new DeerView();
+  /** The deer can be drawn up while the game itself still loads. */
+  prepare() { this.deer.prepare(); }
   freeMesh(slot: number) {
     if (this.guideCounts.delete(slot)) this.renderer.freeMesh(-slot);
     this.renderer.freeMesh(slot);
@@ -82,7 +86,7 @@ class MeatPage implements BrowserPage {
     const start = this.stats && performance.now();
     if (upload.vertices.length) this.renderer.mesh(slot, upload);
     if (upload.guides) {
-      const mesh = this.guides.build(upload.guides);
+      const mesh = upload.guides[0] === DeerView.tag ? this.deer.build(upload.guides) : this.guides.build(upload.guides);
       this.renderer.mesh(-slot,mesh);
       this.guideCounts.set(slot,mesh.indices.length);
       this.sent += upload.guides.byteLength;

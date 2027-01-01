@@ -65,12 +65,14 @@ namespace Engine.Rendering
     public sealed record ForwardMesh(string Id, ForwardVertex[] Vertices, uint[] Indices, string AssetSha256, string SourceSymbol)
     {
         internal float[]? Guides { get; init; }
+        /// <summary>The page builds the picture from Guides alone. The faces here are only for the game to touch.</summary>
+        internal bool Remote { get; init; }
         public Vector4[]? VertexColors { get; init; }
         // Uncoloured particle streams reuse their storage synchronously. Only the
         // live prefix belongs to this picture, even when a slot was larger last time.
         internal (int Vertices, int Indices)? Active { get; init; }
-        internal int VertexCount => Active?.Vertices ?? Vertices.Length;
-        internal int IndexCount => Active?.Indices ?? Indices.Length;
+        internal int VertexCount => Remote ? 0 : Active?.Vertices ?? Vertices.Length;
+        internal int IndexCount => Remote ? 0 : Active?.Indices ?? Indices.Length;
     }
     public sealed record ForwardInstance(uint ObjectId, int MeshIndex, int MaterialIndex, Matrix4x4 World, bool CastShadow, string SourceEntityId);
     public enum ForwardMaterialBlend { Opaque, Premultiplied }
@@ -189,7 +191,7 @@ namespace Engine.Rendering.Vulkan
             if (s is null) slots[id] = s = new() { Number = ++numbers }; s.Used = picture; if (ReferenceEquals(s.Mesh, mesh)) return s.Number;
             bool list = !ReferenceEquals(s.Indices, mesh.Indices), tint = !ReferenceEquals(s.Colors, mesh.VertexColors);
             fixed (ForwardVertex* v = mesh.Vertices) fixed (uint* i = mesh.Indices) fixed (Vector4* c = mesh.VertexColors) fixed (float* guide = mesh.Guides)
-                Page.Mesh(s.Number, v, mesh.VertexCount, mesh.Vertices.Length, list ? i : null, mesh.Indices.Length, tint ? c : null, mesh.VertexColors is null ? 0 : 1, guide, mesh.Guides?.Length ?? 0);
+                Page.Mesh(s.Number, v, mesh.VertexCount, mesh.Vertices.Length, list && !mesh.Remote ? i : null, mesh.Indices.Length, tint ? c : null, mesh.VertexColors is null ? 0 : 1, guide, mesh.Guides?.Length ?? 0);
             (s.Mesh, s.Indices, s.Colors) = (mesh, mesh.Indices, mesh.VertexColors); return s.Number;
         }
 

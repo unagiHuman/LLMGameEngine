@@ -62,6 +62,8 @@ public sealed partial class MeatSkin
         Follow(); for (int n = 0; n < x.Count; n++) x[n] = place[n]; Knit();
     }
 
+    /// <summary>For checks: the sheet as it was laid.</summary>
+    internal string Fingerprint() => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData([.. rest.SelectMany(c => new[] { c.Position.X, c.Position.Y, c.Position.Z, c.Normal.X, c.Normal.Y, c.Normal.Z, c.Anchor, c.IsCut ? 1 : 0 }).SelectMany(BitConverter.GetBytes), .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(faces))]))[..16] + $" ({x.Count} points)";
     private int Add(SurfaceVertex c) { rest.Add(c); x.Add(c.Position); v.Add(default); place.Add(c.Position); up.Add(c.Normal); hooks.Add(default); stuck.Add(true); worn.Add(0); return x.Count - 1; }
 
     // Only an intact, untouched side of the hanging deer follows the meat exactly.
@@ -406,29 +408,37 @@ public sealed partial class MeatSkin
         }
     }
 
+    private sealed record Laid(MeatSurface Surface, (SurfaceVertex At, bool Ends)?[] Points); private static Laid? laid;
     /// <summary>Lays the hide around the lump from one side over the top to the other: columns along the fibres, rows of even spacing around them.</summary>
     private void Wrap(MeatSurface surface)
     {
+        var first = half < 0 && laid?.Surface == surface ? laid : null; laid = null; // the far side is the near one in a mirror: the same places again
         bool side = MeatFlank.On; int before = side ? (int)(-MeatFlank.Front / Spacing) : 0, nx = side ? before + (int)(MeatFlank.Tail / Spacing) + 1 : Leg ? 43 : 39, nz = Leg ? 47 : MeatFlank.On && MeatFlank.Hip ? 73 : 61; if (!side) before = nx / 2; float shift = side ? 0 : Leg ? -.004f : 0, core = side ? (float)MeatFlank.Core : 0; const int turns = 300; var angle = new float[nx, nz]; var ends = new (float Low, float High, float First, float Last)[nx];
         (float Y, float Z)[] middles = [.. Enumerable.Range(0, nx).Select(i => { if (!side || !MeatFlank.Hip) return (core, 0f); var (y, z) = MeatFlank.Middle((i - before) * Spacing); return ((float)y, (float)z); })];
         Vector3 Out(float px, float turn) { var (cy, cz) = middles[Math.Clamp((int)MathF.Round((px - shift) / Spacing) + before, 0, nx - 1)]; var way = new Vector3(0, MathF.Cos(turn), MathF.Sin(turn)); double lo = 0, hi = side ? .14 : .12; if (side) { /* the body folds in on itself seen from here: its outermost side is meant */ lo = hi; while (lo > .02 && Outside(new Vector3(px, cy, cz) + way * (float)lo) > 0) { hi = lo; lo -= .004; } } for (int n = 0; n < 26; n++) { double mid = (lo + hi) / 2; if (Outside(new Vector3(px, cy, cz) + way * (float)mid) > 0) hi = mid; else lo = mid; } return new Vector3(px, cy, cz) + way * (float)hi; }
-        Parallel.For(0, nx, i =>
+        if (first is null) Parallel.For(0, nx, i =>
         {
             float px = (i - before) * Spacing + shift; var length = new float[turns + 1]; var turn = new float[turns + 1]; int top = turns / 2; for (int n = 0; n <= turns; n++) turn[n] = (n - top) * ((side ? 1.55f + 1.50f * (float)MeatFlank.Legged(px) : 2.4f) / top);
             var line = turn.Select(t => Out(px, t)).ToArray(); for (int n = top + 1; n <= turns; n++) length[n] = length[n - 1] + Vector3.Distance(line[n], line[n - 1]); for (int n = top - 1; n >= 0; n--) length[n] = length[n + 1] - Vector3.Distance(line[n], line[n + 1]);
             int first = 0, last = turns; float hem = side ? core + (MeatFlank.Both ? .0002f : .009f) : -.020f + .008f * (MeatJuice.Patch(new(px, 0, 0), 60) - .5f); while (line[first].Y < hem) first++; while (line[last].Y < hem) last--; ends[i] = (length[first], length[last], turn[first], turn[last]);
             for (int k = 0; k < nz; k++) { float s = (k - nz / 2) * Spacing; int n = Array.FindIndex(length, l => l >= s); if (n < 1) n = s < 0 ? 1 : turns; angle[i, k] = turn[n - 1] + (turn[n] - turn[n - 1]) * Math.Clamp((s - length[n - 1]) / (length[n] - length[n - 1]), 0, 1); }
         });
-        var outside = surface.Patches.Values.SelectMany(p => p.Vertices).ToArray(); var mine = outside; /* each half of the hide holds to the flesh of its own side, or a corner of it goes along with the other leg */ if (side && MeatFlank.Both) { bool Of(SurfaceVertex c, int which) { var v = tissue.Volume; return which * (v.Position(0, c.Anchor / v.Nx % v.Ny, 0).Y - MeatFlank.Core) > 0; } mine = [.. outside.Where(c => Of(c, half))]; outside = [.. outside.Where(c => Of(c, 1))]; } var points = new SurfaceVertex[nx * nz]; var has = new bool[nx * nz]; MeatNearest all6 = new(outside), own6 = ReferenceEquals(mine, outside) ? all6 : new(mine); /* asked for thousands of places */
-        Parallel.For(0, nx * nz, n =>
+        var outside = surface.Patches.Values.SelectMany(p => p.Vertices).ToArray(); var mine = outside; /* each half of the hide holds to the flesh of its own side, or a corner of it goes along with the other leg */ if (side && MeatFlank.Both) { bool Of(SurfaceVertex c, int which) { var v = tissue.Volume; return which * (v.Position(0, c.Anchor / v.Nx % v.Ny, 0).Y - MeatFlank.Core) > 0; } mine = [.. outside.Where(c => Of(c, half))]; outside = [.. outside.Where(c => Of(c, 1))]; } var points = new SurfaceVertex[nx * nz]; var has = new bool[nx * nz]; MeatNearest? all6 = first is null ? new(outside) : null, own6 = half > 0 ? all6 : new(mine); /* asked for thousands of places */ var before6 = first?.Points ?? new (SurfaceVertex At, bool Ends)?[nx * nz];
+        if (first is null) Parallel.For(0, nx * nz, n =>
         {
             int i = n % nx, k = n / nx; float px = (i - before) * Spacing + shift, s = (k - nz / 2) * Spacing; bool both = side && MeatFlank.Both; float spare = both ? Spacing * .5f : 0; if (s < ends[i].Low - spare || s > ends[i].High + spare) return;
             // Where both sides meet the last row lies on the middle itself.
-            bool begins = both && s - Spacing * .5f < ends[i].Low, closes = both && s + Spacing * .5f >= ends[i].High; var p = Out(px, begins ? ends[i].First : closes ? ends[i].Last : angle[i, k]); var near = all6.To(p); if (Vector3.Distance(near.Position, p) > .004f) return; const float e = .0005f;
-            points[n] = Turned(near with { Position = p, Normal = Vector3.Normalize(new(Outside(p + new Vector3(e, 0, 0)) - Outside(p - new Vector3(e, 0, 0)), Outside(p + new Vector3(0, e, 0)) - Outside(p - new Vector3(0, e, 0)), Outside(p + new Vector3(0, 0, e)) - Outside(p - new Vector3(0, 0, e)))) }); if (begins || closes) { var on = points[n]; points[n] = on with { Position = on.Position with { Y = core }, Normal = Sure(on.Normal with { Y = 0 }) }; } has[n] = true;
+            bool begins = both && s - Spacing * .5f < ends[i].Low, closes = both && s + Spacing * .5f >= ends[i].High; var p = Out(px, begins ? ends[i].First : closes ? ends[i].Last : angle[i, k]); var near = all6!.To(p); if (Vector3.Distance(near.Position, p) > .004f) return; const float e = .0005f;
+            before6[n] = (near with { Position = p, Normal = Vector3.Normalize(new(Outside(p + new Vector3(e, 0, 0)) - Outside(p - new Vector3(e, 0, 0)), Outside(p + new Vector3(0, e, 0)) - Outside(p - new Vector3(0, e, 0)), Outside(p + new Vector3(0, 0, e)) - Outside(p - new Vector3(0, 0, e)))) }, begins || closes);
+        });
+        if (half > 0 && side && MeatFlank.Both) laid = new(surface, before6);
+        Parallel.For(0, nx * nz, n =>
+        {
+            if (before6[n] is not { } c) return;
+            points[n] = Turned(c.At); if (c.Ends) { var on = points[n]; points[n] = on with { Position = on.Position with { Y = core }, Normal = Sure(on.Normal with { Y = 0 }) }; } has[n] = true;
         });
         // The far side is the near one in a mirror.
-        SurfaceVertex Turned(SurfaceVertex c) { if (half > 0) return tissue.Uneven(c); var at = c.Position with { Y = 2 * core - c.Position.Y }; var own = own6.To(at); return tissue.Uneven(own with { Position = at, Normal = c.Normal with { Y = -c.Normal.Y } }); }
+        SurfaceVertex Turned(SurfaceVertex c) { if (half > 0) return tissue.Uneven(c); var at = c.Position with { Y = 2 * core - c.Position.Y }; var own = own6!.To(at); return tissue.Uneven(own with { Position = at, Normal = c.Normal with { Y = -c.Normal.Y } }); }
         var slot = new int[nx * nz]; Array.Fill(slot, -1);
         for (int k = 0; k + 1 < nz; k++) for (int i = 0; i + 1 < nx; i++)
         {

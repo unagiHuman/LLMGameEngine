@@ -184,6 +184,20 @@ mergeInto(LibraryManager.library, {
     return Module['page'].host.plans.menu(event, value, example, HEAP32, out >>> 2);
   },
   web_lesson_tap: function (distance) { return +Module['page'].host.plans.canAdvance(distance); },
+  web_deer_outline: function (which, into, capacity) {
+    const numbers = Module['page'].host.deer.outline(which);
+    if (numbers.length <= capacity) HEAPF64.set(numbers, into >>> 3);
+    return numbers.length;
+  },
+  web_deer_faces: function (part, x, y, z, counts, places, faces) {
+    const {v, i} = Module['page'].host.deer.faces(part, [x, y, z]), count = v.length / 8;
+    HEAP32[counts >>> 2] = count; HEAP32[(counts >>> 2) + 1] = i.length;
+    if (!places) return;
+    for (let n = 0, at = places >>> 2; n < count; n++) for (let k = 0; k < 3; k++) HEAPF32[at++] = v[n * 8 + k];
+    HEAPU32.set(i, faces >>> 2);
+  },
+  web_deer_pigment: function (x, y, z) { return Module['page'].host.deer.pigment(x, y, z); },
+  web_deer_nap: function (x, y, z) { return Module['page'].host.deer.nap(x, y, z); },
   web_guide__deps: ['$webText'],
   web_guide: function (request, flags, kind, count, drag, a, b, c, name, length, dest, capacity) {
     const text = Module['page'].host.guide.caption(request, flags, kind, count, drag, a,b,c,

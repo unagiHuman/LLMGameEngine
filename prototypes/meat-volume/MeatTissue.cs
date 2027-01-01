@@ -19,8 +19,30 @@ public sealed class MeatTissue
         // Made ahead where there is meat; the rest of the block around it only if it is ever asked for.
         volume = v; pages = new Small[]?[(v.Inside.Length + Many - 1) >> Bits]; var wanted = new bool[pages.Length]; int sy = v.Nx, sz = v.Nx * v.Ny;
         for (int i = 0; i < v.Inside.Length; i++) if (v.Inside[i]) wanted[i >> Bits] = wanted[i + 1 >> Bits] = wanted[i - 1 >> Bits] = wanted[i + sy >> Bits] = wanted[i - sy >> Bits] = wanted[i + sz >> Bits] = wanted[i - sz >> Bits] = true;
+#if WEB
+        ahead = wanted; // a page has one thread: what the first picture shows is made when asked for, the rest between the pictures
+#else
         Parallel.For(0, pages.Length, n => { if (wanted[n]) pages[n] = Page(v, n); });
+#endif
     }
+#if WEB
+    private bool[]? ahead; private int next;
+    /// <summary>Makes some more of what a cut may lay bare, for so many milliseconds.</summary>
+    internal static void Ahead(double most)
+    {
+        long from = System.Diagnostics.Stopwatch.GetTimestamp();
+        foreach (var t in made.Values) while (t.ahead is { } wanted)
+        {
+            for (int many = 0; many < 16; many++)
+            {
+                while (t.next < wanted.Length && (!wanted[t.next] || t.pages[t.next] is not null)) t.next++;
+                if (t.next == wanted.Length) { t.ahead = null; break; }
+                t.pages[t.next] = Page(t.volume, t.next);
+            }
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds >= most) return;
+        }
+    }
+#endif
     private static Small[] Page(MeatVolume v, int n)
     {
         var page = new Small[Many]; static short Put(float v, float most) => (short)MathF.Round(Math.Clamp(v / most, -1, 1) * 32767); int from = n << Bits; for (int k = 0; k < Many && from + k < v.Inside.Length; k++)
@@ -36,6 +58,8 @@ public sealed class MeatTissue
         return page;
     }
     private ref readonly Small Of(int i) => ref (pages[i >> Bits] ??= Page(volume, i >> Bits))[i & Many - 1];
+    /// <summary>For checks: what every grain in the meat is made of.</summary>
+    internal string Fingerprint() { using var all = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i]) all.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(in Of(i), 1))); return Convert.ToHexString(all.GetHashAndReset())[..16]; }
     internal double Made3 => pages.Count(p => p is not null) / (double)pages.Length;
 
     /// <summary>

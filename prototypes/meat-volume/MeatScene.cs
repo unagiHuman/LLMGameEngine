@@ -178,15 +178,18 @@ internal sealed partial class MeatScene
     }
 
     /// <summary>Slopes of a repeating field of small wavy ridges, 28 across. Red and green: rise along the two directions, 0.5 = flat.</summary>
-    private static readonly Lazy<Texture2DAsset> Slopes = new(() =>
+    private static readonly Lazy<Texture2DAsset> Slopes = new(() => new(512, 512, Bumps, TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false));
+    internal static byte[] Bumps => MakeBumps();
+    private static byte[] MakeBumps()
     {
         const int n = 512; var random = new Random(23); var height = new float[n * n];
         var waves = Enumerable.Range(0, 90).Select(_ => { double a = random.NextDouble() * Math.Tau, k = 12 + 26 * random.NextDouble(); return ((float)Math.Round(k * Math.Cos(a)), (float)Math.Round(k * Math.Sin(a)), (float)(random.NextDouble() * Math.Tau)); }).ToArray();
-        Parallel.For(0, n, y => { for (int x = 0; x < n; x++) { float h = 0; foreach (var (kx, ky, at) in waves) h += MathF.Sin(MathF.Tau * (kx * x + ky * y) / n + at); height[y * n + x] = MathF.Tanh(h / 9); } });
+        var rise = new float[waves.Length * n]; for (int w = 0; w < waves.Length; w++) for (int k = 0; k < n; k++) rise[w * n + k] = MathF.Sin(MathF.Tau * k / n + waves[w].Item3); // the waves repeat with the picture
+        Parallel.For(0, n, y => { for (int x = 0; x < n; x++) { float h = 0; for (int w = 0; w < waves.Length; w++) h += rise[w * n + ((int)waves[w].Item1 * x + (int)waves[w].Item2 * y & n - 1)]; height[y * n + x] = MathF.Tanh(h / 9); } });
         var rgba = new byte[n * n * 4]; float At(int x, int y) => height[(y + n) % n * n + (x + n) % n];
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) { int i = (y * n + x) * 4; rgba[i] = (byte)Math.Clamp(127.5f + 127 * 1.6f * (At(x + 1, y) - At(x - 1, y)), 0, 255); rgba[i + 1] = (byte)Math.Clamp(127.5f + 127 * 1.6f * (At(x, y + 1) - At(x, y - 1)), 0, 255); rgba[i + 3] = 255; }
-        return new(n, n, rgba, TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false);
-    });
+        return rgba;
+    }
 
     /// <summary>A dim kitchen with a window and a ceiling lamp. Wet meat looks wet only when it has something to reflect.</summary>
     private static readonly Lazy<ForwardEnvironment> Room = new(() => Surroundings(false)), Night = new(() => Surroundings(true));

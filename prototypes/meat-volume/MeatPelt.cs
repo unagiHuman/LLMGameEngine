@@ -4,6 +4,7 @@ namespace MeatVolumePrototype;
 
 internal sealed partial class MeatKitchen
 {
+#if !WEB // the page makes the deer: see web/deer.ts
     // Coordinates of Necked / Skull, in metres. Use the uncut body so that every marking
     // stays with its piece of hide. These samples are made when the sheet is knitted.
     internal static (float Tone, float Pale) SummerHide(Vector3 rest)
@@ -119,6 +120,7 @@ internal sealed partial class MeatKitchen
         }
         return best;
     }
+#endif
 }
 
 // Hide that the bow saw went through together with the meat. The deer keeps its two halves, which are drawn off as before;

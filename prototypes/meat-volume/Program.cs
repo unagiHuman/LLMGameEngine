@@ -49,6 +49,8 @@ if (mode == "heat") return HeatChecks.Run(args.Length > 1 ? args[1] : null) ? 0 
 if (mode == "fire") return FireChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 if (mode == "kindle") return KindleChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 #if !IOS
+if (mode == "deer-dump") return MeatKitchen.Dump(args[1]) ? 0 : 1; // for web/deer-check.mjs
+if (mode == "made") return MeatFastChecks.Made() ? 0 : 1;
 if (mode == "fastheat") return MeatFastChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 if (mode == "reviews") return MeatGuest.Check(args[1]) ? 0 : 1;
 if (mode == "meal") return MealChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;

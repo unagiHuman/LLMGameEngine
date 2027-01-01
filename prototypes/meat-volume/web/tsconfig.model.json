@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "files": ["renderer.ts", "draw.js", "three-renderer.js", "materials.ts", "deer.ts", "deer-model.ts"]
+}

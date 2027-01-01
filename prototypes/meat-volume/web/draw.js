@@ -63,8 +63,18 @@ ${lamps ? `
 void main() { e_inputs(); materialBaseColor = vec3(1.0); materialEmission = vec3(0.0); materialWorldNormal = vNormal; materialRoughness = 1.0; materialMetallic = 0.0; e_material(); o_color = vec4(e_lit(), 1.0); }`;
 const CLEAR = `
 void main() { e_inputs(); e_material(); float a = clamp(e_out.a, 0.0, 1.0); o_color = vec4(e_out.rgb * f_eye.w * a, a); }`;
-const TONE = HEAD + FRAME + `uniform sampler2D u_from; out vec4 o; vec3 srgb(vec3 l) { return mix(1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, l * 12.92, lessThanEqual(l, vec3(0.0031308))); }
-void main() { vec3 c = texelFetch(u_from, ivec2(gl_FragCoord.xy), 0).rgb * f_tone.x; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max((mix(vec3(l), c, f_tone.z) - 0.18) * f_tone.y + 0.18, 0.0); o = vec4(clamp(srgb(c / (1.0 + c)), 0.0, 1.0), 1.0); }`;
+const TONED = `vec3 srgb(vec3 l) { return mix(1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, l * 12.92, lessThanEqual(l, vec3(0.0031308))); }
+vec4 toned(vec3 c) { c *= f_tone.x; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max((mix(vec3(l), c, f_tone.z) - 0.18) * f_tone.y + 0.18, 0.0); return vec4(clamp(srgb(c / (1.0 + c)), 0.0, 1.0), 1.0); }`;
+const TONE = HEAD + FRAME + 'uniform sampler2D u_from; out vec4 o; ' + TONED + `
+void main() { o = toned(texelFetch(u_from, ivec2(gl_FragCoord.xy), 0).rgb); }`;
+// The text of a surface with its inputs and the light around it.
+function surfaceShader(glsl, lit, lamps) {
+  const text = glsl.replace(/^\s*varying [^;]*;/gm, '').replace(/^\s*uniform sampler2D opaque\w+;/gm, '').replace(/void\s+main\s*\(\s*\)/, 'void e_material()').replace(/\bgl_FragColor\b/g, 'e_out').replace(/\btexture2D\b/g, 'texture').replace(/textureLod\(\s*opaqueViewDepth\s*,/g, 'e_far(').replace(/\bopaqueColor\b/g, 'e_solid');
+  const behind = lit ? 'vec3 materialBaseColor, materialEmission, materialWorldNormal; float materialRoughness, materialMetallic;\n' : `uniform sampler2D e_solid, e_solidDepth; vec4 e_out;
+vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); float d = texelFetch(e_solidDepth, min(ivec2(clamp(uv, 0.0, 1.0) * vec2(size)), size - 1), 0).r; return vec4(d >= 1.0 ? 1000000.0 : f_depth.y / (d + f_depth.x), 0.0, 0.0, 1.0); }
+`;
+  return HEAD + INPUTS + behind + text + (lit ? LIGHT(lamps) : CLEAR);
+}
 const EDGES = HEAD + `uniform sampler2D u_from; out vec4 o; float luma(vec3 v) { return dot(v, vec3(0.299, 0.587, 0.114)); }
 vec3 line(vec3 s) { return mix(pow((s + 0.055) / 1.055, vec3(2.4)), s / 12.92, lessThanEqual(s, vec3(0.04045))); }
 void main() {
@@ -132,11 +142,8 @@ class WebGL2Renderer {
 
   // ---- what the game hands over once ----
   program(name, glsl, lit, lamps) {
-    const known = this.programs.get(name); if (known?.glsl === glsl) return; let text = glsl.replace(/^\s*varying [^;]*;/gm, '').replace(/^\s*uniform sampler2D opaque\w+;/gm, '').replace(/void\s+main\s*\(\s*\)/, 'void e_material()').replace(/\bgl_FragColor\b/g, 'e_out').replace(/\btexture2D\b/g, 'texture').replace(/textureLod\(\s*opaqueViewDepth\s*,/g, 'e_far(').replace(/\bopaqueColor\b/g, 'e_solid');
-    const behind = lit ? 'vec3 materialBaseColor, materialEmission, materialWorldNormal; float materialRoughness, materialMetallic;\n' : `uniform sampler2D e_solid, e_solidDepth; vec4 e_out;
-vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); float d = texelFetch(e_solidDepth, min(ivec2(clamp(uv, 0.0, 1.0) * vec2(size)), size - 1), 0).r; return vec4(d >= 1.0 ? 1000000.0 : f_depth.y / (d + f_depth.x), 0.0, 0.0, 1.0); }
-`;
-    const p = this.sceneProgram(VERTEX, HEAD + INPUTS + behind + text + (lit ? LIGHT(lamps) : CLEAR), name); p.glsl = glsl; this.programs.set(name, p);
+    const known = this.programs.get(name); if (known?.glsl === glsl) return;
+    const p = this.sceneProgram(VERTEX, surfaceShader(glsl, lit, lamps), name); p.glsl = glsl; this.programs.set(name, p);
   }
   /** @param {RenderMaterial} value */
   material(number, value) { this.materials[number] = value; }

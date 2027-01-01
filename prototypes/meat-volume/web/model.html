@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>鹿のモデルビューワー</title>
+<style>body{margin:0;overflow:hidden;background:#091624;color:#e1edf4;font:14px sans-serif}</style>
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<script>
+  // The window of the engine writes a saved shot to a file. Here it goes into the address, which then shows the same picture again.
+  const say = console.log.bind(console);
+  console.log = (...words) => {
+    const text = String(words[0]);
+    if (!text.startsWith('MODEL_SAVE ')) return say(...words);
+    history.replaceState(null, '', '?shot=' + encodeURIComponent(text.slice(11)));
+  };
+  addEventListener('unhandledrejection', e => { document.body.append(String(e.reason?.message ?? e.reason)); });
+</script></head>
+<body><script type="module">
+  import './model/viewer.js';
+</script></body></html>

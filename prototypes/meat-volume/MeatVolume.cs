@@ -115,7 +115,9 @@ public sealed class MeatVolume
 
     /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
     /// <param name="kind">What each place is made of, when the meat has muscles and bone. Between two kinds the meat can part along the seam.</param>
-    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null, bool ribs = false, P3 middle = default)
+    /// <param name="within">Whether <paramref name="distance"/> is below 0, when that is known sooner than how far.</param>
+    /// <param name="mirrored">The half at the low end of y is the other one in a mirror, and the lattice lies even on both.</param>
+    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null, bool ribs = false, P3 middle = default, Func<P3, bool>? within = null, bool mirrored = false)
     {
         H = grain; Distance = distance; Ribs = ribs;
         // Two empty layers around the meat, so every surface cell lies inside the lattice.
@@ -126,11 +128,12 @@ public sealed class MeatVolume
         DirtyBlocks = new bool[Bx * By * Bz];
         Parallel.For(0, Nz, z =>
         {
-            for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
+            for (int y = mirrored ? Ny / 2 : 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
             {
                 bool edge = x == 0 || y == 0 || z == 0 || x == Nx - 1 || y == Ny - 1 || z == Nz - 1;
-                Inside[Index(x, y, z)] = !edge && distance(Position(x, y, z)) < 0;
+                Inside[Index(x, y, z)] = !edge && (within is null ? distance(Position(x, y, z)) < 0 : within(Position(x, y, z)));
             }
+            if (mirrored) for (int y = 0; y < Ny / 2; y++) Array.Copy(Inside, Index(0, Ny - 1 - y, z), Inside, Index(0, y, z), Nx);
         });
         for (int z = 0; z < Nz; z++) for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
         {
@@ -139,16 +142,51 @@ public sealed class MeatVolume
             {
                 if (!HasNeighbour(x, y, z, axis)) continue;
                 int j = i + Step(axis); if (Inside[i] == Inside[j]) continue;
-                P3 a = Position(x, y, z), b = a + Axis(axis) * H; double lo = 0, hi = 1;
-                for (int n = 0; n < 24; n++) { double m = (lo + hi) / 2; if (distance(a + (b - a) * m) < 0 == Inside[i]) lo = m; else hi = m; }
+                P3 a = Position(x, y, z), b = a + Axis(axis) * H; double lo = Root(distance, a, b, Inside[i]);
                 P3 p = a + (b - a) * lo; const double e = 1e-5;
                 var g = new P3(distance(p + new P3(e, 0, 0)) - distance(p - new P3(e, 0, 0)), distance(p + new P3(0, e, 0)) - distance(p - new P3(0, e, 0)), distance(p + new P3(0, 0, e)) - distance(p - new P3(0, 0, e))).Unit();
                 int slot = NewSlot(i, axis); bool cut = sawn?.Invoke(p) == true; if (cut && !Inside[i]) g *= -1; /* a blade's direction, not the way out */ Set(slot, lo, g, cut); Set(slot + 1, lo, g, cut);
             }
         }
-        if (kind is not null) { Kind = new byte[Inside.Length]; Parallel.For(0, Nz, z => { for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++) { int i = Index(x, y, z); if (Inside[i]) Kind[i] = kind(Position(x, y, z)); } }); }
+        if (kind is not null) { Kind = new byte[Inside.Length]; Parallel.For(0, Nz, z => { for (int y = mirrored ? Ny / 2 : 0; y < Ny; y++) for (int x = 0; x < Nx; x++) { int i = Index(x, y, z); if (Inside[i]) Kind[i] = kind(Position(x, y, z)); } if (mirrored) for (int y = 0; y < Ny / 2; y++) Array.Copy(Kind, Index(0, Ny - 1 - y, z), Kind, Index(0, y, z), Nx); }); }
         FindPieces();
         Array.Fill(DirtyBlocks, true);
+    }
+    /// <summary>
+    /// The last of 2^24 even steps from a to b that is still on the side of a: what halving the way 24 times would find.
+    /// A few straight guesses lead there, and the two steps beside the border prove it; where they do not, the way is halved after all.
+    /// </summary>
+    private static double Root(Func<P3, double> distance, P3 a, P3 b, bool low)
+    {
+        const double Steps = 1 << 24; var way = b - a; bool Same(double m) => distance(a + way * m) < 0 == low;
+        double from = 0, to = 1, at = distance(a), end = distance(b); int kept = 0;
+        // Where the border is met more than once, the first halvings choose which of them is meant.
+        for (int n = 0; n < 2; n++) { double m = (from + to) / 2, d = distance(a + way * m); if (d < 0 == low) (from, at) = (m, d); else (to, end) = (m, d); }
+        for (int n = 0; n < 12 && to - from > .5 / Steps; n++)
+        {
+            double m = at == end ? (from + to) / 2 : from + (to - from) * (at / (at - end)); if (!(m > from && m < to)) break;
+            double d = distance(a + way * m); double guess = Math.Floor(m * Steps) / Steps;
+            if (d < 0 == low) { from = m; at = d; if (kept == 1) end /= 2; kept = 1; } else { to = m; end = d; if (kept == -1) at /= 2; kept = -1; }
+            if (Math.Abs(d) > 2e-10) continue; // a step is .1 nm: near enough to look at the steps themselves
+            for (int k = 0; k < 4; k++)
+            {
+                if (guess < 0 || guess >= 1) break;
+                if (guess > 0 && !Same(guess)) { guess -= 1 / Steps; continue; }
+                if (guess + 1 / Steps < 1 && Same(guess + 1 / Steps)) { guess += 1 / Steps; continue; }
+                return guess;
+            }
+            break;
+        }
+        double lo = 0, hi = 1; for (int n = 0; n < 24; n++) { double m = (lo + hi) / 2; if (Same(m)) lo = m; else hi = m; } return lo;
+    }
+    /// <summary>For checks: everything that was made, as one number.</summary>
+    internal string Fingerprint()
+    {
+        using var all = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        all.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(Inside.AsSpan())); if (Kind is not null) all.AppendData(Kind);
+        for (int i = 0; i < Inside.Length * 3; i++) if (link[i] != 0) all.AppendData(BitConverter.GetBytes(i * 31L + link[i]));
+        all.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(crossings.AsSpan(0, crossingCount)));
+        return Convert.ToHexString(all.GetHashAndReset())[..16] + $" ({GrainCount} grains, {crossingCount} faces)";
     }
     /// <summary>There are rib loins in it: several bones, which come apart.</summary>
     internal readonly bool Ribs;

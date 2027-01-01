@@ -34,6 +34,7 @@ internal sealed partial class MeatKitchen
     internal const float HipHigher = .104f; private static float FlankHigh => MeatFlank.Hip ? .722f + HipHigher : .722f; private const float FlankAcross = .019f; // the middle of it, scaled: how high, and how far towards the belly
     /// <summary>Half the width and the depth of the trunk, and how far its middle lies from the middle of the side, every 5 mm from the muzzle to the hocks.</summary>
     internal const double RowsFrom = -.80; internal const int Rows = 221; private static float RowHigh(int n) => FlankHigh + (float)RowsFrom + n * .005f;
+#if !WEB // the page makes the deer: see web/deer.ts
     internal static (double Out, double Round, double Off)[] TrunkAlong()
     {
         var rows = Enumerable.Range(0, 1201).Select(n => { float v = n / 1200f; Vector3 a = Necked(0, v) * HuntSize, b = Necked(.5f, v) * HuntSize, c = Necked(.25f, v) * HuntSize; return (High: a.Y, Out: c.Z, Round: (a.X - b.X) / 2, Off: (a.X + b.X) / 2 - FlankAcross); }).ToArray();
@@ -71,13 +72,17 @@ internal sealed partial class MeatKitchen
         P3 At(float x, float y, float z) => new(y * HuntSize - (.722f + HipHigher), z * HuntSize, x * HuntSize - FlankAcross);
         return [(At(-.012f, 1.105f, .040f), At(-.010f, 1.110f, .058f), .0120, .0135), (At(-.010f, 1.110f, .058f), At(.020f, 1.262f, .086f), .0095, .0100), (At(.020f, 1.262f, .086f), At(.022f, 1.282f, .094f), .0150, .0140), (At(.020f, 1.285f, .095f), At(-.014f, 1.400f, .112f), .0100, .0080)];
     }
+#endif
     /// <summary>The drawn end of the near leg as it hangs: where it leaves the real meat, and the hoof.</summary>
     internal (Vector3 A, Vector3 B) ShankLine => ShankOf(MeatFlank.Near);
-    internal (Vector3 A, Vector3 B) ShankOf(int side) { { var hind = Hind(side); var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); return (Vector3.Transform(new Vector3(-.005f, (FlankHigh + (float)MeatFlank.Long / 2) / HuntSize, side * .102f), world), Vector3.Transform(new Vector3(.034f, 1.70f, side * .125f), world)); } }
+    internal (Vector3 A, Vector3 B) ShankOf(int side) { { var world = Matrix4x4.CreateScale(HuntSize) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(HuntFoot); return (Vector3.Transform(new Vector3(-.005f, (FlankHigh + (float)MeatFlank.Long / 2) / HuntSize, side * .102f), world), Vector3.Transform(new Vector3(.034f, 1.70f, side * .125f), world)); } }
+#if !WEB // the page makes the deer: see web/deer.ts
     /// <summary>The near leg as it is drawn: thin and out of sight where the real meat is.</summary>
     private static Func<float, float, Vector3> HindDrawn(int side) { var hind = Hind(side); if (!Hunt || !MeatFlank.On || !MeatFlank.Hip || side < 0 && !MeatFlank.Both) return hind; float top = HindTop; Vector3 Middle(float v) => (hind(0, v) + hind(.5f, v)) / 2; float lo = 0, hi = 1; bool up = Middle(1).Y > Middle(0).Y; for (int n = 0; n < 24; n++) { float v = (lo + hi) / 2; if (Middle(v).Y > top - .012f == up) hi = v; else lo = v; } var end = Middle(lo);
         return (u, v) => { var p = hind(u, v); if (p.Y >= top) return p; float t = (top - p.Y) / .012f; return t >= 1 ? end : Vector3.Lerp(p, Vector3.Lerp(Middle(v), end, t), Ease(t)); }; } // it closes there: drawn on as a thin line it would hang from the leg like a thread
+#endif
     private static float HindTop => (FlankHigh + (float)MeatFlank.Long / 2 - .007f) / HuntSize;
+#if !WEB // the page makes the deer: see web/deer.ts
     /// <summary>The drawn end of the near leg as it hangs, as balls from the real meat to the hoof: it lies on things like the rest of the leg.</summary>
     internal (Vector3 At, float Wide)[] ShankBalls()
     {
@@ -91,6 +96,7 @@ internal sealed partial class MeatKitchen
         var q = p * HuntSize; float a = .007f - (float)MeatFlank.Within(q.Y - FlankHigh), side = MeatFlank.Both ? -9 : .015f - q.Z, off = Math.Max(a, side); if (off >= 0) return (p, 0);
         float sink = .052f * Ease(-off / .014f); var (o, r, _) = MeatFlank.Half(q.Y - FlankHigh); var middle = Necked(0, 0) with { Y = p.Y }; middle.X = (float)(MeatFlank.Half(q.Y - FlankHigh).Off + FlankAcross) / HuntSize; middle.Z = 0; var way = p - middle; float far = way.Length(); return (p - way / far * Math.Min(far * .8f, sink / HuntSize), sink);
     }
+#endif
     /// <summary>How the lump is turned to lie in the deer, the place in it that stays, and where that comes to be in the world.</summary>
     internal (Quaternion Turn, Vector3 From, Vector3 To) LoinSet
     {
@@ -124,6 +130,7 @@ internal sealed partial class MeatKitchen
     private static float Crest(float z) { float t = Math.Clamp((z - LoinSpine) / (LoinBelly - LoinSpine), 0, 1) * 59; int n = Math.Min(58, (int)t); return float.Lerp(crest.Value[n], crest.Value[n + 1], t - n); }
     /// <summary>A place on the hide of the deer beside the loin: along the spine, round the body, out of it, and how far outside the outline of the loin (below 0: inside).</summary>
     private static (float Along, float Round, float Out, float Off) ByLoin(Vector3 p) { var d = p * HuntSize - LoinAt; float a = d.Y, z = Vector3.Dot(d, LoinRound) + LoinZ, h = Vector3.Dot(d, LoinOut); float u = MathF.Abs(a) - LoinLong, w = MathF.Abs(z - (LoinSpine + LoinBelly) / 2) - (LoinBelly - LoinSpine) / 2; return (a, z, h, u > 0 && w > 0 ? MathF.Sqrt(u * u + w * w) : Math.Max(u, w)); }
+#if !WEB // the page makes the deer: see web/deer.ts
     /// <summary>The back of the deer goes smoothly over into the loin; where the loin lies there is a shallow bed for it.</summary>
     private static (Vector3 At, float Depth) Bedded(Vector3 p)
     {
@@ -139,6 +146,7 @@ internal sealed partial class MeatKitchen
         void Wall(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { var tone = new Vector4(.085f, .010f, .011f, 1); s.Face(Gloss(.6f), tone, a, b, c, d); s.Face(Gloss(.6f), tone, d, c, b, a); }
         for (int n = 0; n < 10; n++) { float p = z0 + (z1 - z0) * n / 10, q = z0 + (z1 - z0) * (n + 1) / 10; foreach (float a in new[] { -l, l }) Wall(At(a, p, .0022f), At(a, q, .0022f), At(a, q, .026f), At(a, p, .026f)); }
     }
+#endif
     /// <summary>The colour of the coat where a point of the uncut loin lies in the deer: 0 to 1 from the dark of the back to the brown of the flank, and from there to 2 into a light spot.</summary>
     internal static float CoatAt(Vector3 rest)
     {
@@ -151,6 +159,7 @@ internal sealed partial class MeatKitchen
         return spot > .02f ? 1 + spot : Ease((p.X + .089f + .026f * (Spot(p * 24) - .5f)) / .089f);
     }
 
+#if !WEB // the page makes the deer: see web/deer.ts
     // The trunk of the other pictures ends in a cloth; here the neck goes on into the head.
     private static readonly Func<float, float, Vector3> Necked = Loft(
         (-.035f, 1.292f, 0, .002f, .002f), (-.030f, 1.254f, 0, .064f, .066f),
@@ -183,6 +192,7 @@ internal sealed partial class MeatKitchen
         c = Mix(c, new(.008f, .006f, .005f), side * Ease((ring - .38f - .38f * MathF.Abs(ey)) / .18f));
         return c * (.62f + .50f * streak + .25f * noise);
     }
+#endif
     /// <summary>Light spots in loose rows along the back and the flanks, as sika deer carry them in summer.</summary>
     private static float Fleck(Vector3 p)
     {
@@ -192,6 +202,7 @@ internal sealed partial class MeatKitchen
         return room * Ease((1.25f - best) / .5f);
     }
 
+#if !WEB // the page makes the deer: see web/deer.ts
     private static void Sweep(CampShape s, Vector3[] way, float thick, float thin)
     {
         const int around = 12; int steps = (way.Length - 1) * 7; Vector3 At(float t) { t = Math.Clamp(t, 0, way.Length - 1 - 1e-4f); int i = (int)t; t -= i; Vector3 f = way[Math.Max(0, i - 1)], g = way[i], h = way[i + 1], j = way[Math.Min(way.Length - 1, i + 2)]; return g + .5f * t * (h - f + t * (2 * f - 5 * g + 4 * h - j + t * (3 * (g - h) + j - f))); }
@@ -211,16 +222,20 @@ internal sealed partial class MeatKitchen
         if (!MeatFlank.Head || rest.X > -.45f) return 1; var p = Drawn(rest); float ex = (p.X + .046f) / .030f, ey = (p.Y - .196f) / .020f; float eye = p.Z > .018f ? Ease((MathF.Sqrt(ex * ex + ey * ey) - .75f) / .5f) : 1;
         return float.Lerp(1, .40f, Ease((.37f - p.Y) / .11f)) * (.05f + .95f * eye);
     }
+#endif
     /// <summary>A place of the uncut meat in the measures in which the deer is drawn, on its near side.</summary>
     private static Vector3 Drawn(Vector3 rest) => new Vector3(rest.Z + FlankAcross, rest.X + FlankHigh, MeatFlank.Both ? MathF.Abs(rest.Y - (float)MeatFlank.Core) : rest.Y - (float)MeatFlank.Core) / HuntSize;
     private static Vector3 Rest(Vector3 p) => new(p.Y * HuntSize - FlankHigh, p.Z * HuntSize + (float)MeatFlank.Core, p.X * HuntSize - FlankAcross);
+#if !WEB // the page makes the deer: see web/deer.ts
     internal static Vector3 EarAt(int side) => Rest(new(-.068f, .284f, side * .030f)); internal static Vector3 EyeAt(int side) => Rest(new(-.046f, .196f, side * .047f));
     internal static Vector3 HornAt(int side) => Rest(new(-.066f, .238f, side * .022f));
+#endif
     internal static int FaceOf(string id) => id switch
     {
         "hunt-deer-head" => 0, "hunt-deer-horn" => 1, "hunt-deer-horn-far" => 2,
         "hunt-deer-ear" => 3, "hunt-deer-ear-far" => 4, "hunt-deer-eye" => 5, "hunt-deer-eye-far" => 6, _ => -1
     };
+#if !WEB // the page makes the deer: see web/deer.ts
     /// <summary>The eye follows the cheek. The cornea reflects the lamps, while the lids remain matte.</summary>
     private static void Eye(CampShape s, int side)
     {
@@ -316,6 +331,8 @@ internal sealed partial class MeatKitchen
         }
     }
 
+#endif
+
     private ForwardMesh? bowSaw;
     internal ForwardMesh BowSaw(string hash)
     {
@@ -382,10 +399,17 @@ internal sealed partial class MeatKitchen
 
     private ForwardMesh[]? hunt;
     /// <summary>Everything of this stage but the fire, the knife and the words.</summary>
-    public ForwardMesh[] HuntMeshes(string hash) => hunt ??= [.. HuntParts().Select(p => { var s = new CampShape(); p.Draw(s); return s.Mesh("hunt-" + p.Name, hash); })];
+    public ForwardMesh[] HuntMeshes(string hash) => hunt ??= [.. HuntParts().Select(p => {
+#if WEB
+        if (Array.IndexOf(remote, p.Name) is >= 0 and var part) return Remote(part, "hunt-" + p.Name, hash);
+#endif
+        var s = new CampShape(); p.Draw(s); return s.Mesh("hunt-" + p.Name, hash); })];
     private IEnumerable<(string Name, Action<CampShape> Draw)> HuntParts()
     {
         foreach (var part in DeerParts()) yield return part;
+#if WEB
+        foreach (string own in remote.Skip(6)) yield return (own, _ => { });
+#else
         var world = Matrix4x4.CreateScale(Small) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(DeerFoot);
         if (MeatFlank.Head)
         {
@@ -399,6 +423,7 @@ internal sealed partial class MeatKitchen
             yield return ("deer-ear", s => { int from = s.V.Count; Head(s, 1); Place(s, from, world); }); yield return ("deer-ear-far", s => { int from = s.V.Count; Head(s, -1); Place(s, from, world); });
         }
         else yield return ("deer-head", s => { int from = s.V.Count; Head(s); HeadHair(s, (int)HeadTufts, .0105f); Place(s, from, world); });
+#endif
         yield return ("rock", s => { int from = s.V.Count; s.Table(RockWide, RockDeep, RockHigh, 0, fire.Wild ? MeatMake.ForestFloor : new(1 + (fire.Middle.X - .425f) / 2, 1 + fire.Middle.Y / 2, 1, 1), natural: fire.Wild); Place(s, from, Matrix4x4.CreateRotationY(-.03f) * Matrix4x4.CreateTranslation(RockAt)); });
         if (!fire.Wild) yield return ("grate", s => fire.Camp.Grate(s));
         // The grip of the knife: wood, a little thicker than the steel in it.

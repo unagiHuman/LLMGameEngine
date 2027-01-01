@@ -2,7 +2,7 @@
 // A single call receives surface totals, two directional spreads and one (cold-quarter mean, mass)
 // pair per piece, including small slices that fell between normal samples.
 const enum Inside { None, Raw, Partial, Over, Rare, MediumRare, Medium, Well }
-const enum Outside { None, Juicy, Moist, Dry, Burnt, Pale, Patchy, Almost, Golden, Bare }
+const enum Outside { None, Juicy, Moist, Dry, Burnt, Pale, Patchy, Almost, Golden, Bare, OneSide }
 const enum Advice {
   Bone, Reheat, SteamLonger, SteamLessFire, Unwrap, Seal, SteamBest, SteamGood,
   Golden, CookThrough, TurnSoon, RemoveSoon, TurnEvenly, WarmCore, Good, WholeLight, WholeSpin
@@ -58,7 +58,7 @@ function scoreDish(rules: CookingRules, data: Float64Array, result: Float64Array
   const inside = raw > .95 * grams ? Inside.Raw : raw > 0 ? Inside.Partial :
     over > .5 * grams ? Inside.Over : core < ready ? Inside.Rare : core < late ? Inside.MediumRare :
     core < rules.over ? Inside.Medium : Inside.Well;
-  const outside = steamed > 0 ? moist >= .75 ? Outside.Juicy : moist >= .4 ? Outside.Moist : Outside.Dry
+  let outside = steamed > 0 ? moist >= .75 ? Outside.Juicy : moist >= .4 ? Outside.Moist : Outside.Dry
     : charred ? Outside.Burnt : brown === 0 ? Outside.Bare : share < Math.fround(.06) ? Outside.Pale :
       share < Math.fround(.40) ? Outside.Patchy : share < Math.fround(.70) ? Outside.Almost : Outside.Golden;
   let advice = raw > 0 && !isRaw ? Advice.Reheat :
@@ -71,5 +71,10 @@ function scoreDish(rules: CookingRules, data: Float64Array, result: Float64Array
       share < Math.fround(.70) ? Advice.TurnEvenly : core < ready ? Advice.WarmCore : Advice.Good;
   if (dish === Dish.Whole && (advice === Advice.TurnEvenly || advice === Advice.TurnSoon) && around > along)
     advice = Advice.WholeSpin;
+  // The browned share of a deer is counted against a lump of its weight, so one side alone can fill it.
+  if (dish === Dish.Whole && steamed === 0 && around > along && around > .30) {
+    advice = Advice.WholeSpin;
+    if (outside === Outside.Almost || outside === Outside.Golden) outside = Outside.OneSide;
+  }
   result.set([stars, core, share, burnt, inside, outside, advice, dish]);
 }

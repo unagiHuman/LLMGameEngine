@@ -31,6 +31,7 @@ class MeatRules {
   readonly plans = new CookingPlans();
   readonly guide = new CookingGuide(this.yard, this.plans);
   readonly cooking = new CookingRules();
+  readonly deer = new DeerRules();
   readonly display = new CookingDisplay();
   readonly play = new PlayFlow(this.session, this.cooking);
   readonly score = scoreDish;

@@ -93,7 +93,7 @@
 
 [simulation.ts](simulation.ts) は更新を同時に1件まで依頼する。入力を順に保持し、完了した結果は描画の先頭で反映する。更新待ちの間は最後の絵を再描画するので、切断に時間がかかると画面の更新が続いても肉の形や位置は変わらない。転送するのは必要な配列の範囲と表示の変更内容。再描画に使い終えた領域だけを返す。
 
-共通モジュール `engine/simulation.mjs` と型定義は、ローカルの engine 統合版 `18dbcf80` の配布候補と同一のファイルを固定している。正式 SDK 公開後はその JS コアから2ファイルを一緒に更新する。
+共通モジュール `engine/simulation.mjs` と型定義は、エンジン `20270101-104605-e124ea0` の JS コアと同一のファイルを固定している。エンジンを替える時は2ファイルを一緒に更新する。
 
 ### 各環境での実行
 
@@ -154,6 +154,8 @@ TypeScript が本編のタップ判定、解体の道具と切断候補、肉の
 - [workshop.ts](workshop.ts) の Workshop が素材の選択、重なった素材の再タップ、掘削、吸着、熱表示、回転・移動の刻み、ドラッグ終了時の動作と表示する道具を決める。肉の初期配置先は initialTarget、切断や配膳の後に配置を取り消せるかは layout の Probe で判断する。[WebWorkshop.cs](WebWorkshop.cs) は操作ごとに結果を読み取る。イベント番号、フラグ、WorkshopSnapshot の並びを両側で合わせる。Worker 版も同期版も同じ処理を使う。
 - [MeatMakeInput.cs](../MeatMakeInput.cs) と [MeatMakeGap.cs](../MeatMakeGap.cs) が指の位置から接地点と隙間を求める。Workshop.seat が上面・隙間・火・竿のどれを使うか決め、C# が衝突と支持を確認する。Workshop.install が隙間に入れるときの積み順を決めて C# が物理状態に反映する。ネイティブ版は [MeatMakeEditor.cs](../MeatMakeEditor.cs) などの `!WEB` 分岐で判断する。
 - [WebLayout.cs](WebLayout.cs) は素材の物理状態と地形の受け渡しを担当する。Workshop.layout は直近32件を保持し、回転球の連続入力を1件にまとめる。取り消し時は石の熱と煤を維持し、燃料は配置や着火状態に応じて戻す。別の森に移ると履歴は引き継がない。PartState は素材ごとに32ビット20語で、永続保存の WLC3 とは独立している。切断で無効になった肉は参照しない。
+- [deer.ts](deer.ts) が鹿の輪郭、毛の模様と色、頭・角・耳・目・尾・下脚の形を持つ。メインスレッドの DeerView が描画用の形を作り、読み込み中に先に作り終える。脚は皮の残り・めくれ・落下・焼き色を C# から数値で受けて描く。Worker では DeerRules が、切断用の格子を満たす輪郭と骨、毛皮の色、触る判定に使う毛なしの面だけを [WebDeer.cs](WebDeer.cs) へ渡す。`ForwardMesh.Remote` の部品は頂点を送らない。DeerPart と Outline の並びは両方のファイルで一致させる。
+- 切れる胴の肉と皮の面は、切断・変形のたびに C# が計算する。鹿のステージの材質8種（肉、毛皮、森と道具、木の板、煙、しずく、汁、炎）の GLSL は [materials.ts](materials.ts) にあり、C# は名前だけを送る。前のステージは今までどおり C# から GLSL を送る。Mac・iPhone 版の鹿と材質は C# のまま。鹿の形や色、材質を変えるときは両方を直す。形と模様は `dotnet MeatVolume.dll deer-dump deer.bin` と `node deer-check.mjs <browser.js> deer.bin` で照合する。
 - [workshop-guides.ts](workshop-guides.ts) は作業範囲、接地面と上面、肉を置ける位置、配置できない印を描画用の頂点・色・インデックスに展開する。Worker は形状の種類、寸法、姿勢などを送る。メインスレッドは元の素材と同じ行列・材質を使い、負のスロット番号でガイドを更新・解放する。Three.js と比較用描画はこの形状を共有する。素材と地面は [MeatMakeView.cs](../MeatMakeView.cs) の FrontPart で三角形を使ってタップを判定するため、C# で計算した形状を描画にも使う。
 - [yard.ts](yard.ts) の CookingYard は Workshop の選択状態と [WebYard.cs](WebYard.cs) が渡す素材の種類や設置状態から操作と対象 ID の組を返す。左右のこすり量、着火対象、鹿をくくれない理由と再点火の条件もここで決める。操作番号は CookingAction、素材番号は MakeKind に合わせる。
 - [cooking-actions.ts](cooking-actions.ts) の cookingRig は三脚の見本を認識し、吊るし焼きと丸焼きに使う枝、解体時に戻す枝、竿の下で火が移る枯れ枝を選ぶ。プレビュー中は枝を消費しない。cookingAction は吊るす高さの切り替え、丸焼きの固定可否、葉で包める大きさと包みを開いた後の積み順、裏返したときの表裏と焼き色を決める。[WebCookingActions.cs](WebCookingActions.cs) が接触や位置の情報を渡し、選ばれた部材と肉の物理状態に反映する。RigOp、RigFact、RigState、CookingOp と結果の並びは両側で合わせる。
@@ -227,6 +229,23 @@ Buttons7 は現在の操作一覧を作る。表示と入力が同じ領域を�
 - [Engine.cs](Engine.cs) の ForwardWindowPresenter が渡すアドレスは [render-bridge.ts](render-bridge.ts) で型付き配列に変換する。配列と各描画項目は呼び出し中だけ有効。メッシュは両方式ともその場で GPU に転送する。復元用の画像など後で CPU から読むものは描画側が持つ配列へコピーする。
 - MeshUpload の頂点は位置3、法線3、UV2。インデックスと頂点色は変化したときだけ届く。色の利用は tinted で切り替える。SceneFrame の各物体の行列は transforms の worldOffset から16要素を使う。オフセットの単位は float。物体や文字の描画順を保つ。
 - 描画が中断したらフレームを止める。復帰時は描画資源を作り直し、C# の Forget でメッシュの再送を予約してから再開する。写真は1920×1080の RGBA で下の行が先頭。アルバム用はそのまま渡し、C# の読み出し用だけ上下を入れ替える。
+
+## 鹿のモデルビューワー
+
+鹿だけをブラウザで開き、回す、近づく、動作を止める、光を変える、前の版と並べることができる。画面はエンジンのビューワー（`engine model`）と同じものを使う。
+
+```bash
+bash prototypes/meat-volume/web/model.sh --serve 8110
+```
+
+http://127.0.0.1:8110/ を開く。`Ctrl+C` で終わる。初回だけ、先に環境光を作る全体ビルド（作り方）が要る。環境光が別の場所にあるときは `LIGHT=<フォルダ>` で渡す。
+
+- 見られるもの：鹿全体（毛皮つき、皮なし）、頭、後ろ脚と前脚（むく、皮が落ちる、皮なし、毛皮ごと焼く、肉を焼く）、角、目、耳。
+- `deer.ts` か `materials.ts` を変える前に `model.sh` を、変えた後に `model.sh --keep` を実行すると、「旧版と比較」で左右に並ぶ。
+- 「撮影条件を保存」はページのアドレスに姿勢・視点・光を書く。同じアドレスを開くと同じ姿になる。`?name=hind&state=peel&yaw=30&compare=before` のようにも開ける。
+- [deer-model.ts](deer-model.ts) がビューワー専用の入口。下脚と頭などは本編と同じ `deer.ts`、材質は `materials.ts` で描く。胴は本編では C# が持つため、同じ輪郭から切る前の形をここで作る。毛の流れは `MeatSkin.cs` の写しなので、そちらを変えたら直す。
+- 本編と違う点：落ちる影、木や焚き火の照り返しの変化がない。切った胴と切り取った肉は出せない。灯りは鹿の前に立ったときの値で固定してある。
+- Windows の `engine model` で開けるかは未確認。
 
 ## Three.js の起動と計測
 

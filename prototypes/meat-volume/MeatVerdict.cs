@@ -13,9 +13,11 @@ public sealed partial class MeatHeat
 internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string Outside, string Words, float Core, float Browned, float Black)
 {
     internal bool Steamed { get; init; }
+    /// <summary>How unevenly a whole deer browned: mean crust between its four sides, and along its length.</summary>
+    internal (double Around, double Along) Uneven { get; init; }
 
     private enum InsideLabel { None, Raw, Partial, Over, Rare, MediumRare, Medium, Well }
-    private enum OutsideLabel { None, Juicy, Moist, Dry, Burnt, Pale, Patchy, Almost, Golden, Bare }
+    private enum OutsideLabel { None, Juicy, Moist, Dry, Burnt, Pale, Patchy, Almost, Golden, Bare, OneSide }
     private enum Advice
     {
         Bone, Reheat, SteamLonger, SteamLessFire, Unwrap, Seal, SteamBest, SteamGood,
@@ -25,7 +27,9 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
     private static readonly string[] Interiors = ["肉がない", "生", "生の所が残っている", "火が通りすぎ",
         "レア　中は赤い", "ミディアムレア", "ミディアム", "よく焼き"];
     private static readonly string[] Exteriors = ["", "たっぷり残った", "しっとり", "やや乾いている",
-        "焦げている", "ごく薄い", "一部だけ", "だいたい付いた", "満遍なく、こんがり", "まだない"];
+        "焦げている", "ごく薄い", "一部だけ", "だいたい付いた", "満遍なく、こんがり", "まだない", "片側だけ、こんがり"];
+    /// <summary>So much more crust on one side of a whole deer than on another: it hung still over the fire. Turned all the time it differs by a twentieth.</summary>
+    private const double Lopsided = .30;
     private static readonly string[] Comments = [
         "次は、肉も一緒にのせよう", "生の一切れは、もう一度火にかけよう",
         "もう少し包んでおくと、芯まで温まる", "焼き目を付けるなら、火にかける時間を短めに",
@@ -210,6 +214,12 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
                 share < .70f ? Advice.TurnEvenly : core < Ready ? Advice.WarmCore : Advice.Good;
         if (dish == DishLabel.Whole && advice is (Advice.TurnEvenly or Advice.TurnSoon) && around > along)
             advice = Advice.WholeSpin;
+        // The browned share of a deer is counted against a lump of its weight, so one side alone can fill it.
+        if (dish == DishLabel.Whole && steamed == 0 && around > along && around > Lopsided)
+        {
+            advice = Advice.WholeSpin;
+            if (outside is OutsideLabel.Almost or OutsideLabel.Golden) outside = OutsideLabel.OneSide;
+        }
 #endif
         string weight = grams >= 1000 ? $"{grams / 1000:F1}kg" : $"{Math.Max(1, Math.Round(grams)):F0}g";
         string name = dish switch
@@ -224,6 +234,6 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
             _ => Comments[(int)advice]
         };
         return new(stars, name, Interiors[(int)inside], Exteriors[(int)outside], words,
-            (float)core, share, burnt) { Steamed = steamed > 0 && dish != DishLabel.Bone };
+            (float)core, share, burnt) { Steamed = steamed > 0 && dish != DishLabel.Bone, Uneven = (around, along) };
     }
 }

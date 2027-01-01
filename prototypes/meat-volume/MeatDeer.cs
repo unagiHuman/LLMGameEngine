@@ -20,6 +20,7 @@ internal sealed partial class MeatKitchen
     private const float LipThickness = .0023f, ShoulderClearance = .759f, RibFilm = .18f;
     private const float BarX = -.046f, BarY = 1.448f;
 
+#if !WEB // the page makes the deer: see web/deer.ts
     // Cross sections are denser over the ribs.
     private static Func<float, float, Vector3> Loft(params (float X, float Y, float Z, float Deep, float Wide)[] k)
     {
@@ -34,7 +35,9 @@ internal sealed partial class MeatKitchen
         };
     }
 
+#endif
     private static float Ease(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+#if !WEB // the page makes the deer: see web/deer.ts
     private static readonly Func<float, float, Vector3> Torso = Loft(
         (-.035f, 1.292f, 0, .002f, .002f), (-.030f, 1.254f, 0, .064f, .066f),
         (-.016f, 1.160f, 0, .098f, .089f), (-.012f, 1.055f, 0, .097f, .077f),
@@ -342,10 +345,16 @@ internal sealed partial class MeatKitchen
         }, Gloss(.90f), (_, b, p) => Mix(new(.025f, .021f, .018f), new(.096f, .068f, .044f), Spot(p * 125) * (1 - b / 12f)), true, _ => -Vector3.UnitX);
     }
 
+#endif
     private IEnumerable<(string Name, Action<CampShape> Draw)> DeerParts()
     {
         var world = Matrix4x4.CreateScale(Small) * Matrix4x4.CreateRotationY(DeerTurn) * Matrix4x4.CreateTranslation(DeerFoot);
+#if !WEB
         void On(CampShape s, Action what) { int from = s.V.Count; what(); Place(s, from, world); }
+#endif
+#if WEB
+        foreach (string own in new[] { "deer-body", "deer-legs", "deer-loop-far", "deer-loop", "deer-leg-coat", "deer-far-legs", "deer-shank", "deer-shank-far", "deer-fore", "deer-fore-far" }) yield return (own, _ => { });
+#else
         yield return ("deer-body", s => On(s, () => { DeerSkin(s, Hull, MeatFlank.Head ? 56 : Hunt ? 80 : BodyAround, MeatFlank.Head ? 60 : Hunt ? 110 : BodyRows, true); if (Hunt) Behind(s); }));
         if (!MeatFlank.Head) for (int lot = 0; lot < (Hunt ? 3 : 2); lot++)
         {
@@ -369,6 +378,7 @@ internal sealed partial class MeatKitchen
         }));
         if (Hunt && !MeatFlank.Head) for (int lot = 0; lot < 2; lot++) { int seed = 215 + lot; yield return ($"deer-far-{lot}", s => On(s, () => DeerHair(s, 2230, Hull, seed, BodyHair, -1, true, true))); }
         if (Hunt) yield return ("deer-far-legs", s => On(s, () => { foreach (int side in new[] { 1, -1 }) { if (!Apart || side < 0 && !MeatFlank.Both) DeerHair(s, 420, HindDrawn(side), 151 + side, .0145f, 1, false, true); if (!Sleeved) DeerHair(s, MeatFlank.Head ? 190 : 300, FrontDrawn(side), 163 + side, .0125f, 1, false, true); } DeerHair(s, 90, Brush, 184, .015f, 1, false, true); }));
+#endif
         if (Hunt) yield return ("deer-trunk", Stem);
         void Stem(CampShape s)
         {
