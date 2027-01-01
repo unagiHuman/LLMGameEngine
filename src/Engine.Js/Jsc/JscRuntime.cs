@@ -11,7 +11,7 @@ namespace Engine.Js.Jsc;
 /// may not make machine code at run time, so libnode's V8 is not an option there). One instance per page context; owner
 /// thread only. A Node-API function that is not here throws NotSupportedException with its name (the base class).
 /// A napi_value is the JSValueRef itself, protected from collection until its handle scope closes.</summary>
-internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
+internal sealed unsafe partial class JscRuntime : JSRuntime, IDisposable
 {
     private sealed class CallbackFrame { public nint This, Data; public nint* Args; public int Count; }
     private sealed class Function { public required JscRuntime Runtime; public napi_callback Callback; public nint Data; }

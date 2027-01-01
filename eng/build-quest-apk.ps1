@@ -106,7 +106,10 @@ try {
     if($LASTEXITCODE){throw 'SDK build failed'}
     & node $files stage $game $product $bundle
     if($LASTEXITCODE){throw 'Game staging failed'}
-    foreach($name in 'native-input.mjs','engine/simulation.mjs','page-entry.js','png.js'){
+    # Older games have no simulation module. The XR adapter itself still needs it.
+    $hostFiles=@('native-input.mjs','page-entry.js','png.js')
+    if(-not [IO.File]::Exists("$bundle/js/engine/simulation.mjs")){$hostFiles+='engine/simulation.mjs'}
+    foreach($name in $hostFiles){
         [IO.File]::Copy("$sim/bin/Release/net10.0/win-x64/js/$name","$bundle/js/$name")
     }
     $replay=@()

@@ -14,6 +14,7 @@ internal sealed class JscPageRuntime : JsPageRuntime
 {
     private readonly JscRuntime js;
     private readonly string bundle;
+    private readonly JscPhysics physics = new();
     private readonly JscNetwork network = new();
     private JSReference? timer;
 
@@ -61,6 +62,7 @@ internal sealed class JscPageRuntime : JsPageRuntime
         n["crc32"] = JSValue.CreateFunction("crc32", a => (double)Crc32(a[0].GetTypedArrayData<byte>()));
         n["random"] = JSValue.CreateFunction("random", a => Bytes(RandomNumberGenerator.GetBytes(a[0].GetValueInt32())));
         n["network"] = network.Functions();
+        n["physics"] = JSValue.CreateFunction("physics", args => physics.Open((string)args[0]));
         var global = JSValue.Global; global["__native"] = n;
         string web = Path.Combine(JsWebGl2Host.AppRoot, "js", "engine", "jsc", "web.js");
         js.Evaluate(File.ReadAllText(web), "engine/web.js");
@@ -91,6 +93,6 @@ internal sealed class JscPageRuntime : JsPageRuntime
     }
     public override void LoopOnce() { if (!RunTimers()) Thread.Sleep(1); }
     public override void LoopNoWait() => RunTimers();
-    public override void Dispose() { network.Dispose(); js.Dispose(); }
+    public override void Dispose() { physics.Dispose(); network.Dispose(); js.Dispose(); }
     public override bool FinishedWhenDisposed => js.Finished;
 }

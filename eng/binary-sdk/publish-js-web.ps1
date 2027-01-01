@@ -146,6 +146,7 @@ try{
         $source=Join-Path $from $relative
         if(![IO.File]::Exists($source)){continue}
         Copy-One $source $relative
+        if($helper -eq 'simulation'){Copy-One (Join-Path $from 'js/engine/simulation.mjs') 'js/engine/simulation.mjs'}
         if($helper -eq 'lamps' -and !$scripts.Contains('engine/lamps')){continue}
         $defaults["engine/$helper"]=$relative
         $defaults["engine/$helper.js"]=$relative
