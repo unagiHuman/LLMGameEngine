@@ -53,6 +53,7 @@ node <エンジン>/tools/longrun/longrun.mjs start . --hours 3
 - AI に許す操作は `config.json` の `maker` にある。標準は、ゲーム内の読み書き、検査、`engine add` などだけ。Web、メールなどの接続、任意の命令は使わせない。許していない操作は断られ、その回は先へ進む。
 - `config.json`、`GOAL.md`、`REVIEW.md` や `Program.cs` を作り手が変えると、元に戻してその回を失敗にする。`scenes.json` と操作の記録は変えられるので、変えた時は判定役に知らせる。
 - 環境変数の API キーは渡さない（使った分だけ請求されるため）。使う時は `useApiKeys` を `true` にする。
+- Windows で本体を強制終了した時は、残った AI を自分で止めてから `start` する（Mac と Linux では自動で止める）。
 - 面白さは測れない。最後は人が遊んで決める。
 
 ## ほかの AI を使う

@@ -158,6 +158,13 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
   if (running) killGroup(running, 'SIGKILL');
   state.ended = `stopped by ${signal}; start goes on`; save(); process.exit(130);
 });
+// Killed hard, this program leaves its agent behind, and two would write at once. The time it began tells it from a stranger with the same number.
+const born = pid => process.platform === 'win32' ? '' : spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout.trim();
+if (state.child?.born && born(state.child.pid) === state.child.born) {
+  try { process.kill(-state.child.pid, 'SIGKILL'); } catch {}
+  note('ended', { text: 'the agent an earlier start had left behind' });
+}
+delete state.child;
 // The agents use the sign-in of the person. A key in the environment would be billed for every token instead.
 const env = { ...process.env, LONGRUN: '1' };
 if (!config.useApiKeys) for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
@@ -168,6 +175,7 @@ function run(words, minutes, input, log) {
     const [file, ...args] = fill(words);
     const started = Date.now();
     const child = running = spawn(file, args, { cwd: game, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    if (child.pid) { state.child = { pid: child.pid, born: born(child.pid) }; save(); }
     let text = '', errors = '', late = false, end = null;
     const keep = (a, b) => (a + b).slice(-(8 << 20));
     child.stdout.setEncoding('utf8').on('data', d => { text = keep(text, d); });
@@ -175,7 +183,7 @@ function run(words, minutes, input, log) {
     child.stdin.on('error', () => {}).end(input ?? '');
     const timer = setTimeout(() => { late = true; killGroup(child, 'SIGTERM'); end = setTimeout(() => killGroup(child, 'SIGKILL'), 10000); }, minutes * minute);
     const finish = (code, problem) => {
-      if (!running) return; running = null;
+      if (!running) return; running = null; delete state.child;
       clearTimeout(timer); clearTimeout(end); killGroup(child, 'SIGKILL'); // a window or server it left behind
       if (problem) errors += problem;
       fs.mkdirSync(out, { recursive: true });

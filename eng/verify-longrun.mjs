@@ -13,7 +13,7 @@ const agent = path.join(temp, 'agent.mjs');
 fs.writeFileSync(agent, `
 import fs from 'node:fs'; import path from 'node:path'; import {execFileSync, spawn} from 'node:child_process';
 const [role, folder] = process.argv.slice(2);
-const prompt = fs.readFileSync(0, 'utf8');
+const prompt = fs.readFileSync(0, 'utf8'); fs.appendFileSync(path.join(folder, role) + '.pid', process.pid + '\\n');
 const file = path.join(folder, role), turns = JSON.parse(fs.readFileSync(file + '.json'));
 const n = fs.existsSync(file + '.n') ? +fs.readFileSync(file + '.n') : 0; fs.writeFileSync(file + '.n', String(n + 1));
 fs.writeFileSync(file + '.prompt' + n, prompt);
@@ -124,7 +124,9 @@ const tests = {
     const second = await start(g); is(second.code === 1 && /LONGRUN_RUNNING/.test(second.said), 'only one at a time', second.said);
     c.kill('SIGKILL'); await c.over;
     is(/broken off/.test(spawnSync('node', [tool, 'status', g.game], { encoding: 'utf8' }).stdout), 'status knows');
-    const r = await start(g); is(r.code === 0 && g.state().kept === 1 && g.has('src/half.js') && g.state().putAside === 0, 'both halves', r.said);
+    const left = +fs.readFileSync(path.join(g.side, 'maker.pid'), 'utf8').split('\n')[0]; process.kill(left, 0); // it lives on
+    const r = await start(g); let lives = true; try { process.kill(left, 0); } catch { lives = false; } is(!lives, 'the agent left behind is ended', r.said);
+    is(r.code === 0 && g.state().kept === 1 && g.has('src/half.js') && g.state().putAside === 0, 'both halves', r.said);
   },
   async 'stop as asked'() {
     const g = prepare('stop', [good], [say(5, true)], { reviewEveryMinutes: 60 }), c = launch(g);
