@@ -107,6 +107,10 @@ function Build-Libraries($Kind,$Entry,$Ids,$Dlls,$Properties,$LockedFrom) {
         $buildFlags = @($common -ne '-m:1') + @('-m:3','-clp:PerformanceSummary')
         $stage.restoreSeconds = [math]::Round($timer.Elapsed.TotalSeconds,3)
     }
+    # A library names the folder of its symbols. Give it one that says nothing about this Mac.
+    # csc doubles , and = inside a path, and MSBuild reads , and ; as its own separators.
+    $from = $factory.Replace(',',',,').Replace('=','==').Replace('%','%25').Replace(',','%2C').Replace(';','%3B')
+    $buildFlags += "-p:PathMap=$from=/_"
     $compile = [Diagnostics.Stopwatch]::StartNew()
     Invoke-Logged $dotnet (@('build',$project,'--no-restore') + $buildFlags + $Properties + "-p:NuGetLockFilePath=packages.$Kind.osx-arm64.lock.json") "$Kind-build" 600 $factory
     if ($LockedFrom) { $stage.buildSeconds = [math]::Round($compile.Elapsed.TotalSeconds,3) }

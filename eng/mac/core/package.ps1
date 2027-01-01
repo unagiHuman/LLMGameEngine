@@ -76,6 +76,23 @@ function New-AddonPayload($Root,$Owners) {
     $addons.physics = [ordered]@{requires=@();files=$paths}
     return $addons
 }
+# The ZIPs are public: no file may name a folder of the Mac that made them.
+function Assert-NoMakerPath([string[]]$Roots,[string[]]$Folders) {
+    $latin = [Text.Encoding]::Latin1
+    $words = @(foreach ($folder in $Folders) {
+        $latin.GetString([Text.Encoding]::UTF8.GetBytes("$($folder.TrimEnd('/'))/"))
+        $latin.GetString([Text.Encoding]::Unicode.GetBytes("$($folder.TrimEnd('/'))/"))
+    })
+    $bad = @(foreach ($root in $Roots) {
+        foreach ($file in [IO.Directory]::EnumerateFiles($root,'*',[IO.SearchOption]::AllDirectories)) {
+            $text = $latin.GetString([IO.File]::ReadAllBytes($file))
+            foreach ($word in $words) {
+                if ($text.Contains($word,[StringComparison]::Ordinal)) { [IO.Path]::GetRelativePath($root,$file); break }
+            }
+        }
+    })
+    if ($bad.Count) { throw "SDK_MAKER_PATH: $($bad.Count) files name a folder of this Mac: $($bad[0..4] -join ', ')" }
+}
 function New-CorePayload($Sdk,$Id,$Material) {
     Assert-Name $Id
     foreach ($dll in $scene + $js) { Copy-Payload "$candidate/lib/$dll.dll" "$Sdk/lib/$dll.dll" }

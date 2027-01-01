@@ -26,6 +26,7 @@ Invoke-Stage material @() {
 Invoke-Stage payload @('js','material','molten','downloads','tools') {
     if (![IO.File]::Exists("$out/devices")) { Invoke-Logged xcrun @('clang',"$PSScriptRoot/../probe/devices.c",'-o',"$out/devices") doctorBuild }
     New-CorePayload "$inner/EngineSdk" $id $Material
+    Assert-NoMakerPath $inner,"$out/pack" $HOME,$out,$repo
     $stage.bytes = Get-Bytes $inner
 }
 # Validate the lock and the full material contract (including the cache key)
