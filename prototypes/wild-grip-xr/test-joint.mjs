@@ -1,4 +1,4 @@
-// Usage: node test-joint.mjs <SDK-built game product>
+// Usage: node test-joint.mjs <SDK-built game product> [--quick]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
@@ -46,6 +46,15 @@ function pose(n,mode){
   if(mode==='no-grip')l.squeeze=0;
   lastGrip=l;
   const packet=knife.update(l,r,mode!=='blur',origin,scene.view,reply,false);
+  if(packet?.[13]===1 && reply[32]===2){
+    assert.equal(knife.guide.crossed,true);
+    // One display update without a worker submission. Let the wrist relax
+    // while keeping the grip closed and check the original packet survives.
+    const relaxed=replayHands(2,reply,scene.view,origin,cameraRig,Vector3)[0];
+    const retry=knife.update(relaxed,null,true,origin,scene.view,reply,false);
+    assert.deepEqual(retry,packet);
+    return step(retry);
+  }
   return step(packet);
 }
 for(const test of ['miss','slack','no-grip']){
@@ -57,14 +66,21 @@ for(const test of ['miss','slack','no-grip']){
 assert.equal(pose(2)[32],2);
 assert.equal(pose(3,'blur')[32],1);
 assert.equal(pose(4)[32],1);
-const stages=[];
+const stages=[],quick=process.argv.includes('--quick');
+let contact,detached;
 for(let n=0;n<240;n++){
-  const r=pose(n),stage=r[32];
+  // A quick grip, pull and single crossing must work even when the preview
+  // has had no time to finish. Keep the other hand stationary after crossing.
+  const r=pose(quick?([0,2,16][n]??36):n),stage=r[32];
+  if(knife.cut)contact??=n;
   if(stages.at(-1)!==stage){stages.push(stage);console.log(n,stage,r.slice(42),text())}
   assert.notEqual(stage,7);
-  if(stage===6)break;
+  if(stage===6){detached=n;break}
 }
-assert.deepEqual(stages,[1,2,3,4,5,6]);
+// A fully warmed cut finishes in the same simulation update.
+assert.match(stages.join(','),/^1,2(,3)?,6$/);
+assert.ok(contact!=null && detached>=contact);
+console.log('Simulation updates after crossing',detached-contact);
 assert.equal(page.xrGrip[43],1);
 assert.ok(page.xrGrip[45]>=0 && page.xrGrip[46]>=0);
 assert.notEqual(page.xrGrip[45],page.xrGrip[46]);

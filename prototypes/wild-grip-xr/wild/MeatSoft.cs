@@ -856,7 +856,7 @@ public sealed partial class MeatSoft
         else plan.Reason = "この線では取れない　ぐるっと囲む";
     }
 
-    internal int Apply(Forecast plan, bool board = false)
+    internal int Apply(Forecast plan, bool board = false, Grains? pull = null)
     {
         int count = 0;
         Team.During(() =>
@@ -869,7 +869,14 @@ public sealed partial class MeatSoft
                 nailed = plan.Last ? -1 : plan.Anchor;
                 if (plan.Last || plan.Across) Opened = true;
             }
-            volume.Apply(plan.Stroke); count = volume.Severed.Count;
+            volume.Apply(plan.Stroke);
+            if (pull is not null && volume.Severed.Count != 0)
+            {
+                Outward(pull);
+                // Same final radius and bone rules as the last manual pull.
+                SeverOutward(MeatFlank.JointAt.ToVector3(), .70f, pull.KnifeSelection);
+            }
+            count = volume.Severed.Count;
             if (count == 0) return;
             Release(); trails = []; left = [];
             var touched = new HashSet<int>();
@@ -915,6 +922,14 @@ public sealed partial class MeatSoft
         }
         outward = all;
     }
+    private void SeverOutward(Vector3 from, float within, HashSet<int>? hipSide)
+    {
+        float squared = within * within;
+        foreach (var (low, axis, before, at) in outward)
+            if (Vector3.DistanceSquared(at, from) <= squared && (!before || volume.Inside[low]) &&
+                volume.Sever(low, axis, hipSide))
+                volume.Severed.Add((low, axis));
+    }
     /// <summary>How far the links that <see cref="Outward"/> found lie from a place, at most.</summary>
     internal float Outmost(Vector3 from) { float far = 0; foreach (var link in outward) far = Math.Max(far, Vector3.DistanceSquared(link.At, from)); return MathF.Sqrt(far); }
     /// <summary>Parts these grains from all others that are nearer than a distance to a place in the uncut shape. Returns the links that gave way.</summary>
@@ -924,7 +939,9 @@ public sealed partial class MeatSoft
         {
             Outward(grains);
             var hipSide = !hip ? null : grains is Grains group ? group.KnifeSelection : grains as HashSet<int>;
-            volume.Severed.Clear(); foreach (var (low, axis, before, at) in outward) if (!(Vector3.DistanceSquared(at, from) > within * within) && (!before || volume.Inside[low]) && volume.Sever(low, axis, hipSide)) { volume.Severed.Add((low, axis)); count++; }
+            volume.Severed.Clear();
+            SeverOutward(from, within, hipSide);
+            count = volume.Severed.Count;
             if (count == 0) return; Release(); trails = []; left = []; var touched = new HashSet<int>(); foreach (var (low, axis) in volume.Severed) { touched.Add(LatticeOf(low)); touched.Add(LatticeOf(low + volume.Step(axis))); }
             Regroup(touched); Rewire(touched); RefreshSurface();
         });

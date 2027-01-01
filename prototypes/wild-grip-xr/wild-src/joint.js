@@ -61,7 +61,6 @@ export class JointKnife {
     const offset=delta.clone().clampLength(0,.034);
     this.mark=point.clone().add(offset);
     this.correction={at:point.toArray(),delta:offset.toArray(),radius:.10,leg:true};
-    this.guide={center,axis,taut};
     if(held.tip){
       const tip=vec(held.tip),dir=vec(knife.direction);
       this.tool={tip,heel:tip.clone().addScaledVector(dir,-.105),down:held.down,dir};
@@ -75,12 +74,17 @@ export class JointKnife {
         this.start=a;pulse('right',.24,20);
       }
       if(this.start&&Math.abs(along(b))>=.015&&along(this.start)*along(b)<0){
-        this.cut=[this.start,b];pulse('right',.65,55);
+        // Capture tension and stroke together. A delayed worker submission
+        // must see the pull at contact even if the wrist has already relaxed.
+        this.cut={from:this.start,to:b,pull:delta,stroke:this.serial};
+        pulse('right',.65,55);
       }
     }else if(!held.contact&&held.tip&&vec(held.tip).distanceTo(center)>.039)this.start=null;
-    if(this.cut&&taut){
-      packet[13]=1;this.cut[0].toArray(packet,14);this.cut[1].toArray(packet,17);
-      packet[20]=this.serial;
+    this.guide={center,axis,taut,crossed:!!this.cut};
+    if(this.cut){
+      this.cut.pull.toArray(packet,10);
+      packet[13]=1;this.cut.from.toArray(packet,14);this.cut.to.toArray(packet,17);
+      packet[20]=this.cut.stroke;
     }
     return packet;
   }

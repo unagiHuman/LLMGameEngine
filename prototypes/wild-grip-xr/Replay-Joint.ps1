@@ -2,18 +2,19 @@
 param(
     [switch]$Reach,
     [ValidateSet('Blade','Carry','Drop')][string]$Until='Carry',
+    [string]$Product,
     [string]$Simulator="$HOME/UnityProj/LLMGameEngine/artifacts/worktrees/dynamic-streams/src/Engine.Quest.Simulator"
 )
 $ErrorActionPreference='Stop'
 $base=Join-Path $PSScriptRoot 'Wild-72'
-$product=(Get-Content "$base/wild-product.txt" -Raw).Trim()
+if(!$Product){$Product=(Get-Content "$base/wild-product.txt" -Raw).Trim()}
 $id=[guid]::NewGuid().ToString('N').Substring(0,8)
 $stage="$base/joint-$id"
 $flags=@()
 if($Reach){$flags+='--reach'}
 if($Until -eq 'Blade'){$flags+='--hold'}
 if($Until -eq 'Drop'){$flags+='--drop'}
-& node "$PSScriptRoot/stage-joint.mjs" $product $stage @flags
+& node "$PSScriptRoot/stage-joint.mjs" $Product $stage @flags
 if($LASTEXITCODE){throw 'Replay staging failed'}
 $old=@{}
 foreach($key in 'DOTNET_TieredCompilation','ENGINE_XR_SCALE','ENGINE_XR_MULTIVIEW','ENGINE_XR_SHADER_INPUT','GPU_PRIORITY'){
@@ -39,9 +40,11 @@ try{
         if($phases -ne '0,1,2' -or $s.separated){throw 'Cut before the blade crossed the joint'}
         return
     }
-    if($phases -notmatch '^0,1,2,3,4,5,6(,0)?$' -or $s.separated[0] -ne 1 -or
+    if($phases -notmatch '^0,1,2(,3(,4,5)?)?,6(,0)?$' -or $s.separated[0] -ne 1 -or
        $s.separated[1] -ne 1 -or $s.separated[2] -lt 0 -or $s.separated[3] -lt 0 -or
        $s.separated[2] -eq $s.separated[3]){throw "Separation failed ($phases)"}
+    if($s.cutToHandMs -le 0 -or $s.cutToHandFrames -lt 1){throw 'Missing controller timing'}
+    Write-Output "Blade to grip $($s.cutToHandMs) ms ($($s.cutToHandFrames) frames), phases $phases"
     $sum=0
     foreach($i in 0..2){$sum+=[Math]::Pow($s.afterCarry[$i]-$s.beforeCarry[$i],2)}
     $distance=[Math]::Sqrt($sum)

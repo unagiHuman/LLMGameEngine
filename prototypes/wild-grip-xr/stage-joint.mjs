@@ -40,7 +40,22 @@ const replay=`
   const stage=stats.xrGrip?.[32]||0;
   const stages=stats.jointStages??=[];
   if(stage!==stages.at(-1)?.[0])stages.push([stage,n,stats.updates]);
-  if(stage===6&&!stats.separated)stats.separated=stats.xrGrip.slice(43,47);
+  if(stage===6&&!stats.separated){
+    stats.separated=stats.xrGrip.slice(43,47);
+    stats.handOff=stats.updates;
+    stats.cutToHandFrames=stats.handOff-stats.cutFrame;
+    stats.cutToHandMs=time-stats.cutTime;
+  }
   if(n===230&&scene)stats.beforeJoint=scene.runs.map(r=>textLabels.get(r.image)).filter(Boolean).join(' ');
 `;
-writeFileSync(path,"import {replayHands,carryHands} from './joint-replay.mjs';\nlet lastGrip,releasedAt;\n"+source.replace('  stats.updates++;','  stats.updates++;'+replay));
+// Measure the first accepted controller sweep, including worker queueing,
+// mesh staging and any missed periods. Phase 3 may never need to be displayed.
+const hand='  page.hand?.(leg??sample);';
+assert(source.includes(hand));
+const timed=source.replace(hand,hand+`
+  if(leg?.[13]===1&&stats.cutFrame==null){
+    stats.cutFrame=stats.updates;
+    stats.cutTime=time;
+    stats.immediateFeedback=joint.guide?.crossed===true;
+  }`);
+writeFileSync(path,"import {replayHands,carryHands} from './joint-replay.mjs';\nlet lastGrip,releasedAt;\n"+timed.replace('  stats.updates++;','  stats.updates++;'+replay));

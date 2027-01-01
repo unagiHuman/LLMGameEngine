@@ -176,12 +176,21 @@ function tools(base,rig,eye,depth,grip){
   const dark=[.02,.025,.028,1],gold=[1,.71,.17,1],mark=project(grip.mark);
   cross(mark,.018,dark);cross(mark,.012,gold);
   if(grip.guide){
-    const {center,axis,taut}=grip.guide;
+    const {center,axis,taut,crossed}=grip.guide;
     const a=project(center.clone().addScaledVector(axis,-.038));
     const b=project(center.clone().addScaledVector(axis,.038));
-    segment(a,b,.008,dark);
-    segment(a,b,.004,taut?[.34,1,.64,1]:[1,.70,.22,1]);
-    cross(project(center),.011,[1,1,1,1]);
+    const mid=project(center);
+    if(crossed&&mid){
+      // Acknowledge the stroke on the same XR frame, before mesh uploads.
+      const [x,y]=mid,lo=[x-.010,y],elbow=[x-.003,y+.012],hi=[x+.011,y-.015];
+      for(const [width,color] of [[.012,dark],[.006,[.34,1,.64,1]]]){
+        segment(lo,elbow,width,color);segment(elbow,hi,width,color);
+      }
+    }else{
+      segment(a,b,.008,dark);
+      segment(a,b,.004,taut?[.34,1,.64,1]:[1,.70,.22,1]);
+      cross(mid,.011,[1,1,1,1]);
+    }
   }
   if(grip.tool?.dir){
     // Project the blade, bevel and handle separately for each eye.
