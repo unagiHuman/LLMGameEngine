@@ -6603,7 +6603,7 @@ bool CampCheck()
             if (LayName() is not null) { Press9(Centre9(LayAt)); Rest9(); }
             foreach (var button in Buttons7()) if (button.Text == "調理場へ") { Press9(Centre9(button.At)); Rest9(); break; }
             if (!Lumps().Any(l => Flow6() ? OnPlate(l.Grain) : scene.Dish!.Over(Mid5(soft.PieceOf(l.Grain)))) &&
-                Lumps().Where(l => Out5(soft.PieceOf(l.Grain)) && Mid5(soft.PieceOf(l.Grain)).Y < scene.BoardTop + .25f /* and not still in the deer */ && !TooWide6(Plate, Size6(soft.PieceOf(l.Grain), Quaternion.Identity))).OrderBy(l => Grams(l.Grain)).Select(l => (int?)l.Grain).FirstOrDefault() is { } small9)
+                Lumps().Where(l => Out5(soft.PieceOf(l.Grain)) && Mid5(soft.PieceOf(l.Grain)).Y < scene.BoardTop + .25f /* and not still in the deer */ && !TooWide6(Plate, Size6(soft.PieceOf(l.Grain), Quaternion.Identity))).OrderBy(l => Mid5(soft.PieceOf(l.Grain)).Y < scene.Fire!.Ground + .02f /* a crumb on the ground last */).ThenBy(l => Grams(l.Grain)).Select(l => (int?)l.Grain).FirstOrDefault() is { } small9)
             {
                 Press9(Screen(Mid5(soft.PieceOf(small9)) + new Vector3(0, .006f, 0)));
                 foreach (var button in Asked7()) if (button.Text == "皿にのせる") { Press9(Centre9(button.At)); break; }
@@ -6633,7 +6633,7 @@ bool CampCheck()
             {
                 Press9(new(.92f, .08f)); Press9(new(.92f, .08f)); Say2("no button stops it at the corner", progress.Ending < 0);
                 if (!Lumps().Any(l => Out5(soft.PieceOf(l.Grain)) && !TooWide6(Plate, Size6(soft.PieceOf(l.Grain), Quaternion.Identity))))
-                { Go5(Work5); Rest9(); Press9(Loin9()); Say2($"nothing is cut off yet, and the deer can still be gone on with: view {seenAt}", progress.Ending < 0 && seenAt == Deer5); return all; }
+                { Go5(Work5); Rest9(); var hung9 = Loin9(); /* from the rock the loin hangs above the picture: press what of the deer is to be seen */ if (hung9.Y < .05f) { var seen9 = volume.Some(211).Where(i => volume.Inside[i] && soft.PieceOf(i) == soft.PieceOf(loin)).Select(i => Screen(soft.At(i))).Where(p => p.X is > .02f and < .98f && p.Y is > .16f and < .6f).ToArray(); if (seen9.Length > 0) hung9 = seen9.MinBy(p => Vector2.DistanceSquared(p, new(.13f, .22f))); } Press9(hung9); Say2($"nothing is cut off yet, and the deer can still be gone on with: pressed {hung9:F2}, view {seenAt}", progress.Ending < 0 && seenAt == Deer5); return all; }
                 Complete9(); Still(260); Say2("the plate can be called done", Ended() && progress.Done && !leaving); Press9(new((MeatWords.ReviewAt.X + 200) / 1920, (MeatWords.ReviewAt.Y + 60) / 1080));
                 Press9(new((MeatWords.AnewAt.X + 200) / 1920, (MeatWords.AnewAt.Y + 50) / 1080));
             }
