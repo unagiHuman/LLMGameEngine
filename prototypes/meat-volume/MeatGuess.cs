@@ -66,11 +66,33 @@ internal sealed class MeatGuess
     private static double Alike((double X, double T)[] line, MeatGuess g)
     {
         double x0 = Math.Min(line.Min(p => p.X), g.X0 - .012), x1 = Math.Max(line.Max(p => p.X), g.X1 + .012), t0 = Math.Min(line.Min(p => p.T), g.T0), t1 = Math.Max(line.Max(p => p.T), g.T1); int both = 0, any = 0; const int n = 48;
-        for (int i = 0; i < n; i++) for (int k = 0; k < n; k++)
+        // One crossing per edge and row, using exactly the same sample points
+        // and strict comparison as the point-in-polygon test.
+        Span<double> columns = stackalloc double[n];
+        for (int i = 0; i < n; i++) columns[i] = x0 + (x1 - x0) * (i + .5) / n;
+        for (int k = 0; k < n; k++)
         {
-            double x = x0 + (x1 - x0) * (i + .5) / n, t = t0 + (t1 - t0) * (k + .5) / n; bool own = g.Holds(x, t), drawn = false; var a = line[^1];
-            foreach (var b in line) { if (a.T > t != b.T > t && x < a.X + (b.X - a.X) * (t - a.T) / (b.T - a.T)) drawn = !drawn; a = b; }
-            if (own && drawn) both++; if (own || drawn) any++;
+            double t = t0 + (t1 - t0) * (k + .5) / n;
+            ulong drawn = 0, own = 0;
+            var a = line[^1];
+            foreach (var b in line)
+            {
+                if (a.T > t != b.T > t)
+                {
+                    double crossing = a.X + (b.X - a.X) * (t - a.T) / (b.T - a.T);
+                    int lo = 0, hi = n;
+                    while (lo < hi)
+                    {
+                        int mid = (lo + hi) >> 1;
+                        if (columns[mid] < crossing) lo = mid + 1; else hi = mid;
+                    }
+                    drawn ^= (1UL << lo) - 1;
+                }
+                a = b;
+            }
+            for (int i = 0; i < n; i++) if (g.Holds(columns[i], t)) own |= 1UL << i;
+            both += BitOperations.PopCount(own & drawn);
+            any += BitOperations.PopCount(own | drawn);
         }
         return any == 0 ? 0 : both / (double)any;
     }
