@@ -111,6 +111,7 @@ self.onmessage=({data:{id,value,port}})=>{
       sink.gpuHair=value.gpuHair;
       sink.colorOnly=value.colorOnly;
       page=host(new MeatPage(null,sink),stats);
+      page.xrPreparedDraw=true;
       page.thermal=thermalClient(value.heat,stats);
       page.skinPool=skinPool(value.kernel,stats,value.peers);
       createMeat({arguments:[],wasmBinary:value.wasmBinary,page});

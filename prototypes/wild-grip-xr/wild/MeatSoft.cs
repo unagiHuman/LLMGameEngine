@@ -86,25 +86,25 @@ public sealed partial class MeatSoft
     private struct Cell { public int Lattice, Grains, Piece, First; public float Fill, Bone; public Vector3 Seam; public Quaternion Turn; public bool Alive, Asleep, Clings; public ulong Regions; }
     private struct Sample { public int Cell, Anchor; public Vector3 Rest, Normal, At, Facing; public bool Cut, Placed; public float Thick, Yield; public Vector4 Lo, Hi; }
 
-    private readonly MeatVolume volume; private readonly MeatSurface surface;
+    private MeatVolume volume; private MeatSurface surface;
     private readonly int cx, cy, cz; private readonly float size; private readonly Vector3 corner;
-    private readonly Thin<int> grainCell; private readonly List<int>[] copies; private readonly List<(int Low, int High)>?[] joins;
+    private Thin<int> grainCell; private List<int>[] copies; private List<(int Low, int High)>?[] joins;
     /// <summary>What cooking did to a cell: its rest size, how that size changes from side to side, and how much stiffer it is.</summary>
     private struct Form { public Vector3 Size, Across, Along; public float Stiff, Told; public bool Bent; public static readonly Form Raw = new() { Size = Vector3.One, Stiff = 1 }; }
     private Form[] forms = new Form[4096];
-    private Cell[] cells = new Cell[4096]; private int[] corners = new int[4096 * 8]; private int cellCount; private readonly Stack<int> free = [];
+    private Cell[] cells = new Cell[4096]; private int[] corners = new int[4096 * 8]; private int cellCount; private Stack<int> free = [];
     private Vector3[] x = [], v = [], before = []; private float[] w = []; private int nodeCount;
     private Vector3[] shown = []; // the nodes as they were at PrepareDrawing: a picture can be made from them while the next step moves the meat
     private int shownVersion = -1;
     internal int DrawingRevision { get; private set; }
     private Vector3[] tilt = []; // per node: three columns that turn uncut normals into world normals
-    private int[] order = []; private readonly List<(int Start, int End)>[] batches = [.. Enumerable.Range(0, 8).Select(_ => new List<(int, int)>())];
-    private readonly Dictionary<int, Sample[]> blockSamples = []; private Sample[] samples = []; private int sampleCount;
+    private int[] order = []; private List<(int Start, int End)>[] batches = [.. Enumerable.Range(0, 8).Select(_ => new List<(int, int)>())];
+    private Dictionary<int, Sample[]> blockSamples = []; private Sample[] samples = []; private int sampleCount;
     private readonly List<(int A, int B)> pairs = []; private readonly List<int> onBoard = [], onBlade = [];
     // Drawing a muscle off the leg: how fast the grip fades along it, how loose it gets, how far the fingers lead (m); how far a seam is drawn before it opens at its open edge, inside, askew, and off the bone;
     // how many cells open at once, 20 times a second; and the pull at which the fingers wait. Chosen so that a muscle comes off in one to three seconds and is not drawn thin.
     private const float Fade = .08f, Loosest = .15f, Lead = .010f, SeamEdge = 1.07f, SeamInside = 1.25f, SeamAskew = 1.20f, SeamBeside = 1.30f, Rips = 1.6f, OffBone = 1.20f, Enough = 1.1f; private const int AtOnce = 6;
-    private readonly List<(int Sample, Vector3 Offset, float Weight)> held = []; private bool fist; private Vector3 hand;
+    private List<(int Sample, Vector3 Offset, float Weight)> held = []; private bool fist; private Vector3 hand;
     /// <summary>For the pace test: ticks spent so far. Steps: contacts, cells, touching. Cuts: finding the edge, severing, regrouping, faces, contact points.</summary>
     public readonly long[] Spent = new long[8]; private long lap; private void Lap(int part) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); if (part >= 0) Spent[part] += now - lap; if (part >= 3) Lag.Add(part switch { 3 => "cut: locate", 4 => "cut: sever", 5 => "cut: regroup", _ => "cut: more" }, (now - lap) * 1000.0 / System.Diagnostics.Stopwatch.Frequency); lap = now; }
     /// <summary>For checks: everything that moves, as one number.</summary>
@@ -280,7 +280,7 @@ public sealed partial class MeatSoft
 
     private const int Watch = 10; private const float Calm = .0005f, Shove = .25f, Slip = .002f;
     private bool[] still = []; private int sinceLook; private Vector3[] seen = []; private int seenVersion = -1;
-    private readonly Dictionary<int, int> calm = [], tired = []; private readonly Dictionary<int, (int Grain, Vector3 At)[]> props = [];
+    private Dictionary<int, int> calm = [], tired = []; private Dictionary<int, (int Grain, Vector3 At)[]> props = [];
     public bool AllAsleep => order.Length == 0;
     public int AsleepCells { get { int count = 0; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep) count++; return count; } }
     public bool Asleep(int cell) => cell < 0 || cells[cell].Asleep;
@@ -1253,7 +1253,7 @@ public sealed partial class MeatSoft
     // ---- bone and seams --------------------------------------------------------------------------------------------
 
     /// <summary>All bones, each stiff in itself. Ribs whose cells touch are one until a knife was between them.</summary>
-    internal readonly List<MeatBone> Bones = [];
+    internal List<MeatBone> Bones = [];
     // The side of the deer: the leg is -1, spine and cage 0, and each rib has its own number.
     private bool racks => MeatFlank.On && MeatFlank.Hip && MeatFlank.Racks && !volume.Ribs; private const int RibBase = 80; private Thin<sbyte>? regions; private Dictionary<int, List<int>[]>? over;
     private int Region(int i) { Regions(); return regions![i]; }
@@ -1281,7 +1281,7 @@ public sealed partial class MeatSoft
     }
     /// <summary>How many whole ribs a set of grains holds.</summary>
     internal int RibsIn(IEnumerable<int> grains) { if (!racks) return 0; var all = new HashSet<int>(); foreach (int i in grains) if (volume.IsBone(i) && Region(i) is > 0 and var r) all.Add(r); return all.Count; }
- private readonly MeatBone legBone = new(); private int[] boneOf = []; internal MeatBone Bone => legBone;
+ private MeatBone legBone = new(); private int[] boneOf = []; internal MeatBone Bone => legBone;
     /// <summary>Bones that can come apart: ribs, or the side of the deer from which the leg comes off. Each lump of bone is stiff by itself.</summary>
     private bool Several => volume.Ribs || MeatFlank.On && MeatFlank.Hip; internal MeatBone BoneIn(int piece) { foreach (var b in Bones) if (cells[b.Cell].Alive && cells[b.Cell].Piece == piece) return b; return legBone; }
     private void Skeleton()
@@ -1343,8 +1343,8 @@ public sealed partial class MeatSoft
         return count;
     }
 
-    private readonly List<(int Cell, bool Bone)> parting = []; private readonly List<(float Pull, int Cell, bool Bone)> opening = []; private float[] drawn = []; private int sincePart; private byte drawnOut; private float strain, ease; /* checks since a seam last gave way: then the hand draws harder, bit by bit */ private int idle;
-    private readonly List<float> pulls = []; private readonly List<(float Pull, int Cell)> ripping = [];
+    private List<(int Cell, bool Bone)> parting = []; private readonly List<(float Pull, int Cell, bool Bone)> opening = []; private float[] drawn = []; private int sincePart; private byte drawnOut; private float strain, ease; /* checks since a seam last gave way: then the hand draws harder, bit by bit */ private int idle;
+    private readonly List<float> pulls = []; private List<(float Pull, int Cell)> ripping = [];
     /// <summary>Muscles hang together along their seams by loose tissue only. Where a hand draws two of them apart the seam opens, beginning where it is open already.</summary>
     private void WatchSeams()
     {
@@ -1402,7 +1402,7 @@ public sealed partial class MeatSoft
     private void Shade(Vector3 a, Vector3 b) { foreach (var bone in Bones) for (int k = 0; k < EdgePoints; k++) if (!shade[k] && bone.To(P3.From(bone.ToUncut(Vector3.Lerp(a, b, k / (EdgePoints - 1f))))) < .0002) shade[k] = true; }
     private const int EdgePoints = 65;
     /// <summary>For each lump, the last blade edge as places in the uncut shape. Consecutive patches meet there exactly, however the meat has moved meanwhile.</summary>
-    private Dictionary<int, P3[]> trails = []; private Vector3 edgeA, edgeB; private readonly Dictionary<int, int> cameFrom = [];
+    private Dictionary<int, P3[]> trails = []; private Vector3 edgeA, edgeB; private Dictionary<int, int> cameFrom = [];
     public void LiftBlade() { if (trails.Count > 0) (left, leftCuts) = (trails, volume.CutLinks); trails = []; Knife = null; }
     private Dictionary<int, P3[]> left = []; private int leftCuts; private float endBefore = 2;
     /// <summary>Puts the blade back where it was lifted, in the shape of the uncut meat, so that a stroke goes on without leaving a thin bridge. Not after another cut.</summary>
@@ -1852,6 +1852,12 @@ public sealed partial class MeatSoft
     {
         if (carry is { } block)
         {
+#if WEB
+            if (block == grateTrip)
+            {
+                Move(block, handTurn, to); hand = to; return;
+            }
+#endif
             if (block.Plate != null)
             {
                 Move(block, handTurn, to); hand = to; return;

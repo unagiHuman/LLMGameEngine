@@ -14,6 +14,7 @@ public readonly record struct SurfaceVertex(Vector3 Position, Vector3 Normal, bo
 /// <summary>The faces of one lump inside one block. Four indices per quad, outward side counter-clockwise.</summary>
 public sealed class SurfacePatch
 {
+    internal SurfacePatch Fork() => (SurfacePatch)MemberwiseClone();
     public readonly List<SurfaceVertex> Vertices = [];
     public readonly List<ushort> Quads = []; /* a block has at most 12,288 corners */
     /// <summary>The points as drawn, a little uneven. Made once per patch, for the picture only.</summary>
@@ -25,20 +26,20 @@ public sealed class SurfacePatch
 /// share one surface point, placed where the remembered faces meet, so blade faces stay flat and their rims stay sharp.
 /// Each lump gets its own points: two sides of a cut never share one.
 /// </summary>
-public sealed class MeatSurface(MeatVolume volume)
+public sealed partial class MeatSurface(MeatVolume volume)
 {
     // Cell corners are numbered by bits x=1, y=2, z=4. The 12 cell edges: low corner and axis.
     private static readonly (int Corner, int Axis)[] Edges =
         [(0, 0), (2, 0), (4, 0), (6, 0), (0, 1), (1, 1), (4, 1), (5, 1), (0, 2), (1, 2), (2, 2), (3, 2)];
-    private readonly Dictionary<(int Block, int Piece), SurfacePatch> patches = [];
-    private readonly Dictionary<int, List<int>> blockPieces = [];
+    private Dictionary<(int Block, int Piece), SurfacePatch> patches = [];
+    private Dictionary<int, List<int>> blockPieces = [];
     public IReadOnlyDictionary<(int Block, int Piece), SurfacePatch> Patches => patches;
     /// <summary>How far, in grains, a point may leave its cell to reach the true rim of a thin wedge.</summary>
     public double Reach { get; init; } = 1;
     /// <summary>Patches replaced by the last update, for copies kept elsewhere such as GPU meshes.</summary>
-    public HashSet<(int Block, int Piece)> Changed { get; } = [];
+    public HashSet<(int Block, int Piece)> Changed { get; private set; } = [];
     /// <summary>All that changed since the picture was last made; between two pictures a quick knife makes many cuts.</summary>
-    internal HashSet<(int Block, int Piece)> Undrawn { get; } = [];
+    internal HashSet<(int Block, int Piece)> Undrawn { get; private set; } = [];
 
     /// <summary>Rebuilds only the blocks touched by cuts since the last call. Returns how many.</summary>
     public int Update()

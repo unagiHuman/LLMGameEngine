@@ -1,4 +1,4 @@
-// Usage: node test-joint.mjs <SDK-built game product> [--quick]
+// Usage: node test-joint.mjs <SDK-built game product> [--quick] [--far] [--grill]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
@@ -20,6 +20,36 @@ const page=host(new MeatPage(null,{gpuHair:true,colorOnly:true,program(){},mater
 }),stats);
 const real=performance.now.bind(performance);
 page.solverClock=real;
+// The asset baker needs a fully rendered split frame. Exercise the compact
+// authoritative reply used by the XR simulation in all other tests.
+page.xrPreparedDraw=!bake;
+const grill=process.argv.includes('--grill');
+let graphs=0,initialHeat,latestHeat,expectedGrains,expectedFaces;
+if(grill)page.thermal={
+  ready(){return 1},
+  begin(heap,graph,n,sy,sz,fine,ids,mask,props,input){
+    assert.equal(n,expectedGrains,'only the selected leg should heat');
+    if(graphs++===0){
+      const indices=new Int32Array(heap.buffer,ids,n);
+      const neighbors=new Uint8Array(heap.buffer,mask,n);
+      const lookup=new Map();
+      for(let k=0;k<n;k++)lookup.set(indices[k],k);
+      assert.equal(lookup.size,n);
+      let faces=0;
+      const offsets=[-1,1,-sy,sy,-sz,sz];
+      for(let k=0;k<n;k++)for(let d=0;d<6;d++){
+        if(!(neighbors[k]&(1<<d))){faces++;continue}
+        const other=lookup.get(indices[k]+offsets[d]);
+        assert(other!=null && (neighbors[other]&(1<<(d^1))),'heat link leaves the piece');
+      }
+      assert.equal(faces,expectedFaces);
+    }
+    let high=-Infinity;
+    for(const t of new Float32Array(heap.buffer,input,n))high=Math.max(high,t);
+    initialHeat??=high;latestHeat=high;
+    return 0; // observe the transfer, let the actual Wasm solver do this pass
+  }
+};
 Object.defineProperty(performance,'now',{value:()=>stamp,configurable:true});
 Date.now=()=>1800000000000+Math.floor(stamp);
 createMeat({arguments:[],wasmBinary:fs.readFileSync(new URL('src/Meat.wasm',root)),page});
@@ -57,6 +87,8 @@ function pose(n,mode){
   const packet=knife.update(l,r,mode!=='blur',origin,scene.view,reply,false);
   if(packet?.[13]===1 && reply[32]===2){
     assert.equal(knife.guide.crossed,true);
+    assert(reply[48]>0,'missing volume preview');
+    expectedGrains=reply[48];
     // One display update without a worker submission. Let the wrist relax
     // while keeping the grip closed and check the original packet survives.
     const relaxed=replayHands(2,reply,scene.view,origin,cameraRig,Vector3)[0];
@@ -69,7 +101,7 @@ function pose(n,mode){
 for(const test of ['miss','slack','no-grip']){
   for(let n=0;n<42;n++){
     const r=pose(n,test);
-    assert.ok(r[32]<=2 && r[43]===0,test);
+    assert.ok(r[32]<=2 && r[43]===0 && r[49]===0,test);
   }
 }
 assert.equal(pose(2)[32],2);
@@ -92,6 +124,10 @@ assert.match(stages.join(','),/^1,2(,3)?,6$/);
 assert.ok(contact!=null && detached>=contact);
 console.log('Simulation updates after crossing',detached-contact);
 assert.equal(page.xrGrip[43],1);
+assert.equal(page.xrGrip[49],expectedGrains);
+expectedFaces=page.xrGrip[50];
+assert(expectedFaces>0);
+console.log('Committed cooking graph',expectedGrains,expectedFaces);
 assert.ok(page.xrGrip[45]>=0 && page.xrGrip[46]>=0);
 assert.notEqual(page.xrGrip[45],page.xrGrip[46]);
 assert.ok(pulses.some(([side])=>side==='left')&&pulses.some(([side])=>side==='right'));
@@ -112,3 +148,15 @@ for(let t=0;t<=44;t++){
 assert.equal(page.xrGrip[44],0);
 for(let i=0;i<160;i++)step();
 console.log('Released',text());
+if(grill){
+  function click(x,y){
+    point(x,y,true);step();step();point(x,y,false);step();
+    for(let i=0;i<7;i++)step();
+  }
+  click(.35,.68);
+  assert(text().includes('網で焼く'),'missing grill action');
+  click(.918,.32);
+  for(let i=0;i<520&&(!graphs||graphs<3||latestHeat<=initialHeat);i++)step();
+  console.log('Grill',graphs,'passes, peak temperature',initialHeat,latestHeat);
+  assert(graphs>=3 && latestHeat>initialHeat && page.xrMetrics.heatBatches>0);
+}

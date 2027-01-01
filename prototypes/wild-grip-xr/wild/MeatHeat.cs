@@ -29,7 +29,7 @@ public sealed partial class MeatHeat
     /// <summary>Share of a grain's cube that is meat: the blade may pass close to a grain or far from it.</summary>
     private readonly Paged<float> filled;
     private readonly Paged<float> next; private readonly Paged<bool> exposed; private readonly MeatVolume volume; private readonly MeatSoft soft;
-    private struct Face { public int Grain, Upper, Lower; public float Between; public sbyte Axis, Way; public float Depth, Share, Part, Dry, Skin, Gap, Height, Press, Steam, Smoke, Glow; }
+    internal struct Face { public int Grain, Upper, Lower; public float Between; public sbyte Axis, Way; public float Depth, Share, Part, Dry, Skin, Gap, Height, Press, Steam, Smoke, Glow; }
     private Face[] faces = []; private int[] active = []; private byte[] near = []; private int seenVersion = -1; private HashSet<int> hot = [];
     /// <summary>Changes whenever the look of the meat may have changed.</summary>
     public int Version { get; private set; }
@@ -253,9 +253,25 @@ public sealed partial class MeatHeat
         }
         foreach (var f in faces) dryness[(f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0))] = f.Dry;
         hot = wanted; seenVersion = soft.Version; var grains = new List<int>(); var links = new List<byte>(); var open = new List<Face>();
+#if WEB
+        if (hip != null && hip.Version != soft.Version) hip = null;
+        if (hip is { } leg && hot.Count == 1 && hot.Contains(leg.Piece))
+        {
+            grains.AddRange(leg.Grains); links.AddRange(leg.Links); open.AddRange(leg.Faces);
+            for (int n = 0; n < leg.Grains.Length; n++) filled[leg.Grains[n]] = leg.Fill[n];
+        }
+        else
+#endif
         if (hot.Count > 0) for (int i = 0; i < volume.Inside.Length; i++)
         {
             if (!volume.Inside[i] || !hot.Contains(soft.PieceOf(i))) continue;
+            byte held = GrainShape(volume, i, open, out float fraction);
+            filled[i] = fraction;
+            grains.Add(i); links.Add(held);
+        }
+        // Bind topology to current heat, moisture and searing history.
+        foreach (int i in grains)
+        {
             if (Saved(i) is { Peak: > 20 } saved && Peak[i] < saved.Peak)
             {
                 // A second sear on the grate starts with the same gradient as a fresh slice.
@@ -264,19 +280,15 @@ public sealed partial class MeatHeat
                 Brown[i] = Math.Max(Brown[i], Math.Min(4, field.Y / Math.Max(.05f, field.W) * Ease(.06f, .85f, field.W)));
                 Firm[i] = saved.Firm; Water[i] = saved.Water;
             }
-            byte held = 0; exposed[i] = false;
-            for (int axis = 0; axis < 3; axis++) for (int way = -1; way <= 1; way += 2)
-            {
-                int other = i + way * volume.Step(axis), low = Math.Min(i, other); if (volume.Linked(low, axis) && volume.Inside[other]) { held |= (byte)(1 << axis * 2 + (way > 0 ? 1 : 0)); continue; }
-                float depth = .5f, share = 1; if (volume.Crossed(low, axis)) { ref readonly var c = ref volume.SeenFrom(low, axis, way < 0); depth = way > 0 ? c.T : 1 - c.T; share = MathF.Abs(axis == 0 ? c.Nx : axis == 1 ? c.Ny : c.Nz); }
-                // Two grains further in, between which the point 3 mm below the face lies.
-                float at = Math.Clamp(depth, .2f, 1); int upper = i; if (at < .5f) { upper = Inward(i, axis, way); at++; } int lower = Inward(upper, axis, way); float between = Math.Clamp(1.5f - at, 0, 1);
-                exposed[i] = true; open.Add(new() { Grain = i, Axis = (sbyte)axis, Way = (sbyte)way, Depth = Math.Clamp(depth, .2f, 1), Upper = upper, Lower = lower, Between = between, Share = share, Skin = Temperature[i], Dry = dryness.GetValueOrDefault((i, axis * 2 + (way > 0 ? 1 : 0))) });
-            }
-            // A slanted face opens two or three sides of one grain. They brown it together, not each in full.
-            float whole = 0; int first = open.Count; while (first > 0 && open[first - 1].Grain == i) whole += open[--first].Share; float meat = 1; for (int k = first; k < open.Count; k++) { var f = open[k]; f.Part = f.Share / Math.Max(whole, .01f); open[k] = f; meat += f.Share * (f.Depth - .5f); } filled[i] = Math.Clamp(meat, .5f, 1.8f);
-            if (volume.Ribs) { bool beside = volume.IsBone(i); for (int k = 0; k < 6 && !beside; k++) if ((held & 1 << k) != 0) beside = volume.IsBone(i + ((k & 1) != 0 ? 1 : -1) * volume.Step(k / 2)); if (beside) held |= 64; }
-            grains.Add(i); links.Add(held);
+            exposed[i] = false;
+        }
+        for (int n = 0; n < open.Count; n++)
+        {
+            var f = open[n];
+            exposed[f.Grain] = true;
+            f.Skin = Temperature[f.Grain];
+            f.Dry = dryness.GetValueOrDefault((f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0)));
+            open[n] = f;
         }
         // Cutting warm meat opens its cells: a face that was not there before, on a grain that was already warm, bleeds for a while.
         foreach (var f in open)
@@ -285,7 +297,7 @@ public sealed partial class MeatHeat
             float loose = (Bitten ? .85f : .50f) * MathF.Sqrt(Cooked[f.Grain]) * f.Part * (Water[f.Grain] - .4f) / .6f * (Bitten ? 1 : 1.3f - .85f * Rested); Water[f.Grain] -= loose; float grams = loose * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H); if (Bitten) for (int k = 0, i = f.Grain; k < 4; k++)
             {
                 // Teeth squeeze the meat some millimetres deep.
-                int next = Inward(i, f.Axis, f.Way); if (next == i) break; i = next; if (Cooked[i] < .03f || Water[i] < .45f) continue; float more = .55f * MathF.Sqrt(Cooked[i]) * f.Part * (Water[i] - .4f) / .6f; Water[i] -= more; grams += more * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H);
+                int next = Inward(volume, i, f.Axis, f.Way); if (next == i) break; i = next; if (Cooked[i] < .03f || Water[i] < .45f) continue; float more = .55f * MathF.Sqrt(Cooked[i]) * f.Part * (Water[i] - .4f) / .6f; Water[i] -= more; grams += more * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H);
             }
             if (Bitten && wounds.Count > 0 && mouths++ % 11 != 0) wounds[^1] = (wounds[^1].Site, wounds[^1].Grams + grams); else wounds.Add((new(f.Grain, f.Axis, f.Way, f.Depth), grams));
         }
@@ -300,7 +312,23 @@ public sealed partial class MeatHeat
         if (changedMake || makePiece >= 0) IndexMake();
     }
 
-    private int Inward(int grain, int axis, int way) { int next = grain - way * volume.Step(axis); return volume.Linked(Math.Min(grain, next), axis) && volume.Inside[next] ? next : grain; }
+    private static byte GrainShape(MeatVolume volume, int i, List<Face> open, out float fraction)
+    {
+        byte held = 0;
+        for (int axis = 0; axis < 3; axis++) for (int way = -1; way <= 1; way += 2)
+        {
+            int other = i + way * volume.Step(axis), low = Math.Min(i, other); if (volume.Linked(low, axis) && volume.Inside[other]) { held |= (byte)(1 << axis * 2 + (way > 0 ? 1 : 0)); continue; }
+            float depth = .5f, share = 1; if (volume.Crossed(low, axis)) { ref readonly var c = ref volume.SeenFrom(low, axis, way < 0); depth = way > 0 ? c.T : 1 - c.T; share = MathF.Abs(axis == 0 ? c.Nx : axis == 1 ? c.Ny : c.Nz); }
+            // Two grains further in, between which the point 3 mm below the face lies.
+            float at = Math.Clamp(depth, .2f, 1); int upper = i; if (at < .5f) { upper = Inward(volume, i, axis, way); at++; } int lower = Inward(volume, upper, axis, way); float between = Math.Clamp(1.5f - at, 0, 1);
+            open.Add(new() { Grain = i, Axis = (sbyte)axis, Way = (sbyte)way, Depth = Math.Clamp(depth, .2f, 1), Upper = upper, Lower = lower, Between = between, Share = share });
+        }
+        // A slanted face opens two or three sides of one grain. They brown it together, not each in full.
+        float whole = 0; int first = open.Count; while (first > 0 && open[first - 1].Grain == i) whole += open[--first].Share; float meat = 1; for (int k = first; k < open.Count; k++) { var f = open[k]; f.Part = f.Share / Math.Max(whole, .01f); open[k] = f; meat += f.Share * (f.Depth - .5f); } fraction = Math.Clamp(meat, .5f, 1.8f);
+        if (volume.Ribs) { bool beside = volume.IsBone(i); for (int k = 0; k < 6 && !beside; k++) if ((held & 1 << k) != 0) beside = volume.IsBone(i + ((k & 1) != 0 ? 1 : -1) * volume.Step(k / 2)); if (beside) held |= 64; }
+        return held;
+    }
+    private static int Inward(MeatVolume volume, int grain, int axis, int way) { int next = grain - way * volume.Step(axis); return volume.Linked(Math.Min(grain, next), axis) && volume.Inside[next] ? next : grain; }
 
     /// <summary>How far each open face is from the plate. Infinite when it does not look at it.</summary>
     private void Measure() => Team.Each((faces.Length + 1023) / 1024, part =>

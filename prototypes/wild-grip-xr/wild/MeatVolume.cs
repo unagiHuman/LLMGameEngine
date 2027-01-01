@@ -21,7 +21,7 @@ public readonly record struct P3(double X, double Y, double Z)
 /// A cut only severs links and remembers where and at what angle the blade crossed them.
 /// The surface, and later the elastic cells, are derived copies that can always be rebuilt.
 /// </summary>
-public sealed class MeatVolume
+public sealed partial class MeatVolume
 {
     /// <summary>Where the surface crosses one link, seen from one end. T runs from the low grain (0) to the high grain (1).</summary>
     internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut, Rounded; public byte Saw; }
@@ -97,9 +97,9 @@ public sealed class MeatVolume
     public readonly int Nx, Ny, Nz;
     public readonly double H;
     public readonly P3 Origin;
-    internal readonly bool[] Inside;
+    internal bool[] Inside;
     // Per grain and axis: slot*2 is the crossing seen by the low end, slot*2+1 by the high end. 0 = no crossing.
-    private readonly Thin<int> link; // only faces and cuts take memory
+    private Thin<int> link; // only faces and cuts take memory
     private Crossing[] crossings = new Crossing[1 << 16];
     private int crossingCount = 2;
     public int GrainCount { get; private set; }
@@ -110,7 +110,7 @@ public sealed class MeatVolume
     public SortedDictionary<int, (int Grains, int From)> Pieces { get; } = [];
     public int PieceCount => Pieces.Count;
     private int nextPiece;
-    internal readonly bool[] DirtyBlocks;
+    internal bool[] DirtyBlocks;
     internal readonly int Bx, By, Bz;
 
     /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
@@ -353,7 +353,7 @@ public sealed class MeatVolume
     internal Func<int, bool>? Allow;
     /// <summary>While set, a cut right across a bone parts it too.</summary>
     internal bool Sawing;
-    internal readonly List<(int Low, int Axis)> Severed = [];
+    internal List<(int Low, int Axis)> Severed = [];
 
     private readonly Dictionary<int, int[]> some = [];
     /// <summary>Every n-th place of the lattice that held meat at the beginning, in order; most of the lattice is air. Ask Inside as well: meat goes, but none comes.</summary>

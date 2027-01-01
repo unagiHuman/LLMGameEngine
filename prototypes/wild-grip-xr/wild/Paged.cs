@@ -33,11 +33,30 @@ public sealed class Thin<T> where T : struct, IEquatable<T>
     private const int Bits = 6, Many = 1 << Bits;
     private readonly T[][] pages; private readonly T[] blank = new T[Many];
     public readonly int Length;
+    // A prepared cut owns the pages it edits. The source must stay at the
+    // same topology revision until adoption or disposal.
+    private bool[]? shared;
+    internal Thin<T> Fork()
+    {
+        var result = new Thin<T>(Length, blank[0]) { shared = new bool[pages.Length] };
+        for (int i = 0; i < pages.Length; i++) if (pages[i] != blank)
+        {
+            result.pages[i] = pages[i]; result.shared[i] = true;
+        }
+        return result;
+    }
     public Thin(int length, T first = default) { Length = length; Array.Fill(blank, first); pages = new T[(length + Many - 1) >> Bits][]; Array.Fill(pages, blank); }
     public T this[int i]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(pages[i >> Bits]), i & Many - 1);
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set { var page = pages[i >> Bits]; if (ReferenceEquals(page, blank)) { if (value.Equals(blank[0])) return; page = Open(i >> Bits); } Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(page), i & Many - 1) = value; }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set
+        {
+            int n = i >> Bits;
+            var page = pages[n];
+            if (ReferenceEquals(page, blank)) { if (value.Equals(blank[0])) return; page = Open(n); }
+            else if (shared != null && shared[n]) { pages[n] = page = (T[])page.Clone(); shared[n] = false; }
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(page), i & Many - 1) = value;
+        }
     }
     // Several threads may touch the same page first.
     private T[] Open(int at) { var page = (T[])blank.Clone(); var was = Interlocked.CompareExchange(ref pages[at], page, blank); return ReferenceEquals(was, blank) ? page : was; }

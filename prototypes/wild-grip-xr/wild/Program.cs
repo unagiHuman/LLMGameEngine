@@ -171,6 +171,9 @@ bool deerPress13 = false, reveal13 = false, extra13 = false, manual13 = false;
 int down13 = -1; bool fromRock18 = false;
 #if WEB
 var xrHold = new XrHold();
+MeatScene.HipPlan? preparedJoint = null;
+MeatSoft.Forecast? preparedForecast = null;
+bool adoptedJoint = false;
 int jointStage = 0, jointOwner = 0, jointCount = 0;
 int jointCarry = -1;
 Vector3 jointStart = default;
@@ -2497,6 +2500,9 @@ void Send7(int grain, int to, bool fromHand = false)
     bool across = to == Grate && Across13(piece);
     if (to == Grate && !ForGrate13(piece)) { widePole7 = true; crowd6 = tick; sound?.Cannot(); return; }
     if (!fromHand && !soft.GrabMiddle(grain, transport: true)) return;
+#if WEB
+    if (to == Grate && scene.Heat.IsPreparedHip(piece)) soft.LiftForGrate(piece);
+#endif
     fast11.Cancel(); gauge?.Forget([piece]); timers7 = null;
     var f = scene.Fire!;
     laying = null; lying = 0; fresh7 = false;
@@ -2918,7 +2924,11 @@ void Carve6(Vector2 at)
 }
 void Lift6()
 {
-    if (cut6.Hide + cut6.Flesh > 0) { learnt = true; if (cut6.Flesh > 0) chat.Tell(MeatChat.About.Slice, tick); } soft.LiftBlade(); foreach (var own in scene.Hides) { own.LiftBlade(); if (cut6.Hide > 0) own.Gape(); } blade6 = null; flat = null; if (sawing6 is not { Bow: true }) soft.Loosened(350); soft.PrepareDrawing(); if (sawing6 is not { Last: true }) scene.Refresh();
+    if (cut6.Hide + cut6.Flesh > 0) { learnt = true; if (cut6.Flesh > 0) chat.Tell(MeatChat.About.Slice, tick); } soft.LiftBlade(); foreach (var own in scene.Hides) { own.LiftBlade(); if (cut6.Hide > 0) own.Gape(); } blade6 = null; flat = null;
+#if WEB
+    if (adoptedJoint) return;
+#endif
+    if (sawing6 is not { Bow: true }) soft.Loosened(350); soft.PrepareDrawing(); if (sawing6 is not { Last: true }) scene.Refresh();
 }
 // Without the knife: meat that a cut goes round is drawn off the bone, with its hide if it still has it; else the lip of the hide is taken.
 bool Begin6(Hand hand, Vector2 at)
@@ -3739,7 +3749,21 @@ void Run6()
         var cut = sawing6!;
         // The hands have already made the stroke and tensioned the hip.
         // Apply both sets of links before rebuilding connectivity once.
+#if WEB
+        adoptedJoint = false;
+        if (jointPull && preparedJoint is { } ready && preparedForecast == cut &&
+            ready.Side == MeatFlank.Near && soft.CanStageHip && scene.Heat.CanStageHip && ready.Valid())
+        {
+            scene.AdoptHip(ready);
+            cut6 = (0, ready.Count);
+            adoptedJoint = true;
+        }
+        else
+#endif
         cut6 = (0, soft.Apply(cut, pull: jointPull ? cut.Parts[0].Own : null));
+#if WEB
+        preparedJoint = null; preparedForecast = null;
+#endif
         if (cut.Bow)
         {
             loin = cut.Last ? -1 : cut.Anchor;
@@ -3895,6 +3919,9 @@ Vector3 At6(int i) => volume.Position(i % volume.Nx, i / volume.Nx % volume.Ny, 
 void WarmJoint6()
 {
     long start = Stopwatch.GetTimestamp();
+    if (preparedJoint != null && preparedJoint.Valid() && early6?.Result == preparedForecast) return;
+    preparedJoint = null;
+    if (early6 is { LegRoute: not null } old && !old.Valid()) DiscardPreview6();
     if (early6 is null)
     {
         var owner = soft;
@@ -3907,7 +3934,13 @@ void WarmJoint6()
     }
     if (early6 is not { LegRoute: not null } job) return;
     if (!job.Finished) StepPreview6(start);
-    else if (job.Result.Parts is [{ Leg: true } leg]) soft.Outward(leg.Own);
+    else if (job.Result.Parts is [{ Leg: true } leg] && preparedForecast != job.Result)
+    {
+        preparedForecast = job.Result;
+        preparedJoint = scene.StageHip(job.Result, job.Valid);
+        if (preparedJoint == null) soft.Outward(leg.Own);
+        xrHold.Joint[19] = (float)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
 }
 void JointStep(Hand hand, bool available)
 {
@@ -3916,7 +3949,7 @@ void JointStep(Hand hand, bool available)
     int id = xrHold.Enabled && sample[0] < 0 ? -(int)sample[0] : 0;
     if (jointStage == 2 && (id != jointOwner || !available || !Flow6() || seenAt != Deer5 || trace6 is not null))
     {
-        DiscardPreview6();
+        if (preparedJoint == null) DiscardPreview6();
         soft.EndPull();
     }
     if (jointCarry >= 0)
@@ -3977,7 +4010,7 @@ void JointStep(Hand hand, bool available)
         var axis = Vector3.Normalize(Vector3.Cross(scene.Target - scene.Eye, Vector3.UnitY));
         j[1]=point.X; j[2]=point.Y; j[3]=point.Z; j[4]=center.X; j[5]=center.Y; j[6]=center.Z; j[7]=axis.X; j[8]=axis.Y; j[9]=axis.Z;
         j[15] = MeatFlank.Near;
-        if (id == 0) { jointOwner = 0; jointStage = 1; }
+        if (id == 0) { jointOwner = 0; jointStage = 1; WarmJoint6(); }
         else
         {
             Vector3 Read(int n) => new(sample[n], sample[n+1], sample[n+2]);
@@ -4038,21 +4071,24 @@ void JointStep(Hand hand, bool available)
             if (thigh >= 0 && soft.PieceOf(thigh) >= 0 && soft.LegOff && soft.PieceOf(thigh) != soft.PieceOf(loin))
             {
                 jointStage = 6; jointCount++;
+                j[17] = scene.Heat.HipGrains; j[18] = scene.Heat.HipFaces;
                 j[13] = soft.PieceOf(thigh); j[14] = soft.PieceOf(loin);
                 j[12] = 0;
                 limbs6 = false;
-                if (id == jointOwner && id != 0 && soft.GrabMiddle(thigh, transport:true))
+                if (id == jointOwner && id != 0 && (adoptedJoint || soft.GrabMiddle(thigh, transport:true)))
                 {
                     jointCarry = thigh; j[12] = 1;
                     jointStart = soft.Hand;
                     sound?.PickMeat();
                 }
                 else Send7(thigh, Rock);
+                adoptedJoint = false;
             }
             else jointStage = 7;
         }
         else { plan6 = null; Forget6(); soft.EndPull(); jointStage = 7; }
     }
+    j[16] = preparedJoint?.Graph.Grains.Length ?? 0;
     j[0] = jointStage; j[10] = jointOwner; j[11] = jointCount;
 }
 #endif
@@ -4105,7 +4141,15 @@ void FinishPull6(Hand hand, (int Grain, MeatSoft.Grains Own, Vector3 From, float
         if (Flow6()) soft.DropTrimmings(t.Grain, raised6);
         else soft.Loosened(350);
         return 0;
-    }); if (limb6 || rack6) { scene.Skin!.Follow(); int torn = scene.Skin.Sever(soft.PieceOf, soft.PieceOf(loin)); if (args.Contains("--say")) Console.WriteLine($"off, hide torn at {torn}, on the leg {scene.Skin.Stuck(soft.PieceOf(t.Grain))}"); } if (rack6 || sawnPart) scene.Uncover(t.Grain); if (limb6 && Flow6()) scene.OpenHip(); scene.Refresh(); hand.Grain = t.Grain; hand.Still = false; chat.Tell(MeatChat.About.Loose, tick); if (Flow6()) taken6 = true; else HuntTouch(hand, PointerEventKind.Move, PointerButton.Primary, hand.Last);
+    }); if (limb6 || rack6) { scene.Skin!.Follow(); int torn = scene.Skin.Sever(soft.PieceOf, soft.PieceOf(loin)); if (args.Contains("--say")) Console.WriteLine($"off, hide torn at {torn}, on the leg {scene.Skin.Stuck(soft.PieceOf(t.Grain))}"); } if (rack6 || sawnPart) scene.Uncover(t.Grain);
+#if WEB
+    if (!adoptedJoint)
+#endif
+    {
+        if (limb6 && Flow6()) scene.OpenHip();
+        scene.Refresh();
+    }
+    hand.Grain = t.Grain; hand.Still = false; chat.Tell(MeatChat.About.Loose, tick); if (Flow6()) taken6 = true; else HuntTouch(hand, PointerEventKind.Move, PointerButton.Primary, hand.Last);
 }
 // Whether a line drawn on the picture goes over the place of the loin in the deer. Any way across or along its edge will do.
 bool Across5(Vector2 a, Vector2 b)
@@ -8820,7 +8864,17 @@ void Play()
             run6 is null && plan6 is null && trace6 is null && rip6 is null && fold6 is null &&
             held is null && tug6 is null && progress.Ending < 0 && HideStage6() ? scene.Skin : null;
         xrHold.Update(Grabbable(),scene.Eye);
+        int priorJoint = jointCount;
         JointStep(hand, free && MeatKitchen.Hunt && !leaving && !exit && !input["reset"].Pressed && progress.Ending < 0);
+        // The renderer already holds the exact split surfaces. Return the
+        // simulation receipt now. The next tick consumes movement or release
+        // before publishing the full deformable drawing for further carving.
+        if (jointCount != priorJoint && jointCarry >= 0 && xrHold.Joint[17] > 0 &&
+            xrHold.Sample[21] == 1)
+        {
+            xrHold.Publish(null, scene.Eye, Vector3.Normalize(scene.Target - scene.Eye));
+            return true;
+        }
         // Rasterize both fixed prompts during XR startup. The first cut and
         // the first grip each publish several megabytes of new geometry.
         if (xrHold.Enabled && xrGripHint is null)

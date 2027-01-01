@@ -36,6 +36,22 @@ const replay=`
     const t=stats.updates-releasedAt;
     [left,right]=carryHands(lastGrip,t,${process.argv.includes('--drop')}&&t>=95);
     if(${process.argv.includes('--early')}&&t>=2)left.squeeze=0;
+    if(${process.argv.includes('--grill')}&&stats.separated&&stats.xrGrip?.[32]===0){
+      stats.benchTick??=n;
+      const after=n-stats.benchTick;
+      const lines=scene.runs.map(r=>textLabels.get(r.image)).filter(Boolean);
+      if(!stats.netMenu&&lines.includes('網で焼く'))stats.netMenu=n;
+      if(stats.netMenu){
+        const at=n-stats.netMenu;
+        if(at<2)point(.35,.68,false);
+        if(at>=8&&at<=12)point(.918,.32,at<12);
+      }else if(after>=165&&after<255){
+        const hit=[[.35,.68],[.38,.68],[.335,.665],[.4,.67],[.36,.71]][Math.floor((after-165)/18)];
+        const i=(after-165)%18;
+        if(i<=4)point(...hit,i>0&&i<4);
+      }
+      if(stats.heatBatches>0)stats.firstHeat??=stats.updates;
+    }
     if(stats.xrGrip?.[32]===6){
       stats.afterCarry=stats.xrGrip.slice(33,36);
       stats.carry=stats.xrGrip[44];
@@ -54,6 +70,10 @@ const replay=`
   if(stage===6&&!stats.separated){
     stats.separated=stats.xrGrip.slice(43,47);stats.cutSide=stats.xrGrip[47];
     stats.handOff=stats.updates;
+    stats.cookGrains=stats.xrGrip[49];
+    stats.cookFaces=stats.xrGrip[50];
+    stats.hipPrepareMs=stats.xrGrip[51];
+    stats.commitWorkMs=stats.physicsMs;
     stats.cutToHandFrames=stats.handOff-stats.cutFrame;
     stats.cutToHandMs=time-stats.cutTime;
   }
@@ -67,7 +87,8 @@ const timed=source.replace(hand,hand+`
   if(leg?.[13]===1&&stats.cutFrame==null){
     stats.cutFrame=stats.updates;
     stats.cutTime=time;
-    stats.immediateFeedback=joint.guide?.crossed===true;
+    stats.preparedGrains=stats.xrGrip[48];
+    stats.immediateFeedback=hip?.active!=null||joint.guide?.crossed===true;
   }`);
 // Measure the real colour pass of each eye, not a marker or the physics flag.
 // Only the disposable copy contains these probes.

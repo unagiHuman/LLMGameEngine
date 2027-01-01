@@ -5,7 +5,7 @@ namespace MeatVolumePrototype;
 public sealed partial class MeatSoft
 {
     // A large cut stays asleep. Only the corners of its cells have to move.
-    private readonly HashSet<int> solid = [], moved = [];
+    private HashSet<int> solid = [], moved = [];
     private bool wholeCuts;
     internal bool Solid(int piece) => solid.Contains(piece);
     internal bool Moved(int[]? ids)
@@ -267,6 +267,9 @@ public sealed partial class MeatSoft
     private void SetDown()
     {
         if (carry is not { } block) return;
+#if WEB
+        if (grateTrip == block) { EndGrateTrip(block); return; }
+#endif
         if (block.Plate is { } serving)
         {
             Move(block, block.Target, block.End);

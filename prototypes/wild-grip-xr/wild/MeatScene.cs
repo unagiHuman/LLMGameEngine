@@ -13,7 +13,7 @@ internal sealed partial class MeatScene
     private static int Chunk => MeatFlank.Both ? 8 : MeatFlank.On && MeatFlank.Long > .42 ? 6 : 4; // blocks per side of one GPU mesh, so a cut uploads only its neighbourhood
     internal const float Fov = .55f;
     internal static readonly string Hash = Convert.ToHexStringLower(SHA256.HashData("meat-volume"u8));
-    private readonly MeatVolume volume; private readonly MeatSurface surface; public readonly MeatSoft Soft;
+    private MeatVolume volume; private MeatSurface surface; public MeatSoft Soft;
     /// <summary>One GPU mesh: the uncut points, where they hang in the moving cells, and the copy drawn last.</summary>
     private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public int[]? Cubes; public HashSet<int>? Damp; public (int[] Places, uint[] Faces)? Coated; public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[]? Cells; public int Since; /* the version of the meat its places were looked up in */ public bool Rests, Loose; public bool? Under; public int UnderAt; /* what held of the hide when it was looked up */ public Vector3 From, Till; public int Halves; /* 1: some of it is of the near side of the deer, 2: of the far one */ public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Coarse, Touched, Fresh, Anew; public bool[]? Slept; /* which corners were last drawn on sleeping cells: they stay as they are */ /* The renderer copies what it is given, so the same list serves every picture. */ public ForwardVertex[]? Points, Wet; public Vector4[]? Tint; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public (float Deep, Vector3 Rise)[]? Juicy; public int JuicyAt; /* the film on every point, and which film that was */ public Fold[]? Pucker; public Vector3[]? Up; public Vector3 Low, High; public DrawingPose Pose; public ForwardMesh? Completed, Bounded; public (Vector3 Low, Vector3 High)[] PickBoxes = []; public int MarkAt; public byte[]? Marks;
         public int ShellAt = -1, ShellPiece;
@@ -28,7 +28,7 @@ internal sealed partial class MeatScene
             return skipped < Repeats.Length && Repeats[skipped].At == original ? Repeats[skipped].To : original - skipped;
         }
     }
-    private readonly Dictionary<int, Piecewise> meshes = []; private int version = -1;
+    private Dictionary<int, Piecewise> meshes = []; private int version = -1;
     private int markAt, liftedLegs, liftedFace;
     private readonly List<(MeatSoft.Grains Set, byte Mask)> packedMarks = [];
     private bool Lifted(int leg) => (liftedLegs & 1 << leg) != 0;
