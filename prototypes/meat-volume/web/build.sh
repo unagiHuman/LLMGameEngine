@@ -12,8 +12,8 @@ if [ ! -x node_modules/.bin/tsc ] || [ ! -f node_modules/three/build/three.modul
 fi
 node_modules/.bin/tsc -p tsconfig.json --noEmit false --outFile "$own/browser.js"
 if [ "${1:-}" = --page ]; then
-  if ! cmp -s imports.js "$WebOut/site/imports.source"; then
-    echo "The WebAssembly bindings changed. Run bash web/build.sh once without --page." >&2
+  if ! cmp -s imports.js "$WebOut/site/imports.source" || ! cmp -s Meat.csproj "$WebOut/site/project.source"; then
+    echo "The WebAssembly bindings or build options changed. Run bash web/build.sh once without --page." >&2
     exit 1
   fi
 fi
@@ -33,11 +33,15 @@ lima=$WASM_TOOLS/lima-2.3.2/bin/limactl; started=
 trap '[ -z "$started" ] || "$lima" stop wasm >> "$WebOut/linux.log" 2>&1' EXIT
 rm -f "$WebOut"/bin/Release/net10.0/browser-wasm/native/Meat.* # the linker does not look whether imports.js changed
 cp imports.js "$own/imports.source"
+cp Meat.csproj "$own/project.source"
 run publish publish Meat.csproj --no-restore -c Release --disable-build-servers -o "$WebOut/site" "${common[@]}"
 cmp imports.js "$own/imports.source"
+cmp Meat.csproj "$own/project.source"
+cp "$own/project.source" "$WebOut/site/project.source"
 cp "$own/imports.source" "$WebOut/site/imports.source"
 fi
-page=$WebOut/page; rm -f "$page"/*.js; cp "$own/browser.js" "$WebOut/site/Meat.js" "$WebOut/site/Meat.wasm" ring.js sound.js store.js album.js "$WebOut"/light/*.bin "$page/"
+page=$WebOut/page; rm -f "$page"/*.js; cp "$own/browser.js" "$WebOut/site/Meat.js" "$WebOut/site/Meat.wasm" ring.js sound.js store.js album.js worker.js "$WebOut"/light/*.bin "$page/"
+cp "$web/engine/simulation.mjs" "$page/simulation.js"
 cp node_modules/three/build/three.{core,module}.js "$page/"
 cp node_modules/three/LICENSE "$page/three-LICENSE.txt"
 sizes=$(cd "$page" && for f in Meat.wasm night.bin room.bin table.bin; do printf '"%s":%s,' $f $(stat -f %z $f); done)

@@ -9,5 +9,5 @@
     "noEmitOnError": true,
     "noEmit": true
   },
-  "files": ["input.ts", "ui.ts", "progress.ts", "hud.ts", "browser.ts", "renderer.ts", "render-bridge.ts", "draw.js", "three-renderer.js", "render-stats.ts"]
+  "files": ["input.ts", "ui.ts", "progress.ts", "session.ts", "yard.ts", "plans.ts", "cooking.ts", "verdict.ts", "hud.ts", "browser.ts", "renderer.ts", "render-bridge.ts", "draw.js", "three-renderer.js", "render-stats.ts", "simulation.ts", "simulation-worker.ts"]
 }

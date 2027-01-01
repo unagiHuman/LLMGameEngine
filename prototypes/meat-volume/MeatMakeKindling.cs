@@ -6,13 +6,16 @@ internal sealed partial class MeatMake
 {
     internal int KindleId { get; private set; } = -1;
     private bool rubbing;
-    private float lastRub, left, right;
+    private float lastRub;
+#if !WEB
+    private float left, right;
     private const float Travel = .17f; // per direction, as a fraction of the screen width
     private int RubPercent => (int)(50 * (left + right) / Travel);
     internal MakePart? Tinder => RackLoaded ? RackHot ? null : RackTinder :
         Selected >= 0 ? Parts[Selected] is { Dry:true, Placed:true } selected ? selected : null :
         Creating && Hottest != null && (Meat is { Suspension: > 0 } || CanHang) ? null :
         Parts.FindLast(p => p.Placed && p.Dry);
+#endif
     internal MakePart? Hottest
     {
         get
@@ -59,10 +62,22 @@ internal sealed partial class MeatMake
     {
         KindleId = -1;
         rubbing = false;
+#if WEB
+        ResetRub();
+        RubPercent = 0;
+#else
         left = right = 0;
+#endif
     }
     private void Rub(float x, bool valid, bool done, bool lifted, MeatSound? sound)
     {
+#if WEB
+        int result = Stroke(x - lastRub, Bit(valid), Bit(done), Bit(lifted));
+        lastRub = x;
+        if (result < 0) { StopRubbing(); return; }
+        if (done) rubbing = false;
+        if (result != 101) { RubPercent = result; return; }
+#else
         if (!valid || done && !lifted) { StopRubbing(); return; }
         float displacement = x - lastRub;
         lastRub = x;
@@ -71,6 +86,7 @@ internal sealed partial class MeatMake
         if (!done) return;
         rubbing = false;
         if (left < Travel || right < Travel) return;
+#endif
         var wood = Parts[KindleId];
         Scene.CookOn(true);
         Remember();

@@ -1,14 +1,15 @@
 namespace MeatVolumePrototype;
 
-internal sealed class MeatFastForward
+internal sealed partial class MeatFastForward
 {
     internal bool Active { get; private set; }
     internal string? Reason { get; private set; }
-    private int remaining;
     internal int Ticks { get; private set; } = 1;
     // Sparks, smoke and sound accents can follow the heat without replaying
     // several particle systems or producing a frame's worth of audio per tick.
     internal float Effects => Active ? Ticks : 1;
+#if !WEB
+    private int remaining;
     internal void Toggle()
     {
         Active = !Active;
@@ -38,6 +39,16 @@ internal sealed class MeatFastForward
         return Ticks = ticks;
     }
 
+    internal void ObservePit(bool steaming, bool ready, bool hot, MeatEarthOven pit)
+    {
+        if (steaming && (!ready && pit.Ready || hot && !pit.Hot)) Cancel();
+    }
+    internal void Controls(bool enabled, bool atFire)
+    {
+        if (Active && (!enabled || !atFire)) Cancel();
+    }
+#endif
+
     internal bool AdvancePole(MeatPole pole, float speed)
     {
         bool attached = pole.Step(Ticks, out float sample);
@@ -50,15 +61,13 @@ internal sealed class MeatFastForward
         return attached;
     }
 
+#if !WEB
     // Remember crossings also while time is running normally. Pressing again
     // after "turn now" advances to the next event rather than repeating it.
     internal void Observe(MeatGauge.Lump meat, bool onSpit, bool turning)
     {
-        bool flip = !turning && meat.Turn;
-        bool ready = meat.Core >= MeatGauge.Ready;
-        // The first patch approaching 2.6 matters, well before 15% is black.
-        bool dark = meat.Darkest >= 2.15f;
-        int marks = (flip ? 1 : 0) | (ready ? 2 : 0) | (dark ? 4 : 0);
+        var reading = meat.Reading;
+        int marks = (!turning && reading.Turn ? 1 : 0) | (reading.Ready ? 2 : 0) | (reading.Dark ? 4 : 0);
         int crossed = marks & ~meat.Marks;
         meat.Marks = marks;
         if (!Active || crossed == 0) return;
@@ -67,4 +76,5 @@ internal sealed class MeatFastForward
                  (crossed & 2) != 0 ? "食べごろ" : onSpit ? "竿を回すころ" : "裏返しどき";
         remaining = 120;
     }
+#endif
 }

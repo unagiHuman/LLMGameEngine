@@ -69,7 +69,14 @@ internal readonly record struct CookingReadout(int Suspension, bool Wrapped, boo
         Wrapped ? "葉包み　" : Inside ? "囲いの中　" : "";
     private string Fire => Heat < .035f ? Unlit ? "火なし" : "火が遠い" : Wet > .4f ? "蒸し焼き" :
         Enclosed > .47f ? "熱がこもる" : Heat > .7f ? "強火" : "弱火";
-    private string Status => Brown > .7f ? "焦げ" : Core < 40 ? "生" :
-        Core < MeatGauge.Ready ? "火が通りかけ" : Core < MeatGauge.Over ? "そろそろ" : "よく火が通った";
+    private string Status
+    {
+        get
+        {
+            var reading = MeatGauge.Read(Core, brown: Brown);
+            return reading.Scorched ? "焦げ" : !reading.Warming ? "生" :
+                !reading.Ready ? "火が通りかけ" : !reading.Over ? "そろそろ" : "よく火が通った";
+        }
+    }
     internal string Text => string.Concat(Method, Fire, "　", Status);
 }

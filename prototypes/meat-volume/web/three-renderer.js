@@ -78,13 +78,16 @@ function createThreeRenderer(T, canvas, light) {
 
     /** @param {MeshUpload} upload */
     mesh(slot, upload) {
-      const gl = this.gl, { vertices, colors, indices, tinted } = upload;
+      const gl = this.gl, { vertexCapacity, colors, indices, tinted } = upload;
       let m = this.meshes.get(slot);
       if (!m) {
         m = this.createMesh();
         this.meshes.set(slot, m);
       }
-      this.upload(gl.ARRAY_BUFFER, m.vertex, vertices);
+      // count describes storage for meshBufferBytes. The live index count
+      // comes from the frame and limits all passes via setDrawRange.
+      this.uploadVertices(m.vertex.buffer, m.vertex.count, upload);
+      if (m.vertex.count !== vertexCapacity) m.vertex.setCount(vertexCapacity);
       if (indices) {
         // Element bindings belong to the current VAO. Leave the pass VAOs alone.
         gl.bindVertexArray(null);

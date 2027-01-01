@@ -303,10 +303,10 @@ internal sealed partial class MeatWords
             {
                 // Leave the antlers and face in view, with space for two lines of comment.
                 float left = Thumb ? 1160 : 1220;
-                // How it turned out, beside the plate. The stars light up one after the other.
+                // Show the final rating as soon as the review opens, including after resume.
                 page.AddPanel(new(left, 262, Thumb ? 740 : 640, Thumb ? 570 : 520), new(.012f, .009f, .007f, .74f)); page.AddPanel(new(left, 262, 8, Thumb ? 570 : 520), new(Gold, 1));
                 Put(page, Side(v.Dish, Thumb ? MeatThumb.Main : 32), left + 40, 282, Pale, 1);
-                int lit = Math.Min(v.Stars, Math.Max(0, age / 11));
+                int lit = v.Stars;
                 for (int n = 0; n < 5; n++) Put(page, Side(n < lit ? "★" : "☆", 76), left + 36 + n * 92, 336, n < lit ? Gold : Dim * 1.6f, 1);
                 Put(page, Side("火の通り", Thumb ? MeatThumb.Detail : 26), left + 40, 470, Dim * 1.6f, 1); Put(page, Side(v.Inside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 516 : 504, Pale, 1);
                 if (v.Outside.Length > 0) { Put(page, Side(v.Steamed ? "肉汁" : "焼き目", Thumb ? MeatThumb.Detail : 26), left + 40, 574, Dim * 1.6f, 1); Put(page, Side(v.Outside, Thumb ? MeatThumb.Main : 34), left + 40, Thumb ? 620 : 608, Pale, 1); }

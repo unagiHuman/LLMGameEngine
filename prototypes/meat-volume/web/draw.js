@@ -152,11 +152,29 @@ vec4 e_far(vec2 uv, float lod) { ivec2 size = textureSize(e_solidDepth, 0); floa
     pen.font = `${weight - 100} ${size}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans JP","Noto Sans CJK JP",sans-serif`; pen.fillStyle = '#fff'; pen.textAlign = middle ? 'center' : 'left'; pen.textBaseline = 'alphabetic'; pen.fillText(text, middle ? w / 2 : 4, 4 + size * WebGL2Renderer.ascent);
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); this.textures.set(number, t);
   }
+  // Both renderers own one interleaved vertex buffer per slot. Only a
+  // capacity change needs new storage. No WASM view survives the upload.
+  uploadVertices(buffer, capacity, upload) {
+    const gl = this.gl, { vertices, vertexCapacity } = upload;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    if (capacity !== vertexCapacity) {
+      const bytes = vertexCapacity * 8 * Float32Array.BYTES_PER_ELEMENT;
+      if (vertices.byteLength === bytes) {
+        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+        return;
+      }
+      gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW);
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
+  }
+
   /** @param {MeshUpload} upload */
   mesh(slot, upload) {
-    const { vertices, indices, colors, tinted } = upload;
+    const { indices, colors, tinted } = upload;
     const gl = this.gl; let m = this.meshes.get(slot); if (!m) { m = { list: gl.createVertexArray(), v: gl.createBuffer(), c: gl.createBuffer(), i: gl.createBuffer() }; this.meshes.set(slot, m); gl.bindVertexArray(m.list); gl.bindBuffer(gl.ARRAY_BUFFER, m.v); for (const [n, size, at] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, size, gl.FLOAT, false, 32, at); } gl.bindBuffer(gl.ARRAY_BUFFER, m.c); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, 0); }
-    gl.bindVertexArray(m.list); gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    gl.bindVertexArray(m.list);
+    this.uploadVertices(m.v, m.capacity, upload);
+    m.capacity = upload.vertexCapacity;
     if (indices) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW); }
     if (colors) { gl.bindBuffer(gl.ARRAY_BUFFER, m.c); gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW); } if (tinted) gl.enableVertexAttribArray(3); else gl.disableVertexAttribArray(3); gl.bindVertexArray(null);
   }

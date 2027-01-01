@@ -19,15 +19,22 @@ class MeatStore {
   }
   // Layouts can be overwritten. Commit just that slot immediately, even if
   // the player reloads before the next periodic record-book scan.
-  keepLayout(slot) {
+  readLayout(slot) {
     const path = this.root + '/book-layouts/' + slot + '.plan';
+    return this.FS.analyzePath(path).exists ? this.FS.readFile(path) : null;
+  }
+  writeLayout(slot, bytes) {
+    const folder = this.root + '/book-layouts', path = folder + '/' + slot + '.plan';
+    this.FS.mkdirTree(folder);
+    this.FS.writeFile(path + '.new', bytes);
+    this.FS.rename(path + '.new', path);
     try {
-      if (!this.base) return 0;
+      if (!this.base) return false;
       const t = this.base.transaction('files', 'readwrite');
-      t.objectStore('files').put(this.FS.readFile(path), path);
+      t.objectStore('files').put(bytes, path);
       t.onabort = () => this.tell('調理場を保存できませんでした。ページを閉じると変更が消えます');
-      return 1;
-    } catch (e) { console.warn('layout was not saved', e); return 0; }
+      return true;
+    } catch (e) { console.warn('layout was not saved', e); return false; }
   }
   lists() { const FS = this.FS; return FS.readdir(this.root).filter(n => n[0] !== '.').map(n => `${this.root}/${n}/book.json`).filter(p => FS.analyzePath(p).exists); }
   mark(path) { const s = this.FS.stat(path); return +s.mtime + ' ' + s.size; }

@@ -29,6 +29,7 @@ public sealed partial class MeatSoft
             if (volume.IsBone(g) || volume.Kind?[g] == MeatFlank.Gap) continue;
             double x = Uncut(g).X;
             int slot = x switch { >= -.342 and <= -.268 => 0, >= -.119 and <= -.046 => 1, >= .091 and <= .168 => 2, _ => -1 };
+            // Use the game's cached temperature limit for this per-cell geometry pass.
             if (slot < 0 || heat.ServingTemperature(g) < MeatGauge.Ready) continue;
             var p = At(g);
             float top = seat.Above(p);
@@ -48,6 +49,9 @@ public sealed class MeatSmoke(MeatHeat heat)
 {
     /// <summary>Clouds in the air when much is frying. Every cloud is drawn over the others, which is what smoke costs.</summary>
     public const int Plenty = 95, Most = 200;
+#if WEB
+    private readonly ForwardVertex[] cloudVertices = new ForwardVertex[Most * 8];
+#endif
     private struct Puff { public Vector3 At, Speed; public float Age, Life, Size, Grow, Thick, Seed, Smoke; public byte Vent; }
     private readonly Puff[] puffs = new Puff[Most]; private int count; private readonly Dictionary<(int Piece, bool AtPlate), float> owed = []; private readonly Random random = new(5); private float time;
     public int Count => count;
@@ -67,7 +71,7 @@ public sealed class MeatSmoke(MeatHeat heat)
     {
         ClearPlateSteam();
         // Same coarse core sample and tolerance used for 食べごろ in MeatVerdict.
-        if (core < MeatGauge.Ready - 1 || core >= MeatGauge.Late + .5f) return;
+        if (!MeatGauge.Read(core).PlatterSteam) return;
         Span<Vector3> sources = stackalloc Vector3[3];
         soft.SteamSources(heat, sources);
         for (int n = 0; n < sources.Length && count < Most; n++)
@@ -208,8 +212,12 @@ public sealed class MeatSmoke(MeatHeat heat)
         if (count == 0) return null; var ahead = Vector3.Normalize(target - eye); var right = Vector3.Normalize(Vector3.Cross(ahead, Vector3.UnitY)); var up = Vector3.Cross(right, ahead);
         Span<int> order = stackalloc int[count]; Span<float> depth = stackalloc float[count];
         for (int n = 0; n < count; n++) { order[n] = n; depth[n] = -Vector3.Dot(puffs[n].At - eye, ahead); } depth.Sort(order);
+#if WEB
+        var v = cloudVertices;
+#else
         // Always the same number of points: the plates not in use are folded into one point of the first cloud.
         var v = new ForwardVertex[Most * 8];
+#endif
         for (int n = 0; n < count; n++)
         {
             ref readonly var p = ref puffs[order[n]]; float t = p.Age / p.Life, height = p.Size * Aspect(p);
@@ -222,8 +230,12 @@ public sealed class MeatSmoke(MeatHeat heat)
             // Rising clouds are a little taller than wide.
             for (int k = 0; k < 8; k++) { var (b, a) = MathF.SinCos((k + .5f) * MathF.PI / 4); a *= 1.0824f; b *= 1.0824f; v[n * 8 + k] = new(centre + right * (a * p.Size) + up * (b * height), packed, new(seed + a, kind + b)); }
         }
+#if WEB
+        return new ForwardMesh("smoke", v, Corners, hash, "MeatSmoke") { Active = (count * 8, count * 18) };
+#else
         v.AsSpan(count * 8).Fill(v[0]);
         return new ForwardMesh("smoke", v, Corners, hash, "MeatSmoke");
+#endif
     }
     private static readonly uint[] Corners = [.. Enumerable.Range(0, Most).SelectMany(n => Enumerable.Range(1, 6).SelectMany(k => new[] { 0, k, k + 1 }).Select(k => (uint)(n * 8 + k)))];
 

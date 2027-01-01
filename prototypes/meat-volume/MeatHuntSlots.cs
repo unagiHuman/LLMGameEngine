@@ -93,9 +93,16 @@ internal sealed partial class MeatScene
                 {
                     var a = parts[i];
                     if (a.Mesh.Id == Saw) continue;
+#if WEB
+                    // Particle buffers have spare capacity, never concatenate their unused tails.
+                    if (a.Mesh.Active.HasValue) continue;
+#endif
                     for (int j = i + 1; j < parts.Count; j++)
                     {
                         var b = parts[j];
+#if WEB
+                        if (b.Mesh.Active.HasValue) continue;
+#endif
                         if (b.Mesh.Id == Saw || a.Material != b.Material || a.World != b.World || a.Shadow != b.Shadow ||
                             (a.Mesh.VertexColors is null) != (b.Mesh.VertexColors is null)) continue;
                         int v = a.Mesh.Vertices.Length + b.Mesh.Vertices.Length;

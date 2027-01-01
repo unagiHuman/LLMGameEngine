@@ -35,7 +35,7 @@ internal sealed partial class MeatMake
     {
         if (!Heating) { ResetEstimate(); return; }
         Elapsed += seconds;
-        if (Core >= MeatGauge.Ready) { Remaining = 0; return; }
+        if (MeatGauge.Read(Core).Ready) { Remaining = 0; return; }
         float interval = Elapsed - lastTime;
         if (interval < 1) return;
         float rate = (Core - lastCore) / interval;

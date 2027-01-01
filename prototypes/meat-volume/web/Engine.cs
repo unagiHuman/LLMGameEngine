@@ -62,7 +62,15 @@ namespace Engine.Assets
 namespace Engine.Rendering
 {
     [StructLayout(LayoutKind.Sequential)] public struct ForwardVertex(Vector3 position, Vector3 normal, Vector2 uv) { public Vector3 Position = position, Normal = normal; public Vector2 Uv = uv; }
-    public sealed record ForwardMesh(string Id, ForwardVertex[] Vertices, uint[] Indices, string AssetSha256, string SourceSymbol) { public Vector4[]? VertexColors { get; init; } }
+    public sealed record ForwardMesh(string Id, ForwardVertex[] Vertices, uint[] Indices, string AssetSha256, string SourceSymbol)
+    {
+        public Vector4[]? VertexColors { get; init; }
+        // Uncoloured particle streams reuse their storage synchronously. Only the
+        // live prefix belongs to this picture, even when a slot was larger last time.
+        internal (int Vertices, int Indices)? Active { get; init; }
+        internal int VertexCount => Active?.Vertices ?? Vertices.Length;
+        internal int IndexCount => Active?.Indices ?? Indices.Length;
+    }
     public sealed record ForwardInstance(uint ObjectId, int MeshIndex, int MaterialIndex, Matrix4x4 World, bool CastShadow, string SourceEntityId);
     public enum ForwardMaterialBlend { Opaque, Premultiplied }
     public sealed record ForwardMaterialProgramBinding(string Program, Dictionary<string, Texture2DAsset>? textures = null) { public Dictionary<string, Texture2DAsset> Textures => textures ?? []; }
@@ -180,7 +188,7 @@ namespace Engine.Rendering.Vulkan
             if (s is null) slots[id] = s = new() { Number = ++numbers }; s.Used = picture; if (ReferenceEquals(s.Mesh, mesh)) return s.Number;
             bool list = !ReferenceEquals(s.Indices, mesh.Indices), tint = !ReferenceEquals(s.Colors, mesh.VertexColors);
             fixed (ForwardVertex* v = mesh.Vertices) fixed (uint* i = mesh.Indices) fixed (Vector4* c = mesh.VertexColors)
-                Page.Mesh(s.Number, v, mesh.Vertices.Length, list ? i : null, mesh.Indices.Length, tint ? c : null, mesh.VertexColors is null ? 0 : 1);
+                Page.Mesh(s.Number, v, mesh.VertexCount, mesh.Vertices.Length, list ? i : null, mesh.Indices.Length, tint ? c : null, mesh.VertexColors is null ? 0 : 1);
             (s.Mesh, s.Indices, s.Colors) = (mesh, mesh.Indices, mesh.VertexColors); return s.Number;
         }
 
@@ -192,7 +200,7 @@ namespace Engine.Rendering.Vulkan
                 told = scene.Materials; for (int n = 0; n < told.Length; n++) { var m = told[n]; var own = m.ProgramBinding!; string line = own.Program + string.Concat(own.Textures.Select(t => $" {t.Key}={t.Value.Number}")); fixed (char* s = line) Page.Material(n, s, line.Length, m.Blend == ForwardMaterialBlend.Premultiplied ? 1 : 0); }
             }
             if (items.Length < scene.Instances.Length) items = new Item[scene.Instances.Length * 2]; int many = 0;
-            foreach (var one in scene.Instances) { var mesh = scene.Meshes[one.MeshIndex]; if (mesh.Indices.Length > 0) items[many++] = new() { Slot = Send(mesh), Material = one.MaterialIndex, Count = mesh.Indices.Length, Shadow = one.CastShadow ? 1 : 0, World = one.World }; }
+            foreach (var one in scene.Instances) { var mesh = scene.Meshes[one.MeshIndex]; if (mesh.IndexCount > 0) items[many++] = new() { Slot = Send(mesh), Material = one.MaterialIndex, Count = mesh.IndexCount, Shadow = one.CastShadow ? 1 : 0, World = one.World }; }
             foreach (var (id, s) in slots) if (s.Used < picture - 240) { Page.FreeMesh(s.Number); slots.Remove(id); }
             var k = scene.Camera; var view = new View { Eye = k.ViewProjection, Sun = k.LightViewProjection, At = new(k.Eye, k.Exposure), Way = new(k.ViewDirection, scene.Environment?.Lighting.Night == true ? 1 : 0), ToSun = new(k.DirectionToLight, k.LightIntensity), SunColor = new(k.LightColor, k.Ambient), Tone = new(tones.Exposure, tones.Contrast, tones.Saturation, tones.Fxaa ? 1 : 0) }; var q = k.ViewProjection; float da = -(q.M13 * q.M14 + q.M23 * q.M24 + q.M33 * q.M34); /* distance = B / (depth + A) */
             var lights = scene.Lighting?.Direct.Lights ?? []; var lamps = stackalloc Lamp[16]; int lit = Math.Min(16, lights.Count); for (int n = 0; n < lit; n++) lamps[n] = new() { At = new(lights[n].Position, lights[n].Range), Color = new(lights[n].Color * lights[n].Power, 2) }; view.Depth = new(da, q.M43 + da * q.M44, lit, 0);
@@ -223,7 +231,7 @@ namespace Engine.Rendering
         [DllImport("__Internal", EntryPoint = "web_texture")] internal static extern void Texture(int number, int width, int height, byte* rgba, int srgb, int mips, int repeat);
         [DllImport("__Internal", EntryPoint = "web_free_texture")] internal static extern void FreeTexture(int number);
         [DllImport("__Internal", EntryPoint = "web_text")] internal static extern void Text(int number, char* text, int length, float size, int width, int height, int middle, int weight);
-        [DllImport("__Internal", EntryPoint = "web_mesh")] internal static extern void Mesh(int slot, void* vertices, int count, uint* indices, int many, void* colors, int tinted);
+        [DllImport("__Internal", EntryPoint = "web_mesh")] internal static extern void Mesh(int slot, void* vertices, int count, int capacity, uint* indices, int many, void* colors, int tinted);
         [DllImport("__Internal", EntryPoint = "web_free_mesh")] internal static extern void FreeMesh(int slot);
         [DllImport("__Internal", EntryPoint = "web_draw")] internal static extern void Draw(void* view, void* items, int many, void* lamps, int lit, void* corners, int points, void* runs, int count);
         [DllImport("__Internal", EntryPoint = "web_read")] internal static extern void Read(byte* rgba);

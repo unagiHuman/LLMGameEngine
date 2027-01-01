@@ -48,6 +48,10 @@
 
 石を組んだだけでは火はつかない。「火なし」と出たら枯れ枝を置いて火を起こす。「火が遠い」なら肉か火を近づける。肉に熱が届くと、焼き加減の目盛りと加熱の経過時間が出る。肉の内側が温まり始めると「あと約○秒」に切り替わる。残り時間は目安で、火力や置き方が変わると計り直す。「食べごろ」はゲーム内の判定。
 
+早送りは、回転させていない肉の裏返しどき、芯が食べごろになったとき、表面が焦げそうなときに止まる。止まった理由を表示し、再度早送りしたときは同じ合図を繰り返さない。火から離れたり肉を動かしたりしても通常速度に戻る。
+
+「評価を見る」を押した瞬間に確定した星数を表示する。食べごろは芯の温度で決まり、星は火の通りに加えて焼き目、焦げ、蒸し焼きなら肉汁の残り方も評価する。丸焼きの火が芯まで通っても表面が白いことがある。
+
 岩と調理場が見える画面で、肉を岩までドラッグして離す。タップして「岩に戻す」でも運べる。葉で包んだ肉は先に葉を開く。
 
 `?make=0` は旧地中焼きの比較用。コマンドラインの `--make --check` は旧配置で組み立てと熱の共通処理を検査する。新しい開始状態と火起こしは通常のブラウザ版で確認する。
@@ -63,7 +67,24 @@
 |`bash build.sh`|初回、C# や imports.js の変更時。WASM とページを再生成|
 |`bash build.sh --page`|同じ WEB_OUT の前回の WASM で TypeScript、HTML、JS と ZIP を更新|
 
-生成先は WEB_OUT の page と meat-web.zip。ローカルで page を HTTP 配信し、変更後はページを再読み込みする。ブラウザが使う browser.js はビルド生成物。直接編集しない。以前の入力形式を使う WASM と混ぜないよう、imports.js が前回のビルドと異なる場合は --page を中止する。C# の変更は自動検出しない。
+生成先は WEB_OUT の page と meat-web.zip。ローカルで page を HTTP 配信し、変更後はページを再読み込みする。ブラウザが使う browser.js はビルド生成物。直接編集しない。以前の WASM と混ぜないよう、imports.js または Meat.csproj が前回のビルドと異なる場合は --page を中止する。C# の変更は自動検出しない。
+
+## 物理計算を描画と並行して進める
+
+既定では [worker.js](worker.js) が Web Worker を起動し、[simulation-worker.ts](simulation-worker.ts) が進行や採点を決める TypeScript、物理や熱を計算する C# の WASM、保存を同じ Worker で動かす。メインスレッドには入力、画面、WebGL2／Three.js、音の再生と写真を残す。Worker が使えない場合と初期化失敗時は同期版で起動する。プレイ中の異常では状態を初期化せずエラーを表示する。
+
+[simulation.ts](simulation.ts) は更新を同時に1件まで依頼する。入力を順に保持し、完了した結果は描画の先頭で反映する。更新待ちの間は最後の絵を再描画するので、切断に時間がかかると画面の更新が続いても肉の形や位置は変わらない。転送するのは必要な配列の範囲と表示の変更内容。再描画に使い終えた領域だけを返す。
+
+共通モジュール `engine/simulation.mjs` と型定義は、ローカルの engine 統合版 `18dbcf80` の配布候補と同一のファイルを固定している。正式 SDK 公開後はその JS コアから2ファイルを一緒に更新する。
+
+### 各環境での実行
+
+- Web 版は `createSimulation` に既存の worker.js を渡す。WASM のメモリとゲーム状態は Worker が所有する。受信した描画データだけをメインスレッドで使う。
+- Mac と iPhone の C# 版は `Engine.Gameplay.SimulationLane` に物理計算を渡す。1ステージにつき1本のスレッドを使い、描画用の情報が揃ったら熱と次フレームの準備を進める。肉の状態を直接更新するため、次の入力処理や撮影の前に完了を待つ。Web と同じ待ち時間になるとは限らない。
+- ネイティブ版の SDK は `1f3bed6b` で追加した SimulationLane を含む版が必要。手元の別の版を使う場合は Mac で `EngineSdk`、iPhone で `EngineIosSdk`（末尾に / ）を指定する。iPhone の素材は同じゲームの Mac ビルドから作り直す。
+- 単独で実行できる数値計算には `engine/simulation` の `createPhysicsSimulation` も使える。ブラウザと Node では Worker、JavaScriptCore では専用のコンテキストを使う。入力と結果は Float32Array。このゲームの WASM 全体はこの関数には渡さない。Android と Quest でゲームを遊ぶには入力や表示を含むアプリの移植が別途必要。
+
+切断の比較には `?renderer=three&thumb=1&woods=4&rows=390&stats=1` を使い、同期版には `&worker=0` を足す。コンソールの workerMs は Worker の処理時間、transferB はコピーした配列のバイト数、ageMs は更新に用いたフレーム時刻からの経過、reused は前の絵を使った回数。gesture は操作開始から、最後の入力を含む結果を最初に描画へ渡した回を含めて新しい結果180回までを集計する。release は指を離すかボタン操作を受けてから、その入力を含む最初の絵を描画へ渡すまでの時間。切断完了や液晶の表示時刻は計測していない。
 
 ## 今後の開発方針
 
@@ -71,14 +92,20 @@
 
 ## 現在の担当範囲
 
-現行版は移行途中で、ゲーム進行や調理判定の一部を共通の C# が担う。標準の描画は WebGL2Renderer を使い、Three.js 版は起動時に `?renderer=three` で選べる。
+TypeScript が調理場の操作候補、火起こしと丸焼きの条件、見本と保存、食べ頃、早送りの停止、採点、盛り付けから再開までの進行を管理する。素材の接地、肉の固定と回転、熱計算と計測値の集計は共通の C# が担う。標準の描画は WebGL2Renderer を使い、Three.js 版は起動時に `?renderer=three` で選べる。
 
 - **ui.ts** は読み込み、通知、エラー、描画復帰の案内、全画面と16対9の表示領域を担当する。画面サイズが変わったときに親指用の調理札の文字サイズを計算する。C# が web_card_font から取得し、位置決めと描画に同じ値を使う。
 - **hud.ts** と **page.html** は本編の操作ボタン、道具、配信中のコメント、案内、調理札・焼き加減の目盛り、評価を表示する。文字や配色の調整は `--page` だけで反映できる。WebGL の解像度を下げても文字はブラウザの表示解像度で描く。
 - **browser.ts** は起動オプション、ブラウザの描画タイミングとアルバム中の一時停止を扱う。`?rows=540` で描画の高さを制限できる。`?make=0` で組み立て場所を省き、`?woods=1` から `4` で森を指定できる。`?thumb=1` ならマウスでも親指用の配置を確認できる。
 - **input.ts** はマウス、指、キー、ホイールをゲーム用のイベントに変換する。Canvas 内の座標を0〜1に変換し、範囲外の判定を済ませてから渡す。ポインターは左・右・中ボタンが順に -1、-2、-3、指は0始まり。イベントの順序は Engine.cs の PointerEventKind、キー番号は Window.cs の PhoneWindow.Key と合わせる。
 - **imports.js** は Emscripten がリンクする受け渡し口。起動時に WebMain.Start が表示設定を読み、ステージの準備後に複数指と画面外キャンセルの可否を返す。次のステージでも同様に設定し直す。web_run で渡すポインター関数は識別子・種別・横座標・縦座標の4引数。
-- **Window.cs** はゲームの座標系（1920×1080）と入力キューを管理する。WebMain.Frame の戻り値は -1 が停止、0 が通常、1 が場面切り替え、2 が音の準備中。時間の早送り、焼き加減、調理道具の動き、ボタンが押せる条件は共通の C# が決める。
+- **Window.cs** はゲームの座標系（1920×1080）と入力キューを管理する。WebMain.Frame の戻り値は -1 が停止、0 が通常、1 が場面切り替え、2 が音の準備中。
+- [session.ts](session.ts) の GameSession が鹿一頭分の進行を管理する。[WebProgress.cs](WebProgress.cs) は出来事を同期的に渡し、皿の個数、完成演出の経過、評価の表示開始時刻、状態フラグを受け取る。C# はこの結果と採点済みのデータを表示に使う。イベント番号と返す値の順序は両ファイルで合わせる。
+- [cooking.ts](cooking.ts) の CookingRules が温度帯、裏返し、焦げ、早送りの開始・停止と理由を決める。[WebCooking.cs](WebCooking.cs) は熱計算で一度に進められる刻み数と各部位の測定値を渡す。直前の判定は部位ごとに記録し、画面の表示や視点に依存させない。温度の予測と表面の集計にも同じ基準値を使う。
+- [verdict.ts](verdict.ts) の scoreDish が完成時に一度だけ採点する。[MeatVerdict.cs](../MeatVerdict.cs) は骨を除き、切り身ごとに冷たい側の4分の1の平均と重量を求め、皿全体の表面と蒸し焼きの集計値と一緒に渡す。返す値は星数、中心温度、焼き目と焦げの割合、火の通り・表面・コメント・料理名の番号。表示文と写真は同じ結果を使う。ネイティブ版の判定は C# 側の `!WEB` 経路に残す。
+- [yard.ts](yard.ts) の CookingYard は [WebYard.cs](WebYard.cs) が渡す選択中の素材や設置状態から操作と対象 ID の組を返す。左右のこすり量、着火対象、竿の組み立て、鹿をくくれない理由と再点火の条件もここで決める。操作番号は CookingAction、素材番号は MakeKind に合わせる。
+- [plans.ts](plans.ts) の CookingPlans は見本4種、ガイドの手順、保存枠の選択、上書き確認、WLC1 の読み書きと検証を担当する。[WebPlans.cs](WebPlans.cs) は地面の深さと素材の配置を受け渡す。復元時は [MeatMakePlans.cs](../MeatMakePlans.cs) の BuildStep がその森の素材で高さを解き直す。
+- [store.js](store.js) は端末の IndexedDB とページ内のファイルをつなぐ。保存先は従来の `/save/book-layouts/0.plan` ～ `2.plan`。WLC1 は識別子4バイト、25×21点の深さ、素材数1バイト、素材ごとに ID と向き各1バイト、X と Z 各4バイト。浮動小数はリトルエンディアンの単精度。向きのビット2は平石の縦置き、枝なら竿への組み込みを示す。読込不可の枠も上書き確認の対象になる。
 - **render-bridge.ts** の MeatPage は C# から届く描画データを読み、転送量・描画数の記録、写真の受け渡し、描画復帰時の再開を担当する。
 - **renderer.ts** は描画に渡す型と生成関数を定義する。**draw.js** の WebGL2Renderer は WebGL2 の描画、画像の読み出しと描画資源の復元を扱う。両方とも browser.js にまとめる。HTML は読み込みと各部の接続を担当する。ネイティブ版には web 以下を組み込まない。
 
@@ -86,21 +113,21 @@
 
 |変更したい内容|変更先|
 |---|---|
-|道具を選んだときに何ができるか|[MeatCookingFlow.cs](../MeatCookingFlow.cs) の Yard と Pit|
+|道具を選んだときに何ができるか|ブラウザ版の調理場は [yard.ts](yard.ts) の choices。ネイティブ版と旧地中焼きは [MeatCookingFlow.cs](../MeatCookingFlow.cs) の Yard と Pit|
 |専用画面の配置と案内、素材の選択と設置|[MeatCreateUi.cs](../MeatCreateUi.cs) の Workshop、CreateHint、DrawGuide と [MeatMakeInput.cs](../MeatMakeInput.cs) の BeginPalette、Begin、Stroke|
 |調理ボタンの位置・文言、熱や焼き加減の札|[MeatCookingUi.cs](../MeatCookingUi.cs) の Button、Plate、CookingReadout|
 |組み立て場、地中焼き、竿、早送りの実行|[MeatCookingFlow.cs](../MeatCookingFlow.cs) の Apply。視点と肉の移送は [Program.cs](../Program.cs) の Cook7 がつなぐ|
 |盛り付け状態の取得と操作|[MeatPlateInput.cs](../MeatPlateInput.cs) の PlateOptions、TipPlate、JoinPlate|
-|盛り付け後の提案、完成演出の時間、評価、再開、森の選択|[MeatGameProgress.cs](../MeatGameProgress.cs)。Resume は皿の個数を保持し、Reset は新しい鹿のために個数も消す|
+|盛り付け後の提案、完成演出の時間、評価の開閉、再開、次の森、岩と鹿への移動先|ブラウザ版は [session.ts](session.ts)、ネイティブ版は [MeatGameProgress.cs](../MeatGameProgress.cs) と [MeatWildSite.cs](../MeatWildSite.cs)。Resume は皿の個数を保持し、Reset は新しい鹿のために個数も消す|
 |完成後の表示と場面の切り替え|[MeatWords.cs](../MeatWords.cs) の FinishKeys で表示し、Program.cs の FinishAction13 で撮影・音・次の場面を接続|
 
 Buttons7 は現在の操作一覧を作る。表示と入力が同じ領域を使い、離したときに有効な操作と押したときの ControlId が一致した場合に実行する。「のぞく」は押している間だけ開け、範囲外、キャンセル、操作の失効でも閉じる。表示名に依存して処理を選ばない。
 
-皿の完成提案が出せるかは PlateOffered7 が返す。早送りを続けられるかは HuntStep が確認する。ボタン一覧を作る回数や画面の描き直しに依存させない。
+ブラウザ版では GameSession が皿の個数の増減から完成提案の有無を決め、PlateOffered7 が現在の視点や手の状態で表示できるかを確認する。HuntStep は操作中か、火が見えるかを CookingRules に伝える。ボタン一覧を作る回数や画面の描き直しに依存させない。
 
 ## Web からの進行操作
 
-[progress.ts](progress.ts) の BrowserProgress がブラウザの入口。起動後に `window.meatPage.host.progress` から参照できる。マウスや指と同じ操作一覧を C# に問い合わせるため、TS で焼き加減や完成条件を再判定する必要はない。
+[progress.ts](progress.ts) の BrowserProgress が操作の入口。起動後に `window.meatPage.host.progress` から参照できる。Worker 版は表示中のボタンから利用可能な操作を列挙し、実行時に Worker 側で再確認する。同期版は C# に直接問い合わせる。操作の予約だけでは GameSession の状態は変わらない。
 
 - `available()` は今使える操作名の配列を返す。読み込み、アルバム、ポインター操作中、別の操作の予約中は空になる。
 - `request(name)` は次のフレームに1件だけ予約できたときに true を返す。実行時に対象・場所・操作の ID と有効状態を再確認する。割り込みや対象の変化で取り消されることがある。
@@ -126,7 +153,7 @@ Buttons7 は現在の操作一覧を作る。表示と入力が同じ領域を�
 - [WebHud.cs](WebHud.cs) は共通の 1920×1080 座標と状態を渡す。フレームごとに表示内容を比較し、変わった項目だけを imports.js 経由で更新する。使い終わったボタンや札はフレームの最後に外す。動作を実行する関数は保持しない。
 - 操作ボタンは HTML の button。ボタン以外は背後の Canvas に入力が届く。対象が変わったボタンは要素ごと交換する。のぞく操作は押している時間が必要なので、表示だけを HUD に置き、押下と解除は従来の Canvas に通す。
 - [WebCommands.cs](WebCommands.cs) が受け取る正数は名前のある操作、0 は照会、-1 はキャンセル。-2 以下は表示中のボタンに限り使える一時番号で、保存や次の場面への持ち越しはできない。C# が対象と有効状態を確認し、マウスと指とキーで同じ操作を実行する。
-- C# は肉の位置・温度、焼き加減、札とボタンが重ならない配置、採点を担当する。切り線と選択中の肉の輪郭は WebGL に残す。撮影では従来どおりゲーム内の写真用描画を使う。Mac と iPhone のネイティブ版は共通の C# 描画を使う。
+- C# は肉の位置・温度、札とボタンが重ならない配置を担当する。焼き加減と星数は TypeScript の判定結果を使う。切り線と選択中の肉の輪郭は WebGL に残す。撮影では従来どおりゲーム内の写真用描画を使う。Mac と iPhone のネイティブ版は共通の C# 描画を使う。
 - WASM の取り込み口に web_hud_button、web_hud_label、web_hud_timer、web_hud_trim を追加した。初回は必ず全体ビルド。新しい操作の C# 定義、入力範囲、転送項目を変更した場合も全体をビルドする。
 
 ## 描画の差し替え
@@ -146,3 +173,4 @@ Buttons7 は現在の操作一覧を作る。表示と入力が同じ領域を�
 - 比較は `?woods=1&thumb=1&rows=390&stats=1` と末尾に `&renderer=three` を追加した URL で行う。rows は上限なので、画面左下の実際の解像度も照合する。通常は計測表示なし。
 - [render-stats.ts](render-stats.ts) は開始時、ポインターを離した時、表示状態やサイズの変更時に計測をリセット。120フレームを除き、180フレームごとに画面とコンソールへ出力。RAF はフレーム間隔、frame は同期処理、draw は mesh と draw 呼び出しの合計。いずれも中央値／p95 の ms。続いて間隔20 ms超の件数、送信バイト数と描画項目数の中央値、登録中の CPU メッシュコピー、JS ヒープ参考値、WASM 確保容量の順に表示する。メモリの単位はバイト。取れない値はハイフン。
 - Three.js の末尾の meshBuffer は登録中の頂点・インデックス・色の WebGL バッファのデータ量。要素数と型から算出し、共有する頂点を1回だけ数える。meshCopy は描画側が保持する CPU 配列。いずれもドライバーの内部確保やプロセス全体の使用量は含まない。
+- [WildGripXR の転送量削減](https://github.com/unagiHuman/LLMGameEngine/blob/26880d9b664d182a5e016b736087bd8880e69d61/prototypes/wild-grip-xr/Report.md)を参考に、炎・火の粉・煙・肉汁は Web 版で頂点の作業領域を再利用する。描画ごとに変化する粒を先頭から詰め、使用中の頂点だけを同期転送する。両描画方式とも容量が変わったときだけ頂点バッファの領域を確保し直す。描画範囲はそのフレームの有効なインデックス数で決め、粒が減った後に末尾を描かない。sent は送ったメッシュデータのバイト数で、GPU 側の確保容量とは別に計測する。

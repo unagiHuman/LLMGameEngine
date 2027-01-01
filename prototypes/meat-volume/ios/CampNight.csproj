@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The evening on an iPhone. ios/build.sh cooks the materials on the Mac and builds this. EngineIosSdk: an iPhone SDK with the patches named in ../MeatVolume.csproj. -->
+  <!-- The evening on an iPhone. ios/build.sh cooks the materials on the Mac and builds this. EngineIosSdk: an iPhone SDK with Engine.Gameplay.SimulationLane. -->
   <PropertyGroup>
-    <EngineIosSdk Condition="'$(EngineIosSdk)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/ios/meat/sdk'))/</EngineIosSdk>
-    <CookedMeat>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/ios/meat/cooked'))/</CookedMeat>
+    <EngineIosSdk Condition="'$(EngineIosSdk)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/ios/meat/simulation-1f3bed6b'))/</EngineIosSdk>
+    <CookedMeat Condition="'$(CookedMeat)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/ios/meat/cooked'))/</CookedMeat>
     <ApplicationId>dev.llmgameengine.campnight</ApplicationId>
     <ApplicationTitle>キャンプの夜</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>

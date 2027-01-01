@@ -14,7 +14,11 @@ internal readonly record struct MeatWildSite(int Number)
     }
 
     // Change just one material at a time. The preview and the next game always agree.
+#if WEB
+    internal MeatWildSite Other() => new(MeatGameProgress.Forest(Number, 0));
+#else
     internal MeatWildSite Other() => new(Number switch { 1 => 2, 2 => 4, 4 => 3, _ => 1 });
+#endif
 
     internal string Replay(string[] args)
     {

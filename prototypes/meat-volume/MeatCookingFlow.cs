@@ -6,7 +6,8 @@ internal enum CookingAction
 {
     None, Visit, Side, Overhead, Dig, StopDig, Undo, Clear, Rotate, Return, Replace,
     Open, Peek, Hang, Raise, Lower, Untie, DigPit, Uncover, StopDigPit, StopUncover,
-    ReturnLeaf, ReturnWrap, TurnLeaf, ToRock, Spin, StopSpin, Fast, Normal, Clearing, Kindle, StopKindle
+    ReturnLeaf, ReturnWrap, TurnLeaf, ToRock, Spin, StopSpin, Fast, Normal, Clearing, Kindle, StopKindle,
+    Assemble, Bind, Dismantle, Edge
 }
 internal enum CookingSite { Hearth, Yard, Pit }
 
@@ -14,8 +15,22 @@ internal readonly record struct CookingChoice(CookingAction Action, int Part = -
 
 internal static class MeatCookingFlow
 {
-    internal static IEnumerable<CookingChoice> Yard(MeatMake yard, bool side)
+    internal static IEnumerable<CookingChoice> Yard(MeatMake yard, bool side, bool workshop = false)
     {
+#if WEB
+        return yard.WebChoices(side, workshop);
+#else
+        if (yard.RackLoaded)
+        {
+            if (yard.KindleId >= 0) yield return new(CookingAction.StopKindle, yard.KindleId);
+            else if (yard.Tinder is { } dry) yield return new(CookingAction.Kindle, dry.Id);
+            yield break;
+        }
+        if (workshop && yard.KindleId < 0 && yard.Selected < 0 && !yard.Digging && yard.Palette == null && yard.ThermalView == 0)
+        {
+            if (yard.RackBuilt) yield return new(CookingAction.Bind);
+            else if (yard.CanBuildRack) yield return new(CookingAction.Assemble);
+        }
         bool editing = !yard.Wild || yard.Creating;
         if (editing) yield return new(side ? CookingAction.Overhead : CookingAction.Side);
         if (yard.KindleId >= 0)
@@ -35,7 +50,14 @@ internal static class MeatCookingFlow
                 yield return new(part.Kind == MakeKind.Coal && part.Placed && !yard.Wild ? CookingAction.Replace : CookingAction.Return, part.Id);
             if (!yard.Creating) yield break;
         }
-        if (editing) yield return new(yard.Digging ? CookingAction.StopDig : CookingAction.Dig);
+        if (editing)
+        {
+            if (yard.Digging) yield return new(CookingAction.StopDig);
+            else if (workshop && yard.RackBuilt && yard.Selected < 0) yield return new(CookingAction.Dismantle);
+            else if (workshop && yard.Wild && yard.Selected >= 0 && yard.Parts[yard.Selected].Kind == MakeKind.Slab)
+                yield return new(CookingAction.Edge, yard.Selected);
+            else yield return new(CookingAction.Dig);
+        }
         if (!yard.Digging && yard.Selected < 0 && yard.Palette == null && (!yard.Creating || yard.Tinder == null) &&
             yard.Meat is { } cut && (cut.Suspension > 0 || yard.CanHang))
         {
@@ -48,6 +70,7 @@ internal static class MeatCookingFlow
         if (!editing) yield break;
         if (yard.CanUndo) yield return new(CookingAction.Undo);
         if (!yard.Wild || yard.Parts.Exists(p => p.Placed) || yard.Available(MakeKind.Soil) > 0) yield return new(CookingAction.Clear);
+#endif
     }
 
     internal static IEnumerable<CookingChoice> Pit(MeatEarthOven pit)

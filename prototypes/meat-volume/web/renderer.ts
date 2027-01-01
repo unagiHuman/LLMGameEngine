@@ -1,6 +1,7 @@
 // Renderers consume these views synchronously. Copy any data needed after
 // returning (including texture pixels for recovery). No WASM addresses escape.
 interface MeshUpload {
+  vertexCapacity: number; // GPU storage in vertices, independent of the live prefix
   vertices: Float32Array; // xyz, normal xyz, uv
   indices?: Uint32Array; // absent = keep this slot's index buffer
   colors?: Float32Array; // absent = no new rgba data

@@ -1,11 +1,15 @@
 namespace MeatVolumePrototype;
 
 // One session per deer. Scene changes, audio and input belong to the caller.
-internal sealed class MeatGameProgress
+internal sealed partial class MeatGameProgress
 {
     internal const int PullFrames = 72, HoldFrames = 90;
+    internal enum Cue { None = 0, Farewell = 1, WideView = 2, Stages = 3 }
+    [Flags] internal enum Routes { Bench = 1, Deer = 2 }
+
+#if !WEB
+    // Native hosts have no TypeScript runtime. Web builds use web/WebProgress.cs.
     private const int BroadcastEnd = 520;
-    internal enum Cue { None, Farewell, WideView, Stages }
 
     internal int Plated { get; private set; }
     private bool offered;
@@ -79,4 +83,12 @@ internal sealed class MeatGameProgress
 
     internal static string Replay(MeatWildSite current, bool same, string[] args) =>
         (same ? current : current.Other()).Replay(args);
+
+    internal static Routes Navigation(bool hasDeer, bool back, bool astray, bool atDeer, bool selecting)
+    {
+        if (!hasDeer && !back && !astray) return 0;
+        if ((back || astray) && !atDeer && hasDeer && !selecting) return Routes.Bench | Routes.Deer;
+        return back || !hasDeer ? Routes.Bench : Routes.Deer;
+    }
+#endif
 }

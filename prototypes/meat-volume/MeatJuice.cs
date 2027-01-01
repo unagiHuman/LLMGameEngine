@@ -322,6 +322,9 @@ internal void Hanging(Action<Vector3, float, float> see)
     // ---- drawing ---------------------------------------------------------------------------------------------------
 
     private const int Around = 9, Points = 1 + 2 * Around, Domes = 200;
+#if WEB
+    private ForwardVertex[]? beadVertices;
+#endif
     private static readonly uint[] Corners = [.. Enumerable.Range(0, Domes).SelectMany(n => Enumerable.Range(0, Around).SelectMany(k => { int j = (k + 1) % Around; return new[] { 0, 1 + k, 1 + j, 1 + k, 1 + Around + k, 1 + Around + j, 1 + k, 1 + Around + j, 1 + j }; }).Select(k => (uint)(n * Points + k)))];
 
     /// <summary>For checks: the farthest any riding bead is from the nearest grain of its own lump, metres.</summary>
@@ -339,12 +342,19 @@ internal void Hanging(Action<Vector3, float, float> see)
     public ForwardMesh? Mesh(Vector3 eye, string hash)
     {
         Span<int> seen = stackalloc int[Domes]; int shown = 0; for (int n = 0; n < count && shown < Domes - spits.Length; n++) if (beads[n].Falls && Fire is null || !beads[n].Falls && beads[n].Shown > .0025f && beads[n].Way.Y < .62f) seen[shown++] = n;
-        if (shown + spitCount == 0) return null; var v = new ForwardVertex[Domes * Points]; Array.Fill(v, new(eye, Vector3.UnitY, default));
-        for (int n = 0; n < Domes; n++)
+        if (shown + spitCount == 0) return null;
+#if WEB
+        var v = beadVertices ??= new ForwardVertex[Domes * Points];
+        int spitStart = shown, end = shown + spitCount;
+#else
+        var v = new ForwardVertex[Domes * Points]; Array.Fill(v, new(eye, Vector3.UnitY, default));
+        int spitStart = Domes - spits.Length, end = Domes;
+#endif
+        for (int n = 0; n < end; n++)
         {
-            if (n >= Domes - spits.Length)
+            if (n >= spitStart)
             {
-                int k = n - (Domes - spits.Length); if (k >= spitCount) continue; ref readonly var s = ref spits[k]; var face = Vector3.Normalize(eye - s.At); var run = s.Speed - face * Vector3.Dot(s.Speed, face); float quick = run.Length(); run = quick > .01f ? run / quick : Vector3.Normalize(Vector3.Cross(face, Vector3.UnitX)); var wide = Vector3.Cross(face, run); float length = s.Size + quick * .0035f;
+                int k = n - spitStart; if (k >= spitCount) continue; ref readonly var s = ref spits[k]; var face = Vector3.Normalize(eye - s.At); var run = s.Speed - face * Vector3.Dot(s.Speed, face); float quick = run.Length(); run = quick > .01f ? run / quick : Vector3.Normalize(Vector3.Cross(face, Vector3.UnitX)); var wide = Vector3.Cross(face, run); float length = s.Size + quick * .0035f;
                 v[n * Points] = new(s.At, face, new(-1, 1)); for (int m = 0; m < Around; m++) { var (si, co) = MathF.SinCos(m * MathF.Tau / Around); var flat = run * (co * length) + wide * (si * s.Size); v[n * Points + 1 + m] = new(s.At + flat * .6f, face, new(-1, .7f)); v[n * Points + 1 + Around + m] = new(s.At + flat, face, new(-1, 0)); }
                 continue;
             }
@@ -360,7 +370,11 @@ internal void Hanging(Action<Vector3, float, float> see)
                 v[n * Points + 1 + k] = new(at + flat * (a * .62f) + up * (tall * .66f), Vector3.Normalize(up + lean * .62f), new(red, .66f)); v[n * Points + 1 + Around + k] = new(at + flat * a - up * .0002f, Vector3.Normalize(up * .55f + lean), new(red, 0));
             }
         }
+#if WEB
+        return new ForwardMesh("juice-beads", v, Corners, hash, "MeatJuice") { Active = (end * Points, end * Around * 9) };
+#else
         return new ForwardMesh("juice-beads", v, Corners, hash, "MeatJuice");
+#endif
     }
 
     /// <summary>A thin layer of juice on a flat surface, kept as depths on a grid.</summary>

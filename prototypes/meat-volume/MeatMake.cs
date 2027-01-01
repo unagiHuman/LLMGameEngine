@@ -95,6 +95,9 @@ internal sealed partial class MeatMake
     internal MeatMake(MeatScene scene, MeatWildSite site)
     {
         Scene = scene; Site = site;
+#if WEB
+        ResetYard();
+#endif
         void Add(MakeKind kind, float x, float z, Vector3 half)
         {
             Vector3 home = new(x, Ground + half.Y + (kind is MakeKind.Branch or MakeKind.Slab ? .009f : .003f), z);

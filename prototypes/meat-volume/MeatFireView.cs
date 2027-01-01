@@ -126,7 +126,8 @@ internal sealed class MeatFireView
         return new(Math.Clamp(x, 0, 1920), Math.Max(0, y));
     }
 
-    private static readonly float[] Ends = [.40f, .58f, .68f, .84f, 1];
+    private static readonly float[] Ends = [(MeatGauge.Rare - 25) / 50, (MeatGauge.Ready - 25) / 50,
+        (MeatGauge.Late - 25) / 50, (MeatGauge.Over - 25) / 50, 1];
 
     // The player-built hearth has one cut, which can be completely hidden
     // under a stone. Its timer follows the thermal samples, not net visibility.
@@ -144,18 +145,18 @@ internal sealed class MeatFireView
         bool head = soft.SkullGrain >= 0 && soft.PieceOf(soft.SkullGrain) == yard.Piece;
         float t = yard.Core;
         bool hot = yard.Heating;
-        string state = yard.Brown > .7f ? "焦げ" : t >= MeatGauge.Over ? "焼きすぎ" :
-            t >= MeatGauge.Ready ? "食べごろ" : !hot ? "生" :
-            yard.BrownBottom > .4f && yard.BrownTop < .16f ? "裏返しどき" :
-            t >= MeatGauge.Rare ? "レア" : yard.Wet > .4f ? "蒸し焼き中" : "加熱中";
+        var reading = MeatGauge.Read(t, yard.BrownTop, yard.BrownBottom, brown: yard.Brown);
+        string state = reading.Scorched ? "焦げ" : reading.Over ? "焼きすぎ" :
+            reading.Ready ? "食べごろ" : !hot ? "生" : reading.Turn ? "裏返しどき" :
+            reading.Rare ? "レア" : yard.Wet > .4f ? "蒸し焼き中" : "加熱中";
         string name = head ? "頭" : "鹿肉";
         string method = food.Wrap ? "葉包み" : food.Suspension > 0 ? "吊るし" :
             yard.Hottest == null && hot ? "余熱" : name;
         int elapsed = (int)yard.Elapsed;
         string time = !hot ? yard.Hottest == null ? "火なし" : "火が遠い" :
-            yard.Remaining > 0 && t < MeatGauge.Ready && yard.Brown <= .7f ?
+            yard.Remaining > 0 && !reading.Ready && !reading.Scorched ?
                 $"あと約{(int)MathF.Ceiling(yard.Remaining)}秒" : $"経過{elapsed / 60}:{elapsed % 60:00}";
-        int mood = t >= MeatGauge.Over || yard.Brown > .7f ? 2 : t >= MeatGauge.Ready ? 1 : 0;
+        int mood = reading.Over || reading.Scorched ? 2 : reading.Ready ? 1 : 0;
         var card = new MeatWords.Card(name, method + "・" + state, mood, Math.Clamp((t - 25) / 50, 0, 1),
             Ends, time, false, at, true, false, yard.Grain);
         var tip = at * new Vector2(1920,1080);
@@ -175,13 +176,14 @@ internal sealed class MeatFireView
         MeatGauge.Lump? g, Vector2 at, bool brief)
     {
         float t = g?.Core ?? 0;
-        int mood = t < MeatGauge.Ready ? 0 : t < MeatGauge.Over ? 1 : 2;
-        string state = g == null ? "計測中" : t < MeatGauge.Rare ? "生" : t < MeatGauge.Ready ? "レア" :
-            t < MeatGauge.Late ? "食べごろ" : t < MeatGauge.Over ? "よく焼けた" : "焼きすぎ";
-        bool flip = load == null && g?.Turn == true && mood == 0;
+        var reading = g?.Reading ?? default;
+        int mood = !reading.Ready ? 0 : reading.Over ? 2 : 1;
+        string state = g == null ? "計測中" : !reading.Rare ? "生" : !reading.Ready ? "レア" :
+            !reading.Late ? "食べごろ" : !reading.Over ? "よく焼けた" : "焼きすぎ";
+        bool flip = load == null && reading.Turn && mood == 0;
         if (flip) state = "裏返しどき";
-        if (g is { Black: > .15f }) (mood, state) = (2, "焦げてきた");
-        else if (g is { Darkest: >= 2.15f }) (mood, state) = (2, "焦げそう");
+        if (reading.Black) (mood, state) = (2, "焦げてきた");
+        else if (reading.Dark) (mood, state) = (2, "焦げそう");
         float grams = g?.Grams ?? 0;
         string name = (load?.Whole == true ? "鹿の丸焼き" : "鹿肉") +
             (grams >= 1000 ? $"　{grams / 1000:F1}kg" : grams > 0 ? $"{grams:F0}g" : "");
@@ -197,13 +199,13 @@ internal sealed class MeatFireView
             if (!load.Heat.HasFire) (mood, state, time) = (0, "火なし", "再点火");
             else if (mood == 0)
             {
-                state = t < MeatGauge.Rare ? "丸焼き中" : "レア";
+                state = !reading.Rare ? "丸焼き中" : "レア";
                 if (g.Left >= 0) time = $"あと約{(int)MathF.Ceiling(g.Left)}秒";
                 if (g.Left < 0) time = $"経過{(int)g.Seconds}秒";
             }
         }
         // "About to burn" beside a time would read as the time until it burns. Say what helps instead.
-        if (mood == 2) time = state == "焦げそう" && t < MeatGauge.Ready ? load == null ? "裏返して" : "回して" : "";
+        if (mood == 2) time = reading.Dark && !reading.Black && !reading.Ready ? load == null ? "裏返して" : "回して" : "";
         return (new MeatWords.Card(name, state, mood, Math.Clamp((t - 25) / 50, 0, 1), Ends, line,
             flip, at / new Vector2(1920, 1080), true, load != null, g?.Anchor ?? m.Grain), time);
     }
@@ -271,8 +273,12 @@ internal sealed class MeatFireView
         }
         if (seen is not { } one) return;
         MeatGauge.Lump? first = null;
-        float Need(MeatGauge.Lump g) => g.Black > .15f || g.Darkest >= 2.15f ? -3000 : g.Core >= MeatGauge.Over ? -2500 :
-            g.Core >= MeatGauge.Ready ? -2000 : g.Turn ? -1000 : g.Left >= 0 ? g.Left : 5000;
+        float Need(MeatGauge.Lump g)
+        {
+            var reading = g.Reading;
+            return reading.Black || reading.Dark ? -3000 : reading.Over ? -2500 :
+                reading.Ready ? -2000 : reading.Turn ? -1000 : g.Left >= 0 ? g.Left : 5000;
+        }
         int many = 0;
         foreach (var g in gauge!.Lumps)
             if (Counts(g)) { many++; if (first == null || Need(g) < Need(first)) first = g; }

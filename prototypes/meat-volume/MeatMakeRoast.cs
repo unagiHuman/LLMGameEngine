@@ -12,15 +12,17 @@ internal sealed partial class MeatMake
     internal MeatPole? RoastFrame { get; private set; }
     internal bool RackBuilt => RoastFrame != null;
     internal bool RackLoaded => RoastFrame?.Occupied == true;
+#if !WEB
     private int intactVersion = -1;
     internal void RememberWhole() => intactVersion = Scene.Soft.Version;
     internal bool WholeAvailable => Meat == null && !RackLoaded && Scene.Soft.Pieces.Count == 1 &&
         (Scene.Soft.Nailed || Scene.Soft.Version == intactVersion);
     internal bool RackHot => RoastFrame is { Occupied:true } frame && Hottest != null &&
         (!frame.Loads[0].Prepared || frame.Loads[0].Heat.HasFire);
+    internal bool CanBuildRack => Wild && !RackBuilt && Meat == null && ThreeBranches && !TripodPlan;
+#endif
     private MakePart? RackTinder => Parts.Where(p => p.Twigs && OnBed(p))
         .MinBy(p => Vector3.DistanceSquared(p.At,RoastCentre));
-    internal bool CanBuildRack => Wild && !RackBuilt && Meat == null && ThreeBranches && !TripodPlan;
 
     private static void MakeFrame(IEnumerable<MakePart> branches)
     {
@@ -53,19 +55,22 @@ internal sealed partial class MeatMake
         VisualRevision++;
     }
 
-    internal string? RackBlock
+    private bool RackObstructed
     {
         get
         {
-            if (!WholeAvailable) return "一頭の鹿が必要";
-            if (Hottest == null) return "先に火を起こそう";
             foreach (var p in Parts)
                 if (OnBed(p) && p.Top > Ground + .12f && Math.Abs(p.At.Z - RoastCentre.Z) < p.Half.Z + .26f)
-                    return "竿の下を空けよう";
-            if (RoastPower(0) < .08f) return "火を竿の真下へ";
-            return null;
+                    return true;
+            return false;
         }
     }
+
+#if !WEB
+    internal string? RackBlock => !WholeAvailable ? "一頭の鹿が必要" :
+        Hottest == null ? "先に火を起こそう" : RackObstructed ? "竿の下を空けよう" :
+        RoastPower(0) < .08f ? "火を竿の真下へ" : null;
+#endif
 
     internal string RackHint()
     {

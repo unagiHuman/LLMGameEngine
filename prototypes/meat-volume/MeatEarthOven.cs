@@ -198,7 +198,7 @@ internal sealed class MeatEarthOven(MeatScene scene, MeatWildSite site)
         }
         scene.Heat.Steam = new MeatSteamHeat(Grain, MeatBase, site.LongLeaf, site.SmallStones,
             spot[0], Power(0), spot[1], Power(1));
-        ready = scene.Heat.SteamCore >= MeatGauge.Ready;
+        ready = MeatGauge.Read(scene.Heat.SteamCore).Ready;
         if (Hot && !Wet) { Wet = true; chat.Earth(MeatChat.About.Steam, tick, sound); Revision++; }
         vapour = Math.Min(vapour + dt * .7f, Math.Clamp((Math.Max(Power(0), Power(1)) - .2f) * 2, 0, 1));
     }

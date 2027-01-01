@@ -23,6 +23,14 @@ interface BrowserPage {
   memory?: () => number;
 }
 
+class MeatRules {
+  readonly session = new GameSession();
+  readonly yard = new CookingYard();
+  readonly plans = new CookingPlans();
+  readonly cooking = new CookingRules();
+  readonly score = scoreDish;
+}
+
 class MeatBrowser {
   readonly input = new BrowserInput();
   progress?: BrowserProgress;
@@ -30,7 +38,7 @@ class MeatBrowser {
   readonly options: number;
   private waiting = false;
 
-  constructor(private canvas: HTMLCanvasElement, readonly ui: BrowserUi) {
+  constructor(readonly canvas: HTMLCanvasElement, readonly ui: BrowserUi) {
     const asked = new URLSearchParams(location.search);
     const thumb = matchMedia('(pointer: coarse)').matches || asked.get('thumb') === '1';
     this.hud = new CookingHud(thumb, action => this.progress?.activate(action));
@@ -52,10 +60,16 @@ class MeatBrowser {
     page.renew = renew;
     let ready = false;
     const blocked = () => !!page.gone || page.album.open;
-    const progress = this.progress = new BrowserProgress(command,
+    const progress = this.progress = new BrowserProgress(request => {
+      if (request !== 0 && request !== -1) page.stats?.command(request);
+      return command(request);
+    },
       () => !ready || blocked() || document.hidden || this.input.pointing);
     progress.shortcuts();
-    const cancel = this.input.attach(this.canvas, blocked, pointer, key, wheel, () => progress.cancel());
+    const cancel = this.input.attach(this.canvas, blocked, (...args) => {
+      page.stats?.point(args[1]);
+      pointer(...args);
+    }, key, wheel, () => progress.cancel());
     page.times = [];
     let before = 0, paused = false;
     const round = (now: number) => {
@@ -71,9 +85,11 @@ class MeatBrowser {
       page.store.picture();
       const from = performance.now();
       try {
+        const inputAt = page.stats?.takeInput();
         const end = frame();
         ready = end === 0;
         this.hud.finishFrame();
+        page.stats?.applied(inputAt);
         if (end === 2) { // C# is preparing the sounds before the first picture.
           (page.making ??= []).push(performance.now() - from);
           requestAnimationFrame(round);

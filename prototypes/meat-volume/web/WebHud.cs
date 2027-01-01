@@ -109,9 +109,9 @@ internal static unsafe class WebHud
 
     internal static void Hint(string text) => Write(2, text);
     internal static void Tag(string text, Vector2 at) => Write(3, text, at);
-    internal static void Review(MeatVerdict v, int age)
+    internal static void Review(MeatVerdict v)
     {
-        Write(5, v.Dish, value: Math.Clamp(age / 11, 0, v.Stars));
+        Write(5, v.Dish, value: v.Stars);
         Write(6, v.Inside);
         Write(7, v.Outside, value: v.Steamed ? 1 : 0);
         Write(8, v.Words);

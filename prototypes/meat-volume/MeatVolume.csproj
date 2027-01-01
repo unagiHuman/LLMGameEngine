@@ -5,9 +5,8 @@
     <IsAotCompatible>false</IsAotCompatible><TieredPGO>false</TieredPGO><TieredCompilation>false</TieredCompilation>
     <!-- The heap is closed up when a third of it is holes, by pauses not longer than before: without this a stage of 0.4 GB grew to over 1 GB. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <!-- A local macOS build of the engine. The game never builds engine source.
-         It is built from main without changes: the patches it once needed (16-bit colour, queued pictures, moving meshes, quick materials, compact upscale) are all in the engine. -->
-    <EngineSdk Condition="'$(EngineSdk)' == ''">$(MSBuildThisFileDirectory)../../artifacts/mac/engine-sdk/20261230-81477d0-osx-arm64</EngineSdk>
+    <!-- Local SDK with Engine.Gameplay.SimulationLane. Override EngineSdk for another compatible build. -->
+    <EngineSdk Condition="'$(EngineSdk)' == ''">$(MSBuildThisFileDirectory)../../artifacts/mac/engine-sdk/simulation-1f3bed6b-osx-arm64</EngineSdk>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(EngineSdk)/lib/Engine.*.dll" Private="true" />

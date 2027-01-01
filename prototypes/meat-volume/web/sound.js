@@ -24,10 +24,18 @@ class MeatSounds {
   resume() { const c = this.context; if (c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {}); }
   sleep() { if (this.context?.state === 'running') this.context.suspend().catch(() => {}); this.asleep = true; this.steady = false; }
   // After every picture: the mixer goes on in step with time, heard or not.
-  picture(hear) {
+  demand() {
     const now = performance.now(), gone = Math.min(100, now - this.last); this.last = now; if (this.asleep && !document.hidden) { this.asleep = false; this.resume(); }
-    if (!this.send || this.context.state !== 'running') { hear(Math.max(1, Math.round(gone * 48))); return; }
-    const waiting = this.sent - this.at - Math.max(0, this.context.currentTime - this.when) * 48000, need = Math.min(8192, Math.round(this.want - waiting)); if (need < 128) return;
-    const pcm = hear(need); this.sent += need; this.send(pcm); this.steady = true;
+    if (!this.send || this.context.state !== 'running') return -Math.max(1, Math.round(gone * 48));
+    const waiting = this.sent - this.at - Math.max(0, this.context.currentTime - this.when) * 48000, need = Math.min(8192, Math.round(this.want - waiting)); return need < 128 ? 0 : need;
+  }
+  play(pcm) {
+    if (!this.send || this.asleep || this.context.state !== 'running') return;
+    this.sent += pcm.length / 2; this.send(pcm); this.steady = true;
+  }
+  picture(hear) {
+    const need = this.demand();
+    if (need < 0) hear(-need);
+    if (need > 0) this.play(hear(need));
   }
 }

@@ -200,12 +200,46 @@ public sealed class MeatFire
         }
     }
     private int Tongues => HasPole ? 58 : 32;
+#if WEB
+    private ForwardVertex[]? flameVertices;
+    // Ribbons use strips of quads. Sparks and liquid use independent quads,
+    // so their first index moves only when the number of ribbons changes.
+    private readonly Dictionary<int, uint[]> flameIndices = [];
+    private uint[] IndicesFor(int ribbons)
+    {
+        if (flameIndices.TryGetValue(ribbons, out var found)) return found;
+        var indices = new uint[(ribbons * (Rows - 1) + Sparks + Falling) * 6];
+        int at = 0;
+        for (int n = 0; n < ribbons; n++)
+            for (int row = 0; row < Rows - 1; row++)
+            {
+                uint i = (uint)((n * Rows + row) * 2);
+                indices[at++] = i; indices[at++] = i + 1; indices[at++] = i + 3;
+                indices[at++] = i; indices[at++] = i + 3; indices[at++] = i + 2;
+            }
+        for (int n = 0; n < Sparks + Falling; n++)
+        {
+            uint i = (uint)(ribbons * Rows * 2 + n * 4);
+            indices[at++] = i; indices[at++] = i + 1; indices[at++] = i + 2;
+            indices[at++] = i; indices[at++] = i + 2; indices[at++] = i + 3;
+        }
+        return flameIndices[ribbons] = indices;
+    }
+#else
     private uint[]? corners;
     private uint[] Corners => corners ??= [.. Enumerable.Range(0, Tongues).SelectMany(n => Enumerable.Range(0, Rows - 1).SelectMany(r => new[] { 0, 1, 3, 0, 3, 2 }.Select(k => (uint)(n * Rows * 2 + r * 2 + k)))), .. Enumerable.Range(0, Sparks + Falling).SelectMany(n => new[] { 0, 1, 2, 0, 2, 3 }.Select(k => (uint)(Tongues * Rows * 2 + n * 4 + k)))];
+#endif
     /// <summary>All flames as bent ribbons that face the camera, far ones first, then the sparks.</summary>
     public ForwardMesh Mesh(Vector3 eye, string hash, MeatJuice juice)
     {
-        var v = new ForwardVertex[Tongues * Rows * 2 + (Sparks + Falling) * 4]; Array.Fill(v, new(eye - Vector3.UnitY, Vector3.UnitY, default)); var list = new List<(float Far, Vector3 At, float Tall, float Wide, float Strong, float Seed)>();
+#if WEB
+        int capacity = Tongues * Rows * 2 + (Sparks + Falling) * 4;
+        if (flameVertices?.Length != capacity) flameVertices = new ForwardVertex[capacity];
+        var v = flameVertices;
+#else
+        var v = new ForwardVertex[Tongues * Rows * 2 + (Sparks + Falling) * 4]; Array.Fill(v, new(eye - Vector3.UnitY, Vector3.UnitY, default));
+#endif
+        var list = new List<(float Far, Vector3 At, float Tall, float Wide, float Strong, float Seed)>();
         for (int n = 0; n < flames.Length; n++) { ref readonly var f = ref flames[n]; float t = f.Age / f.Life, s = Math.Min(1, 5 * t) * Math.Min(1, 3.5f * (1 - t)) * MathF.Sqrt(Strength); var at = new Vector3(f.At.X, Embers(f.At.X, f.At.Y) - .012f, f.At.Y); if (s > .02f) list.Add((Vector3.Distance(at, eye), at, f.Tall * (.15f + .85f * s) * (Spit ? 1.10f : 1), f.Wide * (Spit ? 1.35f : 1), s * .8f, f.Seed)); }
         for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; var at = f.At - new Vector3(0, .008f, 0); list.Add((Vector3.Distance(at, eye), at, .06f + .16f * f.Now, .010f + .011f * f.Now, Math.Min(1, f.Now * 2.2f), f.Seed)); }
         foreach (var e in Extra) if (list.Count < Tongues) list.Add((Vector3.Distance(e.At, eye), e.At, e.Tall, e.Wide, e.Strong, e.Seed));
@@ -245,11 +279,16 @@ public sealed class MeatFire
             }
             count++;
         }
+#if WEB
+        int sparkStart = count * Rows * 2, dropStart = sparkStart + sparkCount * 4;
+#else
+        int sparkStart = Tongues * Rows * 2, dropStart = sparkStart + Sparks * 4;
+#endif
         for (int n = 0; n < sparkCount; n++)
         {
             ref readonly var s = ref sparks[n]; var face = Vector3.Normalize(eye - s.At); var run = s.Speed * .0075f; run -= face * Vector3.Dot(run, face);
             var cross = (run.LengthSquared() > 1e-9f ? Vector3.Normalize(Vector3.Cross(face, run)) : Vector3.UnitX) * (s.At.Z < -1 ? .00115f : .00056f);
-            float fade = 1 - s.Age / s.Life; int i = Tongues * Rows * 2 + n * 4; var pack = Vector3.Normalize(new Vector3(0, -.9f, .3f));
+            float fade = 1 - s.Age / s.Life; int i = sparkStart + n * 4; var pack = Vector3.Normalize(new Vector3(0, -.9f, .3f));
             v[i] = new(s.At - cross - run / 2, pack, new(-1, fade)); v[i + 1] = new(s.At + cross - run / 2, pack, new(1, fade)); v[i + 2] = new(s.At + cross + run / 2, pack, new(1, fade)); v[i + 3] = new(s.At - cross + run / 2, pack, new(-1, fade));
         }
         // Drops on their way down: the eye sees a short bright streak, as long as the drop falls in a sixtieth of a second.
@@ -257,7 +296,7 @@ public sealed class MeatFire
         int fall = 0; void Liquid(Vector3 at, float radius, Vector3 down, float tail, float length, bool held)
         {
             if (fall >= Falling) return; var face = Vector3.Normalize(eye - at); var along = down - face * Vector3.Dot(down, face); if (along.LengthSquared() < 1e-4f) along = Vector3.Cross(face, Vector3.UnitX); along = Vector3.Normalize(along); tail = Math.Clamp(tail, 0, 8); length = Math.Clamp(length, .7f, 3.4f);
-            float half = held ? 1.75f : 1.1f; var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * half); along *= radius; int i = Tongues * Rows * 2 + (Sparks + fall++) * 4; float top = held ? .15f : length + tail + .1f, end = held ? tail + .1f : length + .1f, side = held ? 4 : 0; var pack = Vector3.Normalize(new Vector3(1, -1 - (length - .7f) * .25f, tail * .075f));
+            float half = held ? 1.75f : 1.1f; var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * half); along *= radius; int i = dropStart + fall++ * 4; float top = held ? .15f : length + tail + .1f, end = held ? tail + .1f : length + .1f, side = held ? 4 : 0; var pack = Vector3.Normalize(new Vector3(1, -1 - (length - .7f) * .25f, tail * .075f));
             v[i] = new(at - cross - along * top, pack, new(side - half, -top)); v[i + 1] = new(at + cross - along * top, pack, new(side + half, -top)); v[i + 2] = new(at + cross + along * end, pack, new(side + half, end)); v[i + 3] = new(at - cross + along * end, pack, new(side - half, end));
         }
         static float Read(float r) => Math.Min(.0050f, 1.2f * (r + Math.Max(0, .0026f - r) * .40f)); // a little larger than life, small ones more so; under a whole leg much juice meets in one place, but no drop hangs together beyond a centimetre
@@ -272,7 +311,12 @@ public sealed class MeatFire
             for (int k = 0; k < (own % 5 == 0 ? 0 : 1 + own / 5 % 2); k++) { float luck = MathF.Abs(MathF.Sin(own * 7.13f + k * 2.7f)), small = radius * (k == 0 ? .20f + .16f * luck : .12f + .06f * luck), back = radius * (2.0f + 1.9f * luck + 2.8f * k) * Math.Min(1, .4f + age * 14) + .25f * age * (.05f + .03f * k); if (age > .012f) Liquid(at + new Vector3(0, back, 0), small, -Vector3.UnitY, 0, 1 + Math.Min(1.6f, quick / 260 / 2 / small), false); }
         });
         juice.Hanging((at, radius, deep) => { radius = Read(radius); Liquid(at + Vector3.UnitY * .0006f + Vector3.Normalize(eye - at) * (radius * .4f), radius, -Vector3.UnitY, deep, 1, true); });
+#if WEB
+        return new ForwardMesh("flames", v, IndicesFor(count), hash, "MeatFire")
+            { Active = (dropStart + fall * 4, (count * (Rows - 1) + sparkCount + fall) * 6) };
+#else
         return new ForwardMesh("flames", v, Corners, hash, "MeatFire");
+#endif
     }
 
     internal MeatCamp Camp { get; }

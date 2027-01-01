@@ -186,21 +186,46 @@ async function get(name) {
 (async () => {
   try {
     const host = new MeatBrowser(canvas, ui);
-    const sound = new MeatSounds(), store = new MeatStore(ui.note), bytes = async name => (await get(name)).arrayBuffer(), code = get('Meat.wasm'); code.catch(() => {});
+    const sound = new MeatSounds(), bytes = async name => (await get(name)).arrayBuffer(), code = get('Meat.wasm'); code.catch(() => {});
     const useThree = new URLSearchParams(location.search).get('renderer') === 'three';
     const [night, room, table, three] = await Promise.all([
       bytes('night.bin'), bytes('room.bin'), bytes('table.bin'),
-      useThree ? import('./three.module.js') : undefined, store.open()
+      useThree ? import('./three.module.js') : undefined
     ]);
     const page = window.meatPage = new MeatPage(canvas, createRenderer(canvas, { night, room, table }, three));
-    page.host = host; page.sound = sound; page.store = store; page.album = new MeatAlbum(ui.note); page.files = (FS, home) => store.files(FS, home); page.stopped = ui.stopped;
+    page.host = host; page.sound = sound; page.album = new MeatAlbum(ui.note); page.stopped = ui.stopped;
     page.first = () => { ui.ready(); page.began = performance.now(); };
     page.lost = () => { sound.sleep(); ui.lost(); };
     page.back = () => ui.ready();
     for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(kind, () => sound.wake(), { capture: true, passive: true });
+    const response = await code;
+    const module = response.headers.get('Content-Type') === 'application/wasm' && WebAssembly.compileStreaming
+      ? await WebAssembly.compileStreaming(response)
+      : await WebAssembly.compile(await response.arrayBuffer());
+    ui.preparing();
+    if (new URLSearchParams(location.search).get('worker') !== '0' && typeof Worker === 'function') {
+      try {
+        await runSimulation(await import('./simulation.js'), page, host, module);
+        return;
+      } catch (error) {
+        console.warn('Worker start failed, using synchronous mode', error);
+      }
+    }
+    Object.assign(host, new MeatRules());
+    const store = page.store = new MeatStore(ui.note);
+    page.files = (FS, home) => store.files(FS, home);
+    await store.open();
     addEventListener('pagehide', () => { if (store.FS) store.look(); });
-    await createMeat({ page, print: t => console.log(t), printErr: t => console.warn(t), instantiateWasm: (imports, done) => {
-      (async () => { const r = await code; let made; try { made = await WebAssembly.instantiateStreaming(r, imports); } catch (e) { console.warn(e); made = await WebAssembly.instantiate(await (await fetch('Meat.wasm')).arrayBuffer(), imports); } ui.preparing(); await new Promise(f => setTimeout(f, 30)); done(made.instance, made.module); if (!page.round) throw Error('ゲームが始まりませんでした'); })().catch(ui.stopped); return {}; } });
+    await createMeat({
+      page,
+      instantiateWasm(imports, done) {
+        WebAssembly.instantiate(module, imports).then(instance => {
+          done(instance, module);
+          if (!page.round) throw Error('ゲームが始まりませんでした');
+        }).catch(ui.stopped);
+        return {};
+      },
+    });
   } catch (e) { ui.stopped(e); }
 })();
 </script>

@@ -70,33 +70,31 @@ internal readonly partial record struct MeatCookingUi
             for (int i = 0; i < Materials.Length; i++)
                 Material(Materials[i], new(Margin, 172 + 151 * i, Rail, 128));
             if (soil) Material(MakeKind.Soil, RightSlot(3));
-            if (yard.Selected < 0 && !yard.Digging && yard.Palette == null && yard.ThermalView == 0)
-            {
-                if (yard.RackBuilt)
-                    controls.Add(new(new(ControlKind.Whole,-1,view,-1), "鹿をくくる", RightSlot(1),
-                        roast, ControlStyle.Main, yard.RackBlock));
-                else if (yard.CanBuildRack)
-                    controls.Add(new(new(ControlKind.MakeRack,-1,view,-1), "竿を組む", RightSlot(1),
-                        yard.ToggleRack, ControlStyle.Option));
-            }
             if (yard.Wild)
                 controls.Add(new(new(ControlKind.MakePlan, -1, view, -1), "保存・見本",
                     RightSlot(soil ? 4 : 3), yard.OpenPlans, ControlStyle.Option));
         }
 
-        foreach (var choice in MeatCookingFlow.Yard(yard, side))
+        foreach (var choice in MeatCookingFlow.Yard(yard, side, workshop:true))
         {
-            if (yard.RackBuilt && choice.Action == CookingAction.Dig && yard.Selected < 0)
+            switch (choice.Action)
             {
-                controls.Add(new(new(ControlKind.MakeRack,-1,view,-1), "竿を解く", RightSlot(2),yard.ToggleRack));
-                continue;
-            }
-            if (yard.Wild && choice.Action == CookingAction.Dig && yard.Selected >= 0 &&
-                yard.Parts[yard.Selected] is { Kind: MakeKind.Slab } slab)
-            {
-                controls.Add(new(new(ControlKind.MakeEdge,-1,view,-1,Part:slab.Id),
-                    slab.Upright ? "寝かせる" : "壁に立てる",RightSlot(2),yard.StandSlab,ControlStyle.Option));
-                continue;
+                case CookingAction.Bind:
+                    controls.Add(new(new(ControlKind.Whole,-1,view,-1), "鹿をくくる", RightSlot(1),
+                        roast, ControlStyle.Main, yard.RackBlock));
+                    continue;
+                case CookingAction.Assemble:
+                    controls.Add(new(new(ControlKind.MakeRack,-1,view,-1), "竿を組む", RightSlot(1),
+                        yard.ToggleRack, ControlStyle.Option));
+                    continue;
+                case CookingAction.Dismantle:
+                    controls.Add(new(new(ControlKind.MakeRack,-1,view,-1), "竿を解く", RightSlot(2),yard.ToggleRack));
+                    continue;
+                case CookingAction.Edge:
+                    var slab = yard.Parts[choice.Part];
+                    controls.Add(new(new(ControlKind.MakeEdge,-1,view,-1,Part:slab.Id),
+                        slab.Upright ? "寝かせる" : "壁に立てる",RightSlot(2),yard.StandSlab,ControlStyle.Option));
+                    continue;
             }
             var button = Button(choice, CookingSite.Yard);
             UiBounds box = choice.Action switch
@@ -386,27 +384,26 @@ internal sealed partial class MeatMake
             for (int i = 0; i < Examples.Length; i++)
             {
                 int n = i, y = 346 + i * 167;
-                Button(10+i, Examples[i], left, y, () => { selectedExample = n; planMessage = null; }, true);
-                if (i < slots.Length) Button(20+i, $"保存{i+1}　{SlotLabel(i)}", right, y, () => { selectedSlot = n; planMessage = null; });
+                Button(10+i, Examples[i], left, y, () => SelectPlan(n, true), true);
+                if (i < slots.Length) Button(20+i, $"保存{i+1}　{SlotLabel(i)}", right, y, () => SelectPlan(n, false));
             }
             return;
         }
         Button(4, "一覧に戻る", left, 180, OpenPlans);
-        string? blocked = Meat == null ? null : "肉を岩へ戻そう";
+        string? blocked = PlanRestriction;
         if (selectedExample >= 0)
         {
-            if (selectedExample == WholeExample && !WholeAvailable) blocked = "切る前の鹿が必要";
             Button(5, "見本を使う", right, 360, () => UsePlan(Example(selectedExample), false), true, blocked);
             Button(6, "一緒に作る", right, 538, () => UsePlan(Example(selectedExample), true), false, blocked);
         }
         else if (overwrite)
-            Button(7, "上書きする", right, 360, () => SavePlan(selectedSlot), true);
+            Button(7, "上書きする", right, 360, RequestSave, true);
         else
         {
             if (slots[selectedSlot] is { } plan)
                 Button(8, "呼び出す", right, 360, () => UsePlan(plan, false), true, blocked);
             Button(9, occupied[selectedSlot] ? "上書き保存" : "ここに保存", right, 538,
-                () => { if (occupied[selectedSlot]) overwrite = true; else SavePlan(selectedSlot); },
+                RequestSave,
                 !occupied[selectedSlot], hasBuild ? null : "配置が空です");
         }
     }

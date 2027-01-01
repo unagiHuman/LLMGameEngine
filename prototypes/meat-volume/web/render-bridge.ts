@@ -1,9 +1,12 @@
 // The page methods called by imports.js. Only this adapter knows the byte
 // addresses and record layouts sent by ForwardWindowPresenter in Engine.cs.
 class MeatPage implements BrowserPage {
-  album!: BrowserPage['album'] & { take(data: Uint8Array, text: string): void };
+  memory?: () => number;
+  keep?: boolean;
+  round?: FrameRequestCallback;
+  album!: BrowserPage['album'] & { all(): void; take(data: Uint8Array, text: string): void };
   store!: BrowserPage['store'];
-  sound!: BrowserPage['sound'];
+  sound!: BrowserPage['sound'] & { demand(): number; play(pcm: Int16Array): void };
   stopped!: (error: unknown) => void;
   first!: () => void;
   lost?: () => void;
@@ -64,15 +67,12 @@ class MeatPage implements BrowserPage {
   freeTexture(id: number) { this.renderer.freeTexture(id); }
   freeMesh(slot: number) { this.renderer.freeMesh(slot); }
 
-  mesh(heap: Uint8Array, slot: number, vertices: number, count: number,
+  mesh(heap: Uint8Array, slot: number, vertices: number, count: number, capacity: number,
        indices: number, many: number, colors: number, tinted: number) {
-    const { buffer, byteOffset } = heap;
-    const upload = {
-      vertices: new Float32Array(buffer, byteOffset + vertices, count * 8),
-      indices: indices ? new Uint32Array(buffer, byteOffset + indices, many) : undefined,
-      colors: colors ? new Float32Array(buffer, byteOffset + colors, count * 4) : undefined,
-      tinted: !!tinted,
-    };
+    this.upload(slot, meshViews(heap, vertices, count, capacity, indices, many, colors, tinted));
+  }
+
+  upload(slot: number, upload: MeshUpload) {
     const start = this.stats && performance.now();
     this.renderer.mesh(slot, upload);
     if (this.stats) this.stats.drawMs += performance.now() - start!;
@@ -82,32 +82,32 @@ class MeatPage implements BrowserPage {
   draw(_heap: Uint8Array, ints: Int32Array, floats: Float32Array, view: number,
        items: number, many: number, lamps: number, lit: number, corners: number,
        points: number, runs: number, count: number) {
-    // Reuse numeric records, never the heap views. Matrices stay in place
-    // so we don't need a new array or a 64-byte copy per instance.
-    const start = items >>> 2, stride = 20;
-    for (let n = 0, at = start; n < many; n++, at += stride) {
-      const item = this.items[n] ??= { slot: 0, material: 0, count: 0, shadow: false, worldOffset: n * stride + 4 };
+    this.present(frameViews(ints, floats, view, items, many, lamps, lit, corners, points, runs, count));
+  }
+
+  present(packet: PackedScene) {
+    const { view, lights, transforms, corners, overlays } = packet;
+    // The first four words of each transform already encode the draw item.
+    const ints = new Int32Array(transforms.buffer, transforms.byteOffset, transforms.length);
+    const stride = 20, many = transforms.length / stride;
+    for (let n = 0, at = 0; n < many; n++, at += stride) {
+      const item = this.items[n] ??= { slot: 0, material: 0, count: 0, shadow: false, worldOffset: at + 4 };
       item.slot = ints[at];
       item.material = ints[at + 1];
       item.count = ints[at + 2];
       item.shadow = !!ints[at + 3];
     }
     this.items.length = many;
-    for (let n = 0, at = runs >>> 2; n < count; n++, at += 3) {
+    for (let n = 0, at = 0; at < overlays.length; n++, at += 3) {
       const run = this.runs[n] ??= { image: 0, first: 0, count: 0 };
-      run.image = ints[at];
-      run.first = ints[at + 1];
-      run.count = ints[at + 2];
+      run.image = overlays[at];
+      run.first = overlays[at + 1];
+      run.count = overlays[at + 2];
     }
-    this.runs.length = count;
-    const camera = floats.subarray(view >>> 2, (view >>> 2) + 56);
+    this.runs.length = overlays.length / 3;
     const begin = this.stats && performance.now();
     if (this.renderer.draw({
-      view: camera, night: !!camera[39],
-      lights: floats.subarray(lamps >>> 2, (lamps >>> 2) + lit * 8),
-      items: this.items, transforms: floats.subarray(start, start + many * stride),
-      corners: floats.subarray(corners >>> 2, (corners >>> 2) + points * 8),
-      runs: this.runs,
+      view, night: !!view[39], lights, items: this.items, transforms, corners, runs: this.runs,
     })) {
       this.drawn = many;
       this.pictures++;
@@ -123,4 +123,30 @@ class MeatPage implements BrowserPage {
   }
 
   photo(text: string) { this.album.take(this.renderer.pixels(true), text); }
+}
+
+// Synchronous drawing borrows WASM memory. A worker copies exactly these
+// ranges into its transferable packet before returning to the solver.
+function meshViews(heap: Uint8Array, vertices: number, count: number, capacity: number,
+                   indices: number, many: number, colors: number, tinted: number): MeshUpload {
+  const { buffer, byteOffset } = heap;
+  return {
+    vertexCapacity: capacity,
+    vertices: new Float32Array(buffer, byteOffset + vertices, count * 8),
+    indices: indices ? new Uint32Array(buffer, byteOffset + indices, many) : undefined,
+    colors: colors ? new Float32Array(buffer, byteOffset + colors, count * 4) : undefined,
+    tinted: !!tinted,
+  };
+}
+
+type PackedScene = Pick<SceneFrame, 'view' | 'lights' | 'transforms' | 'corners'> & { overlays: Int32Array };
+
+function frameViews(ints: Int32Array, floats: Float32Array, view: number,
+                    items: number, many: number, lamps: number, lit: number, corners: number,
+                    points: number, runs: number, count: number): PackedScene {
+  const range = (at: number, size: number) => floats.subarray(at >>> 2, (at >>> 2) + size);
+  return {
+    view: range(view, 56), lights: range(lamps, lit * 8), transforms: range(items, many * 20),
+    corners: range(corners, points * 8), overlays: ints.subarray(runs >>> 2, (runs >>> 2) + count * 3),
+  };
 }

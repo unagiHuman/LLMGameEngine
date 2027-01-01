@@ -14,10 +14,36 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
 {
     internal bool Steamed { get; init; }
 
+    private enum InsideLabel { None, Raw, Partial, Over, Rare, MediumRare, Medium, Well }
+    private enum OutsideLabel { None, Juicy, Moist, Dry, Burnt, Pale, Patchy, Almost, Golden, Bare }
+    private enum Advice
+    {
+        Bone, Reheat, SteamLonger, SteamLessFire, Unwrap, Seal, SteamBest, SteamGood,
+        Golden, CookThrough, TurnSoon, RemoveSoon, TurnEvenly, WarmCore, Good, WholeLight
+    }
+    private enum DishLabel { Bone, Whole, Slices, Cut }
+    private static readonly string[] Interiors = ["肉がない", "生", "生の所が残っている", "火が通りすぎ",
+        "レア　中は赤い", "ミディアムレア", "ミディアム", "よく焼き"];
+    private static readonly string[] Exteriors = ["", "たっぷり残った", "しっとり", "やや乾いている",
+        "焦げている", "ごく薄い", "一部だけ", "だいたい付いた", "満遍なく、こんがり", "まだない"];
+    private static readonly string[] Comments = [
+        "次は、肉も一緒にのせよう", "生の一切れは、もう一度火にかけよう",
+        "もう少し包んでおくと、芯まで温まる", "焼き目を付けるなら、火にかける時間を短めに",
+        "少し早めに葉を開くと、やわらかい", "葉の端までしっかり包むと、汁が残る",
+        "葉を開くと肉汁があふれる。最高の一皿", "肉汁を閉じ込めて、しっとり蒸し上がった",
+        "外は香ばしく、中はしっとり。最高の一皿", "中までじっくり焼くと、もっとおいしくなる",
+        "焦げる前に、回すか裏返そう", "少し早めに火から下ろすと、やわらかい",
+        "回したり裏返したりすると、満遍なく焼ける", "もう少し焼くと、芯まで温まる",
+        "香ばしくて、かみごたえがある", "芯まで火が通った。表面の焼き目は薄め"
+    ];
+
+#if WEB
+    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "web_verdict")]
+    private static extern unsafe void Score(double* data, int length, double* result);
+#endif
+
     internal static MeatVerdict Of(MeatVolume volume, MeatSoft soft, MeatHeat heat, int? checkPiece = null)
     {
-        // The card says "ready" at 54; a degree is left for the coarser sample taken here.
-        const float Ready = MeatGauge.Ready - 1;
         double gram = (double)volume.H * volume.H * volume.H * 1.06e6;
         var pieces = new Dictionary<int, List<float>>();
         const int Every = 7;
@@ -39,8 +65,8 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
                 if (!volume.Inside[i - s]) faces++;
             }
             open += faces;
-            if (crust > .22f) brown += faces;
-            if (crust > 2.6f) black += faces;
+            if (crust > MeatGauge.Crust) brown += faces;
+            if (crust > MeatGauge.Charred) black += faces;
             if (heat.SteamedAt(i) is > 0 and var mark)
             {
                 double cover = (mark - 1) / 254.0;
@@ -49,7 +75,7 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
             else
             {
                 grilled += faces;
-                if (crust > .22f) toasted += faces;
+                if (crust > MeatGauge.Crust) toasted += faces;
             }
         }
         foreach (int i in volume.Some(Every))
@@ -80,17 +106,46 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
             }
             return -1;
         }
-        double grams = 0, good = 0, core = 0, raw = 0, over = 0;
+        double grams = 0;
+#if WEB
+        // One compact batch. The browser never walks the volume or sorts the grains.
+        double[] data = new double[10 + pieces.Count * 2];
+        data[0] = gram; data[1] = Every; data[2] = open; data[3] = brown; data[4] = black;
+        data[5] = grilled; data[6] = toasted; data[7] = steamed; data[8] = wrapped; data[9] = juice;
+        int next = 10;
+#else
+        const float Ready = MeatGauge.Ready - 1;
+        double good = 0, core = 0, raw = 0, over = 0;
+#endif
         foreach (var all in pieces.Values)
         {
             all.Sort();
             float middle = all.Take(Math.Max(1, all.Count / 4)).Average();
             double mass = all.Count * Every * gram;
-            grams += mass; core += middle * mass;
+            grams += mass;
+#if WEB
+            data[next++] = middle;
+            data[next++] = mass;
+#else
+            core += middle * mass;
             if (middle < 45) raw += mass;
             if (middle >= 67) over += mass;
             good += mass * (middle < 45 ? 0 : middle < Ready ? .45 + .35 * (middle - 45) / 8 : middle < 59.5 ? 1 : middle < 67 ? .8 : .45);
+#endif
         }
+#if WEB
+        Span<double> result = stackalloc double[8];
+        unsafe
+        {
+            fixed (double* input = data, output = result) Score(input, data.Length, output);
+        }
+        int stars = (int)result[0];
+        float core = (float)result[1], share = (float)result[2], burnt = (float)result[3];
+        var inside = (InsideLabel)(int)result[4];
+        var outside = (OutsideLabel)(int)result[5];
+        var advice = (Advice)(int)result[6];
+        var dish = (DishLabel)(int)result[7];
+#else
         if (grams < 1) return new(1, "骨の一皿", "肉がない", "", "次は、肉も一緒にのせよう", 0, 0, 0);
         core /= grams; good /= grams;
         // Slices cut after cooking show pale faces. They count as the one lump they came from.
@@ -108,23 +163,27 @@ internal sealed record MeatVerdict(int Stars, string Dish, string Inside, string
         double rawFinish = steamed == 0 ? share : finish;
         int stars = isRaw ? rawFinish > .5 ? 2 : 1
             : Math.Clamp(1 + (int)Math.Round(2.5 * good + 1.5 * finish) - (burnt > .30f ? 2 : burnt > .12f ? 1 : 0), 1, raw > 0 ? 4 : 5);
-        string inside = raw > .95 * grams ? "生" : raw > 0 ? "生の所が残っている" : over > .5 * grams ? "火が通りすぎ" :
-            core < Ready ? "レア　中は赤い" : core < 59.5 ? "ミディアムレア" : core < 67 ? "ミディアム" : "よく焼き";
-        string outside = steamed > 0 ? moist >= .75 ? "たっぷり残った" : moist >= .4 ? "しっとり" : "やや乾いている"
-            : burnt > .30f ? "焦げている" : share < .06f ? "まだない" : share < .40f ? "一部だけ" : share < .70f ? "だいたい付いた" : "満遍なく、こんがり";
-        string words = raw > 0 && !isRaw ? "生の一切れは、もう一度火にかけよう"
-            : steamed > 0 ? isRaw || core < Ready ? "もう少し包んでおくと、芯まで温まる"
-                : burnt > .12f ? "焼き目を付けるなら、火にかける時間を短めに"
-                : over > .5 * grams ? "少し早めに葉を開くと、やわらかい"
-                : moist < .75 ? "葉の端までしっかり包むと、汁が残る"
-                : stars == 5 ? "葉を開くと肉汁があふれる。最高の一皿" : "肉汁を閉じ込めて、しっとり蒸し上がった"
-            : stars == 5 ? "外は香ばしく、中はしっとり。最高の一皿"
-            : isRaw ? "中までじっくり焼くと、もっとおいしくなる"
-            : burnt > .12f ? "焦げる前に、回すか裏返そう"
-            : over > .5 * grams ? "少し早めに火から下ろすと、やわらかい"
-            : share < .70f ? "回したり裏返したりすると、満遍なく焼ける"
-            : core < Ready ? "もう少し焼くと、芯まで温まる" : "香ばしくて、かみごたえがある";
+        var dish = pieces.Count == 1 && grams > 8000 ? DishLabel.Whole : pieces.Count > 1 ? DishLabel.Slices : DishLabel.Cut;
+        var inside = raw > .95 * grams ? InsideLabel.Raw : raw > 0 ? InsideLabel.Partial : over > .5 * grams ? InsideLabel.Over :
+            core < Ready ? InsideLabel.Rare : core < 59.5 ? InsideLabel.MediumRare : core < 67 ? InsideLabel.Medium : InsideLabel.Well;
+        var outside = steamed > 0 ? moist >= .75 ? OutsideLabel.Juicy : moist >= .4 ? OutsideLabel.Moist : OutsideLabel.Dry
+            : burnt > .30f ? OutsideLabel.Burnt : brown == 0 ? OutsideLabel.Bare : share < .06f ? OutsideLabel.Pale : share < .40f ? OutsideLabel.Patchy :
+                share < .70f ? OutsideLabel.Almost : OutsideLabel.Golden;
+        var advice = raw > 0 && !isRaw ? Advice.Reheat
+            : steamed > 0 ? isRaw || core < Ready ? Advice.SteamLonger : burnt > .12f ? Advice.SteamLessFire :
+                over > .5 * grams ? Advice.Unwrap : moist < .75 ? Advice.Seal : stars == 5 ? Advice.SteamBest : Advice.SteamGood
+            : stars == 5 ? Advice.Golden : isRaw ? Advice.CookThrough : burnt > .12f ? Advice.TurnSoon :
+                over > .5 * grams ? Advice.RemoveSoon :
+                dish == DishLabel.Whole && core >= Ready && outside is (OutsideLabel.Pale or OutsideLabel.Bare) ? Advice.WholeLight :
+                share < .70f ? Advice.TurnEvenly : core < Ready ? Advice.WarmCore : Advice.Good;
+#endif
         string weight = grams >= 1000 ? $"{grams / 1000:F1}kg" : $"{Math.Max(1, Math.Round(grams)):F0}g";
-        return new(stars, pieces.Count == 1 && grams > 8000 ? $"鹿の丸焼き　{weight}" : pieces.Count > 1 ? $"鹿肉 {pieces.Count}切れ　{weight}" : $"鹿肉　{weight}", inside, outside, words, (float)core, share, burnt) { Steamed = steamed > 0 };
+        string name = dish switch
+        {
+            DishLabel.Bone => "骨の一皿", DishLabel.Whole => $"鹿の丸焼き　{weight}",
+            DishLabel.Slices => $"鹿肉 {pieces.Count}切れ　{weight}", _ => $"鹿肉　{weight}"
+        };
+        return new(stars, name, Interiors[(int)inside], Exteriors[(int)outside], Comments[(int)advice],
+            (float)core, share, burnt) { Steamed = steamed > 0 && dish != DishLabel.Bone };
     }
 }

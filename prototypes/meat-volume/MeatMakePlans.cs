@@ -7,6 +7,7 @@ internal sealed partial class MeatMake
 {
     // A plan describes construction, never a particular animal, fire or forest.
     // The array order is the stacking order. Heights are solved again on use.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct Placement(int Id, int Angle, float X, float Z);
     private sealed record Plan(float[] Earth, Placement[] Steps)
     {
@@ -20,6 +21,7 @@ internal sealed partial class MeatMake
         .OrderBy(p => p.Order)
         .Select(p => new Placement(p.Id, p.Angle | (p.Upright || p.Rack ? 4 : 0), p.At.X - Center.X, p.At.Z - Center.Z)).ToArray());
 
+#if !WEB
     private static string PlanPath(int slot) => Path.Combine(MeatBook.Home + "-layouts", $"{slot}.plan");
     private const int Format = 0x31434C57; // WLC1
     private Plan? ReadPlan(int slot)
@@ -51,10 +53,11 @@ internal sealed partial class MeatMake
         return input.BaseStream.Position == input.BaseStream.Length && !plan.Empty ? plan : null;
     }
 
-#if WEB
-    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "web_keep_layout")]
-    private static extern int KeepLayout(int slot);
-#endif
+    private void RequestSave()
+    {
+        if (occupied[selectedSlot] && !overwrite) overwrite = true;
+        else SavePlan(selectedSlot);
+    }
     private void SavePlan(int slot)
     {
         var plan = CapturePlan();
@@ -79,9 +82,6 @@ internal sealed partial class MeatMake
             File.Move(file + ".new", file, true);
             OpenPlans();
             planMessage = $"保存{slot + 1}に記録しました　次は「呼び出す」で使えます";
-#if WEB
-            if (KeepLayout(slot) == 0) planMessage = "端末に保存できません　このページ内だけで使えます";
-#endif
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -89,9 +89,11 @@ internal sealed partial class MeatMake
         }
     }
 
+#endif
     private bool FramePart(Placement step) => (step.Angle & 4) != 0 && Parts[step.Id].Kind == Branch;
     private const int WholeExample = 3;
     private static readonly string[] Examples = ["石のかまど", "小肉の吊るし焼き", "穴焼き", "鹿の丸焼き"];
+#if !WEB
     private Plan Example(int index)
     {
         Placement Item(MakeKind kind, int n, float x, float z, int angle = 0) =>
@@ -110,6 +112,7 @@ internal sealed partial class MeatMake
         return new(earth, [wood]);
     }
 
+#endif
     // Reuse the material in this forest. A different forest can have larger
     // stones or longer leaves, so recheck the edge before settling each one.
     private void BuildStep(Plan plan, int step)
@@ -147,6 +150,16 @@ internal sealed partial class MeatMake
     private bool hasBuild, overwrite;
     internal bool PlansOpen { get; private set; }
     internal bool Learning => lesson != null;
+#if !WEB
+    private string? PlanRestriction => selectedExample == WholeExample && !WholeAvailable ? "切る前の鹿が必要" :
+        Meat == null ? null : "肉を岩へ戻そう";
+    private void SelectPlan(int index, bool example)
+    {
+        if (example) selectedExample = index;
+        else selectedSlot = index;
+        planMessage = null;
+    }
+
     internal void ClosePlans()
     {
         PlansOpen = false;
@@ -156,14 +169,19 @@ internal sealed partial class MeatMake
         overwrite = false;
     }
 
+#endif
     internal void OpenPlans()
     {
         if (Dragging) return;
-        ClosePlans();
         Deselect();
         ThermalView = 0;
-        PlansOpen = true;
         hasBuild = !CapturePlan().Empty;
+#if WEB
+        Menu(PlanEvent.Open);
+        for (int i = 0; i < slots.Length; i++) slots[i] = Fetch(PlanIO.Read, i);
+#else
+        ClosePlans();
+        PlansOpen = true;
         for (int i = 0; i < slots.Length; i++)
         {
             slots[i] = null;
@@ -172,17 +190,22 @@ internal sealed partial class MeatMake
             try { slots[i] = ReadPlan(i); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+#endif
     }
 
     private void UsePlan(Plan plan, bool guided)
     {
-        if (Meat != null || Dragging) return;
+        if (PlanRestriction != null || Dragging) return;
         ClosePlans();
         Clear(); // one undo restores the previous construction
         if (guided)
         {
             lesson = plan;
+#if WEB
+            Menu(PlanEvent.Guide, plan.Count);
+#else
             lessonStep = 0;
+#endif
             return;
         }
         for (int i = 0; i < plan.Count; i++) BuildStep(plan, i);
@@ -200,8 +223,12 @@ internal sealed partial class MeatMake
     private void NextStep()
     {
         if (lesson == null) return;
-        BuildStep(lesson, lessonStep++);
-        if (lessonStep == lesson.Count) ClosePlans();
+        BuildStep(lesson, lessonStep);
+#if WEB
+        Menu(PlanEvent.Next);
+#else
+        if (++lessonStep == lesson.Count) ClosePlans();
+#endif
     }
 
     internal void LessonTap(Vector2 at, Func<Vector3, Vector2> screen)

@@ -333,7 +333,7 @@ public sealed partial class MeatHeat
                 forecastSlice = 0; turn++;
                 preview += dt;
                 if (turn % 4 != 0) continue;
-                if (Core(trial) < MeatGauge.Ready && preview < 3600) continue;
+                if (!MeatGauge.Read(Core(trial)).Ready && preview < 3600) continue;
                 expected = Math.Max(dt, preview - dt * 1.5f);
                 if (yard != null && heat.wholeRoastTime == 0) heat.wholeRoastTime = expected;
                 trial = null;
@@ -458,7 +458,7 @@ public sealed partial class MeatHeat
                     toasted += dir * weight; crust += weight;
                 }
                 card.Darkest = Math.Max(card.Darkest, live[n].Brown);
-                outside++; if (live[n].Brown > 2.6f) black++;
+                outside++; if (live[n].Brown > MeatGauge.Charred) black++;
             }
             // Subtract the shape's own bias, including any oblique cut ends.
             if (area > 0)
@@ -483,7 +483,7 @@ public sealed partial class MeatHeat
             // instead of a countdown that may grow by minutes each second.
             bool uncertain = yard != null && (trial != null || relativePower < .38f ||
                 left > 175 || left < 1 && card.Core < MeatGauge.Ready - 1);
-            card.Left = card.Core >= MeatGauge.Ready || uncertain ? -1 : Math.Max(1, left);
+            card.Left = card.Reading.Ready || uncertain ? -1 : Math.Max(1, left);
         }
         const int Frames = 20;
         private int Parts(float speed) => Math.Max(1, (int)MathF.Ceiling(Frames / 60f * speed * Tempo / 3));
