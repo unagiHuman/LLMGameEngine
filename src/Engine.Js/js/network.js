@@ -4,6 +4,11 @@
 // Not as in a browser: nothing is refused for its origin. JS_NETWORK_BROWSER names once per server what a browser would refuse, so that the game's
 // browser build does not fail there by surprise. No cookies are kept. The system's proxy settings are not used.
 // The page's reload and close end every request and socket (__engineShutdown), and nothing of the old page is called after that.
+// Only the offline Android packager writes this marker. Android itself enforces
+// the manifest. Give the page and its workers the same actionable error before DNS.
+export const offlineReason = ['android', 'linux'].includes(globalThis.process?.platform) &&
+  process.getBuiltinModule('node:fs').existsSync(new URL('./android-offline.json', import.meta.url))
+  ? 'JS_FETCH_NETWORK: This APK has no INTERNET permission. Set "internet": true in android.json and rebuild the APK.' : '';
 const nativeFetch = globalThis.fetch, NativeWebSocket = globalThis.WebSocket;
 const AGENT = 'Mozilla/5.0 (compatible; LLMGameEngine)';
 let life = new AbortController(), trusted = false;
@@ -30,6 +35,11 @@ function tell(url, text) { if (told.has(url.origin + text)) return; told.add(url
 
 /** http(s) with Node's client; the answer is Node's Response. */
 export async function networkFetch(request) {
+  if (offlineReason) {
+    counts.requests++; counts.failed++;
+    console.error(offlineReason);
+    throw TypeError(offlineReason);
+  }
   const url = new URL(request.url); if (!nativeFetch) { console.error('JS_FETCH_NETWORK ' + short(url) + ' (no network on this platform)'); throw TypeError('Failed to fetch', {cause: Error('JS_FETCH_NETWORK: ' + short(url))}); }
   trust(url); const page = life; counts.requests++; if (!request.headers.has('user-agent')) request.headers.set('user-agent', AGENT);
   let r; try { r = await nativeFetch(request, {signal: AbortSignal.any([request.signal, page.signal])}); }
@@ -53,6 +63,11 @@ export function installNetwork(base) {
     constructor(address, protocols) {
       let url; try { url = new URL(address, base); if (url.protocol === 'http:') url.protocol = 'ws:'; if (url.protocol === 'https:') url.protocol = 'wss:'; } catch { throw new DOMException(`Failed to construct 'WebSocket': The URL '${address}' is invalid.`, 'SyntaxError'); }
       if (!/^wss?:$/.test(url.protocol)) throw new DOMException(`Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${url.protocol.slice(0, -1)}' is not allowed.`, 'SyntaxError');
+      if (offlineReason) {
+        counts.failed++;
+        console.error(offlineReason);
+        throw new DOMException(offlineReason, 'SecurityError');
+      }
       trust(url); super(url.href, protocols === undefined ? [] : protocols); sockets.add(this); counts.sockets++; if (url.protocol === 'ws:' && !local(url)) tell(url, 'is asked with ws: a browser build on an https page is refused; use wss');
       let opened = false; super.addEventListener('open', () => { opened = true; });
       super.addEventListener('close', e => { sockets.delete(this); if (!opened && !life.signal.aborted) { counts.failed++; console.error('JS_FETCH_NETWORK WebSocket ' + short(url) + ' (' + displayError(why ?? e.reason ?? '') + (e.code ? ' ' + e.code : '') + ')'); } });

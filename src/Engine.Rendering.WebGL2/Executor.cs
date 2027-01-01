@@ -118,7 +118,7 @@ sealed class GlProgram {
     /// <summary>The fragment stage for the y-flipped engine output: gl_FragCoord.y and dFdy as GL has them (window height by specialization constant 7).</summary>
     public uint[] FsFlipWords; public ShaderModule FsFlip;
 }
-readonly record struct PipeKey(int Program, int Layout, int Blend, int Stencil, int DepthRaster, ulong ColorFmts, int DepthFmt, int Topology, int Samples, int FlipHeight);
+readonly record struct PipeKey(int Program, int Layout, int Blend, int Stencil, int DepthRaster, ulong ColorFmts, int DepthFmt, int Topology, int Samples, int FlipHeight, uint ViewMask, byte Shading);
 
 unsafe sealed partial class Executor : IDisposable {
     /// <summary>WebGL2 MAX_COLOR_ATTACHMENTS / MAX_DRAW_BUFFERS at most (Chrome's value too); the device's limit may be lower.</summary>
@@ -508,13 +508,14 @@ unsafe sealed partial class Executor : IDisposable {
     void SetCanvasSamples(int samples) {
         samples = samples <= 1 ? 1 : SampleCount(DeviceDepthFormat(Format.D24UnormS8Uint), SampleCount(Format.R8G8B8A8Unorm, samples));
         if (samples == canvasSamples) return;
+        if (outputLayers == 2 && samples != 1) throw new NotSupportedException("XR multiview requires single-sample rendering");
         EndRendering(); canvasSamples = samples; DrawnCanvas();
     }
     // The images the default framebuffer draws into, emptied: its size, samples or direction (rows from the top while Direct) changed.
     void DrawnCanvas() {
         Destroy(DefaultDepth); if (sampledColor != null) Destroy(sampledColor);
         canvasDepthPristine = canvasSamples > 1; // BlitFramebuffer cannot write a multisampled canvas.
-        DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, 0x0DE1, (uint)Width, (uint)Height, 1, 1, clearDepthTo: 1, samples: canvasSamples);
+        DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, DefaultColor.Layers == 2 ? 0x8C1A : 0x0DE1, (uint)Width, (uint)Height, DefaultColor.Layers, 1, clearDepthTo: 1, samples: canvasSamples);
         sampledColor = canvasSamples > 1 ? NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1, samples: canvasSamples) : null;
         rbs[-1] = sampledColor ?? DefaultColor; rbs[-2] = DefaultDepth; rbs[-3] = DefaultColor; canvasDrawn = true;
     }
@@ -544,40 +545,70 @@ unsafe sealed partial class Executor : IDisposable {
     public int CanvasResizes;
 
     // ---------------- whole-frame mode: the default framebuffer is the engine output ----------------
-    Image output; uint outputW, outputH;
+    uint outputLayers = 1;
+    Image output; Format outputFormat=Format.R8G8B8A8Unorm; uint outputW, outputH;
     /// <summary>For a canvas smaller than the output; null: enlarged evenly.</summary>
     public CanvasUpscaler CanvasScaler { get; init; }
     /// <summary>True while the default framebuffer is the engine output (drawn directly, y flipped).</summary>
     public bool Direct => DefaultColor.External;
     GlTexture WrapOutput() {
-        var t = new GlTexture { Id = -1, Target = 0x0DE1, Img = output, Fmt = Format.R8G8B8A8Unorm, W = outputW, H = outputH, D = 1, Layers = 1, Levels = 1,
-            ViewType = ImageViewType.Type2D, External = true };
-        t.View = g.CreateView(output, ImageViewType.Type2D, Format.R8G8B8A8Unorm, ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        var t = new GlTexture { Id = -1, Target = 0x0DE1, Img = output, Fmt = outputFormat, W = outputW, H = outputH, D = 1, Layers = outputLayers, Levels = 1,
+            ViewType = outputLayers == 2 ? ImageViewType.Type2DArray : ImageViewType.Type2D, External = true };
+        t.View = g.CreateView(output, t.ViewType, outputFormat, ImageAspectFlags.ColorBit, 0, 1, 0, outputLayers);
         return t;
     }
     // Start of a whole-frame engine frame: the output (Undefined on its first frame, else ColorAttachmentOptimal) becomes
     // General like every backend image. When the canvas has the output's size the default framebuffer is the output itself.
-    public void BeginOutput(Image image, uint w, uint h, ImageLayout layout) {
+    public void BeginOutput(Image image, uint w, uint h, ImageLayout layout, Format format, uint viewMask, Extent2D capacity) {
         EndRendering();
-        if (image.Handle != output.Handle || w != outputW || h != outputH) {
-            output = image; outputW = w; outputH = h;
+        if (viewMask != 0 && (viewMask != 3 || g.WholePasses || canvasSamples != 1 || CanvasScaler != null))
+            throw new NotSupportedException("XR multiview requires direct, single-sample primary rendering");
+        uint layers = viewMask == 3 ? 2u : 1u;
+        bool resetDepth = false;
+        if (capacity.Width != 0) {
+            // The swapchain stays at full size. Keep one matching depth image while the XR
+            // camera, canvas and submitted rectangle move together inside that capacity.
+            if (w > capacity.Width || h > capacity.Height || canvasSamples != 1 || CanvasScaler != null)
+                throw new InvalidOperationException("Invalid adaptive XR canvas");
+            bool resized = Width != w || Height != h;
+            if (resized) CanvasResizes++;
+            Width = (int)w; Height = (int)h;
+            if (layers != outputLayers || format != outputFormat || image.Handle != output.Handle || resized || !DefaultColor.External) {
+                outputLayers = layers; outputFormat = format; output = image; outputW = w; outputH = h;
+                Destroy(DefaultColor);
+                rbs[-1] = rbs[-3] = DefaultColor = WrapOutput();
+            }
+            if (DefaultDepth.Layers != layers || DefaultDepth.W != capacity.Width || DefaultDepth.H != capacity.Height) {
+                Destroy(DefaultDepth);
+                rbs[-2] = DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, layers == 2 ? 0x8C1A : 0x0DE1,
+                    capacity.Width, capacity.Height, layers, 1, clearDepthTo: 1);
+            } else resetDepth = resized;
+        } else if (layers != outputLayers || format != outputFormat || image.Handle != output.Handle || w != outputW || h != outputH) {
+            outputLayers = layers; outputFormat = format; output = image; outputW = w; outputH = h;
             bool direct = DefaultColor.External;
             if (DefaultColor.External) { Destroy(DefaultColor); DefaultColor = Width == w && Height == h ? WrapOutput() : NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1); }
             else if (Width == w && Height == h) { Destroy(DefaultColor); DefaultColor = WrapOutput(); }
-            if (canvasSamples == 1) rbs[-1] = DefaultColor; else if (direct != DefaultColor.External) DrawnCanvas();
+            if (DefaultDepth.Layers != DefaultColor.Layers) DrawnCanvas();
+            else if (canvasSamples == 1) rbs[-1] = DefaultColor; else if (direct != DefaultColor.External) DrawnCanvas();
             rbs[-3] = DefaultColor;
         }
         if (DefaultColor.External) canvasDrawn = true; // what the overlay left on the output goes
-        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, outputLayers);
         var toGeneral = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = layout, NewLayout = ImageLayout.General, Image = image, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
             SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
         vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &toGeneral);
+        if (resetDepth) {
+            var depth = new ImageSubresourceRange(ImageAspectFlags.DepthBit | (DefaultDepth.Stencil ? ImageAspectFlags.StencilBit : 0), 0, 1, 0, layers);
+            var clear = new ClearDepthStencilValue(1, 0);
+            vk.CmdClearDepthStencilImage(g.Cmd, DefaultDepth.Img, ImageLayout.General, &clear, 1, &depth);
+        }
         if (layout == ImageLayout.Undefined) { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(g.Cmd, image, ImageLayout.General, &c, 1, &range); }
         FullBarrier();
     }
     // End of a whole-frame engine frame: leave the output in ColorAttachmentOptimal for the overlay and publication.
     public void EndOutput() {
+        if (outputLayers == 2 && (!DefaultColor.External || canvasSamples != 1)) throw new InvalidOperationException("XR canvas must match both swapchain layers");
         AverageCanvas();
         if (CanvasScaler != null && Width <= outputW && Height <= outputH && (Width < outputW || Height < outputH)) {
             EndRendering(); FullBarrier(); Mark("canvas upscale");
@@ -587,7 +618,7 @@ unsafe sealed partial class Executor : IDisposable {
         }
         if (!DefaultColor.External) { CopyCanvasTo(output, outputW, outputH, ImageLayout.General); return; }
         EndRendering(); Mark("output end");
-        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, outputLayers);
         var back = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.General, NewLayout = ImageLayout.ColorAttachmentOptimal, Image = output, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
             SrcAccessMask = AccessFlags.MemoryWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
@@ -1176,6 +1207,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
 
     public void Dispose() {
+        if (rateImage != null) Destroy(rateImage);
         CanvasScaler?.Dispose();
         foreach (var p in pipelines.Values) vk.DestroyPipeline(g.Device, p, null);
         foreach (var s in samplers.Values) vk.DestroySampler(g.Device, s, null);

@@ -1,6 +1,6 @@
 # Windows から Android 用 APK を作るモジュール v1
 
-2026-12-31　段 5・画面復帰の修正 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
+2026-12-31　段 5・ゲームごとの通信許可 ｜ **標準 js-three のデバッグ APK を Windows で作成。ARM64 実機の合格判定は保留。**
 
 ## 使い方と確認範囲
 
@@ -11,12 +11,14 @@ engine modules add android-arm64 --source D:\Downloads
 engine build -Target android-arm64
 ```
 
+人と動物の姿勢計算には同じ版の `addons-<id>.zip` を用意し、ビルド前に `engine modules add pose --source D:\Downloads` を実行する。`character` と `animation` も選択される。選択した部品だけをゲームの lock のハッシュと照合して APK に入れる。標準の箱の見本では追加する必要はない。
+
 | 知りたいこと | 段 5 の仕様 |
 |---|---|
 | 何を用意するか | 使っている Windows SDK と同じ版の追加 ZIP。PC には JDK 21、Android SDK Platform 33 と Build-Tools 36.0.0、Node 24、シェーダー収集用の Vulkan GPU が必要。Unity、Android Studio、NDK、Android workload はゲーム作者には不要とする |
 | 何ができるか | 例は `.build/android-arm64/Lake-debug.apk` と検査記録 `inspection.json`。検査前には前回の成功品を置き換えない。端末への転送・起動、ストア用の鍵と AAB は扱わない |
 | どんな端末を狙うか | ARM64、Android 13（API 33）以上、Vulkan 1.3 と[必要な機能](#device)。OS が新しくても対象外の GPU がある |
-| 何を配るか | 配布側で Java の入口、.NET 10 NativeAOT の本体、V8 を含む `libnode.so` を作る。ゲームごとに差し替えるのはアプリ ID、表示名、版、JS、素材、変換済みシェーダー。転送量と端末上の容量は[内訳](#size)を参照 |
+| 何を配るか | 配布側で Java の入口、.NET 10 NativeAOT の本体、V8 を含む `libnode.so` を作る。ゲームごとに差し替えるのはアプリ ID、表示名、版、通信許可、JS、素材、変換済みシェーダー。転送量と端末上の容量は[内訳](#size)を参照 |
 | どこで止まるか | 検出したツールの不足に、必要な版・取得量・設定先を添える。別版の ZIP、未対応の C# 拡張、素材欠品、シェーダー不足、署名失敗を区別する。インストールや許諾への同意は自動化しない |
 
 **段 2 の結論。** Windows と同じ固定ソースから Android ARM64 用 libnode を作り、既存の `Engine.Js` を組み込んだ NativeAOT と合わせて **72,255,125 B** の試験 APK にした。Android 16 の x86_64 エミュレーターで ARM64 コードを変換実行し、初回と追加 5 回のコールド起動で `PASS 42`。V8 の JIT、JS から C# への呼出し、GC 後の外部 ArrayBuffer を確認した。実機での動作と性能は未判定。
@@ -69,6 +71,14 @@ engine build -Target android-arm64
 | 内容 | `ANDROID_UNSUPPORTED` に該当ファイルや import 元と未対応の機能を表示。標準外 C#、動的に確定しない参照、未移植アドオン、ネイティブ拡張 `.node`、無効な組込み機能を検出する。素材のパス重複・大文字小文字の違いも報告 |
 | GPU・シェーダー | `ANDROID_COOK_GPU` は Windows での実行時のエラー、`WEBGL2_SHADER_NOT_PACKAGED` は経路・フレーム・キーを示す。試す場面を追加して再収集。GPU なしでは既知の試験データの梱包検査まで |
 | 鍵・検査 | `ANDROID_SIGN` または `ANDROID_APK_INVALID` に工程・終了値・該当ファイル。パスワードは出さない。復帰方法を `engine explain` にも登録 |
+
+### ゲームごとの通信許可
+
+初回ビルドで作る `android.json` の `"internet": false` を、通信が必要な場合だけ `true` にして作り直す。省略した旧設定も権限なし。重複、未知のキー、大文字小文字の違い、文字列や数値での指定は `ANDROID_CONFIG` で止める。既定の固定 Manifest のハッシュ検査後に、許可したゲームだけ `android.permission.INTERNET` の宣言を一つ加える。署名後に AAPT2 の xmltree と badging で余分な権限・不足・条件付き宣言を拒否し、再生成したバイナリ XML とも照合する。完成表示と `inspection.json` の `internet` に設定を、`verified.permissions` に読戻した配列を出す。
+
+- Windows と同じ Node のクライアントで fetch、WebSocket、XHR、EventSource を使う。部屋に参加する場合は同じ版の追加 ZIP から `engine modules add room --source D:\Downloads` を実行する。サーバーは別に用意する。
+- 通信許可はアプリ全体に及ぶ。HTTPS と WSS を推奨し、証明書の検証を維持する。Node のソケットでは HTTP と WS の平文も通るため、テスト用のデータに限る。Windows 側のシェーダー収集はこの設定にかかわらず実行される。外部へ書き込まない検査用の場面を用意する。
+- 動的な fetch などはローカル読み出しにも使えるため、通信らしい箇所の事前通知だけではビルドを止めない。権限なしの APK では署名対象の `js/engine/android-offline.json` を目印に、ページと Worker が通信前に `JS_FETCH_NETWORK` で設定方法を知らせる。端末上の権限は OS が管理する。再インストール後は新しい一覧の資材が使われる。休止中の接続維持は保証せず、ゲームで失敗や再接続を扱う。
 
 ### 道具を誰が用意するか
 
@@ -178,6 +188,20 @@ pwsh -NoProfile -File eng/package-engine-sdk.ps1 -Sdk .\build\EngineSdk -Android
 ```
 
 配布側では NDK の llvm-readelf で公開関数、JNI の署名、依存先、ABI、LOAD の配置を検査する。JNI のクラス名は固定し、Java コードがゲーム固有の R クラスや package 定数を要しないようにする。検査済みの DEX・ELF と各ハッシュ、対応するデータ形式、登録表、ライセンスを束に固定する。新しいゲーム固有の C# が必要な時はこの方式の対象外。
+
+#### 固定部品を更新するとき
+
+[通常版と診断版のビルド](https://github.com/unagiHuman/LLMGameEngine/actions/runs/52862848140)では、`node eng/make-pose-cs.mjs --check` で生成済み C# と JS を照合し、[host-inputs.cjs](../eng/android/host-inputs.cjs) が `host-inputs.json` に姿勢計算の印、プロジェクトごとの入力、`libengine.so` と `classes.dex` のハッシュを記録する。更新時は通常版の同じ実行から固定表の `host`、`hostRun`、`files`（サイズと SHA-256）、`hostInputs`（記録の内容）をまとめて更新する。libnode は別に固定する。
+
+- 作り直しの要否は `node eng/android/host-inputs.cjs` で確認できる。Android 用 lock のあるプロジェクトの C# とビルド設定、Android の入口などが対象。改行を揃え、生成先や Android から除外した文字描画は含めない。対象ファイル内のコメントだけの変更でも再確認が必要になる。
+- `prepare-android.ps1` は通常版の記録と実体を照合する。Android を含める梱包では準備済みの実行部でも再検査し、書き出した SDK の `pose-solve.js` の本文と印も照合する。古ければ `PACKAGE_ANDROID_RUNTIME` で止める。Android を付けない SDK や Windows のゲーム作成では実行しない。
+- 実行時は `pose-solve.js` の `MARK` と本体の印が一致し、対応する骨格なら C# を使う。対象外は JavaScript で計算する。実行の確認には診断版の `globalThis.__enginePoses.counts()` を使う。ページ内で計算を完了した人と動物の回数を順に返す。結果の値や印の一致だけでは実行の証拠にならない。
+
+通信許可の回帰検査は、準備した通常版を使って Windows で実行する。AAPT2 で旧設定・無効・有効の Manifest を比較し、別の権限、重複、SDK や端末機能による条件付き宣言などが混じった場合の拒否を確認する。
+
+```powershell
+pwsh -NoProfile -File eng/verify-android-network.ps1 -RuntimeDir runtime -OutputDirectory .\permission-checks
+```
 
 ### 作者の PC で毎回行うこと
 

@@ -17,6 +17,12 @@ namespace Engine.Rendering.Vulkan;
 public abstract class ForwardFrameRecorder
 {
     internal ForwardFrameRecorder() { }
+    internal string[] XrInstanceExtensions { get; set; } = [];
+    internal bool RequestXrFoveation { get; set; }
+    internal bool RequestXrDensity { get; set; }
+    internal virtual bool SupportsXrShading => false;
+    internal virtual double XrGpuMs => 0;
+    internal bool RequestXrMultiview { get; set; }
     /// <summary>Device features requested by this recorder. Enabled only when a recorder is attached.</summary>
     internal abstract ForwardRecorderDeviceRequest DeviceRequest { get; }
     /// <summary>True: the engine records no scene pass (shadow, forward, FXAA) and the recorder writes the whole output.
@@ -39,10 +45,11 @@ internal sealed record ForwardRecorderDeviceRequest(string Name, bool Vulkan13Dy
     IReadOnlyList<string>? Extensions = null, bool DebugLabels = false);
 
 /// <summary>The engine output of the frame being recorded. Slot -1: a synchronous GPU1 frame.</summary>
-internal readonly record struct ForwardRecorderFrame(CommandBuffer Command, int Slot, Image Output, uint Width, uint Height, Format Format, ImageLayout OutputLayout);
+internal readonly record struct ForwardRecorderFrame(CommandBuffer Command, int Slot, Image Output, uint Width, uint Height, Format Format, ImageLayout OutputLayout, uint ViewMask = 0, XrShading Shading = default);
 
 public sealed unsafe partial class ForwardRenderer
 {
+    internal bool XrMultiviewEnabled { get; private set; }
     private ForwardFrameRecorder? _frameRecorder;
     private bool _recorderPushDescriptorCore, _recorderOutputDefined, _recorderSynchronousPending;
     private bool RecorderOwnsWholeFrame => _frameRecorder?.OwnsWholeFrame == true;

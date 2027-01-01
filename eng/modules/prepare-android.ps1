@@ -7,6 +7,8 @@ param([Parameter(Mandatory)][string]$HostDirectory,
 $ErrorActionPreference='Stop'
 $pin=Join-Path $PSScriptRoot 'android-runtime.json'
 $runtime=Get-Content -Raw -LiteralPath $pin | ConvertFrom-Json
+& node (Join-Path $PSScriptRoot '../android/host-inputs.cjs') --check-host $HostDirectory
+if ($LASTEXITCODE) { throw 'PACKAGE_ANDROID_RUNTIME: check the fixed host inputs and rebuild before packaging.' }
 $root=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 if(Test-Path -LiteralPath $root){throw "ANDROID_OUTPUT_EXISTS: $root"}
 $inputs=foreach($item in $runtime.files){

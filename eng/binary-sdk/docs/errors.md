@@ -355,13 +355,13 @@ A tool that the Android build needs is missing or has the wrong version.
 
 The game or the command uses something the Android build does not support: custom C#, native dependencies, Windows-only options, or a file, asset format or import it cannot package.
 
-**Fix:** Use a standard js-three launcher and core helpers. Check the reported file, exact path case, asset format and literal imports.
+**Fix:** Use a standard js-three launcher and core helpers. For body or animal poses, select `pose` from the matching add-ons ZIP. Android also supports its dependencies `character` and `animation`, and the `room` add-on. Check the reported file, exact path case, asset format and literal imports.
 
 ### ANDROID_CONFIG
 
 A field of android.json is missing or invalid.
 
-**Fix:** Check the named field. Keep projectId and applicationId stable and use a positive integer versionCode at least as high as the previous build.
+**Fix:** Check the named field. The optional `internet` field takes only `true` or `false` without quotes. Use the exact field names once each. Keep projectId and applicationId stable and use a positive integer versionCode at least as high as the previous build.
 
 ### ANDROID_ID_CHANGED
 
@@ -993,7 +993,7 @@ A part of the file (picture or sound) cannot be played; the rest plays.
 
 A request did not reach the server.
 
-**Fix:** Check the address and the connection; catch the error in the game.
+**Fix:** For an Android APK check `inspection.json`. If internet is off and the game needs it, set `"internet": true` in `android.json`, rebuild and install the new APK. A warning during packaging can also come from a dynamic local read. If enabled, check the address, connection, server certificate chain and hostname. Handle errors in the game. Keep certificate verification enabled.
 
 ### JS_FETCH_NOT_FOUND
 

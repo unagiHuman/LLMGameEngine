@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks><IsAotCompatible>false</IsAotCompatible></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.XR/Engine.XR.csproj" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <PackageReference Include="Silk.NET.OpenXR" Version="[2.23.0]" />
+  </ItemGroup>
+</Project>

@@ -20,9 +20,32 @@ const fileAt = (root, file) => path.join(root, ...file.split('/'));
 const read = (root, file) => fs.readFileSync(fileAt(root, file));
 const split = list => new Set(list.split(' '));
 
-// eng/modules/js.json core and core/web. The fixed host registers no optional add-ons.
+// Only selected, supported helpers may extend the core list.
+const addonHelpers = {
+  room: ['room.js'],
+  character: ['character.js', 'follow.js'],
+  animation: ['human.js', 'animator.js'],
+  pose: ['legs.js', 'limbs.js', 'body.js', 'animal.js', 'pose-solve.js'],
+};
+function selectedHelpers(game) {
+  const lock = 'engine.modules.lock.json';
+  const resolved = game.files.has(lock) && json(game.get(lock), lock).resolved;
+  const files = new Map();
+  if (resolved?.pose && !(resolved.character && resolved.animation))
+    fail(lock, 'restore pose and its dependencies');
+  for (const [id, names] of Object.entries(addonHelpers)) {
+    if (!resolved?.[id]) continue;
+    for (const name of names) {
+      const digest = resolved[id].files?.['js/engine/' + name];
+      if (!/^[a-f0-9]{64}$/.test(digest)) fail(lock, 'restore ' + id + ' for ' + name);
+      files.set(name, digest);
+    }
+  }
+  return files;
+}
 const helpers = split('prepare lamps lamp-shadows light');
 const core = split('game page dom events elements scripts resources sheets fonts canvas2d canvaspaint gl ops media network worker xml mutations observers ui edit linebreak grid scroll table clip animate svg audio storage gamepad png collect');
+const simulationFiles = ['simulation.js', 'simulation.mjs'];
 const engineFiles = ['import.cjs', 'glconst.json', ...[...core, ...helpers].map(name => name + '.js')];
 const allowedBuiltin = split('assert assert/strict buffer crypto events path path/posix perf_hooks querystring stream stream/promises stream/web string_decoder timers timers/promises url util util/types zlib');
 const asset = /\.(?:png|jpe?g|webp|gif|avif|svg|ktx2|basis|hdr|exr|glb|gltf|obj|mtl|drc|fbx|stl|ply|dae|bin|data|wasm|wav|ogg|txt|csv|json|atlas|xml|css|glsl|frag|vert)$/i;
@@ -239,6 +262,8 @@ function inspectJS(source, file, resolve, offset = 0, npm = false) {
     const where = () => file + ':' + (offset + source.slice(0,at).split('\n').length);
     if (raw.startsWith('`') && raw.includes('${') && /\b(?:import|require|getBuiltinModule)\s*\(/.test(raw))
       fail(where(), 'use a literal import outside the interpolated string');
+    if (['WebSocket','XMLHttpRequest','EventSource','sendBeacon'].includes(raw) && token(i+1) === '(')
+      resolve('', file, where(), 'network');
     if (!['import','export','require','getBuiltinModule','dlopen','binding','fetch','URL','Worker','load','loadAsync','Temporal'].includes(raw)) continue;
     if (raw === 'Temporal' && token(i+1) === '.') fail(where(),'Temporal is not available on Android');
     if (raw === 'import' && token(i+1) === '.') continue;
@@ -265,7 +290,14 @@ function inspectJS(source, file, resolve, offset = 0, npm = false) {
     if (['fetch','load','loadAsync','URL','Worker'].includes(raw)) {
       if (npm) continue;
       if (!s || ![')',','].includes(token(call+2))) {
-        if (['Worker','fetch'].includes(raw) && token(call+1) !== 'new') fail(where(),'unresolved dynamic ' + raw + ' path');
+        // A request can use a Request object or a URL from game state. The
+        // package contains all supported src files regardless of this hint.
+        if (raw === 'fetch') resolve('', file, where(), 'network');
+        if (raw === 'Worker' && token(call+1) !== 'new') fail(where(),'unresolved dynamic ' + raw + ' path');
+        continue;
+      }
+      if (raw !== 'Worker' && /^https?:/i.test(s)) {
+        resolve('', file, where(), 'network');
         continue;
       }
       if (raw === 'URL' && token(call+3) !== 'import') continue;
@@ -325,7 +357,9 @@ function references(game, staged, npmImports) {
   if (!scripts.length) fail(page,'no entry script');
   addMap(npmImports,'','package.json','node_modules/packages.json');
   maps.sort((a,b) => b.scope.length-a.scope.length || b.key.length-a.key.length);
+  let firstNetwork;
   function resolve(s,from,loc,kind) {
+    if (kind === 'network') { firstNetwork ??= loc; return; }
     if (kind === 'asset' && /^data:(?:image\/|audio\/|application\/octet-stream[;,])/i.test(s)) return;
     let file;
     if (kind === 'module') {
@@ -352,7 +386,16 @@ function references(game, staged, npmImports) {
     file ??= local(s,from,loc);
     portable(file);
     if (file.startsWith('js/engine/')) {
-      if (!engineFiles.includes(file.slice(10))) fail(loc, s + ' needs an unsupported add-on or helper');
+      const name = file.slice(10);
+      if (simulationFiles.includes(name)) {
+        if (staged && !staged.has(file)) fail(loc, 'engine/simulation needs a newer SDK');
+        return;
+      }
+      if (name === 'room.js') firstNetwork ??= loc;
+      if (!engineFiles.includes(name) && !game.helpers.has(name)) {
+        const addon = Object.keys(addonHelpers).find(id => addonHelpers[id].includes(name));
+        fail(loc, addon ? s + ' needs engine modules add ' + addon : s + ' needs an unsupported add-on or helper');
+      }
       return;
     }
     if (file.startsWith('node_modules/three/') && !staged) return;
@@ -388,6 +431,8 @@ function references(game, staged, npmImports) {
   if (staged) for (const [file,b] of staged)
     if (file.startsWith('node_modules/') && !file.startsWith('node_modules/three/') && js.test(file))
       inspectJS(text(b),file,resolve,0,true);
+  if (!staged && firstNetwork && !game.internet)
+    console.warn('JS_FETCH_NETWORK: ' + firstNetwork + ' may use the network. This APK has no INTERNET permission. Set "internet": true in android.json and rebuild to enable it.');
 }
 
 function checkAsset(file, data) {
@@ -434,10 +479,17 @@ function stage(game, manifest, product, dest) {
     for (const name of ['engine.modules.json', 'engine.modules.lock.json'])
       if (pins?.[name] !== hash(game.get(name))) fail(name, 'module selection changed after Windows build');
   }
-  for (const name of engineFiles) {
+  // Older SDKs have no portable entry. Keep their games buildable. New
+  // products must carry the implementation together with the entry point.
+  const simulation = product.files.has('js/engine/simulation.js') ? simulationFiles : [];
+  for (const name of [...engineFiles, ...simulation, ...game.helpers.keys()]) {
     const data = take('js/engine/' + name);
+    if (game.helpers.has(name) && game.helpers.get(name) !== hash(data)) fail(name, 'add-on differs from module lock');
     if (modular && pins[name] !== hash(data)) fail(name, 'SDK helper differs from Windows build');
   }
+  // The signed asset list changes with this option, including upgrades from
+  // online to offline. Local reads and Windows shader collection stay unchanged.
+  if (!game.internet) out.set('js/engine/android-offline.json', Buffer.from('{"internet":false}\n'));
   out.set('package.json',Buffer.from('{"type":"module"}\n'));
 
   // Required fixed shaders and the files read by MaterialShaderPackage.Load.
@@ -500,11 +552,16 @@ function stage(game, manifest, product, dest) {
   console.log('ANDROID_FILES staged ' + out.size + ' files');
 }
 
-function main([action,root,product,dest,...rest]) {
+function main(args) {
+  const internet = args.at(-1) === '--internet';
+  if (internet) args.pop();
+  const [action,root,product,dest,...rest] = args;
   if (!root || rest.length || !(action === 'preflight' && !product || action === 'stage' && product && dest))
     fail('game-files.cjs','expected preflight <game> or stage <game> <Windows product> <new directory>');
   const game = inventory(path.resolve(root),split('.build .runs .git .cache bin obj'));
   const manifest = checkProject(game);
+  game.internet = internet;
+  game.helpers = selectedHelpers(game);
   for (const file of game.files) if (file.startsWith('src/')) checkAsset(file,game.get(file));
   if (action === 'stage') stage(game,manifest,inventory(path.resolve(product)),path.resolve(dest));
   else {

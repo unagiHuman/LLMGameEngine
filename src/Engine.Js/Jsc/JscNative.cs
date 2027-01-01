@@ -77,6 +77,7 @@ internal static unsafe partial class JscNative
     [LibraryImport(Lib)] internal static partial nint JSObjectMakeArrayBufferWithBytesNoCopy(nint ctx, nint bytes, nuint length, delegate* unmanaged[Cdecl]<nint, nint, void> deallocator, nint deallocatorContext, nint* exception);
     [LibraryImport(Lib)] internal static partial nint JSObjectGetArrayBufferBytesPtr(nint ctx, nint obj, nint* exception);
     [LibraryImport(Lib)] internal static partial nuint JSObjectGetArrayBufferByteLength(nint ctx, nint obj, nint* exception);
+    [LibraryImport(Lib)] internal static partial nint JSObjectMakeTypedArray(nint ctx, TypedArrayType type, nuint length, nint* exception);
     [LibraryImport(Lib)] internal static partial nint JSObjectMakeTypedArrayWithArrayBufferAndOffset(nint ctx, TypedArrayType type, nint buffer, nuint offset, nuint length, nint* exception);
     [LibraryImport(Lib)] internal static partial nuint JSObjectGetTypedArrayByteLength(nint ctx, nint obj, nint* exception);
     [LibraryImport(Lib)] internal static partial nuint JSObjectGetTypedArrayByteOffset(nint ctx, nint obj, nint* exception);

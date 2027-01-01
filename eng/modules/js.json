@@ -18,6 +18,11 @@
     "media.js",
     "network.js",
     "worker.js",
+    "simulation.d.ts",
+    "simulation.mjs",
+    "xr-interaction.mjs",
+    "detachable-body.mjs",
+    "simulation.d.mts",
     "xml.js",
     "mutations.js",
     "observers.js",
@@ -37,6 +42,7 @@
     "collect.js"
   ],
   "core/web": [
+    "simulation.js",
     "prepare.js",
     "lamps.js",
     "lamp-shadows.js",

@@ -1,0 +1,6 @@
+<Project>
+  <Import Project="../android/host.targets" />
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Engine.Rendering.Vulkan'">
+    <InternalsVisibleTo Include="libengine" />
+  </ItemGroup>
+</Project>

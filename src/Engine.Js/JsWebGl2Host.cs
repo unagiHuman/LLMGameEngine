@@ -49,7 +49,7 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly Stack<List<JsUploadMemory<int>>> freeBufferLists = new();
     private int part = -1;
     // Large data written between frames, for the next frame's arena (offsets from its start).
-    private readonly JsUploadArena pending = new();
+    private JsUploadArena pending = new();
     // Large data that does not fit an arena of ArenaMax bytes gets memory of its own (offset -1 - index): a load may upload
     // hundreds of MiB in one frame. What the next frame of the same part does not need is freed.
     private const int ArenaMax = 16 << 20;
@@ -472,9 +472,11 @@ public sealed class JsWebGl2Host : IDisposable
     // The large data written between frames goes with the words that refer to it.
     private void TakePending()
     {
-        if (pending.Used > 0) arenas[part].Add(pending.Span); // the part's arena is empty here: the offsets stay
-        pending.Reset();
-        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
+        JsUploadArena.TakePending(ref arenas[part], ref pending);
+        // The separate payloads use negative indices in the same command stream.
+        // Their list is empty after NextPart; reuse it for the next handoff.
+        if (pendingApart.Count > 0)
+            (apart[part], pendingApart) = (pendingApart, apart[part]);
     }
     private void Overflow(int from, int to)
     {

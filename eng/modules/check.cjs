@@ -182,6 +182,11 @@ function androidInputs(sdk, manifest, runtime) {
         const data = read(name);
         if (!data.includes('android-arm64') || !data.equals(fs.readFileSync(path.join(tools, name)))) throw Error(rebuild + ' (' + name + ')');
     }
+    // An older core would leave a denied request with only a platform error.
+    for (const name of ['network.js', 'worker.js']) {
+        if (!read('js/engine/' + name).equals(fs.readFileSync(path.join(root, 'src/Engine.Js/js', name))))
+            throw Error(rebuild + ' (' + name + ')');
+    }
     // AssemblyMetadataAttribute serializes each short ASCII string as a
     // compressed length byte and its contents. Do not run the exported DLL.
     const marker = ['Engine.Sdk.Pack', 'android-arm64'].map(s => String.fromCharCode(s.length) + s).join('');
@@ -193,6 +198,7 @@ function androidInputs(sdk, manifest, runtime) {
     }
     const pinned = fs.readFileSync(path.join(__dirname, 'android-runtime.json'));
     const meta = JSON.parse(pinned);
+    require('../android/host-inputs.cjs').verify(meta, read('js/engine/pose-solve.js'));
     const inventory = [...meta.files, {path: 'runtime.json', bytes: pinned.length, sha256: digest(pinned)}];
     const actual = new Set(files(runtime));
     for (const entry of inventory) {

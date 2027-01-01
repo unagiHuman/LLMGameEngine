@@ -1,0 +1,7 @@
+{
+  "hostRun": "52928312184",
+  "revision": "e39df2801839171136eda21208c3dbdc520dca89",
+  "manifestSha256": "c14506c3e810c1e8153974dce50b98b5ef80c80a1e9d7caa59d635ba064b3ae5",
+  "loader": "https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android/1.1.67/openxr_loader_for_android-1.1.67.aar",
+  "loaderSha256": "0922d6c2ab25191437cc67658e853abae85d4e7e8987730b2f334e8053ba712e"
+}

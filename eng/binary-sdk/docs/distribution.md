@@ -43,7 +43,7 @@ templates keep the legacy selection. Do not remove their SDK.
 ## Build an Android debug APK
 
 **Experimental: no real Android device has run it yet.** Drawing, touch, sound and saves were checked only in
-an emulator with a diagnostic build. The APK asks for no permissions, so a game cannot use the network.
+an emulator with a diagnostic build. By default the APK requests no permissions.
 
 Use Windows x64 and a game made with `engine new js-three Lake`. Work inside the game folder.
 Look up its release ID and exact ZIP size with `engine modules list`. If Android is absent from that release,
@@ -71,9 +71,33 @@ shader tests. The first restore needs access to NuGet for shaderc. The module su
 NativeAOT engine, V8 with full ICU and the Java entry point. No local NDK, Android Studio, Gradle or
 .NET Android workload is required.
 
+For human and animal poses, get the matching `addons-<id>.zip` too. Run
+`engine modules add pose --source D:\Downloads` in the game before building. This selects
+`character` and `animation` as dependencies. Supported rigs use the built-in C# solver when the
+page and host marks match. Other rigs use JavaScript. Core-only games need no add-ons.
+
+For an online game, build once to create `android.json`. In that file set **`"internet": true`**
+alongside the existing fields, then run `engine build -Target android-arm64` again. Use a JSON
+boolean. Omitting the field or setting it to `false` requests no permissions. The build summary
+and `inspection.json` show the setting. Check `verified.permissions` for exactly
+`["android.permission.INTERNET"]` or `[]`. Install the rebuilt APK for a change to take effect.
+
+The page uses the Windows Node client for fetch, WebSocket, XMLHttpRequest and EventSource.
+To use Room, select `engine modules add room --source D:\Downloads` with the matching
+add-ons ZIP. Keep the server separate. Use HTTPS and WSS with a valid server certificate.
+Opting in also allows unencrypted HTTP and WS through this client, including redirects.
+Anyone on the path can read or change that traffic. Use plain URLs only with local test data.
+The permission applies to the whole app. It does not restrict hosts or verify reachability.
+
+A build warning about possible network use is advisory. Local reads still work offline.
+For an offline request, look for `JS_FETCH_NETWORK` in `adb logcat -s EngineGame`.
+Handle rejected fetches, socket construction errors, disconnects and retries after resume.
+Shader collection runs the Windows game on the PC even for offline APKs. Use local fixtures
+or a test scene so that a build cannot submit real scores or contact production services.
+
 Use the stock launcher, three r174 and portable JS and assets. Keep the spelling and case of every
-path exact. Custom C#, optional engine add-ons, native npm libraries, dynamic imports with unknown
-targets and external network resources are unsupported. Test each reachable scene. The standard
+path exact. Custom C#, other engine add-ons, native npm libraries, dynamic imports with unknown
+targets and remote entry scripts are unsupported. Keep code and shaders in the package. Test each reachable scene. The standard
 page runs for 120 frames. Add queries in `shader-package.json` next to the project, for example
 
 ```json

@@ -39,6 +39,8 @@ public sealed unsafe partial class ForwardRenderer
             // J7: WindowPresentPath.RendererDevice creates the window surface and swapchain on this instance and device.
             string[] surfaceExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentInstanceExtensions() : [];
             surfaceExtensions = [.. surfaceExtensions, .. RecorderInstanceExtensions()];
+            if (_frameRecorder?.XrInstanceExtensions is { Length: > 0 } requiredExtensions)
+                surfaceExtensions = surfaceExtensions.Concat(requiredExtensions).Distinct(StringComparer.Ordinal).ToArray();
             nint[] surfaceNames = surfaceExtensions.Select(n => Marshal.StringToHGlobalAnsi(n)).ToArray();
             long instanceStart = InitializationStart();
             try
@@ -131,6 +133,54 @@ public sealed unsafe partial class ForwardRenderer
         PhysicalDeviceVertexAttributeDivisorFeaturesKHR recorderDivisor = default; PhysicalDeviceIndexTypeUint8FeaturesKHR recorderUint8 = default; PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT recorderLibrary = default;
         string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
             extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, &recorderDivisor, &recorderUint8, &recorderLibrary, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+        PhysicalDeviceMultiviewFeatures stereo = new() { SType = StructureType.PhysicalDeviceMultiviewFeatures };
+        if (_frameRecorder?.RequestXrMultiview == true)
+        {
+            var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &stereo };
+            _vk.GetPhysicalDeviceFeatures2(_physical, &features);
+            var limits = new PhysicalDeviceMultiviewProperties { SType = StructureType.PhysicalDeviceMultiviewProperties };
+            var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &limits };
+            _vk.GetPhysicalDeviceProperties2(_physical, &properties);
+            if (stereo.Multiview && limits.MaxMultiviewViewCount >= 2)
+            {
+                stereo.MultiviewGeometryShader = stereo.MultiviewTessellationShader = false;
+                stereo.PNext = deviceCreate.PNext;
+                deviceCreate.PNext = &stereo;
+                XrMultiviewEnabled = true;
+            }
+        }
+        // Quest uses the runtime density image. A desktop simulator may only offer Vulkan VRS.
+        PhysicalDeviceFragmentDensityMapFeaturesEXT density = new() { SType = StructureType.PhysicalDeviceFragmentDensityMapFeaturesExt };
+        PhysicalDeviceFragmentShadingRateFeaturesKHR rates = new() { SType = StructureType.PhysicalDeviceFragmentShadingRateFeaturesKhr };
+        if (_frameRecorder?.RequestXrFoveation == true)
+        {
+            const string fb = "VK_EXT_fragment_density_map", khr = "VK_KHR_fragment_shading_rate";
+            if (_frameRecorder.RequestXrDensity && extensions.Contains(fb))
+            {
+                var query = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &density };
+                _vk.GetPhysicalDeviceFeatures2(_physical, &query);
+                if (density.FragmentDensityMap && density.FragmentDensityMapNonSubsampledImages)
+                {
+                    density.FragmentDensityMapDynamic = false;
+                    density.PNext = deviceCreate.PNext;
+                    deviceCreate.PNext = &density;
+                    XrDensityEnabled = true;
+                    if (!recorderExtensions.Contains(fb)) recorderExtensions = [..recorderExtensions, fb];
+                }
+            }
+            if (!XrDensityEnabled && extensions.Contains(khr))
+            {
+                var query = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &rates };
+                _vk.GetPhysicalDeviceFeatures2(_physical, &query);
+                if (rates.AttachmentFragmentShadingRate && SupportsXrRates())
+                {
+                    rates.PipelineFragmentShadingRate = rates.PrimitiveFragmentShadingRate = false;
+                    rates.PNext = deviceCreate.PNext;
+                    deviceCreate.PNext = &rates;
+                    if (!recorderExtensions.Contains(khr)) recorderExtensions = [..recorderExtensions, khr];
+                }
+            }
+        }
         // J7: the renderer-device window presenter needs the swapchain and its present fence (maintenance1).
         var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
         string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];
