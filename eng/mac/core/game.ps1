@@ -1,3 +1,5 @@
+. "$PSScriptRoot/plugins.ps1"
+
 function New-CoreGame($Sdk,$Name,$Game) {
     if ($Name -cnotmatch '\A[A-Za-z][A-Za-z0-9_]{0,63}\z') { throw "SDK_GAME_NAME: $Name" }
     if (Test-Path -LiteralPath $Game) { throw "SDK_GAME_EXISTS: $Game" }
@@ -97,6 +99,7 @@ function Build-CoreGame($Game,$Sdk,$Manifest,$Dotnet,$Output,[switch]$Types) {
             & $Dotnet "$Output/$name.dll" --validate-material
             if ($LASTEXITCODE) { throw 'SDK_SHADER: material-default validation failed' }
         }
+        if ($IsMacOS) { Add-DevPlugins $Game $Output $Dotnet }
         if ($IsMacOS -and (Test-TypeScript $Game)) {
             $words = @('--typescript',$Game,'--typescript-tools',"$Sdk/tools/typescript") + @(if ($Types) { '--typescript-check' })
             & $Dotnet "$Output/$name.dll" @words 2>&1 | Out-Host

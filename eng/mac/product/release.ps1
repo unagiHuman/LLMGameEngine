@@ -137,6 +137,7 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
     Assert-GameModules $Game $catalog $modules 'macos-arm64'
     $settings = Get-AppSettings $Game $Manifest.gameName
     $appName = "$($settings.name).app"
+    $plugins = @(Get-GamePlugins $Game)
     $dest = $Options.Deliver
     $stage = "$dest/.release-$([guid]::NewGuid().ToString('N'))"
     $app = "$stage/product/$appName"
@@ -154,7 +155,9 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         New-AppResources $app $Game $Sdk $Tools $settings $catalog $modules $include
         Write-Host 'Building a local NativeAOT .app. Compiling and linking can take several minutes.'
         Build-NativePlayer $work $Sdk $Tools $Dotnet $modules $settings.minimumOS
+        Build-NativePlugins $plugins macos-arm64 $work $Dotnet "$Tools/packages" $settings.minimumOS
         Add-AppPlayer $app $work $Sdk
+        Add-AppPlugins $app $plugins $work
         if (Test-TypeScript $Game) {
             & "$app/Contents/MacOS/Player" --typescript $Game --typescript-tools "$Sdk/tools/typescript" | Out-Host
             if ($LASTEXITCODE) { throw 'JS_TYPESCRIPT_FAILED: see the lines above.' }
@@ -162,6 +165,10 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         Assert-AppDependencies $app
         Set-AppSignature $app
         $digest = Get-AppHash $app
+        $same = if ($plugins.Count) {
+            Write-Host 'Comparing the plugins with their TypeScript versions in the signed app...'
+            Test-GamePlugins $plugins @("$app/Contents/MacOS/Player")
+        }
         Write-Host 'Checking the signed app (--self-test, then one 10 second --stats window)...'
         $pass = Invoke-PlayerCheck $app $work $null
         $data = Invoke-PlayerCheck $app $work $stats
@@ -169,6 +176,7 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         if ((Get-AppHash $app) -cne $digest) { throw 'SDK_APP_CHANGED' }
         $summary = @($pass,"stats: $($data.frames) frames in 10 s (NativeAOT, $($data.output), $($data.presentPath))",
             "product: product/$appName (ad hoc, local use only, not notarized)")
+        if ($same) { $summary += $same }
         [IO.File]::WriteAllLines("$stage/summary.txt",[string[]]$summary)
         Save-Json "$stage/delivery.json" ([ordered]@{
             receiptKind='sdk-delivery-v1';kind='js-nativeaot';game=$Manifest.gameName;status='passed'

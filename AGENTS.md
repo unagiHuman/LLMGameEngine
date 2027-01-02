@@ -1,3 +1,5 @@
+2027-01-02：[ゲーム独自の C# と C のプラグイン](plans/engine-native-plugin-proposal.md#作った物2027-01-02)。`plugins/` に置くと Mac と iPhone 用の SDK が組み込み、`engine check` が TypeScript 版と結果を比べる。Windows は未着手、組み込み済みのアプリは iPhone では未確認。
+
 2026-12-30：[レビュー修正](plans/engine-review-fixes-progress.md)。優先10件と追加12件を修正し Windows で主要確認。GravityGate の既存のゴール時刻差は継続。
 
 2026-12-30：[Mac 用 js-three 段 3](plans/engine-mac-module-stage3-progress.md)。段 2 は M3 合格の報告。手元用の .app と検査を実装し、Windows で模擬導入と固定復元を確認。段 3 は実機待ち。

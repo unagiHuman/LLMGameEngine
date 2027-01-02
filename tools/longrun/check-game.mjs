@@ -48,7 +48,7 @@ function play(title, args) {
   const lines = r.text.split('\n').filter(x => !/^\[mvk-|^\tVK_/.test(x)); // MoltenVK talks a lot, also when all is well
   for (const line of lines) {
     const code = /^(?:\[?warn(?:ing)?\]?:? *)?((?:JS|WEBGL2?|ENGINE|THREE|GPU|MATERIAL)_[A-Z0-9_]{4,}):/i.exec(line)?.[1];
-    if (code && !code.startsWith('JS_TYPES_') && !allowed.includes(code)) warnings.set(line.slice(0, 300), title);
+    if (code && !/^JS_(TYPES|PLUGIN_SAME)/.test(code) && !allowed.includes(code)) warnings.set(line.slice(0, 300), title);
   }
   if (r.code !== 0) problems.push(`${title} failed (exit ${r.code}):\n${lines.filter(x => x.trim()).slice(-15).join('\n').slice(-2000)}`);
   return r;
@@ -58,7 +58,8 @@ try {
   const seen = s => [...s.query ? ['--query', s.query] : []];
   const types = path.join(sdk.last, 'tools/typescript'); // not in an SDK before 2027-01-02
   if (!only && fs.existsSync(types)) play('types', ['--typescript', game, '--typescript-check', '--typescript-tools', types]);
-  if (!only) play('self-test', ['--self-test']);
+  const plugins = fs.existsSync(path.join(product, 'plugins/plugins.json')) ? ['--plugin-check'] : []; // also compares C# with the TypeScript
+  if (!only) play('self-test', ['--self-test', ...plugins]);
   for (const s of wanted) {
     for (const frames of [...s.shots ?? [], s.frames]) {
       const picture = path.join(pictures, frames === s.frames ? `${s.name}.png` : `${s.name}-${frames}.png`);

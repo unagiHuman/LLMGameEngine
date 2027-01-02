@@ -380,6 +380,7 @@ try {
             if($LASTEXITCODE -ne 0){throw 'JS_TYPESCRIPT_FAILED: see the lines above.'}
             Write-BuildTiming 'js-typescript'
         }
+        if($manifest.templateId -like 'js-*' -and (Test-Path -LiteralPath (Join-Path $gameRoot 'plugins'))){Write-Output 'JS_PLUGIN_SCRIPT_ONLY: this SDK does not build plugins/ yet. The TypeScript versions run.'}
         # npm packages: the finished product takes what the game's pages import from its node_modules, as a browser would load it.
         if($manifest.templateId -like 'js-*' -and [IO.Directory]::Exists((Join-Path $gameRoot 'node_modules'))){
             $packages=@('--packages',$gameRoot,'--packages-tools',(Join-Path $sdk 'tools/packages'))

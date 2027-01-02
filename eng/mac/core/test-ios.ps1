@@ -53,6 +53,11 @@ function Invoke-IosExercise {
         Save-Page $original
         [IO.File]::Delete("$test/ios.json")
     }
+    Invoke-Stage iosPlugins @('iosPack','plugins') {
+        $shoal = "$homeDir/Shoal"
+        Invoke-Logged $engine ($release + '-CheckOnly') iosPlugins 180 $shoal
+        if (!(Select-String -LiteralPath "$out/logs/iosPlugins.log" -SimpleMatch 'JS_PLUGINS_OK' -Quiet)) { throw 'The plugins were not compared' }
+    }
     # The app itself: assembled and linked by the pack's own script, with the ad hoc signature that needs no certificate.
     Invoke-Stage iosApp @('iosPack') {
         $d = Read-Record "$versionDir/distribution.json"
@@ -66,6 +71,11 @@ $ErrorActionPreference = 'Stop'
 $settings = Get-IosSettings $Game 'Lake'
 "iPhone SDK $(Assert-IosTools (Read-Record "$Tools/parts.json"))"
 New-IosApp "$Work/Lake.app" "$Work/packed" $Game $Tools $settings
+. "$Sdk/plugins.ps1"
+$plugins = @(Get-GamePlugins "$Game/../Shoal")
+$quiet = New-NativeWork # the linker takes no spaces
+try { Build-NativePlugins $plugins ios-arm64 $quiet (Get-Command dotnet).Source "$Tools/packages" '16.0'; Add-IosPlugins "$Work/Lake.app" $plugins $quiet $settings $Tools } finally { [IO.Directory]::Delete($quiet,$true) }
+foreach ($p in $plugins) { $null = Invoke-Apple codesign @('--force','--sign','-',"$Work/Lake.app/Frameworks/$($p.name).framework") }
 $null = Invoke-Apple codesign @('--force','--sign','-',"$Work/Lake.app/Frameworks/MoltenVK.framework")
 $null = Invoke-Apple codesign @('--force','--sign','-',"$Work/Lake.app")
 Assert-AppSignature "$Work/Lake.app"

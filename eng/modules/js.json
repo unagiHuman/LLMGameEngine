@@ -46,6 +46,7 @@
     "prepare.js",
     "lamps.js",
     "lamp-shadows.js",
+    "plugins.js",
     "light.js"
   ],
   "platforms/apple-jsc": [

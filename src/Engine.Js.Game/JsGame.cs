@@ -240,6 +240,7 @@ internal sealed class JsGameArgs
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
+                case "--plugin-check": JsPlugins.Compare = true; break;
                 case "--typescript": a.TypeScript = Path.GetFullPath(Next(ref i, "--typescript")); break;
                 case "--typescript-tools": a.TypeScriptTools = Path.GetFullPath(Next(ref i, "--typescript-tools")); break;
                 case "--typescript-target": a.TypeScriptTarget = Path.GetFullPath(Next(ref i, "--typescript-target")); break;
@@ -1288,7 +1289,7 @@ public sealed class JsPageExtensionContext(JSValue global, string root, string h
 /// <summary>The registered page extensions (in registration order).</summary>
 public static class JsPageExtensions
 {
-    private static readonly List<IJsPageExtension> list = [new JsInstances(), new JsPoses(), new JsRagdolls(), new JsCloths(), new JsFractures(), new JsBounce()];
+    private static readonly List<IJsPageExtension> list = [new JsInstances(), new JsPoses(), new JsRagdolls(), new JsCloths(), new JsFractures(), new JsBounce(), new JsPlugins()];
     internal static IReadOnlyList<IJsPageExtension> All => list;
     public static void Add(IJsPageExtension extension)
     {

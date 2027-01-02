@@ -112,7 +112,7 @@ function New-CorePayload($Sdk,$Id,$Material) {
     foreach ($file in 'game-modules.ps1','explain-error.ps1','docs/errors.md') {
         Copy-Payload "$repo/eng/binary-sdk/$file" "$Sdk/$file"
     }
-    foreach ($file in 'verify.ps1','game.ps1','dev.ps1','engine.ps1','modules.ps1','release-options.ps1','window.sh') { Copy-Payload "$PSScriptRoot/$file" "$Sdk/$file" }
+    foreach ($file in 'verify.ps1','game.ps1','plugins.ps1','dev.ps1','engine.ps1','modules.ps1','release-options.ps1','window.sh') { Copy-Payload "$PSScriptRoot/$file" "$Sdk/$file" }
     Copy-Payload "$out/native/libMoltenVK.dylib" "$Sdk/libMoltenVK.dylib"
     Copy-Payload "$out/devices" "$Sdk/devices"
     Copy-Payload "$out/native/MoltenVK/LICENSE" "$Sdk/notices/MoltenVK/LICENSE"

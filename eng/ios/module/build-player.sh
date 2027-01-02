@@ -45,6 +45,11 @@ mkdir "$out/tool"
 # The game brings Node, shaderc, the Mac's MoltenVK and the page's scripts from its own SDK.
 (cd "$work/tool" && find . -maxdepth 1 -type f \( -name '*.dll' -o -name '*.runtimeconfig.json' -o -name JsGameTool.deps.json \) -exec cp {} "$out/tool/" \;)
 cp src/Engine.Js/bundle/bundle.mjs "$out/"; cp "$(find "$work/tool/js" -path '*jsc/web.js' | head -1)" "$out/web.js"
+# A game's C# plugins (plugins/<name>) become a library of their own on the owner's Mac: the compiler and the runtime for an iPhone, 37 MB as they come.
+mkdir "$out/packages"; cache="${NUGET_PACKAGES:-$HOME/.nuget/packages}"; version="$(basename "$(dirname "$(dirname "$(dirname "$runtime")")")")"
+for id in microsoft.dotnet.ilcompiler runtime.osx-arm64.microsoft.dotnet.ilcompiler microsoft.net.illink.tasks microsoft.netcore.app.runtime.nativeaot.ios-arm64; do
+  cp "$cache/$id/$version/$id.$version.nupkg" "$out/packages/"
+done
 cp eng/ios/privacy/App.xcprivacy "$out/PrivacyInfo.xcprivacy"; cp "$here"/{Info.plist,ios.ps1} eng/binary-sdk/game-product.ps1 eng/mac/product/{build,bundle,release}.ps1 "$out/"
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js r174 - MIT=$root/third_party/three/r174/LICENSE" \
   "AMD FidelityFX Super Resolution 1, inside Engine.Rendering.WebGL2 - MIT=$root/third_party/amd-fidelityfx-fsr1-1.0.2/LICENSE.md" \

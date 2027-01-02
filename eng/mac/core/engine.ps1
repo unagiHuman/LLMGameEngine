@@ -112,9 +112,15 @@ try {
         }
         check {
             Assert-CoreGame $game $sdk $manifest
-            if (Test-TypeScript $game) {
+            $plugins = @(Get-GamePlugins $game)
+            if ($plugins.Count -or (Test-TypeScript $game)) {
                 $run = "$game/.cache/runs/$([guid]::NewGuid().ToString('N'))"
-                try { Build-CoreGame $game $sdk $manifest $dotnet $run -Types }
+                try {
+                    Build-CoreGame $game $sdk $manifest $dotnet $run -Types
+                    if ($plugins.Count) {
+                        Test-GamePlugins $plugins @($dotnet,"$run/$($manifest.gameName).dll")
+                    }
+                }
                 finally { if ([IO.Directory]::Exists($run)) { [IO.Directory]::Delete($run,$true) } }
             }
             'SDK_GAME_OK'

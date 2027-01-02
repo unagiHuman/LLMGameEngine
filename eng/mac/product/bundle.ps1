@@ -116,6 +116,12 @@ function Add-AppPlayer($App,$Work,$Sdk) {
     }
 }
 
+function Add-AppPlugins($App,$Plugins,$Work) {
+    if (!$Plugins.Count) { return }
+    foreach ($p in $Plugins) { [IO.File]::Copy("$Work/plugins/$($p.name).dylib","$App/Contents/Frameworks/$($p.name).dylib") }
+    Write-PluginList $Plugins "$App/Contents/Resources/plugins" macos-arm64
+}
+
 function Invoke-Apple($Command,[string[]]$Words) {
     $lines = & "/usr/bin/$Command" @Words 2>&1
     if ($LASTEXITCODE) { throw "SDK_APP_TOOL: $Command $Words $lines" }
@@ -124,7 +130,7 @@ function Invoke-Apple($Command,[string[]]$Words) {
 function Assert-AppDependencies($App) {
     $contents = "$App/Contents"
     $null = Invoke-Apple plutil @('-lint',"$contents/Info.plist")
-    foreach ($name in $nativeFiles + 'Player') {
+    foreach ($name in @([IO.Directory]::GetFiles("$contents/Frameworks") | ForEach-Object { [IO.Path]::GetFileName($_) }) + 'Player') {
         $path = if ($name -ceq 'Player') { "$contents/MacOS/Player" } else { "$contents/Frameworks/$name" }
         # A universal library prints one line for each architecture.
         if (!((Invoke-Apple file @($path)) -match 'arm64')) { throw "SDK_APP_ARCH: $name" }
@@ -148,7 +154,7 @@ function Assert-AppSignature($App) {
 }
 function Set-AppSignature($App) {
     $flags = @('--force','--sign','-','--timestamp=none')
-    foreach ($name in $nativeFiles) { $null = Invoke-Apple codesign ($flags + "$App/Contents/Frameworks/$name") }
+    foreach ($file in [IO.Directory]::GetFiles("$App/Contents/Frameworks")) { $null = Invoke-Apple codesign ($flags + $file) }
     $null = Invoke-Apple codesign ($flags + $App)
     Assert-AppSignature $App
 }

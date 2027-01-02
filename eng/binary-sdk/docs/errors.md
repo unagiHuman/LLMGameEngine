@@ -557,6 +557,78 @@ The exe was started without the SDK's TypeScript tool, and a `.ts` file uses `en
 
 **Fix:** Use `engine build` or `engine dev`.
 
+### JS_PLUGIN_ARGUMENTS
+
+A plugin's function got other arguments than `plugin.json` names.
+
+**Fix:** Pass them in that order: a number for `number`, a `Float32Array` for `f32`, a `Float64Array` for `f64`, an `Int32Array` for `i32`, a `Uint32Array` for `u32`, a `Uint8Array` for `u8`.
+
+### JS_PLUGIN_BUILD
+
+The C# or C of a plugin does not compile.
+
+**Fix:** Correct the compiler's lines above it. C# needs `public static class Plugin` with a `public static double` method for each name in `plugin.json`; C needs a `double` function. An error in `Exports.cs` or `exports.c` means that the arguments do not match `plugin.json`.
+
+### JS_PLUGIN_CHECK
+
+The page failed while `engine check` or `engine release` ran it with its plugins.
+
+**Fix:** See the lines below it.
+
+### JS_PLUGIN_DIFFERENT
+
+The plugin and its TypeScript version give different results. The TypeScript version is right.
+
+**Fix:** Calculate in `double` and round to `float` only when storing, in the same order of steps. `Math.sin` and its kind may differ in the last digit: then set `"tolerance": 1e-6` in `plugin.json`.
+
+### JS_PLUGIN_FAILED
+
+The C# of a plugin threw an exception.
+
+**Fix:** Correct it. An index outside of an array is the usual reason.
+
+### JS_PLUGIN_FUNCTION
+
+`plugin.json` does not name that function, or the library is older than it.
+
+**Fix:** Add the function, then run `engine build` or `engine dev update`.
+
+### JS_PLUGIN_LOAD
+
+The library of a plugin is not in the product, or does not fit this machine.
+
+**Fix:** Run `engine build`, `engine dev update` or `engine release` again.
+
+### JS_PLUGIN_NOT_COMPARED
+
+The page's first 120 frames never call that function, so nobody compared it with the TypeScript version.
+
+**Fix:** Call it once at the start with a small example, or compare it in a scene of `ios.json`.
+
+### JS_PLUGIN_SCRIPT
+
+`plugin()` was called without the TypeScript version.
+
+**Fix:** Pass it as the third argument. Browsers run it, and `engine check` compares with it.
+
+### JS_PLUGIN_SCRIPT_ONLY
+
+The Windows SDK does not build `plugins/` yet.
+
+**Fix:** Nothing to do: the TypeScript versions run.
+
+### JS_PLUGIN_SETTINGS
+
+A folder in `plugins/` or its `plugin.json` is not right.
+
+**Fix:** Do what the line says.
+
+### JS_PLUGIN_TOOLS
+
+A plugin in C needs a compiler.
+
+**Fix:** Run `xcode-select --install`, or write the plugin in C#.
+
 ### JS_COMPUTE_FAILED
 
 A `.compute.ts` file did not convert.

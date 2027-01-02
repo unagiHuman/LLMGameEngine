@@ -36,6 +36,13 @@ function Invoke-ProductExercise {
             [IO.File]::Delete("$test/macos.json")
         }
     }
+    Invoke-Stage productPlugins @('product','plugins') {
+        $shoal = "$homeDir/Shoal"
+        Invoke-Logged $engine @('release') releasePlugins 600 $shoal
+        if (!(Select-String -LiteralPath "$shoal/deliverables/summary.txt" -SimpleMatch 'JS_PLUGINS_OK' -Quiet)) { throw 'The plugins of the app were not compared' }
+        $frameworks = "$shoal/deliverables/product/Shoal.app/Contents/Frameworks"
+        foreach ($name in 'boids','wander') { if (![IO.File]::Exists("$frameworks/$name.dylib")) { throw "Missing plugin $name" } }
+    }
     Invoke-Stage productPreserved @('product') {
         . "$sdk/game-modules.ps1"
         $distribution = Read-Record "$versionDir/distribution.json"

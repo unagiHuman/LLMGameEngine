@@ -174,6 +174,7 @@ function New-IosRun($Run,$Game,$Sdk,$Tools,$Catalog,$Modules,$Include,$Dotnet) {
         $zip = [IO.Compression.ZipFile]::OpenRead("$Sdk/packages/$($pair[1])")
         try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry("runtimes/osx-arm64/native/$($pair[0])"),"$Run/$($pair[0])") } finally { $zip.Dispose() }
     }
+    Add-DevPlugins $Game $Run $Dotnet # this Mac plays the scenes with them
     if (Test-TypeScript $Game) {
         $r = Invoke-IosTool $Dotnet $Run "$Run-typescript.log" @('--typescript',$Game,'--typescript-tools',"$Sdk/tools/typescript") 120
         if ($r.exit) { throw "JS_TYPESCRIPT_FAILED: $(Get-LogTail $r.text)" }
@@ -194,6 +195,8 @@ function New-IosGame($Packed,$Run,$Game,$Tools,$Dotnet,$Settings,$Pictures) {
     [void][IO.Directory]::CreateDirectory($cache)
     $size = if ($Settings.orientation -ceq 'portrait') { '720x1280' } else { '1280x720' }
     $rows = @()
+    $played = ''
+    $plugins = @(Get-GamePlugins $Game)
     foreach ($phase in 'collect','replay') {
         foreach ($scene in $Settings.scenes) {
             $words = if ($phase -ceq 'collect') { @('--capture',"$logs/$($scene.name).png",'--frames',"$($scene.frames)",'--shader-package-out',"$Packed/shaders.pkg",'--collect-scenes','--shader-cache',$cache) }
@@ -201,13 +204,16 @@ function New-IosGame($Packed,$Run,$Game,$Tools,$Dotnet,$Settings,$Pictures) {
             $words += '--js-bundle',$page,'--size',$size
             if ($scene.query) { $words += '--query',$scene.query }
             if ($scene.input) { $words += '--input-replay',"$Game/$($scene.input)" }
+            if ($phase -ceq 'replay') { $words += '--plugin-check' }
             Write-Host "[$phase] $($scene.name)"
             $r = Invoke-IosTool $Dotnet $Run "$logs/$phase-$($scene.name).log" $words 900
             $lost = @([regex]::Matches($r.text,'(vertex|fragment): WEBGL2_SHADER_NOT_PACKAGED ([^\r\n]*?) is not in') | ForEach-Object { "$($_.Groups[1]) $($_.Groups[2])" } | Select-Object -Unique)
             if ($lost.Count) { throw "JS_SHADER_MISSING: $($scene.name): $($lost -join ', '). The scene shows it after its $($scene.frames) collected frames: raise frames, or add a scene that reaches it. Nothing was signed." }
+            if ($plugins.Count -and ($why = Get-PluginFailure $r.text)) { throw "JS_PLUGIN_CHECK: $phase $($scene.name)$([Environment]::NewLine)$why" }
             if ($r.exit) { throw "IOS_PLAY_FAILED: $phase $($scene.name)$([Environment]::NewLine)$(Get-LogTail $r.text)" }
             if ($scene.ready -and !$r.text.Contains($scene.ready)) { throw "IOS_SCENE_NOT_REACHED: $($scene.name) never printed '$($scene.ready)' while it was $(if ($phase -ceq 'collect') { "collected ($($scene.frames) frames)" } else { "replayed ($($scene.checkFrames) frames)" }). Nothing was signed." }
             if ($phase -ceq 'replay') {
+                $played += $r.text
                 $draws = if ($r.text -match 'JS_GAME_SELF_TEST PASS frames=\d+ draws=([1-9]\d*) errors=0') { [int]$Matches[1] } else { throw "IOS_PLAY_FAILED: $($scene.name) drew nothing or had page errors$([Environment]::NewLine)$(Get-LogTail $r.text)" }
                 $rows += [ordered]@{scene=$scene.name;collectedFrames=$scene.frames;replayedFrames=$scene.checkFrames;draws=$draws;missingShaders=0}
             }
@@ -216,6 +222,8 @@ function New-IosGame($Packed,$Run,$Game,$Tools,$Dotnet,$Settings,$Pictures) {
     foreach ($f in Get-Payload "$Run/shaders") { Copy-IosFile "$Run/shaders/$($f.path)" "$Packed/shaders/$($f.path)" }
     # The page's files without its scripts, which are in page.bundle.js.
     foreach ($f in Get-Payload "$Run/src") { if ($f.path -notmatch '\.(m?js|cjs|ts|map)$') { Copy-IosFile "$Run/src/$($f.path)" "$Packed/src/$($f.path)" } }
+    if ($plugins.Count) { Show-PluginCheck $plugins $played | Write-Host }
+    if ([IO.Directory]::Exists("$Run/plugins")) { foreach ($f in Get-Payload "$Run/plugins") { Copy-IosFile "$Run/plugins/$($f.path)" "$Packed/plugins/$($f.path)" } }
     # The runner of the phone, on this Mac: pictures to look at, and the pipelines the app makes while the page loads.
     $pipelines = [Collections.Generic.List[string]]::new()
     foreach ($scene in $Settings.scenes) {
@@ -233,6 +241,8 @@ function New-IosGame($Packed,$Run,$Game,$Tools,$Dotnet,$Settings,$Pictures) {
         if ($png.Count) { [IO.File]::Copy($png[0],"$Pictures/$($scene.name).png") }
     }
     [IO.File]::WriteAllLines("$Packed/pipelines.txt",$pipelines)
+    # The phone has the list here and the code in Frameworks/.
+    if ($plugins.Count) { [IO.Directory]::Delete("$Packed/plugins",$true); Write-PluginList $plugins "$Packed/plugins" ios-arm64 }
     return $rows
 }
 function Copy-IosFile($From,$To) {
@@ -281,6 +291,23 @@ function New-IosApp($App,$Packed,$Game,$Tools,$Settings) {
     $load = @(Invoke-Apple otool @('-L',"$App/Player")) -match '^\s+\S' -replace '^\s+(\S+) \(.*','$1'
     foreach ($item in $load) { if ($item -cnotmatch '^(/System/Library/|/usr/lib/)' -and $item -cne '@rpath/MoltenVK.framework/MoltenVK') { throw "SDK_APP_DEPS: $item" } }
 }
+function Add-IosPlugins($App,$Plugins,$Work,$Settings,$Tools) {
+    foreach ($p in $Plugins) {
+        $name = $p.name
+        $dir = "$App/Frameworks/$name.framework"
+        Copy-IosFile "$Work/plugins/$name.dylib" "$dir/$name"
+        $null = Invoke-Apple install_name_tool @('-id',"@rpath/$name.framework/$name","$dir/$name")
+        [IO.File]::SetUnixFileMode("$dir/$name",[IO.UnixFileMode]493)
+        # Apple asks each framework for its own. The .NET inside a C# plugin needs what the app's names.
+        if ([IO.File]::Exists("$($p.folder)/PrivacyInfo.xcprivacy")) { Copy-IosFile "$($p.folder)/PrivacyInfo.xcprivacy" "$dir/PrivacyInfo.xcprivacy"; $null = Invoke-Apple plutil @('-lint',"$dir/PrivacyInfo.xcprivacy") }
+        elseif ($p.language -ceq 'cs') { Copy-IosFile "$Tools/PrivacyInfo.xcprivacy" "$dir/PrivacyInfo.xcprivacy" }
+        $keys = [ordered]@{CFBundleIdentifier="$($Settings.bundleId).plugin.$name";CFBundleExecutable=$name;CFBundleName=$name;CFBundlePackageType='FMWK'
+            CFBundleInfoDictionaryVersion='6.0';CFBundleShortVersionString=$Settings.version;CFBundleVersion=$Settings.build;MinimumOSVersion='16.0'}
+        [IO.File]::WriteAllText("$dir/Info.plist",'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'+(($keys.Keys | ForEach-Object { "<key>$_</key><string>$($keys[$_])</string>" }) -join '')+
+            '<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array></dict></plist>')
+        $null = Invoke-Apple plutil @('-lint',"$dir/Info.plist")
+    }
+}
 function Set-IosSignature($App,$Signing,$Work) {
     $file = "$Work/entitlements.plist"
     $team = $Signing.team
@@ -289,7 +316,7 @@ function Set-IosSignature($App,$Signing,$Work) {
     [IO.File]::Copy($Signing.file,"$App/embedded.mobileprovision")
     $flags = @('--force','--sign',$Signing.key,'--timestamp=none')
     try {
-        $null = Invoke-Apple codesign ($flags + "$App/Frameworks/MoltenVK.framework")
+        foreach ($dir in [IO.Directory]::GetDirectories("$App/Frameworks")) { $null = Invoke-Apple codesign ($flags + $dir) }
         $null = Invoke-Apple codesign ($flags + @('--entitlements',$file,'--generate-entitlement-der',$App))
     } catch { throw "IOS_SIGN: codesign refused. If macOS asked for the keychain, choose Always Allow and try again. $($_.Exception.Message)" }
     Assert-AppSignature $App
@@ -348,6 +375,7 @@ function Invoke-IosRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
     Assert-GameModules $Game $catalog $modules 'osx-arm64-dev'
     if ($modules.resolved.Contains('physics')) { throw 'IOS_MODULE: physics is not available on iPhone yet. engine modules remove physics, or calculate it in the page.' }
     $settings = Get-IosSettings $Game $Manifest.gameName
+    $plugins = @(Get-GamePlugins $Game)
     $parts = Read-Record "$Tools/parts.json"
     $xcode = Assert-IosTools $parts
     $dest = $Options.Deliver
@@ -371,6 +399,8 @@ function Invoke-IosRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         $summary = @("scenes: $($rows.Count) of $($rows.Count) reached, 0 shaders missing (" + (($rows | ForEach-Object { "$($_.scene) $($_.replayedFrames) frames" }) -join ', ') + ')')
         if ($Options.CheckOnly) { $summary; 'Checked on this Mac only. Not linked, not signed, nothing delivered.'; return }
         New-IosApp $app "$work/game" $Game $Tools $settings
+        Build-NativePlugins $plugins ios-arm64 $work $Dotnet "$Tools/packages" '16.0'
+        Add-IosPlugins $app $plugins $work $settings $Tools
         Set-IosSignature $app $signing $work
         $digest = Get-AppHash $app
         $summary += "app: product/$($settings.name).app $($settings.bundleId) $($settings.version) ($($settings.build)), signed for development, for your own devices"
