@@ -9,7 +9,7 @@ AI を短い区切り（標準 30 分まで）で何度も起動し、**検査�
 
 ```sh
 engine new js-three Island && cd Island
-node <エンジン>/tools/longrun/longrun.mjs init .
+node <エンジン>/tools/longrun/longrun.mjs init .          # Codex を使う時は init . --codex
 ```
 
 1. `longrun/GOAL.md` に、作りたい物と「完成の条件」を書く。条件は、見て分かる物か数えられる物にする。
@@ -27,7 +27,7 @@ node <エンジン>/tools/longrun/longrun.mjs start . --hours 3
 ## 1 回の流れ
 
 1. 作り手の AI が、目的・判定・残りの作業のファイルを読み、1 つだけ作る。前の回の記憶は無い。
-2. 道具がゲームを作り直し、自己検査をし、`scenes.json` の場面を操作付きで再生して写真を撮る。警告も失敗にする。
+2. 道具がゲームを作り直し、自己検査をし、`scenes.json` の場面を操作付きで再生して写真を撮る。動きは `film` で 12 枚の連続写真にする。操作のいらない場面では 1 コマの時間も測る。警告と、決めた時間の超過も失敗にする。
 3. 通れば、専用の branch（`longrun/<日時>`）に保存する。落ちれば、理由を渡して同じ作業を直させる。
 4. 3 回続けて落ちたら、作業を `refs/longrun/aside/<番号>` に取っておき、最後に通った状態へ戻す。
 5. 約 1 時間ごとに、別の AI が写真とコードを見て 10 点満点で判定し、悪い所を `REVIEW.md` に残す。この AI は何も書き換えられない。
@@ -52,19 +52,15 @@ node <エンジン>/tools/longrun/longrun.mjs start . --hours 3
 - **隔離された場所ではない。** AI が書いたゲームは、検査の時にあなたの権限で動く。大事なファイルのあるゲームや、信用できない素材では使わない。
 - AI に許す操作は `config.json` の `maker` にある。標準は、ゲーム内の読み書き、検査、`engine add` などだけ。Web、メールなどの接続、任意の命令は使わせない。許していない操作は断られ、その回は先へ進む。
 - `config.json`、`GOAL.md`、`REVIEW.md` や `Program.cs` を作り手が変えると、元に戻してその回を失敗にする。`scenes.json` と操作の記録は変えられるので、変えた時は判定役に知らせる。
+- 速さの合格線は `config.json` の `limits` にあり、作り手は変えられない。標準は 1280×720 で GPU 12 ミリ秒、ゲームの処理 8 ミリ秒（どちらも中央値）。操作の途中の速さと、たまに出るカクつきは見ていない。
 - 環境変数の API キーは渡さない（使った分だけ請求されるため）。使う時は `useApiKeys` を `true` にする。
 - Windows で本体を強制終了した時は、残った AI を自分で止めてから `start` する（Mac と Linux では自動で止める）。
 - 面白さは測れない。最後は人が遊んで決める。
 
 ## ほかの AI を使う
 
-命令は、指示を標準入力で受け取り、答えを標準出力に出す物なら何でもよい。Codex の例（未確認）：
+**Codex**：`init . --codex` で始める。Mac では ChatGPT アプリの中の `codex` を自動で見つけ、アプリのサインインをそのまま使う。モデルは `gpt-6.3-astra`、強さは `high`。長く回す時は `config.json` の `--effort` を `medium` にすると減り方が小さい。利用者の Codex の設定（接続したサービス、画面の操作など）は読み込まない。作り手の命令は囲いの中で動き、そこでは GPU が使えない。作り手は自分で画面を見られず、次の回に前の写真を見るので、1 回を 20 分に短くしている。
 
-```json
-"maker": ["codex", "exec", "--json", "--sandbox", "workspace-write", "-"],
-"reviewer": ["codex", "exec", "--json", "--sandbox", "read-only", "-"]
-```
-
-`{tools}` はこのフォルダー、`{game}` はゲーム、`{out}` は検査の結果の置き場になる。`check` は、終了コード 0 が合格で、写真を `{out}/pictures` に置く。付属の `check-game.mjs` は Mac（Apple Silicon）の配布 SDK 用。Windows では自分の命令に替える。
+ほかの AI も、指示を標準入力で受け取り、答えを標準出力に出す命令なら使える。`{codex}` は `codex` の場所、`{tools}` はこのフォルダー、`{game}` はゲーム、`{out}` は検査の結果の置き場になる。`check` は、終了コード 0 が合格で、写真を `{out}/pictures` に置く。付属の `check-game.mjs` は Mac（Apple Silicon）の配布 SDK 用。Windows では自分の命令に替える。
 
 この道具の試験：`node eng/verify-longrun.mjs`（約 30 秒、AI は使わない）。

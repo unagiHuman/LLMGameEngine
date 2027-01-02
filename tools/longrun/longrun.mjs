@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Lets an agent work on one game for hours without anybody watching. This program, not the agent, decides what is kept:
 // it starts one short round after another, checks the game itself, commits what passes and puts aside what does not.
-//   node longrun.mjs init <game>            writes longrun/ (GOAL.md is yours to fill in)
+//   node longrun.mjs init <game> [--codex]  writes longrun/ (GOAL.md is yours to fill in); --codex: for Codex instead of Claude Code
 //   node longrun.mjs plan <game>            shows the commands and the prompts, starts nothing
 //   node longrun.mjs start <game> --hours 3 [--deadline 12]
 //   node longrun.mjs status|stop <game>     stop: after the round that runs now; start again goes on from there
@@ -44,6 +44,15 @@ if (verb === 'init') {
   if (top !== null && fs.realpathSync(top) !== game) stopWith('LONGRUN_REPOSITORY', `the game lies inside another repository (${top}). Give it a folder of its own`);
   if (top === null) git('init', '-q', '-b', 'main');
   fs.cpSync(path.join(here, 'template'), at('longrun'), { recursive: true });
+  if (rest.includes('--codex')) {
+    const file = at('longrun', 'config.json'), c = JSON.parse(read(file));
+    // None of the person's own settings: no connectors, no control of the desktop. The sandbox has no GPU, so the maker cannot
+    // run the check itself: shorter rounds, and it sees its work in the pictures of the round before.
+    const codex = (sandbox, effort) => ['{codex}', 'exec', '--json', '--ephemeral', '--ignore-user-config', '--no-subagents', '--web-search', 'disabled',
+      '--sandbox', sandbox, '--model', 'gpt-6.3-astra', '--effort', effort, '-'];
+    c.maker = codex('workspace-write', 'high'); c.reviewer = codex('read-only', 'high'); c.roundMinutes = 20; delete c.tryWith;
+    fs.writeFileSync(file, JSON.stringify(c, null, 2) + '\n');
+  }
   const ignored = read(at('.gitignore')).split(/\r?\n/);
   const missing = ['.cache/', 'bin/', 'obj/', 'deliverables/'].filter(x => !ignored.includes(x));
   if (missing.length) fs.appendFileSync(at('.gitignore'), (ignored.at(-1) ? '\n' : '') + missing.join('\n') + '\n');
@@ -77,7 +86,11 @@ const list = (v, name) => Array.isArray(v) && v.length && v.every(x => typeof x 
 const number = (v, name) => v > 0 ? v : stopWith('LONGRUN_CONFIG', `${name} has to be above 0`);
 list(config.maker, 'maker'); list(config.reviewer, 'reviewer'); list(config.check, 'check'); list(config.makerMayWrite, 'makerMayWrite');
 for (const name of ['roundMinutes', 'checkMinutes', 'reviewMinutes', 'reviewEveryMinutes', 'triesPerTask', 'stopAfterFlatReviews', 'freeGigabytes', 'limitWaitMinutes']) number(config[name], name);
-const fill = words => words.map(w => w.replaceAll('{tools}', here).replaceAll('{game}', game).replaceAll('{out}', path.join(out, 'check')));
+// The ChatGPT app for the Mac brings its own codex along.
+const inApp = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
+const onPath = name => (process.env.PATH ?? '').split(path.delimiter).some(d => d && fs.existsSync(path.join(d, name)));
+const codex = !onPath('codex') && fs.existsSync(inApp) ? inApp : 'codex';
+const fill = words => words.map(w => w.replaceAll('{codex}', codex).replaceAll('{tools}', here).replaceAll('{game}', game).replaceAll('{out}', path.join(out, 'check')));
 const mayWrite = name => config.makerMayWrite.some(p => p.endsWith('/') ? name.startsWith(p) : name === p);
 
 const goal = () => read(at('longrun', 'GOAL.md')).trim();
@@ -93,7 +106,7 @@ Then do ONE task that brings the game closest to the goal, small enough for ${Ma
 - You may write only: ${config.makerMayWrite.join(', ')}. Everything else is put back and the round fails.
 - longrun/scenes.json names what the check plays and photographs. Add a scene when there is something new to see. Keep one scene that plays the whole game to its end.
 - After you stop, a program checks the game and keeps your work only if it passes. Do not commit. Nobody answers questions: decide yourself and note the decision.
-${config.tryWith ? `- To see your work before you stop: ${fill([config.tryWith])[0]}\n` : ''}- Latest pictures of the game: .cache/longrun/pictures. Look at them.
+${config.tryWith ? `- To see your work before you stop: ${fill([config.tryWith])[0]}\n` : ''}- Latest pictures of the game: .cache/longrun/pictures. Look at them. What the last check said, with the times for a frame: .cache/longrun/check.log.
 - Say what you did not verify. Never make a check easier to pass it.
 
 Last: bring longrun/TASKS.md up to date (open tasks, most valuable first) and keep longrun/NOTES.md short (under 150 lines: decisions, traps, what the next round has to know).
@@ -107,7 +120,7 @@ What the person asked for:
 ----
 ${goal()}
 ----
-Look at every picture in .cache/longrun/pictures (now) and, for the same names, .cache/longrun/reviewed (at the last review${s.reviewed ? '' : '; none yet'}). Read .cache/longrun/check.log and the code in src/ where a picture leaves a question.
+Look at every picture in .cache/longrun/pictures (now; a folder <name>-film holds twelve moments of a movement, in order) and, for the same names, .cache/longrun/reviewed (at the last review${s.reviewed ? '' : '; none yet'}). Read .cache/longrun/check.log and the code in src/ where a picture leaves a question.
 ${moved ? `The maker changed what is played and photographed since then. Say so if the checks became easier:\n${moved}\n` : ''}
 Judge what a player sees and can do, not effort or plans. What you could not see or verify counts as missing. 10 is a game you would show to strangers; most first versions are 2 to 4.
 "better" is true only if a player would notice the improvement since the last review${s.reviewed ? '' : ' (true this time)'}. "done" is true only if every condition of the goal is met and you saw the proof.

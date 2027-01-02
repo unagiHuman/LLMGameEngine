@@ -153,6 +153,8 @@ const tests = {
     fs.writeFileSync(path.join(g.game, 'src/game.js'), 'mine'); is(/LONGRUN_DIRTY/.test((await start(g)).said) && g.text('src/game.js') === 'mine', 'dirty'); git(g.game, 'checkout', '-q', '.');
     fs.copyFileSync(path.join(root, 'tools/longrun/template/GOAL.md'), path.join(g.game, 'longrun/GOAL.md')); is(/LONGRUN_GOAL/.test((await start(g)).said), 'goal');
     is(git(g.game, 'branch').trim() === '* main' && !fs.existsSync(path.join(g.side, 'maker.n')), 'nothing was started');
+    const q = path.join(temp, 'codex'); fs.mkdirSync(q); spawnSync('node', [tool, 'init', q, '--codex']); const c = JSON.parse(fs.readFileSync(path.join(q, 'longrun/config.json')));
+    is(c.maker.includes('workspace-write') && c.reviewer.includes('read-only') && c.maker.includes('--ignore-user-config') && !c.tryWith && !c.makerMayWrite.includes('longrun/config.json') && c.limits.gpuMs > 0, 'codex');
     const inner = path.join(g.game, 'inner'); fs.mkdirSync(inner); is(/LONGRUN_REPOSITORY/.test(spawnSync('node', [tool, 'init', inner], { encoding: 'utf8' }).stderr), 'inside another repository');
   },
 };
