@@ -107,6 +107,7 @@ internal sealed partial class MeatMake
         var selected = Selected < 0 ? null : Parts[Selected];
         var fire = Hottest;
         var food = Meat;
+        if (handFree && Meat == null && Held == -1 && Scene.PlateOut) return "岩の肉を選んで「組んだ台に掛ける」";
         var facts = (Wild ? SiteFlag.Wild : 0) | (near ? SiteFlag.Near : 0) |
             (fire != null ? SiteFlag.Fire : 0) | (Heating ? SiteFlag.Heating : 0) |
             (Tinder != null ? SiteFlag.Tinder : 0) | (Scene.PlateOut ? SiteFlag.Plate : 0) |

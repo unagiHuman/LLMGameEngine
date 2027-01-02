@@ -141,7 +141,12 @@ internal sealed partial class MeatMake
             Level(center,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
         DragRevision++;
     }
-    internal bool VisiblePart(MakePart p) => !p.Lashed && p.Half.X > 0 && (!Creating || p.Placed) &&
+#if WEB
+    private bool Spare(MakePart p) => handFree && !p.Placed && p.Kind != MakeKind.Food; // the page lays out its own sticks
+#else
+    private static bool Spare(MakePart p) => false;
+#endif
+    internal bool VisiblePart(MakePart p) => !p.Lashed && !Spare(p) && p.Half.X > 0 && (!Creating || p.Placed) &&
         !(p.Kind == MakeKind.Branch && Raised && TripodLeg(p) != LegSlot.None);
 
     internal bool AtBed(Vector3 x) => Math.Abs(x.X-Center.X) <= RadiusX && Math.Abs(x.Z-Center.Z) <= RadiusZ;

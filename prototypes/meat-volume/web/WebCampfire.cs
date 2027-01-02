@@ -8,12 +8,14 @@ internal sealed partial class MeatMake
 {
     /// <summary>What was made by hand in craft.ts becomes ordinary parts of this yard: six stones round burning wood,
     /// and over it the forked posts with their pole, or the tripod. craft.ts lays everything at the same places.</summary>
-    internal void TakeCampfire(bool pole, bool tripod, bool hearth = false, bool wall = false, bool pit = false)
+    internal void TakeCampfire(bool pole, bool tripod, bool hearth = false, bool wall = false, bool pit = false, bool loose = false)
     {
         Scene.CookOn(true);
         Remember();
         const float ring = .15f;
         int stone = 0;
+        handFree = loose;
+        if (loose && Hottest == null && Campfire >= 0 && OnBed(Parts[Campfire])) Parts[Campfire].Heat = 1; // more wood on it
         bool fire = Hottest == null;
         if (fire) foreach (var p in Parts)
         {
@@ -97,7 +99,8 @@ internal sealed partial class MeatMake
     private bool HearthMade => griddle >= 0 && OnBed(Parts[griddle]) && !Parts[griddle].Upright;
 
     /// <summary>What a cut on the rock can go to without choosing a place first.</summary>
-    internal string? HandPlace => RackBuilt || TripodPlan ? null : PitMade ? "穴で蒸し焼き" : HearthMade ? "平たい石で焼く" : null;
+    internal bool HandFree => handFree;
+    internal string? HandPlace => handFree ? Meat == null ? "組んだ台に掛ける" : null : RackBuilt || TripodPlan ? null : PitMade ? "穴で蒸し焼き" : HearthMade ? "平たい石で焼く" : null;
     private MakePart? HandSeat(int grain)
     {
         var half = SizeFor(grain);
@@ -105,13 +108,19 @@ internal sealed partial class MeatMake
         var food = Parts[^1].Copy();
         food.Half = half;
         food.Angle = 0;
+        if (handFree)
+        {
+            food.At = Center + new Vector3(.30f, half.Y, .50f); // in front, where the hand takes it up
+            food.Placed = true;
+            return food;
+        }
         if (PitMade && !FitsLeaf(food)) return null;
         return Seat(food, PitMade ? PitAt : Parts[griddle].At, true);
     }
     internal bool FitsHand(int grain) => HandSeat(grain) != null;
     internal bool PutByHand(int grain)
     {
-        bool pit = PitMade;
+        bool pit = PitMade && !handFree;
         if (pit)
         {
             // The leaf and the earth of the cut before it lie ready again, and embers are raked over from the fire.
@@ -119,8 +128,10 @@ internal sealed partial class MeatMake
             UpdateSoil();
             if (Hottest is { } hot) Parts[PitCoal].Heat = MathF.Max(Parts[PitCoal].Heat, hot.Heat);
         }
-        if (HandSeat(grain) is not { } seat || !Put(grain, seat)) return false;
-        buried = pit;
+        if (HandSeat(grain) is not { } seat) return false;
+        if (handFree) hook = seat.At;
+        if (!Put(grain, seat)) { hook = null; return false; }
+        buried = pit || handFree;
         return true;
     }
 
@@ -159,6 +170,30 @@ internal sealed partial class MeatMake
         Changed();
     }
 
+    // ---- A stand of sticks and vines that the page keeps, see craft-free.ts. The page says where the cut is. ----
+    private bool handFree;
+    private Vector3? hook;
+    private int settling;
+
+    /// <summary>The middle of the cut in millimetres from the fire. Heat is measured anew only once it hangs still.</summary>
+    internal void HangAt(Vector3 at)
+    {
+        if (!handFree || Meat is not { } food) return;
+        at = Center + at * .001f;
+        if (Vector3.DistanceSquared(at, food.At) < 1e-6f) return;
+        Scene.CookOn(true);
+        hook = food.At = at;
+        lastBase = at with { Y = food.Bottom };
+        Scene.Soft.LayOnBed(Grain, lastBase.Value, 0, Wild);
+        settling = 12;
+    }
+    private void Hang()
+    {
+        if (Meat == null) { hook = null; settling = 0; }
+        else if (handFree && hook == null) hook = Meat.At;
+        if (settling > 0 && --settling == 0) Changed();
+    }
+
     internal void ByHand(bool bury, bool unearth) { if (bury) Bury(); else if (unearth) Unearth(); }
 
     [DllImport("__Internal", EntryPoint = "web_craft")]
@@ -167,12 +202,23 @@ internal sealed partial class MeatMake
     /// <summary>Tells craft.ts when there is something in the pit: 1 a bare cut (+4 when it has just been laid there), 2 a buried one.</summary>
     internal void TellPit()
     {
-        int state = Meat is not { } food || !PitMade || !Overlaps(food, Parts[PitCoal]) ? 0 :
+        Hang();
+        int state = handFree ? Meat == null ? 0 : buried ? 9 : 8 : Meat is not { } food || !PitMade || !Overlaps(food, Parts[PitCoal]) ? 0 :
             food.Wrap && Soil.Placed ? 2 : buried ? 5 : 1;
         buried = false;
         if (state == told) return;
-        told = state == 5 ? 1 : state;
+        told = state == 5 ? 1 : state == 9 ? 8 : state;
         var half = Meat?.Half ?? default;
-        Tell(state, half.X, half.Y, half.Z, (Meat?.Bottom ?? 0) - Center.Y);
+        Tell(state, half.X, half.Y, half.Z, state >= 8 ? Scene.Soft.KilosOf(Piece) : (Meat?.Bottom ?? 0) - Center.Y);
+    }
+}
+
+public sealed partial class MeatSoft
+{
+    internal float KilosOf(int piece)
+    {
+        int grains = 0;
+        foreach (var cell in ThermalCells(piece)) grains += cell.Count;
+        return (float)(grains * volume.H * volume.H * volume.H * 1060);
     }
 }

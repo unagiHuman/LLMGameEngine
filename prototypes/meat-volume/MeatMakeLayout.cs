@@ -61,14 +61,23 @@ internal sealed partial class MeatMake
             Edge(p.At.X,p.Half.X,b.At.X,b.Half.X,x ? slope : 0,bx ? k : 0) +
             Edge(p.At.Z,p.Half.Z,b.At.Z,b.Half.Z,x ? 0 : slope,bx ? 0 : k);
     }
+#if WEB
+    // A cut on a stand that the player built himself carries nothing.
+    private bool Hooked(MakePart p) => p.Kind == Food && hook is not null;
+#else
+    private static bool Hooked(MakePart p) => false;
+#endif
     private void Rest(MakePart p, List<MakePart> below)
     {
+#if WEB
+        if (p.Kind == Food && hook is { } hung) { p.At = hung; return; }
+#endif
         float floor = Bed(p);
         float Height(float slope)
         {
             float y = floor + Math.Abs(slope)*Long(p,p.Half);
             foreach (var b in below)
-                if (b.Id != p.Id && b.Placed && !b.InFire && !b.OnPlate && Overlaps(p,b))
+                if (b.Id != p.Id && b.Placed && !b.InFire && !b.OnPlate && !Hooked(b) && Overlaps(p,b))
                     y = Math.Max(y,Clearance(p,b,slope));
             return y;
         }

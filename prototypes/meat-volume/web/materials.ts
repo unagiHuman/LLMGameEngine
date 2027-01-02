@@ -948,7 +948,13 @@ void main() {
     float big = fast(t * 38.0 + 7.0), mid = fast(t * 140.0), fine = fast(t.zxy * 520.0);
     vec3 c = vec3(0.0), e = vec3(0.0), face = n;
     float wood = forest();
-    if (kind < 0.5 || kind > 13.5) { // bark; the poles wear the same in every wood
+    if (kind > 14.5) { // a cut of meat: run is how far it is roasted
+        float fibre = fast(t * vec3(110.0, 260.0, 130.0) + 9.0), seam = fast(t * vec3(34.0, 88.0, 30.0) + 4.0), fat = smoothstep(0.045, 0.0, abs(seam - 0.52)) * smoothstep(0.35, 0.65, big), done = clamp(run * 1.25 + 0.30 * (big - 0.5) * smoothstep(0.02, 0.3, run), 0.0, 1.3);
+        c = mix(vec3(0.135, 0.018, 0.016), vec3(0.235, 0.040, 0.032), 0.6 * fibre + 0.4 * mid); // venison is dark and lean
+        c = mix(c, vec3(0.42, 0.29, 0.23), 0.7 * fat);
+        c = mix(c, mix(vec3(0.200, 0.085, 0.038), vec3(0.090, 0.034, 0.016), mid) * (0.75 + 0.5 * fine), smoothstep(0.08, 0.50, done));
+        c = mix(c, vec3(0.030, 0.018, 0.012), smoothstep(0.80, 1.20, done)); rough = mix(0.60, 0.68, run); face = normalize(n + 0.55 * (vec3(fibre, mid, fine) - 0.5)); e = c * 0.02;
+    } else if (kind < 0.5 || kind > 13.5) { // bark; the poles wear the same in every wood
         float ridge = fast(vec3(run * 23.0 + 1.1 * mid, along * 10.0, 3.0)), plate = fast(vec3(run * 41.0, along * 48.0, 8.0));
         float split = (1.0 - smoothstep(0.20, 0.46, ridge)) * (0.55 + 0.45 * plate);
         c = mix(vec3(0.030, 0.020, 0.014), vec3(0.135, 0.095, 0.064), 0.50 * ridge + 0.30 * plate + 0.20 * fine) * (1.0 - 0.72 * split);

@@ -125,7 +125,7 @@ internal sealed class MeatHuntRules
         if (Any(CutFact.Leg) && !Any(CutFact.Plan | CutFact.Ending) && Any(CutFact.Deer)) return CutChoice.Leg;
         if (Any(CutFact.Running | CutFact.Ending | CutFact.Solving) || !Any(CutFact.Plan | CutFact.Ready)) return 0;
         if (!Any(CutFact.Plan)) return Any(CutFact.Board) ? CutChoice.Board |
-            (!Any(CutFact.Flow) && Any(CutFact.Skin) ? CutChoice.Peel : 0) : 0;
+            (Any(CutFact.Skin) ? CutChoice.Peel : 0) : 0;
         bool hide = Any(CutFact.Hide);
         if (!hide && Any(CutFact.UsedSaw) && Any(CutFact.Loose)) return 0;
         CutChoice result = hide ? CutChoice.Hide : 0;
@@ -181,14 +181,14 @@ internal sealed class MeatHuntRules
         if (interaction.Knot) return FoodChoice.Tie;
         bool rock = Any(FoodFact.Rock), plate = Any(FoodFact.Plate), knife = Any(FoodFact.Knife);
         bool room = Any(FoodFact.Vacant) || rock && Any(FoodFact.Yard);
-        if (rock && interaction.Extra) return FoodChoice.Extra | (room && !knife ? FoodChoice.Divide : 0) |
-            (Any(FoodFact.Hidden) ? FoodChoice.Peel : 0);
+        if (rock && interaction.Extra) return FoodChoice.Extra | (room && !knife ? FoodChoice.Divide : 0);
         var result = plate ? FoodChoice.Finish : FoodChoice.Plate;
         if ((rock || plate) && Any(FoodFact.Rack)) result |= FoodChoice.Bind;
         else if (rock && Any(FoodFact.Yard)) result |= FoodChoice.Place;
         if (rock && Any(FoodFact.Vacant)) result |= FoodChoice.Bury;
         if ((rock || plate) && !Any(FoodFact.Wild)) result |= FoodChoice.Net;
-        if (!rock) result |= FoodChoice.Rock | (Any(FoodFact.Hidden) ? FoodChoice.Peel : 0);
+        if (!rock) result |= FoodChoice.Rock;
+        if (Any(FoodFact.Hidden)) result |= FoodChoice.Peel; // on the rock too, and not behind another button
         if (!Any(FoodFact.Grate) && !knife && !(rock && room)) result |= FoodChoice.Divide;
         if (rock) result |= knife && !room && !Any(FoodFact.Hidden) ? FoodChoice.Turn : FoodChoice.More;
         if (plate && Any(FoodFact.Dish) && !knife) result |= FoodChoice.Arrange;

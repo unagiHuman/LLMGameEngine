@@ -3053,7 +3053,6 @@ void Selection13(List<MeatControl> all)
     {
         Pole(); Turn();
         if (Has(FoodChoice.Divide)) Add(ControlKind.Divide, "切り分ける", () => { interaction.Dismiss(); Take5(false); });
-        if (Has(FoodChoice.Peel)) Peel();
         if (menu.Count < 4) Add(ControlKind.Return, "戻る", () => interaction.More(false));
     }
     else
@@ -3078,7 +3077,7 @@ void Selection13(List<MeatControl> all)
                     gauge?.Forget([piece]); lying6 = null;
                     sound?.PickMeat();
                     ObserveView7(Work5);
-                    Fly((-.24f, .52f, 1.42f, yard.Center + new Vector3(-.06f, .05f, 0)));
+                    Fly(yard.HandFree ? (-.10f, .40f, 1.75f, yard.Center + new Vector3(0, .25f, 0)) : (-.24f, .52f, 1.42f, yard.Center + new Vector3(-.06f, .05f, 0)));
                 }, yard.FitsHand(grain) ? null : "大きすぎる");
             else
 #endif
@@ -3121,7 +3120,7 @@ void Selection13(List<MeatControl> all)
         if (Has(FoodChoice.Divide)) Add(ControlKind.Divide, "切り分ける", () => { interaction.Dismiss(); Take5(here == Plate); });
         if (Has(FoodChoice.Turn)) { Turn(); Pole(); }
         else if (Has(FoodChoice.More))
-            Add(ControlKind.More, wild ? "切る・裏返す" : (vacant || makePlace) && !up5 ? "切る・竿・裏返す" : scene.Hidden7(piece) ? "竿・裏返す・皮" : "竿・裏返す", () => interaction.More(true));
+            Add(ControlKind.More, wild ? "切る・裏返す" : (vacant || makePlace) && !up5 ? "切る・竿・裏返す" : "竿・裏返す", () => interaction.More(true));
         else Pole();
         if (here == Plate)
         {
@@ -3765,7 +3764,7 @@ List<(ControlKind Kind, string Text, UiBounds At, Action Do)> BuildChoices6()
         (forecast6 is { Parts.Count:0 } ? CutFact.Empty : 0) |
         (Flow6() ? CutFact.Flow : 0) |
         (line != null ? CutFact.Board : 0) |
-        (!Flow6() && ready5 && plan6 == null && line is { } skinLine && Skins(skinLine) ? CutFact.Skin : 0));
+        (plan6 == null && line is { } skinLine && (Flow6() ? Furry6(skinLine).Any() : ready5 && Skins(skinLine)) ? CutFact.Skin : 0));
     if (choices == 0) return list;
     if (choices.HasFlag(CutChoice.Leg) && shin6 is { } sp) { var q0 = Screen(scene.Kitchen!.LegAt(sp.Leg, sp.S).At); float x0 = q0.X * 1920 + 90; if (x0 + 230 > 1540) x0 = q0.X * 1920 - 320; if (Rack6() && RackShift6() == 0 && x0 + 230 > 1272) x0 = q0.X * 1920 - 320; list.Add((ControlKind.Shin, "皮を切る", thumb11 ? MeatThumb.Cut(0, 1, RackShift6() < 0) : new(Math.Clamp(x0, 360, 1310), Math.Clamp(q0.Y * 1080 - 46, 170, 850), 230, 92), CutShin6)); return list; }
     Vector2 low = new(9), high = new(-9); void Round(IEnumerable<Vector2> way) { foreach (var q in way) { low = Vector2.Min(low, q); high = Vector2.Max(high, q); } }
@@ -3848,8 +3847,18 @@ void ClearRibGrazes7(MeatLine stroke)
         break;
     }
 }
+// The pieces under a line on the rock that still have their hide.
+IEnumerable<int> Furry6(MeatLine l) => l.Parts.Where(p => p.Of.Grain >= 0).Select(p => soft.PieceOf(p.Of.Grain)).Distinct().Where(scene.Hidden7);
 void Part6(bool hide)
 {
+    if (Flow6() && hide)
+    {
+        // The hide of a piece comes off in one go, as on the deer. The knife stays in the hand for the next line.
+        bool off = false; foreach (int piece in Furry6(line!).ToArray()) off |= scene.Bare7(piece, tick);
+        Forget6(); line = null; ready5 = false; sheet5 = null; learnt = true;
+        if (off) { sound?.Peel(1); Feel(.6f); }
+        return;
+    }
     if (Flow6())
     {
         if (HideStage6() || solving6 is not null || forecast6 is null || onBoard6 is not { } board) return;
@@ -6938,7 +6947,7 @@ bool CampCheck()
                     }
                     bool Button(string name, bool wait = true)
                     {
-                        if (name is "竿で焼く" or "裏返す" or "皮をはぐ" &&
+                        if (name is "竿で焼く" or "裏返す" &&
                             Buttons7().FirstOrDefault(b => b.Id.Kind == ControlKind.More) is { Do: not null } more)
                             Tap(Middle7(more.At));
                         if (name == "鹿を切る" && seenAt is Fire5 or Dish5 or Pole5 && InDeer() && !Button("調理場へ")) return false;
@@ -7997,7 +8006,7 @@ bool CampCheck()
                         Say2($"{with7.Count(i => scene.Hidden7(soft.PieceOf(i)))} of {with7.Length} cut pieces have hide", with7.All(i => scene.Hidden7(soft.PieceOf(i))));
                         Press9(Middle7(LayAt)); int bald = with7.FirstOrDefault(i => PickOff(i) is not null, -1); if (bald < 0) { Say2("no piece to bare", false); return false; }
                         Press9(PickOff(bald)!.Value); Shot($"off-{album}-ask");
-                        if (Asked7().FirstOrDefault(b => b.Id.Kind == ControlKind.More) is { Do: not null } moreSkin) Press9(Middle7(moreSkin.At));
+                        // It stands there at once, not behind another button.
                         if (Asked7().FirstOrDefault(b => b.Text == "皮をはぐ") is not { Do: not null } skin7) { Say2("no button for the hide", false); return false; }
                         Press9(Middle7(skin7.At)); Still(8); Shot($"off-{album}-baring"); Still(60); Shot($"off-{album}-bared");
                         Say2("the hide of one piece is off, the others keep theirs", !scene.Hidden7(soft.PieceOf(bald)) && with7.Where(i => i != bald).All(i => scene.Hidden7(soft.PieceOf(i))));

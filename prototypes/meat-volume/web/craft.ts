@@ -30,6 +30,8 @@ class CraftYard {
   private readonly root = document.getElementById('craft')!;
   private readonly rig: CraftRig;
   private readonly oven: CraftOven;
+  /** With ?free=1 the yard has no recipes, see craft-free.ts. */
+  private readonly free?: FreeCraft;
   private readonly tend = document.getElementById('craftTend') as HTMLButtonElement;
   private inPit = { state: 0, half: [0, 0, 0] as Vec, bottom: 0 };
   private usesOven = false; // whose hand it is
@@ -102,6 +104,17 @@ class CraftYard {
       finished: what => { this.leaveSoon = what === 'buried' ? 128 : 256; this.leaveAt = this.clock + (what === 'buried' ? 1.1 : .9); },
       pitBegins: () => this.toRim(),
     });
+    if (new URLSearchParams(location.search).get('free') === '1') {
+      this.free = new FreeCraft({
+        ray: (x, y) => this.ray(x, y), onScreen: p => this.onScreen(p), knock: (a, b, c) => this.sound.knock(a, b, c), rubbed: (a, t) => this.rubbed(a, t),
+        chip: at => this.chip(at), steam: at => this.steam(at), draw: (...a) => this.paintRig(...a),
+      }, new URLSearchParams(location.search).get('sample') === '1');
+      this.show.textContent = '困った時'; this.more.textContent = '最初に戻す';
+      this.show.onclick = () => this.free!.help();
+      this.cook.onclick = () => this.free!.game ? this.part() : this.handOver(512);
+      this.more.onclick = () => { const g = this.free!.game; this.free!.reset(); if (g) this.free!.bring(g.half, g.body.mass); this.sound.knock(420, .2, .5); };
+      this.twoFingers();
+    }
     this.oven.blocked = () => this.rig.under !== 'none' ? '先に、作りかけの台を「台をほどく」で戻そう' : '';
     this.rig.blocked = () => this.oven.begun !== 'none' ? '先に、作ったものを「元に戻す」で片づけよう' : '';
     this.attach();
@@ -133,6 +146,7 @@ class CraftYard {
     this.handed = this.gone = false;
     this.dusk = 1;
     this.things.clear();
+    this.free?.reset();
     this.lost();
   }
   /** The graphics forgot every mesh. */
@@ -141,6 +155,7 @@ class CraftYard {
   /** True when this yard takes the wish to build something, because nothing burns yet. */
   takes(request: number) {
     if (request & (commands.sameForest | commands.otherForest)) this.coming = request & commands.sameForest ? this.forest : [1, 3, 0, 2][this.forest]; // as GameSession.forest
+    if (this.free && request === commands.visit && !this.active) { this.open(); return true; }
     if (request !== commands.visit || this.active || this.foreign || this.fire.lit && (this.gone || this.made !== 0)) return false;
     this.open();
     return true;
@@ -163,9 +178,16 @@ class CraftYard {
     this.from = this.look && { look: this.look, t: 0 };
     this.before = this.leaving = 0;
     this.quiet = .5;
-    if (!this.things.size) { this.lay(); this.said = this.woods.hello; this.sayUntil = this.clock + 4; }
+    if (!this.things.size) { this.lay(); if (this.free) this.burn(); else { this.said = this.woods.hello; this.sayUntil = this.clock + 4; } }
     document.getElementById('hud')!.classList.add('crafting');
     this.root.hidden = false;
+  }
+  /** The free yard begins beside a fire that burns already. */
+  private burn() {
+    const f = this.fire;
+    for (const t of this.things.values()) if (['stone', 'leaves', 'twigs', 'wood'].includes(t.name)) { this.toHearth(t); t.at = [...t.to]; } else if (t.id !== 'sheet') t.shown = false;
+    f.go(FireStep.Build); f.lit = true; f.fire = 1; f.burning = 20;
+    this.said = ''; this.sayUntil = 0;
   }
   private close() {
     this.active = false;
@@ -176,6 +198,7 @@ class CraftYard {
   }
   private goBack() {
     const f = this.fire;
+    if (this.free) return this.free.game ? this.part() : this.handOver(512);
     if (f.step === FireStep.Build) { if (this.oven.serving) { this.oven.stop(); return this.part(); } return this.oven.busy ? this.oven.stop() : this.rig.busy ? this.rig.stop() : this.handOver(0); }
     if (f.step !== FireStep.Yard && f.step < FireStep.Carry) { f.go(FireStep.Yard); this.held = this.grip = undefined; this.tidy(); } else this.close();
   }
@@ -193,6 +216,11 @@ class CraftYard {
 
   /** The game tells what lies in the pit: 1 a bare cut, 5 one that was laid there just now, 2 a buried one. */
   pit(state: number, half: Vec, bottom: number) {
+    if (this.free) { // 8 a cut for the stand, 9 one that was brought just now; `bottom` is its weight
+      if (state < 8) this.free.bring(); else if (state === 9 || !this.free.game) this.free.bring(half, bottom);
+      if (state === 9 && !this.active) this.open();
+      return;
+    }
     this.inPit = { state: state & 3, half, bottom };
     if (state === 5 && !this.active) this.attend();
   }
@@ -234,7 +262,7 @@ class CraftYard {
     const made = this.made;
     if (!this.fire.lit || this.leaving || !this.send?.(1 << 21 | way | (way & 384 ? 0 : made))) return;
     this.handed = true;
-    if (way === 4 || made) this.gone = true;
+    if (way === 4 || made && way < 512) this.gone = true;
     this.leaving = .001;
     // The game sends its buttons again only when they change.
     document.querySelectorAll('#actions span').forEach(label => { if (label.textContent === '火を起こす') label.textContent = '調理場を作る'; });
@@ -397,6 +425,19 @@ class CraftYard {
   }
 
   /** Where the finger points on a level plane, in metres from the middle of the yard. */
+  private ray(x: number, y: number) {
+    const k = this.look!;
+    return { from: sub(k.eye, CraftYard.middle), way: add(k.way, sub(times(k.right, (2 * x - 1) / CraftYard.lensX), times(k.up, (2 * y - 1) / CraftYard.lensY))) };
+  }
+  /** The wheel, or a second finger, brings the free yard nearer. */
+  private twoFingers() {
+    const c = this.canvas, on = new Map<number, [number, number]>(), far = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    let last = 0;
+    c.addEventListener('wheel', e => { if (this.active) { e.preventDefault(); this.free!.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022)); } }, { passive: false });
+    c.addEventListener('pointerdown', e => { if (!this.active) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = far(); if (this.pointer) this.up(true); } });
+    c.addEventListener('pointermove', e => { if (on.has(e.pointerId)) { on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2 && last) { const d = far(); this.free!.zoom(last / Math.max(1, d)); last = d; } } });
+    for (const end of ['pointerup', 'pointercancel'] as const) window.addEventListener(end, e => on.delete(e.pointerId));
+  }
   private ground(x: number, y: number, high = 0): Vec {
     const k = this.look, m = CraftYard.middle;
     if (!k) return [0, 0, 0];
@@ -432,6 +473,7 @@ class CraftYard {
   private down(x: number, y: number) {
     const f = this.fire, w = CraftYard.work;
     this.quiet = 0;
+    if (this.free) return this.free.down(x, y);
     if (f.step === FireStep.Build) {
       // What was begun comes first where things lie close together.
       this.usesOven = !this.rig.busy && !(this.rig.under !== 'none' && this.rig.reaches(x, y)) && this.oven.down(x, y);
@@ -450,6 +492,7 @@ class CraftYard {
     const p = this.pointer!, f = this.fire, w = CraftYard.work, at = this.ground(x, y);
     p.moved += Math.hypot(x - p.x, (y - p.y) * 9 / 16);
     this.quiet = 0;
+    if (this.free) { this.free.move(x, y); Object.assign(p, { x, y, last: at }); return; }
     if (f.step === FireStep.Build) { (this.usesOven ? this.oven : this.rig).move(x, y); Object.assign(p, { x, y, last: at }); return; }
     const far = Math.hypot(at[0] - p.last[0], at[2] - p.last[2]), inside = Math.hypot(at[0] - w[0], at[2] - w[2]);
     if (this.held && p.moved > .006) {
@@ -499,6 +542,7 @@ class CraftYard {
     const p = this.pointer!, f = this.fire, held = this.held;
     this.pointer = this.held = this.grip = undefined;
     f.sun.held = false;
+    if (this.free) return this.free.up(cancelled);
     if (f.step === FireStep.Build) return (this.usesOven ? this.oven : this.rig).up(cancelled);
     if (!held) return;
     const t = held.thing, d = Math.hypot(t.to[0], t.to[2]), w = CraftYard.work, tap = p.moved < .012;
@@ -548,6 +592,7 @@ class CraftYard {
   // ---- time ----
   private caption(): string {
     const f = this.fire, d = f.drill;
+    if (this.free) return this.free.caption;
     if (this.clock < this.sayUntil) return this.said;
     switch (f.step) {
       case FireStep.Yard: return {
@@ -649,11 +694,12 @@ class CraftYard {
       if (this.carried >= 1) { this.learnt('carry'); f.go(FireStep.Blow); this.thing('nest').to = [w[0] + .03, .10, w[2]]; this.pointer = undefined; }
     }
     if (f.step === FireStep.Build) {
+      if (this.free) { this.free.advance(dt); this.tellHook(); }
       // While nothing is begun, the four ways to cook are named in turn.
       if (!this.pointer) this.offering += dt;
       const free = !this.rigged && !this.rig.busy && !this.oven.busy;
       this.rig.offer = free ? this.offer : -1; this.oven.offer = free ? this.offer : -1;
-      this.rig.advance(dt); this.oven.advance(dt);
+      if (!this.free) { this.rig.advance(dt); this.oven.advance(dt); }
       if (this.leaveSoon && this.clock > this.leaveAt) { const way = this.leaveSoon; this.leaveSoon = 0; this.handOver(way); }
       for (const t of this.things.values()) if (t.name === 'wood' && t.placed) { const low = this.oven.roof; t.lean += ((low ? -.10 : -.62) - t.lean) * (1 - Math.exp(-dt * 6)); t.to[1] = low ? .014 : .042; }
     }
@@ -708,7 +754,7 @@ class CraftYard {
       case FireStep.Carry: return at(.12, .62, .52, w[0] + .07, .03, w[2] + .01);
       case FireStep.Blow: return at(.14, .50, .48, w[0] + .03, .125, w[2]);
       case FireStep.Lay: return at(.10, .62, 1.30, .03, .02, .14);
-      case FireStep.Build: return this.oven.aim(at) ?? this.rig.aim(at);
+      case FireStep.Build: return this.free?.aim(at) ?? this.oven.aim(at) ?? this.rig.aim(at);
       default: return at(.10, .46, 1.35, .06, .08, .08);
     }
   }
@@ -826,6 +872,8 @@ class CraftYard {
     const v = this.view;
     v.set(packet.view.subarray(0, 56));
     const woods = 4 * this.forest; // see forest() in materials.ts
+    // What was built stays there, and goes on swinging or falling, while the game looks at it.
+    if (this.free && this.handed && !this.active) { this.free.advance(dt); this.tellHook(); this.refresh(); packet = { ...packet, transforms: this.list(packet.transforms, true) }; }
     if (!this.active && this.dusk <= 0) { this.look = theirs; if (v[39]) v[39] += woods; return { ...packet, view: v }; }
     { const s = unit([v[40], 0, v[42]]); this.sun = unit([s[0] * .62, .78, s[2] * .62]); }
     const e = this.dusk * this.dusk * (3 - 2 * this.dusk);
@@ -857,6 +905,11 @@ class CraftYard {
     return { ...packet, view: v, transforms: this.list(packet.transforms), lights: this.lamps(packet.lights), corners: packet.corners.subarray(0, 0), overlays: packet.overlays.subarray(0, 0) };
   }
 
+  /** The game draws and heats its cut where it hangs here. */
+  private tellHook() {
+    const p = this.free!.moved, n = (v: number) => Math.max(0, Math.min(1023, Math.round(v * 1000)));
+    if (p) this.send?.(1 << 30 | n(p[0] + .512) | n(p[1]) << 10 | n(p[2] + .512) << 20);
+  }
   private burning(lights: Float32Array) {
     for (let i = 0; i < lights.length; i += 8) if (Math.hypot(lights[i] - CraftYard.middle[0], lights[i + 2] - CraftYard.middle[2]) < .4 && lights[i + 1] < .05 && lights[i + 4] > .05) return true;
     return false;
@@ -864,8 +917,10 @@ class CraftYard {
 
   private camera(v: Float32Array) {
     const k = this.look!, x = CraftYard.lensX, y = CraftYard.lensY, d = (a: Vec) => dot(a, k.eye);
-    for (let n = 0; n < 3; n++) { v[n * 4] = k.right[n] * x; v[n * 4 + 1] = -k.up[n] * y; v[n * 4 + 2] = k.way[n] * 1.0017; v[n * 4 + 3] = k.way[n]; }
-    v[12] = -d(k.right) * x; v[13] = d(k.up) * y; v[14] = -d(k.way) * 1.0017 - .02; v[15] = -d(k.way);
+    // Whoever walks about the free yard looks past the trees that come between.
+    const near = this.free && !this.from && !this.leaving ? Math.max(.02, this.free.eye.far - 1.08) : .02, deep = 12 / (12 - near);
+    for (let n = 0; n < 3; n++) { v[n * 4] = k.right[n] * x; v[n * 4 + 1] = -k.up[n] * y; v[n * 4 + 2] = k.way[n] * deep; v[n * 4 + 3] = k.way[n]; }
+    v[12] = -d(k.right) * x; v[13] = d(k.up) * y; v[14] = -d(k.way) * deep - deep * near; v[15] = -d(k.way);
     v.set(k.eye, 32);
     v.set(times(k.way, -1), 36);
     // The sun of the game does not draw shadows out here. Its picture is laid over the yard instead.
@@ -895,7 +950,7 @@ class CraftYard {
     return this.lights;
   }
 
-  private list(given: Float32Array) {
+  private list(given: Float32Array, only = false) {
     const f = this.fire, w = CraftYard.work, d = f.drill, rows: { slot: number; count: number; material: number; shadow: number; m: number[] }[] = [];
     const turn = (yaw: number, roll = 0, lean = 0): [Vec, Vec, Vec] => { // about y last, then the long axis up, then about x
       const [cy, sy, cr, sr, cl, sl] = [Math.cos(yaw), Math.sin(yaw), Math.cos(roll), Math.sin(roll), Math.cos(lean), Math.sin(lean)];
@@ -907,6 +962,13 @@ class CraftYard {
       rows.push({ slot, count: this.counts.get(slot) ?? 0, material, shadow: +shadow, m: [...x, 0, ...y, 0, ...z, 0, ...p, 1] });
     };
     const extra = (id: string, make: () => MeshUpload) => { let slot = this.extra.get(id); if (slot === undefined) { slot = CraftYard.first - 100 - this.extra.size; this.extra.set(id, slot); this.give(slot, make()); } return slot; };
+    const stand = () => this.place = (id, level, make, at, axes, chosen, shadow) => {
+      const slot = extra('rig-' + id, make);
+      if ((this.levels.get(id) ?? level) !== level) this.give(slot, make());
+      this.levels.set(id, level);
+      put(slot, at, axes, [1, 1, 1], chosen, shadow);
+    };
+    if (only) { stand(); this.free!.paint(); return this.pack(given, rows); }
     const offers = wayOffers[this.proposal].shine;
     const next = f.next, yard = f.step === FireStep.Yard, working = f.step >= FireStep.Palm && f.step <= FireStep.Drill || f.step === FireStep.Carry || f.step === FireStep.Blow;
     for (const t of this.things.values()) {
@@ -957,24 +1019,21 @@ class CraftYard {
     else if (held) put(extra('hearth', () => craftParts.ring(.10)), [w[0], .006, w[2]], turn(0), [1.2, 1, 1], false, false);
     if (f.step === FireStep.Notch && f.notch < 1) put(extra('mark', () => craftParts.ring(.013)), [w[0], .0175, w[2] + .013], turn(0), [1, 1, 1], false, false);
     if (f.step === FireStep.Build) {
-      this.place = (id, level, make, at, axes, chosen, shadow) => {
-        const slot = extra('rig-' + id, make);
-        if ((this.levels.get(id) ?? level) !== level) this.give(slot, make());
-        this.levels.set(id, level);
-        put(slot, at, axes, [1, 1, 1], chosen, shadow);
-      };
-      this.rig.paint();
-      this.oven.paint();
+      stand();
+      if (this.free) this.free.paint(); else { this.rig.paint(); this.oven.paint(); }
     }
     const pit = f.step === FireStep.Build && this.oven.begun === 'pit';
     put(pit ? extra('earthPit', () => craftParts.earth(true)) : extra('earth', () => craftParts.earth()), [0, -.0016, 0], turn(0), [1.03, 1, 1.03], false, false, CraftYard.material - 1);
     if (this.air.count) { this.counts.set(CraftYard.first - 99, this.air.count * 6); rows.push({ slot: CraftYard.first - 99, count: this.air.count * 6, material: CraftYard.material + 2, shadow: 0, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }); }
 
+    return this.pack(given, rows);
+  }
+  private pack(given: Float32Array, rows: { slot: number; count: number; material: number; shadow: number; m: number[] }[]) {
     const size = given.length + rows.length * 20;
     if (this.transforms.length !== size) this.transforms = new Float32Array(size);
     const out = this.transforms, ints = new Int32Array(out.buffer);
     out.set(given);
-    for (let at = 0; at < given.length; at += 20) if (this.old && Math.abs(ints[at]) === this.old || this.handed && !this.leaving && (ints[at + 1] === this.ids.flame || ints[at + 1] === this.ids.smoke)) ints[at + 2] = 0;
+    for (let at = 0; at < given.length; at += 20) if (this.old && Math.abs(ints[at]) === this.old && this.active || this.active && this.handed && !this.leaving && (ints[at + 1] === this.ids.flame || ints[at + 1] === this.ids.smoke)) ints[at + 2] = 0;
     rows.forEach((r, n) => { const at = given.length + n * 20; ints[at] = r.slot; ints[at + 1] = r.material; ints[at + 2] = r.count; ints[at + 3] = r.shadow; out.set(r.m, at + 4); });
     return out;
   }
@@ -1004,6 +1063,16 @@ class CraftYard {
   private words() {
     const f = this.fire, text = this.caption();
     if (this.shown !== text) { this.shown = text; this.hint.textContent = text; }
+    if (this.free) {
+      const off = !!this.leaving, game = !!this.free.game, go = game ? 'この台で焼く' : '肉を取りに行く';
+      this.hint.hidden = !text || off; this.back.hidden = this.show.hidden = this.more.hidden = off; this.lungs.hidden = true; this.back.textContent = '鹿に戻る';
+      this.cook.hidden = off || !(game ? this.free.loaded : this.free.stands);
+      if (this.cook.textContent !== go) this.cook.textContent = go;
+      const on = this.free.left?.rod.at(.5), [x, y] = on ? this.onScreen(on) : [0, 0]; // the hand that keeps something from falling
+      this.hand.toggleAttribute('hidden', !on);
+      if (on) { this.hand.style.transform = `translate(${x * 1920 - 34}px, ${y * 1080 - 8}px) scale(.8)`; this.hand.style.opacity = '.75'; }
+      return;
+    }
     const build = f.step === FireStep.Build, free = build && !this.rig.busy && !this.oven.busy && !this.leaving && !this.leaveSoon && !this.inPit.state;
     this.cook.hidden = !free || !this.made;
     const way = this.rig.done === 'pole' ? '鹿をくくって焼く' : '肉を取りに行く';

@@ -1,6 +1,6 @@
 // Shapes of the things that lie in the yard. Every vertex keeps its place in the thing itself (colour, offset by
 // .5 m), so that bark and grain stay on it while it is carried. Alpha is heat: scorched from .05, glowing above .4.
-const enum Stuff { Bark, Pale, Stone, Dead, Fibre, Soot, Steel, Green, Mark, Soil, Leaf, Flint, Brass, Felt, Pole }
+const enum Stuff { Bark, Pale, Stone, Dead, Fibre, Soot, Steel, Green, Mark, Soil, Leaf, Flint, Brass, Felt, Pole, Meat }
 type Row = [number, number, number];
 const craftRandom = (seed: number) => () => { // mulberry32
   seed = seed + 0x6D2B79F5 | 0;

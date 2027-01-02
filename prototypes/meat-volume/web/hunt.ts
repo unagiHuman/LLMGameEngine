@@ -134,7 +134,7 @@ class HuntRules {
     if ((f & CutFact.Leg) && !(f & (CutFact.Plan | CutFact.Ending)) && (f & CutFact.Deer)) return CutChoice.Leg;
     if ((f & (CutFact.Running | CutFact.Ending | CutFact.Solving)) || !(f & (CutFact.Plan | CutFact.Ready))) return 0;
     if (!(f & CutFact.Plan)) return f & CutFact.Board ?
-      CutChoice.Board | (!(f & CutFact.Flow) && (f & CutFact.Skin) ? CutChoice.Peel : 0) : 0;
+      CutChoice.Board | (f & CutFact.Skin ? CutChoice.Peel : 0) : 0;
     const hide = f & CutFact.Hide, saw = this.tool & HuntTool.Saw;
     if (!hide && (f & CutFact.UsedSaw) && (f & CutFact.Loose)) return 0;
     let out = hide ? CutChoice.Hide : 0;
@@ -184,14 +184,14 @@ class HuntRules {
     if (this.interaction.tying) return FoodChoice.Tie;
     const rock = f & FoodFact.Rock, plate = f & FoodFact.Plate, knife = f & FoodFact.Knife;
     const room = (f & FoodFact.Vacant) || (rock && (f & FoodFact.Yard));
-    if (rock && this.interaction.extra) return FoodChoice.Extra | (room && !knife ? FoodChoice.Divide : 0) |
-      (f & FoodFact.Hidden ? FoodChoice.Peel : 0);
+    if (rock && this.interaction.extra) return FoodChoice.Extra | (room && !knife ? FoodChoice.Divide : 0);
     let out = plate ? FoodChoice.Finish : FoodChoice.Plate;
     if ((rock || plate) && (f & FoodFact.Rack)) out |= FoodChoice.Bind;
     else if (rock && (f & FoodFact.Yard)) out |= FoodChoice.Place;
     if (rock && (f & FoodFact.Vacant)) out |= FoodChoice.Bury;
     if ((rock || plate) && !(f & FoodFact.Wild)) out |= FoodChoice.Net;
-    if (!rock) out |= FoodChoice.Rock | (f & FoodFact.Hidden ? FoodChoice.Peel : 0);
+    if (!rock) out |= FoodChoice.Rock;
+    if (f & FoodFact.Hidden) out |= FoodChoice.Peel; // on the rock too, and not behind another button
     if (!(f & FoodFact.Grate) && !knife && !(rock && room)) out |= FoodChoice.Divide;
     if (rock) out |= knife && !room && !(f & FoodFact.Hidden) ? FoodChoice.Turn : FoodChoice.More;
     if (plate && (f & FoodFact.Dish) && !knife) out |= FoodChoice.Arrange;

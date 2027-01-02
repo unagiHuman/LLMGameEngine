@@ -1,0 +1,124 @@
+// free-check.mjs <page URL> [pictures folder [case]]: plays the free yard (?free=1) in Chrome with the mouse alone. Nothing tells it
+// what to build: a rack, a tripod and a single post with an arm must each carry meat, and weak ones must fall.
+// Every case runs in a browser of its own, three at a time. It is no test by a human hand.
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const [url, pictures, only] = process.argv.slice(2), sleep = ms => new Promise(r => setTimeout(r, ms)), W = 1280, H = 720;
+const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+let bad = 0;
+const free = 'meatPage.craft.free', body = id => `${free}.world.bodies.find(b=>b.id==='${id}')`;
+
+async function play(name, work, game = false) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'free-check-')), mark = path.join(home, 'DevToolsActivePort');
+  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', `--window-size=${W},${H + 87}`, 'about:blank'], { stdio: 'ignore' });
+  for (let n = 0; n < 60 && !fs.existsSync(mark); n++) await sleep(150);
+  await sleep(300);
+  const port = fs.readFileSync(mark, 'utf8').split('\n')[0], target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'), ws = new WebSocket(target.webSocketDebuggerUrl), wait = new Map(), errors = [];
+  await new Promise(r => ws.onopen = r);
+  let id = 0, no = 0;
+  const call = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  ws.onmessage = m => {
+    const d = JSON.parse(m.data);
+    if (d.id) wait.get(d.id)?.(d.result ?? d.error);
+    if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? 'error');
+    if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map(a => a.value ?? a.description).join(' '));
+  };
+  const ev = async e => { const r = await call('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description); return r.result?.value; };
+  const mouse = (type, x, y) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  const g = {
+    ev, sleep,
+    look: async () => pictures && fs.writeFileSync(path.join(pictures, `${name}-${++no}.png`), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
+    at: p => ev(`(()=>{const [x,y]=meatPage.craft.onScreen(${JSON.stringify(p)}),r=document.getElementById('game').getBoundingClientRect();return [r.left+x*r.width,r.top+y*r.height]})()`),
+    on: (b, s) => ev(`${body(b)}.rod.at(${s})`),
+    drag: async (points, steps = 14, up = true) => {
+      await mouse('mousePressed', ...points[0]); await sleep(40);
+      for (let k = 1; k < points.length; k++) for (let m = 1; m <= steps; m++) { const [a, b] = [points[k - 1], points[k]]; await mouse('mouseMoved', a[0] + (b[0] - a[0]) * m / steps, a[1] + (b[1] - a[1]) * m / steps); await sleep(12); }
+      await sleep(60); if (up) { await mouse('mouseReleased', ...points.at(-1)); await sleep(300); }
+    },
+    take: async (b, s, to) => g.drag([await g.at(await g.on(b, s)), await g.at(typeof to === 'string' ? await g.on(...to.split(' ')) : to)], 20),
+    /** Lifts the far end until the stick stands, then sets it down at x, z. */
+    stand: async (b, x, z, long) => { const [a, , c] = await g.on(b, 0); await g.take(b, .9, [a, long + .03, c]); await g.take(b, .45, [x, .45 * long, z]); },
+    sharpen: async b => { const k = await g.at(await ev(`${free}.tools[0].at`)), p = await g.at(await g.on(b, .20)), q = await g.at(await g.on(b, 0)); await g.drag([k, p, q, p, q, p, q, p, q], 8); },
+    drive: async b => { const h = await g.at(await g.on(b, 1)), r = await g.at(await g.on('r0', 0)), up = [h[0], h[1] - 75]; await g.drag([r, up, h, up, [h[0], h[1] + 8], up, [h[0], h[1] + 16], up, [h[0], h[1] + 24], up, [h[0], h[1] + 30]], 5); },
+    vine: async (to, turns = 0) => { const t = await ev(`${free}.tools.filter(t=>t.kind==='vine'&&!t.spent).at(-1).at`), c = await g.at(to); await g.drag([await g.at(t), c, ...Array.from({ length: turns * 12 }, (_, k) => [c[0] + 36 * Math.cos(k * .55), c[1] + 36 * Math.sin(k * .55)])], turns ? 4 : 14); },
+    cross: () => ev(`${free}.spots().find(s=>s.at[1]>.15&&!${free}.world.lashed(s.a,s.b))?.at`),
+    hang: async (meat, b, s) => { await g.vine(await g.on(meat, 0)); await g.take(meat, 0, `${b} ${s}`); },
+    up: b => ev(`(()=>{const b=${body(b)};return !!b.string&&b.grains[0].x[1]>.10})()`),
+    words: () => ev("[...document.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.textContent.trim()).join('|')"),
+    button: async text => ev(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith('${text}'));if(!b)return;const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
+    click: async (text, rest = 100) => {
+      for (let n = 0; n < 150 && !(await g.button(text)); n++) await sleep(100);
+      await sleep(rest); const p = await g.button(text); if (!p) throw Error(`no button ${text}; there are ${await g.words()}`);
+      await mouse('mousePressed', ...p); await sleep(80); await mouse('mouseReleased', ...p); await sleep(80);
+    },
+    /** Saws the head off the deer on the tree and lays it on the rock. */
+    head: async () => {
+      await g.click('肉を取りに行く'); await sleep(2500); await g.click('鹿を切る'); await sleep(2200); await g.click('頭に寄る'); await sleep(1800); await g.click('のこぎり'); await sleep(600);
+      const c = [657, 220]; await g.drag(Array.from({ length: 31 }, (_, n) => [c[0] + 50 * Math.cos(n * .2167), c[1] + 57 * Math.sin(n * .2167)]), 1);
+      await g.click('切る'); await sleep(4500); await g.drag([c, [833, 280]], 25); await sleep(2500); await g.drag([[559, 320], [559, 320]], 1); await sleep(900);
+    },
+    say: () => ev(`(()=>{const f=${free},w=f.world;return w.bodies.filter(b=>b.kind!=='stone').map(b=>b.id+' '+b.grains.slice(0,2).map(g=>g.x.map(v=>v.toFixed(2))).join('>')+(b.plant?' in '+b.plant.depth.toFixed(3):'')+(b.string?' hangs':'')).join('; ')+' ties '+w.lashes.map(l=>l.wraps)+' left '+f.left?.id})()`),
+  };
+  try {
+    await call('Page.enable'); await call('Runtime.enable'); await call('Page.navigate', { url: url + (url.includes('?') ? '&' : '?') + 'free=1' + (game ? '' : '&sample=1') });
+    for (let n = 0; n < 300 && !(await ev('window.meatPage?.began||0')); n++) await sleep(100);
+    await g.click('火を起こす', 900); await sleep(1500);
+    const say = await work(g);
+    const ok = say === true && !errors.length;
+    console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : `${say === true ? '' : say} ${errors.slice(0, 2).join(' | ')} :: ${await g.say()}`);
+    if (!ok) bad++;
+  } catch (e) { bad++; console.log('FAIL', name, e.message); }
+  ws.close(); browser.kill(); await sleep(600); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}
+
+const cases = {
+  rack: async g => { await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.look(); await g.take('s0', .5, [0, .46, 0]); await g.look(); await g.hang('m1', 's0', .5); await sleep(2500); await g.look(); return await g.up('m1') || 'the rack did not carry the meat'; },
+  tripod: async g => {
+    await g.stand('s2', -.24, .16, .76); await g.take('s2', .92, [0, .68, 0]); await g.stand('s3', .24, .16, .76); await g.take('s3', .92, 's2 .95'); await g.look(); await g.vine(await g.cross(), 2);
+    await g.stand('s4', 0, -.28, .76); await g.take('s4', .92, 's2 .93'); for (let n = 0; n < 2; n++) { const c = await g.cross(); if (c) await g.vine(c, 2); }
+    await g.look(); await g.hang('m1', 's2', .86); await sleep(2500); await g.look(); return await g.up('m1') || 'the tripod did not carry the meat';
+  },
+  arm: async g => { await g.sharpen('s2'); await g.stand('s2', .22, 0, .76); await g.drive('s2'); await g.drive('s2'); await g.look(); await g.take('s5', .4, 's2 .72'); await g.look(); await g.vine(await g.cross(), 5); await g.look(); await g.hang('m0', 's5', .1); await sleep(2500); await g.look(); return await g.up('m0') || 'the arm did not carry the meat'; },
+  weakArm: async g => { await g.stand('s2', .22, 0, .76); await g.take('s5', .4, 's2 .72'); await g.vine(await g.cross()); await g.hang('m1', 's5', .1); await sleep(3000); await g.look(); return !await g.up('m1') || 'a blunt post with a loose arm carried the heaviest cut'; },
+  twoLegs: async g => { await g.take('s2', .9, [-.5, .5, -.1]); await sleep(1500); const [, y] = await g.on('s2', .9); await g.take('s3', .5, [-.3, 0, .2]); return y > .03 || 'a stick that was raised did not stay up'; },
+  skewerAndCut: async g => {
+    const home = await g.at(await g.ev(`${free}.tools[0].at`)); await g.sharpen('s5'); await g.look(); const before = await g.ev(`${free}.world.bodies.length`), k = await g.at(await g.ev(`${free}.tools[0].at`)), c = await g.at(await g.on('s6', .5)), aside = [c[0] + 10, c[1] - 70];
+    await g.drag([k, [k[0], k[1] - 90], aside, ...Array.from({ length: 15 }, (_, n) => [c[0] + 2, c[1] + (n % 2 ? 24 : -24)]), aside, home], 8); await g.look();
+    const after = await g.ev(`${free}.world.bodies.length`); if (after !== before + 1) return 'the knife did not cut the stick through';
+    // The point that was whittled carries a cut without any vine.
+    const tip = await g.ev(`${free}.world.bodies.find(b=>b.sharp[0]>.9)?.id`); if (!tip) return 'the knife made no point';
+    await g.take(tip, .1, [.45, .45, -.2]); await g.take('m2', 0, `${tip} .03`); await sleep(600); await g.look(); return await g.ev(`!!${body('m2')}.string`) || 'the point did not hold the meat';
+  },
+};
+const games = {
+  // The stand and the deer together: what was built carries a real cut, and that cooks.
+  deer: async g => {
+    await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.take('s0', .5, [0, .46, 0]); await g.head(); await g.look();
+    await g.click('組んだ台に掛ける'); await sleep(1800); await g.look();
+    await g.take('cut', 0, 's0 .5'); await sleep(900); await g.look(); console.log('     weight:', await g.ev("window.meatPage.craft.free.game.body.mass.toFixed(2)")); if (!await g.up('cut')) return 'the cut does not hang';
+    const [x, y, z] = await g.on('cut', 0); await g.take('cut', 0, [x, Math.max(.16, y - .12), z]); await sleep(1200); await g.look();
+    if (!await g.up('cut')) return 'the stand fell under the cut';
+    await g.click('この台で焼く'); await sleep(3000); await g.look(); await sleep(6000); await g.look(); console.log('     after hanging:', await g.words(), '|', await g.say());
+    if (!await g.button('早送り')) return `nothing cooks; ${await g.words()}`;
+    await g.click('早送り'); await sleep(9000); await g.look(); console.log('     after a while:', await g.words());
+    const meat = await g.at(await g.on('cut', 0)), plate = await g.at([-.50, .18, .24]);
+    await g.drag([meat, [(meat[0] + plate[0]) / 2, meat[1] - 40], plate], 25); await sleep(2500); await g.look(); console.log('     taken off:', await g.words());
+    if (await g.ev('!!window.meatPage.craft.free.game')) return 'the cut did not come off the stand';
+    await g.click('岩へ'); await sleep(2500); await g.look();
+    for (const [x, y] of [[420, 320], [470, 320], [370, 320], [420, 360], [520, 300], [320, 340]]) { if (await g.button('皿にのせる')) break; await g.drag([[x, y], [x, y]], 1); await sleep(700); }
+    await g.click('皿にのせる'); await sleep(3500); await g.look(); console.log('     on the plate:', await g.words());
+    if (!await g.button('これで完成')) return 'the plate cannot be served';
+    return true;
+  },
+  // A post is taken away: bar and cut come down, and the game's cut lies where it fell.
+  falls: async g => {
+    await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.take('s0', .5, [0, .46, 0]); await g.head();
+    await g.click('組んだ台に掛ける'); await sleep(1800); await g.take('cut', 0, 's0 .5'); await sleep(700); if (!await g.up('cut')) return 'the cut does not hang';
+    await g.take('f0', .8, [.75, .1, .45]); await sleep(1500); await g.look(); const at = await g.on('cut', 0);
+    await g.click('鹿に戻る'); await sleep(3000); await g.look(); console.log('     after the fall:', await g.words(), at.map(v => v.toFixed(2)).join(' '));
+    return at[1] < .2 || `the cut is still up at ${at[1].toFixed(2)}`;
+  },
+};
+const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
+if (pictures) fs.mkdirSync(pictures, { recursive: true });
+await Promise.all([0, 1, 2].map(async () => { while (queue.length) await play(...queue.shift()); }));
+console.log(bad ? `${bad} failed` : 'all ok'); process.exit(bad ? 1 : 0);

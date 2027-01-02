@@ -42,13 +42,17 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
 
     // Sent by craft.ts: a fire was made by hand, with these, and then the player wants to go there.
     private const int Kindled = 1 << 21, Pole = 1, Tripod = 2, ToYard = 4, ToBind = 8,
-        Hearth = 16, Wall = 32, Pit = 64, Bury = 128, Unearth = 256;
+        Hearth = 16, Wall = 32, Pit = 64, Bury = 128, Unearth = 256, Loose = 512;
+    // Where the cut hangs on a stand of the player's own: ten bits each of x, y and z, in millimetres.
+    private const int Hook = 1 << 30;
+    private int hook = -1;
 
     // Zero queries the available actions. A positive request reserves a single
     // unambiguous target until the next frame. No callbacks escape the frame.
     internal int Request(int request)
     {
         if (request == -1) { pending = null; return 0; }
+        if (request > 0 && (request & Hook) != 0) { hook = request; return 1; }
         if (request > 0 && (request & Kindled) != 0) { made = request; return 1; }
         if (pending != null) return 0;
         if (request < -1)
@@ -86,6 +90,11 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
 
     internal void Dispatch(bool interrupted, MeatMake? yard)
     {
+        if (hook >= 0 && yard != null)
+        {
+            yard.HangAt(new((hook & 1023) - 512, hook >> 10 & 1023, (hook >> 20 & 1023) - 512));
+            hook = -1;
+        }
         yard?.TellPit();
         if ((made & (Bury | Unearth)) != 0 && yard != null && !interrupted)
         {
@@ -95,7 +104,7 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
         }
         if (made != 0 && yard != null && !interrupted)
         {
-            yard.TakeCampfire((made & Pole) != 0, (made & Tripod) != 0, (made & Hearth) != 0, (made & Wall) != 0, (made & Pit) != 0);
+            yard.TakeCampfire((made & Pole) != 0, (made & Tripod) != 0, (made & Hearth) != 0, (made & Wall) != 0, (made & Pit) != 0, (made & Loose) != 0);
             goal = made & (ToYard | ToBind);
             tries = 90;
             made = 0;
