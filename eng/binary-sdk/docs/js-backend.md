@@ -66,12 +66,15 @@ For full SDKs and games without a module record, all helpers remain available.
 ## Templates
 
 A JS game is an HTML page and its module script, as in a browser. three.js runs unmodified in Node (libnode) on the
-game thread; its WebGL2 calls run on the engine's Vulkan device and draw the window. Two templates:
+game thread; its WebGL2 calls run on the engine's Vulkan device and draw the window.
+
+**Start with `js-three`:** drawing and logic in TypeScript and three.js. C# is for one measured, heavy loop that nothing else makes
+fast enough. The order of steps is in the game's `AGENTS.md` (`templates/js-three/AGENTS.md` in the SDK). Templates:
 
 | Template | What it is |
 | --- | --- |
 | `js-three` | `src/index.html` + `src/index.js`. `Program.cs` only calls `JsGame.Run`. |
-| `js-ecs` | C# `EcsWorld` is the game state (fixed 60 Hz ticks); the page draws it through `js/engine/ecs.js`. |
+| `js-ecs` | Only when the whole game state has to be C#. C# `EcsWorld` is the game state (fixed 60 Hz ticks); the page draws it through `js/engine/ecs.js`. |
 | `js-three-parts` | `js-three` cut into parts for several agents at once ([js-parts.md](js-parts.md)) |
 | `js-ecs-fast` | The C# ECS fast path (`FastWorld`, several threads, 64 Hz) moves tens of thousands of entities; the page draws them as one `InstancedMesh`. See [ECS fast path](ecs-fast.md). |
 

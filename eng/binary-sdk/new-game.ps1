@@ -48,6 +48,11 @@ if($generatorExit -eq 0){
     $binding=Get-Content -LiteralPath (Join-Path $output 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
     [IO.File]::WriteAllText($locator,$binding.binarySdk.sdkRoot,[Text.UTF8Encoding]::new($false))
     [IO.File]::Copy((Join-Path $sdk 'check.ps1'),(Join-Path $output 'check.ps1'),$false)
+    $rules=Join-Path $sdk 'templates/js-three/AGENTS.md'
+    if($Template -cin @('js-three','js-three-parts') -and [IO.File]::Exists($rules)){
+        [IO.File]::Copy($rules,(Join-Path $output 'AGENTS.md'),$false)
+        [IO.File]::WriteAllText((Join-Path $output 'CLAUDE.md'),"@AGENTS.md`n",[Text.UTF8Encoding]::new($false))
+    }
     if($Template -ceq 'game-skeleton'){
         $agentPath=Join-Path $output 'AGENTS.md'
         $agentText=@'

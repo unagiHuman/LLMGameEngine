@@ -29,6 +29,8 @@ function New-CoreGame($Sdk,$Name,$Game) {
             binarySdk=@{id=$catalog.id;sdkRoot=$relative;binarySdkJsonSha256=$catalog.manifest;components=@('macos-arm64')}
         })
         [IO.File]::Copy("$template/README.md","$temp/README.md")
+        [IO.File]::Copy("$template/AGENTS.md","$temp/AGENTS.md")
+        [IO.File]::WriteAllText("$temp/CLAUDE.md","@AGENTS.md`n")
         [IO.Directory]::Move($temp,$Game)
     } finally { if ([IO.Directory]::Exists($temp)) { [IO.Directory]::Delete($temp,$true) } }
 }
