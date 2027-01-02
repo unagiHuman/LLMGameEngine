@@ -154,7 +154,7 @@ function Invoke-IosTool($Dotnet,$Run,$Log,[string[]]$Words,$Seconds,$NodeOptions
 function Get-LogTail($Text) { ($Text.TrimEnd() -split '\r?\n' | Select-Object -Last 12) -join [Environment]::NewLine }
 
 # The page as the Mac runs it, beside the tool: every library comes from the game's own SDK.
-function New-IosRun($Run,$Game,$Sdk,$Tools,$Catalog,$Modules,$Include) {
+function New-IosRun($Run,$Game,$Sdk,$Tools,$Catalog,$Modules,$Include,$Dotnet) {
     $null = Get-Payload "$Game/src"
     Copy-JsProductSource $Game $Run $Include | Out-Host
     foreach ($f in Get-Payload "$Run/src") { Assert-PublicData "$Run/src/$($f.path)" $f.path }
@@ -173,6 +173,10 @@ function New-IosRun($Run,$Game,$Sdk,$Tools,$Catalog,$Modules,$Include) {
     foreach ($pair in @('libnode.dylib','microsoft.javascript.libnode.osx-arm64.26.3.27.nupkg'),@('libshaderc_shared.dylib','silk.net.shaderc.native.2.23.0.nupkg')) {
         $zip = [IO.Compression.ZipFile]::OpenRead("$Sdk/packages/$($pair[1])")
         try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry("runtimes/osx-arm64/native/$($pair[0])"),"$Run/$($pair[0])") } finally { $zip.Dispose() }
+    }
+    if (Test-TypeScript $Game) {
+        $r = Invoke-IosTool $Dotnet $Run "$Run-typescript.log" @('--typescript',$Game,'--typescript-tools',"$Sdk/tools/typescript") 120
+        if ($r.exit) { throw "JS_TYPESCRIPT_FAILED: $(Get-LogTail $r.text)" }
     }
 }
 
@@ -361,7 +365,7 @@ function Invoke-IosRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         # What only the owner can put right comes before the minutes of work.
         $phone = if ($Options.Run) { Get-IosDevice $Options.Device $work }
         $signing = if (!$Options.CheckOnly) { Get-IosSigning $settings.bundleId $Options.Team $work $phone.hardwareProperties.udid }
-        New-IosRun "$work/run" $Game $Sdk $Tools $catalog $modules ($Options.Include + @($modules.include))
+        New-IosRun "$work/run" $Game $Sdk $Tools $catalog $modules ($Options.Include + @($modules.include)) $Dotnet
         [void][IO.Directory]::CreateDirectory("$stage/product")
         $rows = @(New-IosGame "$work/game" "$work/run" $Game $Tools $Dotnet $settings "$stage/pictures")
         $summary = @("scenes: $($rows.Count) of $($rows.Count) reached, 0 shaders missing (" + (($rows | ForEach-Object { "$($_.scene) $($_.replayedFrames) frames" }) -join ', ') + ')')

@@ -5,7 +5,7 @@
     "window-script.ps1", "command-output.ps1", "dev-session-notice.ps1", "dotnet-host.ps1", "game-product.ps1", "sdk-components.ps1", "sdk-path.ps1", "explain-error.ps1",
     "templates/js-three/**", "build/profiles/js-three-v1.props", "build/Engine.BinarySdk.props", "build/components.props", "build/scene-window.props", "build/js.props", "build/framework-downloads.json",
     "docs/js-backend.md", "docs/errors.md", "docs/distribution.md", "docs/sdk-location.md",
-    "js/three/r174/**", "tools/packages/**", "tools/generator/**", "packages/*.nupkg",
+    "js/three/r174/**", "tools/packages/**", "tools/typescript/**", "notices/typescript-*/**", "notices/types-three-*/**", "tools/generator/**", "packages/*.nupkg",
     "notices/amd-*/**", "notices/dotnet/**", "notices/engine.libnode.*/**", "notices/lato/**", "notices/microsoft.dotnet.platformabstractions-*/**",
     "notices/microsoft.extensions.*/**", "notices/microsoft.javascript.*/**", "notices/microsoft.net.illink.*/**", "notices/microsoft.netcore.app.runtime.win-*/**",
     "notices/nvidia-*/**", "notices/product/**", "notices/silk.net*/**", "notices/three-*/**",
@@ -50,5 +50,5 @@
   "addons/physics": ["build/JsPhysics.g.cs", "lib/js/*/Engine.Js.Physics.*", "lib/js/*/Engine.Physics.SoftStep.dll", "lib/js/*/Engine.Physics.SoftStep.xml", "lib/js/*/Engine.Numerics.Deterministic.*"],
   "addons/offload": ["lib/js/*/Engine.Js.Offload.*"],
   "addons/parts": ["templates/js-three-parts/**", "build/profiles/js-three-parts-v1.props"],
-  "authoring/js": ["tools/effect/**", "tools/offload/**", "tools/world/**", "tools/parts/**", "tools/compute/**", "notices/typescript-*/**", "bake-effect.ps1", "view-effect.ps1", "view-languages.ps1", "js-tool-product.ps1", "check-parts.ps1", "split-world.ps1", "dev-offload.ps1"]
+  "authoring/js": ["tools/effect/**", "tools/offload/**", "tools/world/**", "tools/parts/**", "tools/compute/**", "bake-effect.ps1", "view-effect.ps1", "view-languages.ps1", "js-tool-product.ps1", "check-parts.ps1", "split-world.ps1", "dev-offload.ps1"]
 }

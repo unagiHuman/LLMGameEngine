@@ -13,6 +13,6 @@ try{
     $p.WaitForExit()
     if($p.ExitCode){throw (Get-Content $logErr -Raw)}
     $got=Get-Content $logOut -Raw | ConvertFrom-Json
-    if($got.Count -ne 10 -or $got[1] -ne $Game -or $got[3] -ne (Join-Path $sdk 'tools/compute') -or $got[7] -ne (Join-Path $Game '.cache/js-dev-storage') -or $got[9] -ne $Query){throw "argument split $got"}
+    if($got.Count -ne 12 -or $got[1] -ne $Game -or $got[3] -ne (Join-Path $sdk 'tools/compute') -or $got[7] -ne (Join-Path $sdk 'tools/typescript') -or $got[9] -ne (Join-Path $Game '.cache/js-dev-storage') -or $got[11] -ne $Query){throw "argument split $got"}
     'JS_DEV_ARGUMENTS PASS'
 }finally{[IO.Directory]::Delete($dir,$true)}

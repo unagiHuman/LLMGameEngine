@@ -148,6 +148,11 @@ public static class JsGame
             try { return JsCompute.Main(a.ComputeConvert, a.ComputeTools); }
             catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
         }
+        if (a.TypeScript != null)
+        {
+            try { return JsTypeScript.Main(a.TypeScript, a.TypeScriptTarget, a.TypeScriptCheck, a.TypeScriptTools); }
+            catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
+        }
         if (a.Packages != null)
         {
             try { return JsPackages.Main(a.Packages, a.PackagesTools); }
@@ -194,6 +199,10 @@ internal sealed class JsGameArgs
     /// <summary>GPU kernels in TypeScript (JsCompute): --compute-convert &lt;game&gt; converts them into this product and exits;
     /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
     public string ComputeConvert, ComputeTools;
+    /// <summary>The page's TypeScript (JsTypeScript): --typescript &lt;game&gt; finishes this product's copy and exits, with --typescript-check
+    /// after checking the types; --typescript-tools &lt;dir&gt; is the SDK's tool (with it or with --dev), --typescript-target &lt;dir&gt; another copy of src.</summary>
+    public string TypeScript, TypeScriptTools, TypeScriptTarget;
+    public bool TypeScriptCheck;
     /// <summary>npm packages (JsPackages): --packages &lt;game&gt; puts them into this product and exits; --packages-tools &lt;dir&gt; is
     /// the SDK's tool (with it or with --dev).</summary>
     public string Packages, PackagesTools;
@@ -231,6 +240,10 @@ internal sealed class JsGameArgs
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
+                case "--typescript": a.TypeScript = Path.GetFullPath(Next(ref i, "--typescript")); break;
+                case "--typescript-tools": a.TypeScriptTools = Path.GetFullPath(Next(ref i, "--typescript-tools")); break;
+                case "--typescript-target": a.TypeScriptTarget = Path.GetFullPath(Next(ref i, "--typescript-target")); break;
+                case "--typescript-check": a.TypeScriptCheck = true; break;
                 case "--compute-convert": a.ComputeConvert = Path.GetFullPath(Next(ref i, "--compute-convert")); break;
                 case "--compute-tools": a.ComputeTools = Path.GetFullPath(Next(ref i, "--compute-tools")); break;
                 case "--packages": a.Packages = Path.GetFullPath(Next(ref i, "--packages")); break;
@@ -384,7 +397,7 @@ internal sealed class JsGameHost : IDisposable
             try { firstHost = NewHost(1); } finally { try { present.Wait(); } catch { firstHost?.Dispose(); throw; } }
         }
         if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
-        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools, args.PackagesTools);
+        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools, args.PackagesTools, args.TypeScriptTools);
         if (args.InputReplay != null)
         {
             if (!args.Deterministic) throw new JsGameException("JS_GAME_INPUT_REPLAY_MODE: --input-replay runs with --capture or --self-test");

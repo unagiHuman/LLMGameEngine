@@ -54,6 +54,10 @@ if(-not $failed){
         Stage 'SelfCheck' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --self-test}else{& (Join-Path $product ($manifest.gameName+'.exe')) --self-test} }
     }
     elseif($manifest.templateId -like 'js-*'){
+        if(Get-ChildItem -LiteralPath (Join-Path $game 'src') -File -Recurse -Include '*.ts','*.mts' | Where-Object Name -NotMatch '\.(d|compute)\.ts$' | Select-Object -First 1){
+            $types=@('--typescript',$game,'--typescript-check','--typescript-tools',(Join-Path $sdk 'tools/typescript'))
+            Stage 'Types' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) @types}else{& (Join-Path $product ($manifest.gameName+'.exe')) @types} }
+        }
         # A JS page only runs on the GPU: the self-test loads the page and draws 120 frames in a hidden window.
         Stage 'SelfCheck' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --self-test}else{& (Join-Path $product ($manifest.gameName+'.exe')) --self-test} }
     }

@@ -53,7 +53,10 @@ function Assert-CoreGame($Game,$Sdk,$Manifest,[switch]$SelectionOnly) {
     if ($SelectionOnly) { return $modules }
     Assert-GameModules $Game $catalog $modules 'osx-arm64-dev'
 }
-function Build-CoreGame($Game,$Sdk,$Manifest,$Dotnet,$Output) {
+function Test-TypeScript($Game) {
+    $null -ne (Get-ChildItem -LiteralPath "$Game/src" -File -Recurse -Include '*.ts','*.mts' | Where-Object Name -CNotMatch '\.(d|compute)\.ts$' | Select-Object -First 1)
+}
+function Build-CoreGame($Game,$Sdk,$Manifest,$Dotnet,$Output,[switch]$Types) {
     $modules = Assert-CoreGame $Game $Sdk $Manifest -SelectionOnly
     $catalog = Get-ModuleCatalog $Sdk -MacCore
     Assert-GameModules $Game $catalog $modules 'osx-arm64-dev'
@@ -93,6 +96,11 @@ function Build-CoreGame($Game,$Sdk,$Manifest,$Dotnet,$Output) {
         if ($IsMacOS) {
             & $Dotnet "$Output/$name.dll" --validate-material
             if ($LASTEXITCODE) { throw 'SDK_SHADER: material-default validation failed' }
+        }
+        if ($IsMacOS -and (Test-TypeScript $Game)) {
+            $words = @('--typescript',$Game,'--typescript-tools',"$Sdk/tools/typescript") + @(if ($Types) { '--typescript-check' })
+            & $Dotnet "$Output/$name.dll" @words 2>&1 | Out-Host
+            if ($LASTEXITCODE) { throw $(if ($Types) { 'JS_TYPES_FAILED: see the lines above.' } else { 'JS_TYPESCRIPT_FAILED: see the lines above.' }) }
         }
     } finally { Pop-Location }
 }

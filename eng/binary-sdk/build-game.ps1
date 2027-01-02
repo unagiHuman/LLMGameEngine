@@ -373,6 +373,13 @@ try {
             if($LASTEXITCODE -ne 0){throw 'JS_COMPUTE_FAILED: a kernel file did not convert; see the lines above.'}
             Write-BuildTiming 'js-compute'
         }
+        # enum, namespace and parameter properties in the pages' own TypeScript (docs/js-backend.md, TypeScript).
+        if($manifest.templateId -like 'js-*' -and (Get-ChildItem -LiteralPath (Join-Path $output 'src') -File -Recurse -Include '*.ts','*.mts' | Where-Object Name -NotMatch '\.(d|compute)\.ts$' | Select-Object -First 1)){
+            $typescript=@('--typescript',$gameRoot,'--typescript-tools',(Join-Path $sdk 'tools/typescript'))
+            if($Runtime -ceq 'NativeAOT'){& (Join-Path $output ($gameName+'.exe')) @typescript}else{& $Dotnet (Join-Path $output ($gameName+'.dll')) @typescript}
+            if($LASTEXITCODE -ne 0){throw 'JS_TYPESCRIPT_FAILED: see the lines above.'}
+            Write-BuildTiming 'js-typescript'
+        }
         # npm packages: the finished product takes what the game's pages import from its node_modules, as a browser would load it.
         if($manifest.templateId -like 'js-*' -and [IO.Directory]::Exists((Join-Path $gameRoot 'node_modules'))){
             $packages=@('--packages',$gameRoot,'--packages-tools',(Join-Path $sdk 'tools/packages'))

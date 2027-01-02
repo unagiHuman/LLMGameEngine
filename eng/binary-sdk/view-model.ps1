@@ -109,7 +109,7 @@ try {
         $info.UseShellExecute=$false
         $info.RedirectStandardOutput=$true
         $info.CreateNoWindow=$true
-        foreach($arg in $dll,'--dev',$inputDir,'--storage',"$cache/storage",'--size',$Size,'--seed','1','--compute-tools',"$sdk/tools/compute",'--packages-tools',"$sdk/tools/packages"){
+        foreach($arg in $dll,'--dev',$inputDir,'--storage',"$cache/storage",'--size',$Size,'--seed','1','--compute-tools',"$sdk/tools/compute",'--packages-tools',"$sdk/tools/packages",'--typescript-tools',"$sdk/tools/typescript"){
             $info.ArgumentList.Add($arg)
         }
         $process=[Diagnostics.Process]::Start($info)
