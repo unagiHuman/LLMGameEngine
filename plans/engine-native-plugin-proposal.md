@@ -1,0 +1,55 @@
+# ネイティブプラグインの案（配布 SDK のゲームに C# / C を足す）
+
+2027-01-02。**案のみ。まだ作っていない。** 利用者の質問「Unity のネイティブプラグインのような仕組みにできないか」への答え。
+
+## 答え
+
+できる見込み。今の鍵付きのゲーム本体（`Program.cs` と csproj）は変えず、C# を**別の部品（動的ライブラリ）**として作り、ページから呼ぶ。iPhone では MoltenVK と同じように `.app` の `Frameworks/` に入れて署名する。
+
+## 遊ぶ側（AI）から見た形
+
+```
+plugins/boids/
+  plugin.json     関数の名前と引数の形
+  boids.cs        C# の計算（または boids.c）
+src/boids.ts      同じ計算の TypeScript 版。元であり、部品が無い所ではこれが動く
+```
+
+```ts
+import {plugin} from 'engine/plugins';
+import {step as slow} from './boids.ts';
+const step = plugin('boids', 'step', slow);   // Mac・iPhone・Windows は C#、ブラウザは TypeScript
+step(positions, velocities, dt);              // 型付き配列はコピーせずに渡す
+```
+
+- `engine build` / `dev` / `release` が部品も作る。`engine check` は同じ入力で両方を動かし、結果を比べる。
+- 渡せるのは数と型付き配列だけ。three.js の物や画面には触れない。「C# は重い計算 1 つだけ」という決まりを仕組みで守れる。
+
+## Unity との違い
+
+| | Unity | この案 |
+|---|---|---|
+| 普段の言葉 | C# | TypeScript |
+| プラグイン | C / C++ / Swift など | C# または C |
+| iPhone | 静的に組み込む | `.app` の中の動的ライブラリ（同じ部品の形を Mac・Windows でも使える） |
+| 部品が無い時 | 動かない | TypeScript 版が動く |
+
+## 確かめた事（2027-01-02、Mac）
+
+- C# の小さな部品を、iPhone 用と Mac 用の動的ライブラリにできた。各約 3.4 秒、約 0.9 MB。通常の .NET 10.0.403 と Xcode だけで、2.7 GB の iPhone 用 .NET は使っていない。
+- iPhone 用に SDK へ足す物は、実行部品 1 つ（圧縮して約 25 MB）。コンパイラー（約 12 MB）は Mac 製品用の追加機能で既に使っている。
+- C# の部品 2 つと C の部品 1 つを、1 つのプロセスで同時に動かせた。1 回の呼び出しは約 0.01 マイクロ秒。
+
+## まだ確かめていない事
+
+- **iPhone の実機で読み込めるか。** エンジン本体も NativeAOT なので、同じアプリに .NET が 2 つ入る。Mac では部品どうしで動いたが、iPhone では未確認。最初に確かめる。
+- iPhone で TypeScript 版よりどれだけ速いか。使用メモリーの増え方。
+- C# の部品は部品ごとに自分のメモリー管理（GC）を持つ。計算の中で `new` をしない決まりにする。
+- Windows の部品の作成（既にある `engine dev offload` との役割分け）。
+
+## 進め方
+
+1. 小さな部品を iPhone の確認用アプリに入れ、読み込みと速さを測る。だめなら静的に組み込む形へ変える。
+2. Mac の `build` / `dev`、結果の比較、ブラウザでの切り替え。
+3. iPhone の `release`、追加機能の ZIP。
+4. Windows、説明と見本、ゲームに入る決まりの更新。
