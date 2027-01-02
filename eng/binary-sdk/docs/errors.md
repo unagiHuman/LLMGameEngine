@@ -557,6 +557,30 @@ The exe was started without the SDK's TypeScript tool, and a `.ts` file uses `en
 
 **Fix:** Use `engine build` or `engine dev`.
 
+### JS_PLUGIN_ARGUMENTS
+
+A native plugin's function got other arguments than its shape names.
+
+**Fix:** Pass what the shape says: `number`, or a typed array for `f32`, `f64`, `i32`, `u32` and `u8`; 16 at most.
+
+### JS_PLUGIN_FUNCTION
+
+The native plugin does not export that function.
+
+**Fix:** Compare the name with the plugin's source and build the plugin again.
+
+### JS_PLUGIN_LOAD
+
+The native plugin is missing, or was built for another machine.
+
+**Fix:** Build it for this machine. Where there is none, run the TypeScript version.
+
+### JS_PLUGIN_NAME
+
+A native plugin's name has other characters than letters and digits, or more than 40.
+
+**Fix:** Rename it.
+
 ### JS_COMPUTE_FAILED
 
 A `.compute.ts` file did not convert.
