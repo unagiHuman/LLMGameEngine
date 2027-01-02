@@ -94,6 +94,7 @@ internal static unsafe class WebMain
         try { return Commands?.Request(request) ?? 0; }
         catch (Exception e) { Console.Error.WriteLine(e); return 0; }
     }
+    private static bool collected; // once what the start left behind is gone, the sounds need no more of it
     private static IEnumerator<string>? sounds = MeatVolumePrototype.MeatSound.Prepare().GetEnumerator();
     [DllImport("__Internal", EntryPoint = "web_options")] private static extern int Options();
     [DllImport("__Internal", EntryPoint = "web_input_mode")] private static extern void InputMode(int multiTouch, int cancelOutside);
@@ -118,7 +119,7 @@ internal static unsafe class WebMain
     private static int Frame(int operation, int steps)
     {
         // Before the first picture the sounds are made, a few in every turn, so that the page can show that it is alive.
-        if (operation == (int)FramePhase.Input && sounds is not null) try { MeatVolumePrototype.MeatMusic.Hunt = MeatVolumePrototype.MeatStage.Home.StartsWith("hunt"); GC.Collect(); long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 12) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return (int)FrameFact.Preparing; } catch (Exception e) { sounds = null; Console.WriteLine(e); return (int)FrameFact.Preparing; }
+        if (operation == (int)FramePhase.Input && sounds is not null) try { MeatVolumePrototype.MeatMusic.Hunt = MeatVolumePrototype.MeatStage.Home.StartsWith("hunt"); if (!collected) { collected = true; GC.Collect(); } long from = System.Diagnostics.Stopwatch.GetTimestamp(); while (System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds < 120) if (!sounds.MoveNext()) { sounds = null; Console.WriteLine($"sounds {MeatVolumePrototype.MeatSound.PcmBytes / 1048576f:F1} MB"); break; } return (int)FrameFact.Preparing; } catch (Exception e) { sounds = null; Console.WriteLine(e); return (int)FrameFact.Preparing; }
         try
         {
             var phase = (FramePhase)operation;

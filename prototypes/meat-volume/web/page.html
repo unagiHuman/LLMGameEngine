@@ -208,6 +208,7 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 <script src="Meat.js"></script>
 <script>
 'use strict';
+const mark = '/*mark*/'; // names the program, written by build.sh
 const sizes = /*sizes*/{}/**/; // written by build.sh: a server that packs the files does not tell how long they are
 const canvas = document.getElementById('game'), ui = new BrowserUi(sizes);
 async function get(name) {
@@ -228,7 +229,7 @@ async function get(name) {
     const page = window.meatPage = new MeatPage(canvas, createRenderer(canvas, { night, room, table }, three));
     setTimeout(() => page.prepare());
     page.host = host; page.sound = sound; page.album = new MeatAlbum(ui.note); page.stopped = ui.stopped;
-    page.ahead = new AheadPieces();
+    page.ahead = new AheadPieces(); page.mark = mark.startsWith('/') ? '' : mark;
     page.first = () => { ui.ready(); page.began = performance.now(); };
     page.lost = () => { sound.sleep(); ui.lost(); };
     page.back = () => ui.ready();

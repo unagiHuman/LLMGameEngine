@@ -45,6 +45,7 @@ cp "$web/engine/simulation.mjs" "$page/simulation.js"
 cp node_modules/three/build/three.{core,module}.js "$page/"
 cp node_modules/three/LICENSE "$page/three-LICENSE.txt"
 sizes=$(cd "$page" && for f in Meat.wasm night.bin room.bin table.bin; do printf '"%s":%s,' $f $(stat -f %z $f); done)
-sed "s|/\*sizes\*/{}/\*\*/|{${sizes%,}}|" page.html > "$page/index.html"
+mark=$(shasum -a 256 "$page/Meat.wasm" | cut -c1-16)
+sed "s|/\*sizes\*/{}/\*\*/|{${sizes%,}}|; s|/\*mark\*/|$mark|" page.html > "$page/index.html"
 rm -f "$WebOut/meat-web.zip"; (cd "$page" && zip -q -9 "$WebOut/meat-web.zip" index.html *.js Meat.wasm *.bin three-LICENSE.txt)  # itch.io wants index.html at the top
 ls -l "$page" "$WebOut/meat-web.zip"

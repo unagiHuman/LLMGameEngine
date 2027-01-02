@@ -21,6 +21,7 @@ class MeatPage implements BrowserPage {
   pictures = 0;
   readonly stats?: RenderStats;
   /** The evening, and the fire that is made by hand before the game's own yard opens. */
+  mark = ''; // of the program, '' when it is not known
   readonly craft: CraftYard;
 
   private readonly items: RenderItem[] = [];
