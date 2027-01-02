@@ -58,6 +58,7 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 #craft #craftBack{left:272px;top:42px;height:94px;font-size:30px;color:var(--gold);border-bottom-color:var(--gold)}#craftShow{right:36px;bottom:34px}
 #craft #craftMore{right:36px;top:138px;height:84px;font-size:30px}#craft #craftCook{left:560px;top:42px;height:94px;background:linear-gradient(#ffd981,#eeac45);color:#301e0a;font-weight:600}
 #craftTend{position:absolute;left:48px;top:326px;pointer-events:auto;touch-action:manipulation;font:inherit;font-size:38px;height:112px;padding:0 34px;border-radius:8px;border:1px solid #ffe9be26;border-bottom:3px solid var(--gold);background:#211910ed;color:#fff6e9}#craftTend[hidden],#hud.crafting #craftTend{display:none!important}
+#craftFree{position:absolute;pointer-events:auto;touch-action:manipulation;font:inherit;font-size:30px;padding:0 30px;border-radius:8px;border:1px solid #ffe9be26;border-bottom:3px solid var(--gold);background:#211910ed;color:var(--gold);white-space:nowrap}#craftFree small{font-size:.8em}#craftFree[hidden]{display:none}
 #craftAir{position:absolute;left:50%;bottom:136px;width:420px;height:16px;margin-left:-210px;background:#170f09cd;border-radius:8px;overflow:hidden}
 #craftAir i{display:block;height:100%;background:#cfe6f2}
 #craftHand{position:absolute;left:0;top:0;width:96px;height:120px;transform-origin:34px 8px;filter:drop-shadow(0 5px 9px #000a)}
@@ -187,6 +188,7 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
     <small>火の通り</small><div id="inside"></div>
     <small id="outsideTitle" hidden></small><div id="outside"></div><div id="verdictWords"></div>
   </section>
+  <button id="craftFree" hidden>自由に組む<small>（試し）</small></button>
   <button id="craftTend" hidden>掘り出す</button>
   <div id="craft" hidden>
     <div id="craftHint" role="status"></div>

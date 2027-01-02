@@ -30,8 +30,10 @@ class CraftYard {
   private readonly root = document.getElementById('craft')!;
   private readonly rig: CraftRig;
   private readonly oven: CraftOven;
-  /** With ?free=1 the yard has no recipes, see craft-free.ts. */
-  private readonly free?: FreeCraft;
+  /** The yard without recipes, see craft-free.ts. Its button stands beside the one that makes a fire; with ?free=1 there is no other. */
+  private free?: FreeCraft;
+  private readonly always = new URLSearchParams(location.search).get('free') === '1';
+  private readonly choice = document.getElementById('craftFree') as HTMLButtonElement;
   private readonly tend = document.getElementById('craftTend') as HTMLButtonElement;
   private inPit = { state: 0, half: [0, 0, 0] as Vec, bottom: 0 };
   private usesOven = false; // whose hand it is
@@ -90,10 +92,7 @@ class CraftYard {
     this.taught = new Set(known);
     for (let n = 0; n < 90; n++) this.air.indices.set([n * 4, n * 4 + 1, n * 4 + 2, n * 4, n * 4 + 2, n * 4 + 3], n * 6);
     this.back.onclick = () => this.goBack();
-    this.show.onclick = () => { this.asked = true; this.quiet = 9; };
-    this.cook.onclick = () => this.handOver(this.rig.done === 'pole' ? 8 : 0);
     this.tend.onclick = () => this.attend();
-    this.more.onclick = () => { if (this.rigged) { this.rig.reset(); this.emptyPit(); this.sound.knock(420, .2, .5); } else this.handOver(4); };
     const bench: RigBench = {
       ground: (x, y, high) => this.ground(x, y, high), onScreen: p => this.onScreen(p), rubbed: (a, t) => this.rubbed(a, t), knock: (a, b, c) => this.sound.knock(a, b, c),
       speak: t => this.speak(t), learnt: w => this.learnt(w), chip: at => this.chip(at), draw: (...a) => this.paintRig(...a),
@@ -104,20 +103,43 @@ class CraftYard {
       finished: what => { this.leaveSoon = what === 'buried' ? 128 : 256; this.leaveAt = this.clock + (what === 'buried' ? 1.1 : .9); },
       pitBegins: () => this.toRim(),
     });
-    if (new URLSearchParams(location.search).get('free') === '1') {
-      this.free = new FreeCraft({
-        ray: (x, y) => this.ray(x, y), onScreen: p => this.onScreen(p), knock: (a, b, c) => this.sound.knock(a, b, c), rubbed: (a, t) => this.rubbed(a, t),
-        chip: at => this.chip(at), steam: at => this.steam(at), draw: (...a) => this.paintRig(...a),
-      }, new URLSearchParams(location.search).get('sample') === '1');
-      this.show.textContent = '困った時'; this.more.textContent = '最初に戻す';
-      this.show.onclick = () => this.free!.help();
-      this.cook.onclick = () => this.free!.game ? this.part() : this.handOver(512);
-      this.more.onclick = () => { const g = this.free!.game; this.free!.reset(); if (g) this.free!.bring(g.half, g.body.mass); this.sound.knock(420, .2, .5); };
-      this.twoFingers();
-    }
+    this.show.onclick = () => { if (this.free) this.free.help(); else { this.asked = true; this.quiet = 9; } };
+    this.cook.onclick = () => this.free ? this.free.game ? this.part() : this.handOver(512) : this.handOver(this.rig.done === 'pole' ? 8 : 0);
+    this.more.onclick = () => {
+      if (this.free) { const g = this.free.game; this.free.reset(); if (g) this.free.bring(g.half, g.body.mass); }
+      else if (this.rigged) { this.rig.reset(); this.emptyPit(); } else return this.handOver(4);
+      this.sound.knock(420, .2, .5);
+    };
+    this.choice.onclick = () => { if (this.active || !this.wanted || !this.look) return; this.choose(bench); this.open(); };
+    this.twoFingers();
+    if (this.always) this.choose(bench);
     this.oven.blocked = () => this.rig.under !== 'none' ? '先に、作りかけの台を「台をほどく」で戻そう' : '';
     this.rig.blocked = () => this.oven.begun !== 'none' ? '先に、作ったものを「元に戻す」で片づけよう' : '';
     this.attach();
+  }
+
+  /** From here on the yard has no recipes. */
+  private choose(bench: RigBench) {
+    this.free = new FreeCraft({ ...bench, ray: (x, y) => this.ray(x, y), steam: at => this.steam(at) }, new URLSearchParams(location.search).get('sample') === '1');
+    this.show.textContent = '困った時'; this.more.textContent = '最初に戻す';
+    this.fresh();
+  }
+  /** The yard with its recipes again. */
+  private unchoose() {
+    if (!this.free || this.always) return;
+    this.free = undefined;
+    this.show.textContent = 'お手本を見る';
+    this.hand.style.opacity = '0';
+    this.fresh();
+  }
+  private fresh() { this.fire = new FireCraft(this.fire.ready); this.things.clear(); this.lost(); }
+  /** The button stands to the right of the game's own button for the fire, and only together with it. */
+  private beside() {
+    const label = this.always || this.active || !this.wanted ? undefined : Array.from(document.querySelectorAll<HTMLElement>('#actions span')).find(e => e.textContent === '火を起こす'), on = label?.closest('button');
+    if (this.choice.hidden === !!on) this.choice.hidden = !on;
+    if (!on) return;
+    const left = parseFloat(on.style.left) + parseFloat(on.style.width) + 20 + 'px', { top, height } = on.style;
+    if (this.choice.style.left !== left || this.choice.style.top !== top || this.choice.style.height !== height) Object.assign(this.choice.style, { left, top, height, fontSize: parseFloat(height) * .31 + 'px' });
   }
 
   // ---- the page ----
@@ -139,14 +161,14 @@ class CraftYard {
   /** Another deer: evening again. The bow and the board are kept. */
   again() {
     if (this.active) this.close();
-    this.fire = new FireCraft(this.fire.lit || this.fire.ready);
+    this.fire = new FireCraft(!this.free && this.fire.lit || this.fire.ready);
     this.settle(this.coming + 1);
     this.rig.reset(); this.oven.reset();
     this.inPit.state = this.leaveSoon = 0; this.tend.hidden = true;
     this.handed = this.gone = false;
     this.dusk = 1;
     this.things.clear();
-    this.free?.reset();
+    if (this.always) this.free?.reset(); else this.unchoose();
     this.lost();
   }
   /** The graphics forgot every mesh. */
@@ -198,7 +220,7 @@ class CraftYard {
   }
   private goBack() {
     const f = this.fire;
-    if (this.free) return this.free.game ? this.part() : this.handOver(512);
+    if (this.free) return this.free.game ? this.part() : this.handed || this.always || this.free.touched ? this.handOver(512) : (this.close(), this.unchoose());
     if (f.step === FireStep.Build) { if (this.oven.serving) { this.oven.stop(); return this.part(); } return this.oven.busy ? this.oven.stop() : this.rig.busy ? this.rig.stop() : this.handOver(0); }
     if (f.step !== FireStep.Yard && f.step < FireStep.Carry) { f.go(FireStep.Yard); this.held = this.grip = undefined; this.tidy(); } else this.close();
   }
@@ -272,6 +294,7 @@ class CraftYard {
 
   // ---- what lies about ----
   private lay() {
+    this.taken.clear();
     const put = (id: string, name: string, upload: MeshUpload, x: number, z: number, near: number, { y = 0, yaw = 0, roll = 0, lean = 0 } = {}) => {
       const home: Vec = [x, y, z];
       this.things.set(id, { id, name, slot: CraftYard.first - this.things.size, upload, home, at: [...home], to: [...home], yaw, toYaw: yaw, roll, lean, size: [1, 1, 1], near, shown: true, placed: false, fresh: true });
@@ -434,9 +457,9 @@ class CraftYard {
   private twoFingers() {
     const c = this.canvas, on = new Map<number, [number, number]>(), far = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
     let last = 0;
-    c.addEventListener('wheel', e => { if (this.active) { e.preventDefault(); this.free!.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022)); } }, { passive: false });
-    c.addEventListener('pointerdown', e => { if (!this.active) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = far(); if (this.pointer) this.up(true); } });
-    c.addEventListener('pointermove', e => { if (on.has(e.pointerId)) { on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2 && last) { const d = far(); this.free!.zoom(last / Math.max(1, d)); last = d; } } });
+    c.addEventListener('wheel', e => { if (this.active && this.free) { e.preventDefault(); this.free.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022)); } }, { passive: false });
+    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = far(); if (this.pointer) this.up(true); } });
+    c.addEventListener('pointermove', e => { if (on.has(e.pointerId)) { on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2 && last) { const d = far(); this.free?.zoom(last / Math.max(1, d)); last = d; } } });
     for (const end of ['pointerup', 'pointercancel'] as const) window.addEventListener(end, e => on.delete(e.pointerId));
   }
   private ground(x: number, y: number, high = 0): Vec {
@@ -870,6 +893,7 @@ class CraftYard {
     if (this.fire.lit && (!this.active || this.dusk > .45) || this.foreign) this.dusk = Math.max(0, this.dusk - dt / 28);
     const theirs = this.theirs(packet.view);
     this.offered();
+    this.beside();
     const v = this.view;
     v.set(packet.view.subarray(0, 56));
     const woods = 4 * this.forest; // see forest() in materials.ts

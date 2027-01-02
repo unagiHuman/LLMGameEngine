@@ -59,9 +59,9 @@ async function play(name, work, game = false) {
     say: () => ev(`(()=>{const f=${free},w=f.world;return w.bodies.filter(b=>b.kind!=='stone').map(b=>b.id+' '+b.grains.slice(0,2).map(g=>g.x.map(v=>v.toFixed(2))).join('>')+(b.plant?' in '+b.plant.depth.toFixed(3):'')+(b.string?' hangs':'')).join('; ')+' ties '+w.lashes.map(l=>l.wraps)+' left '+f.left?.id})()`),
   };
   try {
-    await call('Page.enable'); await call('Runtime.enable'); await call('Page.navigate', { url: url + (url.includes('?') ? '&' : '?') + 'free=1' + (game ? '' : '&sample=1') });
+    await call('Page.enable'); await call('Runtime.enable'); await call('Page.navigate', { url: name === 'choice' ? url : url + (url.includes('?') ? '&' : '?') + 'free=1' + (game ? '' : '&sample=1') });
     for (let n = 0; n < 300 && !(await ev('window.meatPage?.began||0')); n++) await sleep(100);
-    await g.click('火を起こす', 900); await sleep(1500);
+    if (name !== 'choice') { await g.click('火を起こす', 900); await sleep(1500); }
     const say = await work(g);
     const ok = say === true && !errors.length;
     console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : `${say === true ? '' : say} ${errors.slice(0, 2).join(' | ')} :: ${await g.say()}`);
@@ -149,6 +149,20 @@ games.heavyWeak = async g => {
   const low = Math.min((await g.on('s0', 0))[1], (await g.on('s0', 1))[1]), cut = await g.on('cut', 0), [held, high, fast] = await g.ev('[window.held,window.high,window.fast]');
   console.log(`     pushed aside: lower end of the bar at ${low.toFixed(2)}, cut at ${cut.map(v => v.toFixed(2))}, highest ${held.toFixed(2)} in the hand, ${high.toFixed(2)} after, fastest ${fast.toFixed(2)} m/s`);
   return low > .2 ? 'a post that only stood in the earth held when it was pushed' : fast > 1.5 || high > held + .03 || Math.hypot(cut[0], cut[2]) > .6 ? 'it was thrown away when it fell' : true;
+};
+/** The ordinary page: the button beside the fire opens the free yard, and nothing is lost by looking into it. */
+games.choice = async g => {
+  const isFree = () => g.ev('!!window.meatPage.craft.free'), isOpen = () => g.ev('window.meatPage.craft.active');
+  await g.click('自由に組む', 900); await sleep(1500); await g.look();
+  if (!await isFree() || !await g.button('困った時')) return 'the button did not open the free yard';
+  await g.click('鹿に戻る'); await sleep(1500); await g.look();
+  if (await isFree() || await isOpen()) return 'the free yard did not go away again';
+  await g.click('火を起こす', 900); await sleep(1500); await g.look();
+  if (await isFree() || !await g.button('お手本を見る')) return 'the yard with lessons is not there any more';
+  await g.click('鹿に戻る'); await sleep(1200); await g.click('自由に組む', 900); await sleep(1500);
+  const ring = await g.ev("new Set([...window.meatPage.craft.things.values()].filter(t=>t.name==='stone').map(t=>t.to.map(v=>v.toFixed(3)).join())).size"); if (ring !== 6) return `only ${ring} stones about the fire`;
+  const up = await games.deer(g); if (up !== true) return up;
+  return !await g.button('自由に組む') || 'the button still stands there though the fire burns';
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
 if (pictures) fs.mkdirSync(pictures, { recursive: true });

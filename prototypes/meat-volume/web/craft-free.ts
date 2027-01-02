@@ -67,6 +67,7 @@ class FreeCraft {
   private line = 0; // how long the vine is
   private near?: { rod: FreeRod; s: number };
   private corded = new Set<FreeBody>();
+  touched = false; // something has been taken up
   private clock = 0;
   private asked = 0;
   private told = -1;
@@ -77,7 +78,7 @@ class FreeCraft {
   reset() {
     const w = this.world = new FreeWorld(), lie = (id: string, x: number, z: number, yaw: number, long: number, r: number, seed: number) =>
       w.stick(id, [x, r, z], [Math.cos(yaw), 0, Math.sin(yaw)], long, r, seed);
-    this.game = undefined; this.corded = new Set(); this.hand = this.tool = this.left = this.caught = this.cutting = this.hang = undefined;
+    this.game = undefined; this.touched = false; this.corded = new Set(); this.hand = this.tool = this.left = this.caught = this.cutting = this.hang = undefined;
     lie('s0', -.20, .33, .03, .98, .0115, 1); lie('s1', -.18, .39, -.02, .98, .0110, 2);
     lie('s2', -.52, -.36, .05, .76, .0105, 3); lie('s3', -.56, -.43, .00, .76, .0100, 4); lie('s4', -.50, -.51, -.04, .76, .0105, 5);
     lie('s5', .30, -.36, .10, .56, .0090, 6); lie('s6', .28, -.44, .02, .56, .0088, 7);
@@ -168,8 +169,9 @@ class FreeCraft {
       if (far < least) { least = far; tool = t; }
     }
     const got = this.nearest(x, y, .026, ['stick', 'fork', 'stone', 'meat']);
-    if (tool && (!got || least < got.far + .004)) { this.tool = tool; this.bench.knock(tool.kind === 'knife' ? 2100 : 700, .05, .25); return; }
+    if (tool && (!got || least < got.far + .004)) { this.touched = true; this.tool = tool; this.bench.knock(tool.kind === 'knife' ? 2100 : 700, .05, .25); return; }
     if (!got) { this.turning = true; return; }
+    this.touched = true;
     const { body, rod } = got, main = body.rod, s = rod === main ? got.s : 1;
     if (body === this.left) this.letGo();
     const end: 0 | 1 = s > .5 ? 1 : 0, round = body.kind === 'stone' || body.kind === 'meat', how = !round && (s > .70 || s < .30) && !(body.plant && body.plant.end === end) ? 'swing' : 'carry';
