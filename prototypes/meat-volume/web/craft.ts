@@ -217,6 +217,7 @@ class CraftYard {
   /** The game tells what lies in the pit: 1 a bare cut, 5 one that was laid there just now, 2 a buried one. */
   pit(state: number, half: Vec, bottom: number) {
     if (this.free) { // 8 a cut for the stand, 9 one that was brought just now; `bottom` is its weight
+      if (state > 9) return this.free.shape(state, half, bottom);
       if (state < 8) this.free.bring(); else if (state === 9 || !this.free.game) this.free.bring(half, bottom);
       if (state === 9 && !this.active) this.open();
       return;

@@ -7,13 +7,25 @@ type Hold = { rod: FreeRod; s: number };
 type FreeKind = 'stick' | 'fork' | 'stone' | 'meat';
 
 class FreeRod {
-  constructor(readonly body: FreeBody, readonly a: Grain, readonly b: Grain, readonly r: number, public long: number) {}
+  constructor(readonly body: FreeBody, readonly a: Grain, readonly b: Grain, public r: number, public long: number) {}
+  /** A long cut of meat never turns, it only moves: from its grain to the two ends of its thick part. */
+  span?: [Vec, Vec];
+  static ends(r: FreeRod): [Vec, Vec] { return r.span ? [add(r.a.x, r.span[0]), add(r.b.x, r.span[1])] : [r.a.x, r.b.x]; }
+  /** Where it touches, which for a long cut is not at its grain. */
+  skin(s: number): Vec { return this.span ? blend(...FreeRod.ends(this), s) : this.at(s); }
   at(s: number): Vec { return blend(this.a.x, this.b.x, s); }
+  moved(s: number): Vec { return sub(this.at(s), this.before(s)); }
   before(s: number): Vec { return blend(this.a.q, this.b.q, s); }
   ease(s: number) { return this.a === this.b ? this.a.w : (1 - s) ** 2 * this.a.w + s * s * this.b.w; }
   push(s: number, n: Vec, by: number) {
     const { a, b } = this, p = this.a === this.b ? by * a.w : by * (1 - s) * a.w, q = this.a === this.b ? 0 : by * s * b.w;
     for (let k = 0; k < 3; k++) { a.x[k] += n[k] * p; if (q) b.x[k] += n[k] * q; }
+  }
+  /** Moves it without giving it speed. */
+  shift(s: number, n: Vec, by: number) {
+    if (!by) return;
+    const { a, b } = this, p = a === b ? by * a.w : by * (1 - s) * a.w, q = a === b ? 0 : by * s * b.w;
+    for (let k = 0; k < 3; k++) { a.x[k] += n[k] * p; a.q[k] += n[k] * p; if (q) { b.x[k] += n[k] * q; b.q[k] += n[k] * q; } }
   }
   get way(): Vec { return unit(sub(this.b.x, this.a.x)); }
 }
@@ -30,7 +42,9 @@ class FreeBody {
   cooked = 0;
   /** From the middle down to where it lies on the earth. */
   tall: number;
-  constructor(readonly id: string, readonly kind: FreeKind, readonly long: number, readonly r: number, readonly seed: number) { this.tall = r; }
+  /** From the middle of a cut to the knot of the vine about it, right above its weight. */
+  knot: Vec = [0, 0, 0];
+  constructor(readonly id: string, readonly kind: FreeKind, readonly long: number, readonly r: number, readonly seed: number) { this.tall = r; if (kind === 'meat') this.knot = [0, r * 1.15, 0]; }
   get rod() { return this.rods[0]; }
   get mass() { return this.grains.reduce((m, g) => m + (g.w ? 1 / g.w : 0), 0); }
 }
@@ -39,7 +53,8 @@ type Lash = { a: Hold; b: Hold; wraps: number; gap: number; brace: { s: number; 
 type Grasp = { on: Hold; to: Vec; strong: number; force: number };
 
 class FreeWorld {
-  static readonly steps = 12;
+  /** Always steps of the same length, or a slow machine would have weaker stands than a fast one. */
+  private steps = 12;
   private static readonly part = .0004; // overlapping things part this much in a step, never with a jump
   bodies: FreeBody[] = [];
   lashes: Lash[] = [];
@@ -84,7 +99,7 @@ class FreeWorld {
   // ---- what hands do ----
   /** The nearest places of two rods. */
   static nearest(a: FreeRod, b: FreeRod): { s: number; t: number; far: number } {
-    const p = a.a.x, q = b.a.x, u = sub(a.b.x, p), v = sub(b.b.x, q), w = sub(p, q);
+    const [p, pp] = FreeRod.ends(a), [q, qq] = FreeRod.ends(b), u = sub(pp, p), v = sub(qq, q), w = sub(p, q);
     const uu = dot(u, u), vv = dot(v, v), uv = dot(u, v), uw = dot(u, w), vw = dot(v, w), d = uu * vv - uv * uv;
     let s = uu < 1e-9 ? 0 : d > 1e-7 * uu * vv ? clamp01((uv * vw - vv * uw) / d) : .5, t = vv < 1e-9 ? 0 : clamp01((uv * s + vw) / vv);
     if (uu > 1e-9) s = clamp01((uv * t - uw) / uu);
@@ -136,10 +151,11 @@ class FreeWorld {
   // ---- time ----
   advance(dt: number) {
     if (dt < .001 || this.still > .7 && !this.grasps.length) return;
-    const h = Math.min(.034, dt) / FreeWorld.steps;
+    this.steps = Math.max(1, Math.round(Math.min(.050, dt) * 720));
+    const h = Math.min(.050, dt) / this.steps;
     for (const g of this.grasps) g.force = 0;
     const pairs = this.pairs();
-    for (let n = 0; n < FreeWorld.steps; n++) this.step(h, pairs);
+    for (let n = 0; n < this.steps; n++) this.step(h, pairs);
     // At rest is what has not gone anywhere for a while; a fine tremble does not count.
     let far = 0;
     for (const b of this.bodies) for (const g of b.grains) far = Math.max(far, g.rest ? Math.hypot(...sub(g.x, g.rest)) : 1);
@@ -152,7 +168,8 @@ class FreeWorld {
     for (let i = 0; i < rods.length; i++) for (let j = i + 1; j < rods.length; j++) {
       const a = rods[i], b = rods[j];
       if (a.body === b.body || a.body === this.ghost || b.body === this.ghost || a.body.string?.on.rod.body === b.body || b.body.string?.on.rod.body === a.body || this.lashed(a, b)) continue;
-      if (Math.hypot(...sub(a.at(.5), b.at(.5))) < (a.long + b.long) / 2 + a.r + b.r + .05) out.push([a, b]);
+      const long = (r: FreeRod) => r.span ? Math.hypot(...sub(r.span[1], r.span[0])) : r.long;
+      if (Math.hypot(...sub(a.skin(.5), b.skin(.5))) < (long(a) + long(b)) / 2 + a.r + b.r + .05) out.push([a, b]);
     }
     return out;
   }
@@ -169,18 +186,23 @@ class FreeWorld {
       if (far < 1e-6) continue;
       const by = Math.min(far / (g.on.rod.ease(g.on.s) + give), g.strong * h * h);
       g.on.rod.push(g.on.s, times(d, 1 / far), by);
-      g.force += by / (h * h) / FreeWorld.steps;
+      g.force += by / (h * h) / this.steps;
     }
-    for (const b of this.bodies) for (const r of b.rods) if (r.a !== r.b) this.keep(r.a, r.b, r.long);
-    for (const t of this.ties) this.keep(t.a, t.b, t.far);
     for (const l of this.lashes) this.bind(l, h);
-    for (const b of this.bodies) if (b.string) {
-      const o = b.string.on, d = sub(o.rod.at(o.s), b.grains[0].x), far = Math.hypot(...d);
-      if (far > b.string.long) { const n = times(d, 1 / far), by = (far - b.string.long) / (b.grains[0].w + o.rod.ease(o.s)); b.rod.push(0, n, by); o.rod.push(o.s, n, -by); }
+    // Light wood that carries a heavy cut needs its contacts met several times over, or the bar is pressed out of its fork.
+    const load = this.bodies.reduce((m, b) => Math.max(m, b.string ? b.mass : 0), 0);
+    this.rounds = load < .8 ? 1 : load < 3 ? 4 : 8;
+    for (let n = 0; n < this.rounds; n++) {
+      for (const b of this.bodies) for (const r of b.rods) if (r.a !== r.b) this.keep(r.a, r.b, r.long);
+      for (const t of this.ties) this.keep(t.a, t.b, t.far);
+      for (const b of this.bodies) if (b.string) {
+        const o = b.string.on, d = sub(o.rod.at(o.s), b.string.tip ? b.grains[0].x : add(b.grains[0].x, b.knot)), far = Math.hypot(...d);
+        if (far > b.string.long) { const n = times(d, 1 / far), by = (far - b.string.long) / (b.grains[0].w + o.rod.ease(o.s)); b.rod.push(0, n, by); o.rod.push(o.s, n, -by); }
+      }
+      for (const [a, b] of pairs) this.touch(a, b);
+      for (const b of this.bodies) for (const f of this.fixed) for (const r of b.rods) this.rest(r, f);
     }
-    for (const [a, b] of pairs) this.touch(a, b);
     for (const b of this.bodies) {
-      for (const f of this.fixed) for (const r of b.rods) this.rest(r, f);
       b.grains.forEach((g, n) => { if (!(b.plant && b.plant.end === n)) this.ground(b, g, n); });
       if (b.plant) this.hole(b, h);
     }
@@ -227,20 +249,24 @@ class FreeWorld {
     const by = Math.min(far, grip * deep) / (a.rod.ease(a.s) + (b ? b.rod.ease(b.s) : 0)), u = times(m, 1 / far);
     a.rod.push(a.s, u, -by); b?.rod.push(b.s, u, by);
   }
+  /** How far to part two things. What they came into each other just now is stopped. What was there before is only moved apart a little, without speed, or they would jump. */
+  private parted(deep: number, away: number) { const old = Math.max(0, Math.min(deep, deep + away)); return { now: deep - old, old: this.first ? Math.min(old, FreeWorld.part) : 0 }; }
+  private first = true;
+  private rounds = 1;
   private touch(a: FreeRod, b: FreeRod) {
     const { s, t, far } = FreeWorld.nearest(a, b), deep = a.r + b.r - far;
     if (deep <= 0 || far < 1e-6) return;
-    const n = times(sub(a.at(s), b.at(t)), 1 / far), soft = Math.min(deep, FreeWorld.part), by = soft / (a.ease(s) + b.ease(t));
+    const n = times(sub(a.skin(s), b.skin(t)), 1 / far), { now, old } = this.parted(deep, dot(n, sub(a.moved(s), b.moved(t)))), ease = a.ease(s) + b.ease(t), by = now / ease;
     this.hear(a, s, n);
-    a.push(s, n, by); b.push(t, n, -by);
-    this.rub({ rod: a, s }, { rod: b, s: t }, n, soft, .65);
+    a.push(s, n, by); b.push(t, n, -by); a.shift(s, n, old / ease); b.shift(t, n, -old / ease);
+    this.rub({ rod: a, s }, { rod: b, s: t }, n, now + old, .65);
   }
   private rest(r: FreeRod, f: { at: Vec; r: number }) {
-    const way = sub(r.b.x, r.a.x), s = r.a === r.b ? 0 : clamp01(dot(sub(f.at, r.a.x), way) / dot(way, way)), d = sub(r.at(s), f.at), far = Math.hypot(...d), deep = r.r + f.r - far;
+    const [p, q] = FreeRod.ends(r), way = sub(q, p), s = dot(way, way) < 1e-9 ? 0 : clamp01(dot(sub(f.at, p), way) / dot(way, way)), d = sub(r.skin(s), f.at), far = Math.hypot(...d), deep = r.r + f.r - far;
     if (deep <= 0 || far < 1e-6) return;
-    const n = times(d, 1 / far), soft = Math.min(deep, FreeWorld.part);
-    r.push(s, n, soft / r.ease(s));
-    this.rub({ rod: r, s }, undefined, n, soft, .7);
+    const n = times(d, 1 / far), { now, old } = this.parted(deep, dot(n, r.moved(s)));
+    r.push(s, n, now / r.ease(s)); r.shift(s, n, old / r.ease(s));
+    this.rub({ rod: r, s }, undefined, n, now + old, .7);
   }
   private ground(b: FreeBody, g: Grain, n: number) {
     const r = b.kind === 'fork' ? [.018, .020, .012, .012][n] : b.tall, deep = r - g.x[1];
@@ -259,6 +285,10 @@ class FreeWorld {
   private hole(b: FreeBody, h: number) {
     const p = b.plant!, foot = b.grains[p.end], s = p.end ? 1 - p.depth / b.long : p.depth / b.long;
     foot.x = [...p.tip];
+    if (b.kind === 'fork') { // the earth also keeps it from turning about itself
+      const [, , u, v] = b.grains, t = unit(cross(b.rod.way, sub(v.x, u.x))), by = (dot(sub(v.x, v.q), t) - dot(sub(u.x, u.q), t)) / 2, held = Math.sign(by) * Math.min(Math.abs(by), .004 * p.depth);
+      v.x = add(v.x, times(t, -held)); u.x = add(u.x, times(t, held));
+    }
     const d = sub(p.top, b.rod.at(s)), far = Math.hypot(...d);
     if (far < 1e-7) return;
     const other = b.grains[1 - p.end], k = p.end ? 1 - s : s, ease = Math.max(1e-6, k * k * other.w), most = 30000 * p.depth * p.depth * h * h, want = far / ease, by = Math.min(want, most);

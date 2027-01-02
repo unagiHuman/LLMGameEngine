@@ -10,9 +10,9 @@ const free = 'meatPage.craft.free', body = id => `${free}.world.bodies.find(b=>b
 async function play(name, work, game = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'free-check-')), mark = path.join(home, 'DevToolsActivePort');
   const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', `--window-size=${W},${H + 87}`, 'about:blank'], { stdio: 'ignore' });
-  for (let n = 0; n < 60 && !fs.existsSync(mark); n++) await sleep(150);
+  for (let n = 0; n < 200 && !fs.existsSync(mark); n++) await sleep(150);
   await sleep(300);
-  const port = fs.readFileSync(mark, 'utf8').split('\n')[0], target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'), ws = new WebSocket(target.webSocketDebuggerUrl), wait = new Map(), errors = [];
+  const port = fs.readFileSync(mark, 'utf8').split('\n')[0], target = (await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(2000) })).json()).find(t => t.type === 'page'), ws = new WebSocket(target.webSocketDebuggerUrl), wait = new Map(), errors = [];
   await new Promise(r => ws.onopen = r);
   let id = 0, no = 0;
   const call = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
@@ -117,6 +117,38 @@ const games = {
     await g.click('鹿に戻る'); await sleep(3000); await g.look(); console.log('     after the fall:', await g.words(), at.map(v => v.toFixed(2)).join(' '));
     return at[1] < .2 || `the cut is still up at ${at[1].toFixed(2)}`;
   },
+};
+/** Saws off the whole front of the deer, about five kilograms, and hangs it on two forked posts. */
+const front = async (g, strong) => {
+  for (const [b, x] of [['f0', .34], ['f1', -.34]]) {
+    if (strong) await g.sharpen(b);
+    await g.stand(b, x, 0, .43);
+    if (strong) { await g.drive(b); await g.drive(b); }
+  }
+  await g.take('s0', .5, [0, (await g.on('f0', 1))[1] + .05, 0]); await sleep(500); await g.look();
+  await g.click('肉を取りに行く'); await sleep(2400); await g.click('鹿を切る'); await sleep(2300); await g.click('のこぎり'); await sleep(600);
+  await g.drag([[560, 400], [720, 400]], 20); await g.click('切る', 500); await sleep(4200); await g.drag([[632, 425], [830, 510]], 25); await sleep(3000);
+  if (await g.button('岩に戻す')) { await g.click('岩に戻す'); await sleep(2500); }
+  for (const [x, y] of [[480, 330], [400, 340], [559, 320], [520, 380]]) { if (await g.button('組んだ台に掛ける')) break; await g.drag([[x, y], [x, y]], 1); await sleep(700); }
+  await g.click('組んだ台に掛ける'); await sleep(1900); await g.look();
+  const ms = `(()=>{const w=window.meatPage.craft.free.world,t=[],go=w.advance.bind(w);w.advance=dt=>{const a=performance.now();go(dt);t.push(performance.now()-a)};window.took=t})()`; await g.ev(ms);
+  await g.take('cut', 0, 's0 .5'); await sleep(2000); await g.look(); await sleep(6000); await g.look();
+  console.log('     one picture of moving, ms: middle / 95% / most', await g.ev('(()=>{const t=window.took.filter(v=>v>.02).sort((a,b)=>a-b);return [.5,.95,1].map(k=>t[Math.min(t.length-1,Math.floor(k*t.length))].toFixed(2)).join(" / ")})()'));
+  const kg = await g.ev('window.meatPage.craft.free.game.body.mass'), at = await g.on('cut', 0), bar = [0, Math.min((await g.on('s0', 0))[1], (await g.on('s0', 1))[1])]; console.log(`     ${strong ? 'driven' : 'pressed'} posts: ${kg.toFixed(1)} kg, cut at ${at.map(v => v.toFixed(2))}, lower end of the bar at ${bar[1].toFixed(2)}`);
+  if (kg < 4) return `only ${kg} kg`;
+  return bar[1] > .25;
+};
+games.heavy = async g => {
+  const up = await front(g, true); if (up !== true) return up || 'sharp posts that were driven in did not carry it';
+  await g.click('この台で焼く'); await sleep(4000); await g.look(); return !!await g.button('早送り') || 'nothing cooks';
+};
+games.heavyWeak = async g => {
+  const up = await front(g, false); if (up !== true) return up || 'posts that stood straight did not carry it';
+  await g.ev(`(()=>{const w=window.meatPage.craft.free.world,go=w.advance;window.high=window.held=0;window.fast=0;w.advance=dt=>{go(dt);const hand=w.grasps.length>0;for(const b of w.bodies)if(b.id==='s0'||b.id==='cut')for(const q of b.grains){if(hand)window.held=Math.max(window.held,q.x[1]);else if(window.held){window.high=Math.max(window.high,q.x[1]);window.fast=Math.max(window.fast,Math.hypot(...q.v))}}}})()`);
+  const a = await g.on('f0', .9); await g.take('f0', .9, [a[0] + .18, a[1], a[2]]); await sleep(5000); await g.look();
+  const low = Math.min((await g.on('s0', 0))[1], (await g.on('s0', 1))[1]), cut = await g.on('cut', 0), [held, high, fast] = await g.ev('[window.held,window.high,window.fast]');
+  console.log(`     pushed aside: lower end of the bar at ${low.toFixed(2)}, cut at ${cut.map(v => v.toFixed(2))}, highest ${held.toFixed(2)} in the hand, ${high.toFixed(2)} after, fastest ${fast.toFixed(2)} m/s`);
+  return low > .2 ? 'a post that only stood in the earth held when it was pushed' : fast > 1.5 || high > held + .03 || Math.hypot(cut[0], cut[2]) > .6 ? 'it was thrown away when it fell' : true;
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
 if (pictures) fs.mkdirSync(pictures, { recursive: true });

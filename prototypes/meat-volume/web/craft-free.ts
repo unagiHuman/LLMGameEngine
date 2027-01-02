@@ -31,15 +31,21 @@ const freeParts = {
     for (let n = 0; n < s.v.length; n += 8) s.v[n + 6] = Stuff.Meat + .02 + .94 * clamp01(done + .10 * Math.sin(n * .013 + seed));
     return s.upload();
   },
-  /** Two vines about a cut that come together above it. */
-  sling(h: Vec) {
-    const s = new CraftShape(), y = h[1] * .97, knot: Vec = [0, h[1] * 1.15, 0];
-    for (const x of [-.45 * h[0], .45 * h[0]]) s.rod([knot, [x, y * .80, h[2] * .80], [x * 1.1, 0, h[2] * 1.0], [x, -y * .85, h[2] * .62], [x, -y, 0], [x, -y * .85, -h[2] * .62], [x * 1.1, 0, -h[2] * 1.0], [x, y * .80, -h[2] * .80], knot], () => .0030, 6, Stuff.Green, { cap: Stuff.Green });
+  /** Two vines about a cut that come together above its weight. */
+  sling(knot: Vec, loops: Loop[]) {
+    const s = new CraftShape(), round = (v: number) => Math.sign(v) * Math.abs(v) ** .75;
+    for (const l of loops) {
+      const y = (l.low + l.high) / 2, z = (l.back + l.front) / 2, a = (l.front - l.back) / 2 + .001, b = (l.high - l.low) / 2 + .001;
+      s.rod([knot, ...Array.from({ length: 15 }, (_, n): Vec => { const t = .45 + (TAU - .9) * n / 14; return [l.x, y + b * round(Math.cos(t)), z + a * round(Math.sin(t))]; }), knot], () => .0030, 6, Stuff.Green, { cap: Stuff.Green });
+    }
     s.rod([add(knot, [-.006, -.004, 0]), knot, add(knot, [.006, .004, 0])], () => .007, 8, Stuff.Green, { cap: Stuff.Green });
     return s.upload();
   },
   saw: (r: number) => new CraftShape().rod([[0, -.005, 0], [0, 0, 0], [0, .005, 0]], t => r * (1.10 - .5 * (1 - Math.abs(2 * t - 1))), 10, Stuff.Pale, { rough: .2, cap: -1 as Stuff }).upload(),
 };
+
+/** A vine about a cut, measured from the middle of the cut. */
+type Loop = { x: number; low: number; high: number; back: number; front: number };
 
 class FreeCraft {
   world = new FreeWorld();
@@ -86,16 +92,25 @@ class FreeCraft {
 
   // ---- the cut that the player took from the deer ----
   /** The game draws it. Here are its place, its half size and its weight. */
-  game?: { body: FreeBody; half: Vec; told: Vec };
+  game?: { body: FreeBody; half: Vec; told: Vec; loops: Loop[] };
   /** The game laid a cut beside the fire, or took it away again. */
   bring(half?: Vec, kg = 1) {
     const w = this.world;
     if (this.game) { const b = this.game.body; if (this.hand?.body === b) { this.hand = this.hang = undefined; w.grasps = []; w.ghost = undefined; } w.bodies = w.bodies.filter(o => o !== b); this.corded.delete(b); this.game = undefined; w.wake(); }
     if (!half) return;
     const at: Vec = [.30, half[1], .50], b = w.ball('cut', 'meat', at, Math.cbrt(half[0] * half[1] * half[2]), Math.max(.05, kg), 1);
-    b.tall = half[1];
+    b.tall = half[1]; b.knot = [0, half[1] * 1.15, 0];
     this.corded.add(b); // it comes with a vine about it
-    this.game = { body: b, half, told: at };
+    this.game = { body: b, half, told: at, loops: [-.45, .45].map(k => ({ x: k * half[0], low: -half[1], high: half[1], back: -half[2], front: half[2] })) };
+  }
+  /** Where the vines go about it: 10 and 11 the two girths, then 12 where along it they are, and its middle of weight. */
+  shape(what: number, [a, b, c]: Vec, d: number) {
+    const g = this.game; if (!g) return;
+    if (what < 12) { Object.assign(g.loops[what - 10], { low: a, high: b, back: c, front: d }); return; }
+    const [p, q] = g.loops, o = g.body; p.x = a; q.x = b;
+    o.knot = [c, Math.max(p.high, q.high) + .03, d];
+    o.rod.r = .42 * Math.min(Math.max(p.high - p.low, q.high - q.low), Math.max(p.front - p.back, q.front - q.back));
+    o.rod.span = [p, q].map((l): Vec => [l.x + .5 * (l.x - .5 * (a + b)), (l.low + l.high) / 2, (l.back + l.front) / 2]) as [Vec, Vec];
   }
   /** Where the game should draw and heat the cut, when that has changed. */
   get moved(): Vec | undefined {
@@ -106,8 +121,8 @@ class FreeCraft {
   /** The real cut is on the stand, and no hand holds it. */
   get loaded() { return !!this.game?.body.string && this.hand?.body !== this.game.body; }
   get stands() { return this.world.bodies.some(b => (b.kind === 'stick' || b.kind === 'fork') && !this.world.lying(b)); }
-  /** The shortest vine from the middle of a cut to the stick. */
-  private short(b: FreeBody, on: FreeRod) { return b.tall * 1.15 + on.r + .035; }
+  /** The shortest vine from the knot above a cut to the stick, so that nothing of the cut stands above it. */
+  private short(b: FreeBody, on: FreeRod) { return on.r + Math.max(.035, b.tall - b.knot[1] + .012); }
 
   // ---- looking for what lies under the finger ----
   private gap(x: number, y: number, p: Vec) { const [a, b] = this.bench.onScreen(p); return Math.hypot(x - a, (y - b) * 9 / 16); }
@@ -119,10 +134,10 @@ class FreeCraft {
   }
   private nearest(x: number, y: number, reach: number, kinds: FreeKind[], not?: FreeBody) {
     let best: { body: FreeBody; rod: FreeRod; s: number } | undefined, least = reach;
-    const { from } = this.bench.ray(x, y); // of two under the finger the nearer one counts
+    const { from } = this.bench.ray(x, y); // of two under the finger the nearer one counts, but a stone that shows beside a post is meant: the post can be taken anywhere else
     for (const body of this.world.bodies) if (body !== not && kinds.includes(body.kind)) for (const rod of body.rods) {
       const { s, far } = this.along(x, y, rod), [m] = this.bench.onScreen(rod.at(s)), [n] = this.bench.onScreen(add(rod.at(s), [rod.r, 0, 0]));
-      const own = Math.max(0, far - Math.abs(n - m)) + (body.kind === 'stick' || body.kind === 'fork' ? .002 : 0) + .006 * (Math.hypot(...sub(rod.at(s), from)) - 1);
+      const own = Math.max(0, far - Math.abs(n - m)) + (body.kind === 'stick' || body.kind === 'fork' ? .002 : body.kind === 'stone' && far < Math.abs(n - m) ? -.012 : 0) + .006 * (Math.hypot(...sub(rod.at(s), from)) - 1);
       if (own < least) { least = own; best = { body, rod, s }; }
     }
     return best && { ...best, far: least };
@@ -195,6 +210,7 @@ class FreeCraft {
       if (this.hang && b.kind === 'meat') {
         const on = this.hang, tip = !this.line;
         b.string = { on, long: tip ? .004 : this.line, tip };
+        { const g = b.grains[0], to = sub(on.rod.at(on.s), [0, b.string.long, 0]); g.x = tip ? to : sub(to, b.knot); g.v = [0, 0, 0]; } // it hangs still, the cord does not have to jerk it there
         this.bench.knock(tip ? 420 : 700, .08, .4);
         if (on.rod.body === this.left) this.letGo(); // now it has to hold by itself
       } else if (b.kind === 'stick' || b.kind === 'fork') {
@@ -237,7 +253,14 @@ class FreeCraft {
     const was = h.from.length > 1 ? unit(sub(h.from[1], h.from[0])) : [0, 1, 0] as Vec, axis = cross(was, way), sin = Math.hypot(...axis), cos = dot(was, way), u = sin > 1e-6 ? times(axis, 1 / sin) : [0, 1, 0] as Vec;
     const turn = (p: Vec) => add(add(times(p, cos), times(cross(u, p), sin)), times(u, dot(u, p) * (1 - cos)));
     const strong = this.tied(b) ? 90 : 160;
-    b.grains.forEach((_, n) => w.grasps.push({ on: this.hold(b, n), to: add(foot, turn(sub(h.from[n], h.from[0]))), strong: strong * (n > 1 ? .2 : 1), force: 0 }));
+    const aims = h.from.map(p => add(foot, turn(sub(p, h.from[0]))));
+    if (b.kind === 'fork' && way[1] > .6) { // the hand turns it about itself, so that a bar to the other fork, or else from left to right, lies between the prongs
+      const o = w.bodies.find(o => o !== b && o.kind === 'fork' && o.rod.way[1] > .6), d = o ? sub(o.grains[1].x, aims[1]) : [1, 0, 0] as Vec, bar: Vec = Math.hypot(d[0], d[2]) > .12 ? [d[0], 0, d[2]] : [1, 0, 0];
+      let side = unit(cross(bar, way)); const now = sub(aims[3], aims[2]); if (dot(side, now) < 0) side = times(side, -1);
+      const mid = blend(aims[2], aims[3], .5), high = dot(sub(mid, aims[1]), way), half = Math.hypot(...sub(aims[3], aims[2])) / 2;
+      [aims[2], aims[3]] = [-half, half].map(k => add(aims[1], add(times(way, high), times(side, k))));
+    }
+    b.grains.forEach((_, n) => w.grasps.push({ on: this.hold(b, n), to: aims[n], strong: strong * (n > 1 ? .2 : 1), force: 0 }));
     w.wake();
   }
   private tied(b: FreeBody) { return this.world.lashes.some(l => l.a.rod.body === b || l.b.rod.body === b); }
@@ -324,14 +347,14 @@ class FreeCraft {
     const upright = (up: number) => { const high = (up > 0 ? h.s : 1 - h.s) * b.long + b.r, g = this.level(x, y, high); go([g[0], high, g[2]], [0, up, 0]); };
     if (b.kind === 'meat') {
       if (before) { // pulled down on its vine it comes nearer to the fire
-        const p = before.rod.at(before.s), least = this.short(b, before.rod), [a, c] = this.bench.onScreen(p), [, d] = this.bench.onScreen(sub(p, [0, .1, 0])), down = (y - c) / Math.max(.01, d - c) * .1, most = Math.min(.60, p[1] - b.tall - .06);
-        if (Math.abs(x - a) < .05 && down > -.06 && down < .75 && most > least) { this.hang = before; this.line = Math.max(least, Math.min(most, down)); return go(sub(p, [0, this.line - .001, 0])); }
+        const p = before.rod.at(before.s), least = this.short(b, before.rod), [a, c] = this.bench.onScreen(p), [, d] = this.bench.onScreen(sub(p, [0, .1, 0])), down = (y - c) / Math.max(.01, d - c) * .1, most = Math.min(.60, p[1] - b.knot[1] - b.tall - .06);
+        if (Math.abs(x - a) < .05 && down > -.06 && down < .75 && most > least) { this.hang = before; this.line = Math.max(least, Math.min(most, down - b.knot[1])); return go(sub(p, add(b.knot, [0, this.line - .001, 0]))); }
       }
       const tied = this.corded.has(b), on = this.nearest(x, y, .05, ['stick', 'fork'], b);
       if (on && on.rod.at(on.s)[1] > .12 && on.rod === on.body.rod) {
         const end: 0 | 1 = on.s > .5 ? 1 : 0, tip = on.body.kind === 'stick' && on.body.sharp[end] > .55 && Math.min(on.s, 1 - on.s) * on.rod.long < .12 && on.body.plant?.end !== end;
         if (tip) { const in_ = Math.max(.05, b.r * .9) / on.rod.long; this.hang = { rod: on.rod, s: end ? 1 - in_ : in_ }; return go(on.rod.at(this.hang.s)); }
-        if (tied) { this.hang = { rod: on.rod, s: Math.max(.02, Math.min(.98, on.s)) }; this.line = this.short(b, on.rod); return go(sub(on.rod.at(this.hang.s), [0, this.line - .001, 0])); }
+        if (tied) { this.hang = { rod: on.rod, s: Math.max(.02, Math.min(.98, on.s)) }; this.line = this.short(b, on.rod); return go(sub(on.rod.at(this.hang.s), add(b.knot, [0, this.line - .001, 0]))); }
       }
       const g = this.level(x, y, b.tall + .03); return go([g[0], b.tall + .03, g[2]]);
     }
@@ -357,7 +380,7 @@ class FreeCraft {
         if (p[1] > .07) { let n = cross(level, post.rod.way); n = unit(dot(n, sub(from, p)) < 0 ? times(n, -1) : n); return go(add(p, times(n, post.rod.r + b.r + .001)), level); }
       }
     }
-    if (Math.abs(way[1]) > .96) return upright(Math.sign(way[1]));
+    if (Math.abs(way[1]) > (this.tied(b) ? .96 : .86)) return upright(Math.sign(way[1])); // one that only leaned a little is straightened
     // Otherwise a little above the earth.
     const low = Math.min(h.s * long * way[1], (h.s - 1) * long * way[1]) * -1, high = Math.abs(way[1]) > .6 ? Math.max(h.s * way[1], (h.s - 1) * way[1]) * long + b.r : Math.max(b.r + .045, -low + b.r + .02);
     const g = this.level(x, y, high);
@@ -393,11 +416,11 @@ class FreeCraft {
     const way = Math.hypot(x - this.last.x, (y - this.last.y) * 9 / 16);
     let vine: Lash | FreeBody | undefined, least = .020;
     for (const l of w.lashes) { const d = this.gap(x, y, l.a.rod.at(l.a.s)); if (d < least) { least = d; vine = l; } }
-    for (const b of w.bodies) if (b.string && !b.string.tip) { const d = this.gap(x, y, blend(b.string.on.rod.at(b.string.on.s), b.grains[0].x, .45)); if (d < least) { least = d; vine = b; } }
+    for (const b of w.bodies) if (b.string && !b.string.tip) { const d = this.gap(x, y, blend(b.string.on.rod.at(b.string.on.s), add(b.grains[0].x, b.knot), .5)); if (d < least) { least = d; vine = b; } }
     if (vine) {
       if (this.sawn?.what !== vine) this.sawn = { what: vine, done: 0 };
       this.sawn.done += way / .10;
-      k.to = vine instanceof FreeBody ? blend(vine.string!.on.rod.at(vine.string!.on.s), vine.grains[0].x, .45) : vine.a.rod.at(vine.a.s);
+      k.to = vine instanceof FreeBody ? blend(vine.string!.on.rod.at(vine.string!.on.s), add(vine.grains[0].x, vine.knot), .5) : vine.a.rod.at(vine.a.s);
       this.bench.rubbed(way * .6, 1800);
       if (this.sawn.done >= 1) {
         const back = this.tools.find(t => t.spent);
@@ -515,8 +538,8 @@ class FreeCraft {
       if (o === this.game?.body) {
         const h = this.game.half, on = o.string ?? (o === held && this.hang ? { on: this.hang, tip: !this.line } : undefined), level: Axes = flat;
         if (on?.tip) continue;
-        b.draw('sling', Math.round(h[0] * 1e6 + h[1] * 1e3 + h[2]), () => freeParts.sling(h), at, level);
-        if (on) this.rope(o.id, on.on, add(at, [0, o.tall * 1.15, 0]));
+        b.draw('sling', Math.round(1e5 * (h[0] + o.knot[0] * 7 + o.knot[1] * 31 + this.game.loops[0].x * 3)), () => freeParts.sling(o.knot, this.game!.loops), at, level);
+        if (on) this.rope(o.id, on.on, add(at, o.knot));
         continue;
       }
       if (o.kind === 'meat') {

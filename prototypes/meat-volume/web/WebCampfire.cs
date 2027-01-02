@@ -210,11 +210,36 @@ internal sealed partial class MeatMake
         told = state == 5 ? 1 : state == 9 ? 8 : state;
         var half = Meat?.Half ?? default;
         Tell(state, half.X, half.Y, half.Z, state >= 8 ? Scene.Soft.KilosOf(Piece) : (Meat?.Bottom ?? 0) - Center.Y);
+        if (state != 9) return;
+        // The vines go about the meat itself, not about a box with the legs and antlers in it.
+        var (left, right, along) = Scene.Soft.Girths(Piece, Meat!.At);
+        Tell(10, left.X, left.Y, left.Z, left.W);
+        Tell(11, right.X, right.Y, right.Z, right.W);
+        Tell(12, along.X, along.Y, along.Z, along.W);
     }
 }
 
 public sealed partial class MeatSoft
 {
+    /// <summary>Low, high, back and front of the meat at two places along x; then those places, and x and z of the middle of its weight.</summary>
+    internal (Vector4, Vector4, Vector4) Girths(int piece, Vector3 from)
+    {
+        var sum = Vector3.Zero;
+        float weight = 0;
+        foreach (var (id, _, count, _) in ThermalCells(piece))
+            for (int k = 0; k < 8; k++) { sum += x[corners[id * 8 + k]] * count; weight += count; }
+        var middle = sum / Math.Max(1, weight) - from;
+        var skin = ThermalSkin(piece).Select(s => s.At - from).ToArray();
+        float lo = skin.Min(p => p.X), hi = skin.Max(p => p.X);
+        Vector4 About(float at)
+        {
+            var near = skin.Where(p => Math.Abs(p.X - at) < .012f).ToArray();
+            if (near.Length < 8) near = skin;
+            return new(near.Min(p => p.Y), near.Max(p => p.Y), near.Min(p => p.Z), near.Max(p => p.Z));
+        }
+        float a = lo + .25f * (hi - lo), b = hi - .25f * (hi - lo);
+        return (About(a), About(b), new(a, b, middle.X, middle.Z));
+    }
     internal float KilosOf(int piece)
     {
         int grains = 0;
