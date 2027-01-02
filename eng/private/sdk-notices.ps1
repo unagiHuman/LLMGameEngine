@@ -138,7 +138,8 @@ projects inside ``shaderc_shared.dll`` (glslang, SPIRV-Tools); see https://githu
 | --- | --- | --- |
 | .NET SDK 10.0.403 parts (Roslyn and its satellites) | MIT, with third-party notices | ``notices/dotnet/`` |
 | NuGet packages in ``packages/`` (.NET runtime packs, ILCompiler, Windows SDK C++ headers, Silk.NET, ...) | their own | ``notices/<package>-<version>/`` |
-| TypeScript 5.7.3 (``tools/compute/typescript.js``: the converter of ``src/*.compute.ts``) | Apache-2.0, with third-party notices | ``notices/typescript-5.7.3/`` |
+| TypeScript 5.7.3 (``tools/compute/typescript.js`` and ``tools/typescript/``) and the library types of 5.9.3 | Apache-2.0, with third-party notices | ``notices/typescript-5.7.3/`` |
+| @types/three 0.174.0 (``tools/typescript/``: the check of types) | MIT | ``notices/types-three-0.174.0/`` |
 | Slang shader compiler (shader cook and development worker) | see its license | ``notices/slang/LICENSE`` |
 
 ## Sample assets

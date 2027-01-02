@@ -6,10 +6,11 @@
 
 ## TypeScript
 
-- New files are `src/*.ts`, imported with their ending: `import {step} from './rules.ts'`. The engine runs them as they are,
-  without a compiler. The starter is `index.js`. It may stay JavaScript or become `index.ts` (change the `<script>` in `index.html` too).
-- The engine only removes the types. It does not check them, and `enum`, `namespace` and parameter properties stop with
-  `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`. Use `const` objects and union types.
+- New files are `src/*.ts`, imported with their ending: `import {step} from './rules.ts'`. The engine runs them,
+  and you need no compiler. The starter is `index.js`. It may stay JavaScript or become `index.ts` (change the `<script>` in `index.html` too).
+- `enum`, `namespace` and parameter properties work too. An error names your own line.
+- A wrong type does not stop the game. `engine check` finds it (`JS_TYPE`, with file and line): run it after every change.
+  It knows the types of the browser and of three.js, and is strict. Rules of your own go into `tsconfig.json` in the game's folder.
 - A browser does not run `.ts`. For `engine web`, compile to `.js` first and let the page import the `.js` files.
 - Keep the rules (numbers, positions, who wins) apart from drawing, in files that do not import three.js. They are easier to test and to speed up.
 

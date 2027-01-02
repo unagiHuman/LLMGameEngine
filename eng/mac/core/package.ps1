@@ -102,6 +102,12 @@ function New-CorePayload($Sdk,$Id,$Material) {
     }
     Copy-Inputs "$repo/third_party/three/r174" "$Sdk/three"
     Copy-Shaders $Sdk $Material
+    # TypeScript beyond types (enum, ...) and the check of types: development tools, in no product.
+    foreach ($file in 'run.mjs','erasable.mjs','check.mjs') { Copy-Payload "$repo/tools/typescript/$file" "$Sdk/tools/typescript/$file" }
+    Copy-Payload "$repo/third_party/typescript-5.7.3/typescript.js" "$Sdk/tools/typescript/typescript.js"
+    foreach ($file in 'typescript-lib-5.9.3.tgz','types-three-0.174.0.tgz') { Copy-Payload "$repo/third_party/typescript-types/$file" "$Sdk/tools/typescript/$file" }
+    foreach ($file in 'LICENSE.txt','ThirdPartyNoticeText.txt') { Copy-Payload "$repo/third_party/typescript-5.7.3/$file" "$Sdk/notices/typescript-5.7.3/$file" }
+    Copy-Payload "$repo/third_party/typescript-types/types-three-LICENSE.txt" "$Sdk/notices/types-three-0.174.0/LICENSE.txt"
     foreach ($file in 'LICENSE','global.json') { Copy-Payload "$repo/$file" "$Sdk/$file" }
     foreach ($file in 'game-modules.ps1','explain-error.ps1','docs/errors.md') {
         Copy-Payload "$repo/eng/binary-sdk/$file" "$Sdk/$file"

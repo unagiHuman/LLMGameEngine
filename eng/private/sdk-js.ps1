@@ -50,6 +50,11 @@ function Export-SdkJsPayload([string]$Dotnet){
     foreach($f in 'run.mjs','convert.mjs','compute.d.ts','README.md'){Copy-SdkFile (Join-Path $taskRoot "tools/compute/$f") "tools/compute/$f"}
     Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/compute/typescript.js'
     foreach($f in 'LICENSE.txt','ThirdPartyNoticeText.txt'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-5.7.3/$f") "notices/typescript-5.7.3/$f"}
+    # The pages' own TypeScript: enum and its kind, and the check of types.
+    foreach($f in 'run.mjs','erasable.mjs','check.mjs'){Copy-SdkFile (Join-Path $taskRoot "tools/typescript/$f") "tools/typescript/$f"}
+    Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/typescript/typescript.js'
+    foreach($f in 'typescript-lib-5.9.3.tgz','types-three-0.174.0.tgz'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-types/$f") "tools/typescript/$f"}
+    Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-types/types-three-LICENSE.txt') 'notices/types-three-0.174.0/LICENSE.txt'
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/game-modules.ps1') 'game-modules.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot '../modules/js.json') 'web-js.json'

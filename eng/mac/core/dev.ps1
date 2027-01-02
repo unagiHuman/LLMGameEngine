@@ -23,7 +23,7 @@ function Start-Window($Run) {
     $info = [Diagnostics.ProcessStartInfo]::new('/bin/sh')
     $info.UseShellExecute = $false
     $info.WorkingDirectory = $game
-    foreach ($arg in "$sdk/window.sh",$Run,$dotnet,"$Run/$($manifest.gameName).dll",'--dev',$game,'--storage',"$game/.cache/js-dev-storage") {
+    foreach ($arg in "$sdk/window.sh",$Run,$dotnet,"$Run/$($manifest.gameName).dll",'--dev',$game,'--typescript-tools',"$sdk/tools/typescript",'--storage',"$game/.cache/js-dev-storage") {
         $info.ArgumentList.Add($arg)
     }
     $wrapper = [Diagnostics.Process]::Start($info)

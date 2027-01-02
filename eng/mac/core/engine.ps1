@@ -110,7 +110,15 @@ try {
             New-CoreGame $sdk $args[2] $path
             $path
         }
-        check { Assert-CoreGame $game $sdk $manifest; 'SDK_GAME_OK' }
+        check {
+            Assert-CoreGame $game $sdk $manifest
+            if (Test-TypeScript $game) {
+                $run = "$game/.cache/runs/$([guid]::NewGuid().ToString('N'))"
+                try { Build-CoreGame $game $sdk $manifest $dotnet $run -Types }
+                finally { if ([IO.Directory]::Exists($run)) { [IO.Directory]::Delete($run,$true) } }
+            }
+            'SDK_GAME_OK'
+        }
         build {
             if ($args.Count -gt 1) { throw 'SDK_UNAVAILABLE: CoreCLR development build only' }
             $run = "$game/.cache/runs/$([guid]::NewGuid().ToString('N'))"

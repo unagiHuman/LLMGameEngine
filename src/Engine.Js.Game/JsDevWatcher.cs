@@ -31,7 +31,7 @@ internal sealed class JsDevStatus
 /// (capture) arrive as files in gameDir/.cache/js-dev/.</summary>
 internal sealed partial class JsDevWatcher : IDisposable
 {
-    private readonly string source, mirror, control, computeTools, packagesTools;
+    private readonly string source, mirror, control, computeTools, packagesTools, typeScriptTools;
     private readonly FileSystemWatcher watcher;
     private readonly object gate = new();
     private long lastEvent;
@@ -45,13 +45,15 @@ internal sealed partial class JsDevWatcher : IDisposable
     private DateTime pendingSaveUtc;
     private bool pendingFrame;
     private string packagesFor;
+    private readonly Dictionary<string, byte[]> finished = new(StringComparer.OrdinalIgnoreCase); // .ts files whose copy got code of its own: the author's bytes
     private readonly HashSet<string> packageWarnings = [];
 
     /// <summary>Why the saved sources cannot be loaded (a *.compute.ts that does not convert, an npm package that is not there), or null.</summary>
     public string SourceError { get; private set; }
 
-    public JsDevWatcher(string gameDir, string productDir, string html, string computeTools = null, string packagesTools = null)
+    public JsDevWatcher(string gameDir, string productDir, string html, string computeTools = null, string packagesTools = null, string typeScriptTools = null)
     {
+        this.typeScriptTools = typeScriptTools;
         this.computeTools = computeTools; this.packagesTools = packagesTools;
         source = Path.Combine(gameDir, "src");
         mirror = Path.Combine(productDir, "src");
@@ -177,7 +179,7 @@ internal sealed partial class JsDevWatcher : IDisposable
             var bytes = File.ReadAllBytes(file.FullName);
             file.Refresh();
             if (stamp != (file.Length, file.LastWriteTimeUtc.Ticks)) throw new IOException("Changed while reading " + rel);
-            if (File.Exists(target) && bytes.AsSpan().SequenceEqual(File.ReadAllBytes(target))) continue;
+            if (File.Exists(target) && bytes.AsSpan().SequenceEqual(finished.TryGetValue(rel, out var author) ? author : File.ReadAllBytes(target))) continue;
             updates.Add((rel, bytes));
         }
         if (!seen.Contains(entry)) throw new FileNotFoundException("Missing page " + entry);
@@ -189,6 +191,8 @@ internal sealed partial class JsDevWatcher : IDisposable
             try { File.WriteAllBytes(temp, data); File.Move(temp, target, true); }
             finally { File.Delete(temp); }
             changed.Add(name.Replace('\\', '/'));
+            finished.Remove(name);
+            if (JsTypeScript.Needed(name, System.Text.Encoding.UTF8.GetString(data))) finished[name] = null; // below
         }
         stamps = next;
         if (Directory.Exists(mirror))
@@ -196,7 +200,7 @@ internal sealed partial class JsDevWatcher : IDisposable
             {
                 string rel = Path.GetRelativePath(mirror, file);
                 if (seen.Contains(rel)) continue;
-                File.Delete(file);
+                File.Delete(file); finished.Remove(rel);
                 changed.Add(rel.Replace('\\', '/') + " (deleted)");
             }
         SourceError = null;
@@ -205,6 +209,24 @@ internal sealed partial class JsDevWatcher : IDisposable
         {
             SourceError = e.Message;
             return changed;
+        }
+        var waiting = finished.Where(f => f.Value == null).Select(f => f.Key).ToArray();
+        if (waiting.Length > 0)
+        {
+            try
+            {
+                var written = JsTypeScript.Run(Path.GetDirectoryName(source), mirror, waiting, false, typeScriptTools).Written;
+                foreach (var name in waiting)
+                    if (written.Contains(name.Replace('\\', '/'))) finished[name] = updates.First(u => u.Name == name).Data;
+                    else finished.Remove(name);
+            }
+            catch (Exception e) when (e is InvalidOperationException or JsGameException or IOException)
+            {
+                // The next save copies and finishes them again.
+                foreach (var name in waiting) { finished.Remove(name); File.Delete(Path.Combine(mirror, name)); }
+                SourceError = e.Message;
+                return changed;
+            }
         }
         if (JsCompute.Any(source))
         {

@@ -533,6 +533,30 @@ A plain `dotnet build` wrote a lock file without the win-x64 part.
 
 **Fix:** Delete `packages.binary-coreclr.lock.json` and `obj/`, then start again. Use `engine build`, not `dotnet build`.
 
+### JS_TYPE
+
+The types of a `.ts` file do not hold. The line names file, line, column and TypeScript's own code.
+
+**Fix:** Correct that line. For rules of your own put a `tsconfig.json` with `compilerOptions` in the game's folder (`strict` is on without one).
+
+### JS_TYPES_FAILED
+
+`engine check` found wrong types in the game's TypeScript.
+
+**Fix:** Correct the JS_TYPE lines printed above it. The game may still run: the engine does not need the types.
+
+### JS_TYPESCRIPT_FAILED
+
+The TypeScript of the pages could not be finished for the product.
+
+**Fix:** See the lines printed above it.
+
+### JS_TYPESCRIPT_TOOLS
+
+The exe was started without the SDK's TypeScript tool, and a `.ts` file uses `enum`, `namespace` or parameter properties.
+
+**Fix:** Use `engine build` or `engine dev`.
+
 ### JS_COMPUTE_FAILED
 
 A `.compute.ts` file did not convert.

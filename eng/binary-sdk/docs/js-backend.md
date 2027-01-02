@@ -265,6 +265,7 @@ with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
 The Web and NativeAOT builds use the same file rules for `src`. They list excluded files under
 `JS_WEB_LEFT_OUT` or `JS_PRODUCT_LEFT_OUT`. These include dot files, keys, source maps, notes, art originals
 and TypeScript sources. A quoted .ts path in HTML or JavaScript keeps ordinary .ts modules for Node.
+The build writes the code of `enum`, `namespace` and parameter properties into the product's copy, on the same lines; `engine check` checks the types.
 Browsers still require JavaScript. Compute kernels ship as generated JS. Development still mirrors `src`.
 For a runtime asset, use `-Include 'src/data/*.md'` on build, release or web, or list exact paths in the
 module request's `include`. For `-Product`, include the asset at build time as well. Check the list

@@ -155,6 +155,10 @@ function Invoke-MacRelease($Game,$Sdk,$Manifest,$Dotnet,$Tools,$Options) {
         Write-Host 'Building a local NativeAOT .app. Compiling and linking can take several minutes.'
         Build-NativePlayer $work $Sdk $Tools $Dotnet $modules $settings.minimumOS
         Add-AppPlayer $app $work $Sdk
+        if (Test-TypeScript $Game) {
+            & "$app/Contents/MacOS/Player" --typescript $Game --typescript-tools "$Sdk/tools/typescript" | Out-Host
+            if ($LASTEXITCODE) { throw 'JS_TYPESCRIPT_FAILED: see the lines above.' }
+        }
         Assert-AppDependencies $app
         Set-AppSignature $app
         $digest = Get-AppHash $app

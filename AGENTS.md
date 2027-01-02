@@ -215,6 +215,8 @@ Unityのプロフェッショナル
 
 ## ゲーム制作の基本ルール
 
+2027-01-02：[ページの TypeScript](plans/engine-js-typescript-progress.md)。`enum` などの変換と、`engine check` での型の検査を追加。確認と未確認は専用報告を参照。
+
 2027-01-02・ユーザー指定。新しいゲームは、描画もロジックも TypeScript と Three.js で組み、最初から速さに気をつける。計測し、作り方とエンジンの機能で直しても足りない重い計算だけを C# に移す。手順は[ゲームに入る決まり](assets/templates/js-three/AGENTS.md)。エンジンの制作と、既にある C# のゲームには当てはめない。
 
 ## 描画開発の基本ルール
