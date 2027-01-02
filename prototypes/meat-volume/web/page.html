@@ -50,6 +50,18 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 #live{left:48px;top:44px;font-size:30px}
 #live:before{content:"";display:inline-block;background:#ff604b;width:16px;height:16px;border-radius:50%;margin-right:14px;vertical-align:4px}
 #comments{left:48px;bottom:92px;white-space:pre-line;line-height:1.65;background:#170f09a8}
+#hud.crafting>:not(#craft):not(#live):not(#comments){display:none!important}
+#craft{position:absolute;inset:0}
+#craftHint{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);background:#170f09cd;padding:12px 28px;border-radius:8px;font-size:40px}
+#craft button{position:absolute;pointer-events:auto;touch-action:manipulation;font:inherit;font-size:38px;height:112px;padding:0 34px;border-radius:8px;border:1px solid #ffe9be26;border-bottom:3px solid #0009;background:#211910ed;color:#fff6e9}
+#craft button:active{filter:brightness(1.34)}
+#craft #craftBack{left:272px;top:42px;height:94px;font-size:30px;color:var(--gold);border-bottom-color:var(--gold)}#craftShow{right:36px;bottom:34px}
+#craft #craftMore{right:36px;top:138px;height:84px;font-size:30px}#craft #craftCook{left:560px;top:42px;height:94px;background:linear-gradient(#ffd981,#eeac45);color:#301e0a;font-weight:600}
+#craftTend{position:absolute;left:48px;top:326px;pointer-events:auto;touch-action:manipulation;font:inherit;font-size:38px;height:112px;padding:0 34px;border-radius:8px;border:1px solid #ffe9be26;border-bottom:3px solid var(--gold);background:#211910ed;color:#fff6e9}#craftTend[hidden],#hud.crafting #craftTend{display:none!important}
+#craftAir{position:absolute;left:50%;bottom:136px;width:420px;height:16px;margin-left:-210px;background:#170f09cd;border-radius:8px;overflow:hidden}
+#craftAir i{display:block;height:100%;background:#cfe6f2}
+#craftHand{position:absolute;left:0;top:0;width:96px;height:120px;transform-origin:34px 8px;filter:drop-shadow(0 5px 9px #000a)}
+#craft [hidden]{display:none}
 #hint,#tag,#notice{transform:translateX(-50%);left:50%}
 #hint{bottom:46px;max-width:1400px;white-space:normal;text-align:center}
 #notice{top:24px;color:var(--gold)}
@@ -175,6 +187,13 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
     <small>火の通り</small><div id="inside"></div>
     <small id="outsideTitle" hidden></small><div id="outside"></div><div id="verdictWords"></div>
   </section>
+  <button id="craftTend" hidden>掘り出す</button>
+  <div id="craft" hidden>
+    <div id="craftHint" role="status"></div>
+    <button id="craftBack">鹿に戻る</button><button id="craftShow">お手本を見る</button><button id="craftCook" hidden>肉を取りに行く</button><button id="craftMore" hidden>石や葉も使う</button>
+    <div id="craftAir" hidden><i></i></div>
+    <svg id="craftHand" viewBox="0 0 96 120" aria-hidden="true" hidden><path d="M34 6c6 0 10 4 10 10v34c2-5 14-5 15 2 3-5 14-3 14 4 4-3 12-1 12 7v24c0 18-10 29-28 29-14 0-21-6-28-18L10 72c-4-7 5-14 11-8l3 4V16c0-6 4-10 10-10z" fill="#fff6e6" stroke="#2a1a0c" stroke-width="4" stroke-linejoin="round"/></svg>
+  </div>
   <div id="actions" role="group" aria-label="ゲーム操作"></div>
 </div>
 <div id="turn" hidden>横向きにすると、大きく見えます</div>

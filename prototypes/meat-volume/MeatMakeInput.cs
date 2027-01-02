@@ -141,7 +141,8 @@ internal sealed partial class MeatMake
             Level(center,(Ghost?.Top ?? Center.Y)+original.Half.Y+.04f);
         DragRevision++;
     }
-    internal bool VisiblePart(MakePart p) => !p.Lashed && p.Half.X > 0 && (!Creating || p.Placed);
+    internal bool VisiblePart(MakePart p) => !p.Lashed && p.Half.X > 0 && (!Creating || p.Placed) &&
+        !(p.Kind == MakeKind.Branch && Raised && TripodLeg(p) != LegSlot.None);
 
     internal bool AtBed(Vector3 x) => Math.Abs(x.X-Center.X) <= RadiusX && Math.Abs(x.Z-Center.Z) <= RadiusZ;
     private Vector3 Level(Vector2 at, float y)

@@ -121,10 +121,11 @@ internal sealed partial class MeatMake
     }
 
 #endif
-    internal Vector3 Foot(MakePart food, int n)
+    internal Vector3 Foot(MakePart food, int n) => Foot(food.At, n);
+    internal Vector3 Foot(Vector3 middle, int n)
     {
         var (sin,cos) = MathF.SinCos(n*MathF.Tau/3 - MathF.PI/2);
-        var at = food.At + new Vector3(cos*.133f,0,sin*.133f);
+        var at = middle + new Vector3(cos*TripodReach,0,sin*TripodReach);
         return at with {Y=Floor(at.X,at.Z)};
     }
 }

@@ -7,6 +7,8 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
     private ControlId? pending;
     private int dial = -1;
     private bool continuation;
+    private int made, goal, tries;
+    private int beside;
 
     internal static int Bit(ControlId id) => id.Cooking switch
     {
@@ -38,11 +40,16 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
         _ => 0
     };
 
+    // Sent by craft.ts: a fire was made by hand, with these, and then the player wants to go there.
+    private const int Kindled = 1 << 21, Pole = 1, Tripod = 2, ToYard = 4, ToBind = 8,
+        Hearth = 16, Wall = 32, Pit = 64, Bury = 128, Unearth = 256;
+
     // Zero queries the available actions. A positive request reserves a single
     // unambiguous target until the next frame. No callbacks escape the frame.
     internal int Request(int request)
     {
         if (request == -1) { pending = null; return 0; }
+        if (request > 0 && (request & Kindled) != 0) { made = request; return 1; }
         if (pending != null) return 0;
         if (request < -1)
         {
@@ -79,6 +86,45 @@ internal sealed class WebCommands(Func<List<MeatControl>> controls)
 
     internal void Dispatch(bool interrupted, MeatMake? yard)
     {
+        yard?.TellPit();
+        if ((made & (Bury | Unearth)) != 0 && yard != null && !interrupted)
+        {
+            yard.ByHand((made & Bury) != 0, (made & Unearth) != 0);
+            made = 0;
+            return;
+        }
+        if (made != 0 && yard != null && !interrupted)
+        {
+            yard.TakeCampfire((made & Pole) != 0, (made & Tripod) != 0, (made & Hearth) != 0, (made & Wall) != 0, (made & Pit) != 0);
+            goal = made & (ToYard | ToBind);
+            tries = 90;
+            made = 0;
+            return;
+        }
+        if (goal != 0 && !interrupted)
+        {
+            foreach (var control in controls())
+                if (control.Enabled && (goal == ToYard ? Bit(control.Id) == 1 : control.Id.Kind == ControlKind.Whole))
+                {
+                    if (goal == ToYard) beside = 30;
+                    goal = 0;
+                    control.Do();
+                    return;
+                }
+            if (--tries == 0) goal = 0;
+            else if (tries == 80 && goal == ToBind)
+                foreach (var control in controls())
+                    if (control.Enabled && control.Id.Kind == ControlKind.Deer) { control.Do(); return; }
+        }
+        // Then stay beside the fire instead of looking down on it.
+        if (beside > 0 && --beside < 28)
+            foreach (var control in controls())
+                if (control.Enabled && control.Id.Cooking == CookingAction.Side)
+                {
+                    beside = 0;
+                    control.Do();
+                    return;
+                }
         if (pending is not { } id) return;
         pending = null;
         if (interrupted) return;

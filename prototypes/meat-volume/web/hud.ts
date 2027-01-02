@@ -105,9 +105,13 @@ class CookingHud {
     button.append(icon, label, count);
   }
 
+  /** Whether the yard first needs a fire made by hand, see craft.ts. */
+  static fireFirst?: () => boolean;
+
   button(slot: number, action: number, style: number, flags: number, forest: number,
          x: number, y: number, w: number, h: number, title: string, reason: string) {
     if (title.startsWith("@")) title = hudTitles[title] ?? cookingTitles[title] ?? title;
+    if (title === '調理場を作る' && CookingHud.fireFirst?.()) title = '火を起こす';
     if (reason.startsWith("@")) reason = cookingTitles[reason] ?? reason;
     // ControlStyle from MeatControls.cs. Flag bits are assigned in WebHud.Controls.
     if (flags & (1 << 17)) {
@@ -177,9 +181,7 @@ class CookingHud {
     }
     if (!material && (reason || forest)) {
       const note = document.createElement('small');
-      const stones = flags & 16 ? '石7' : flags & 64 ? '小石2' : '大石1';
-      note.textContent = reason || '森' + String(forest).padStart(2, '0') + '　' +
-        (flags & 32 ? '長葉' : '丸葉') + '　' + stones;
+      note.textContent = reason || craftWoods[forest - 1]?.name || '';
       note.style.fontSize = Math.min(this.thumb ? 34 : 27, (w - 10) / note.textContent.length) + 'px';
       button.append(note);
     }

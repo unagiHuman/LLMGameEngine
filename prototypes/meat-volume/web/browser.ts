@@ -21,6 +21,7 @@ interface BrowserPage {
   pictures: number;
   stats?: RenderStats;
   memory?: () => number;
+  craft?: CraftYard;
 }
 
 class MeatRules {
@@ -42,13 +43,15 @@ class MeatBrowser {
   progress?: BrowserProgress;
   readonly hud: CookingHud;
   readonly options: number;
+  readonly woods: number;
   private waiting = false;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: BrowserUi) {
     const asked = new URLSearchParams(location.search);
     const thumb = matchMedia('(pointer: coarse)').matches || asked.get('thumb') === '1';
     this.hud = new CookingHud(thumb, action => this.progress?.activate(action) ?? false);
-    const woods = Math.min(4, Math.max(0, Number(asked.get('woods')) | 0));
+    // The page draws by this number, so the draw is made here.
+    const woods = this.woods = Math.min(4, Math.max(0, Number(asked.get('woods')) | 0)) || 1 + Math.floor(4 * Math.random());
     // WebMain.Start reads touch layout, forest 1..4 and the construction area.
     this.options = Number(thumb) | (woods << 1) | (asked.get('make') === '0' ? 0 : 16) | (asked.get('ahead') === 'check' ? 32 : 0);
     const most = Number(asked.get('rows')) || (thumb ? 720 : 1080);
@@ -65,8 +68,9 @@ class MeatBrowser {
       key: SendKey, wheel: SendWheel, renew: () => void, command: SendCommand, hear: Hear) {
     page.renew = renew;
     let ready = false;
-    const blocked = () => !!page.gone || page.album.open;
+    const blocked = () => !!page.gone || page.album.open || !!page.craft?.active;
     const progress = this.progress = new BrowserProgress(request => {
+      if (request > 0 && page.craft?.takes(request)) return 1;
       if (request !== 0 && request !== -1) page.stats?.command(request);
       return command(request);
     },
@@ -76,6 +80,12 @@ class MeatBrowser {
       page.stats?.point(args[1]);
       pointer(...args);
     }, key, wheel, () => progress.cancel());
+    if (page.craft) {
+      page.craft.settle(this.woods);
+      page.craft.cancel = cancel;
+      page.craft.send = command;
+      this.input.onStage = () => page.craft!.again();
+    }
     page.times = [];
     let before = 0, paused = false;
     const round = (now: number) => {

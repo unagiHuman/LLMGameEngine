@@ -20,18 +20,33 @@ class MeatPage implements BrowserPage {
   heard = 0;
   pictures = 0;
   readonly stats?: RenderStats;
+  /** The evening, and the fire that is made by hand before the game's own yard opens. */
+  readonly craft: CraftYard;
 
   private readonly items: RenderItem[] = [];
   private readonly runs: OverlayRun[] = [];
 
   constructor(readonly canvas: HTMLCanvasElement, private readonly renderer: GameRenderer) {
     if (new URLSearchParams(location.search).get('stats') === '1') this.stats = new RenderStats(renderer);
+    // The name of a second program only says that the thing shines.
+    renderer.program('craft', surfaceGlsl.craft, true, true);
+    renderer.program('craftChosen', '#define CHOSEN\n' + surfaceGlsl.craft, true, true);
+    renderer.program('craftAir', surfaceGlsl.craftAir, false, false);
+    this.craft = new CraftYard(canvas, (slot, mesh) => { renderer.mesh(slot, mesh); this.sent += mesh.vertices.byteLength; }, noise => {
+      const images: [string, number][] = [['noise', noise]];
+      renderer.material(39, { name: 'camp', images, clear: false });
+      renderer.material(40, { name: 'craft', images, clear: false });
+      renderer.material(41, { name: 'craftChosen', images, clear: false });
+      renderer.material(42, { name: 'craftAir', images, clear: true });
+    }, () => (this.sound as unknown as { context?: AudioContext }).context);
+    CookingHud.fireFirst = () => this.craft.wanted;
     renderer.onContext(() => {
       this.gone = true;
       this.lost?.();
     }, () => {
       try {
         renderer.rebuild();
+        this.craft.lost();
         this.renew?.(); // invalidate C# mesh slots before the next frame
         this.gone = false;
         this.back?.();
@@ -55,7 +70,11 @@ class MeatPage implements BrowserPage {
       return [key, Number(value)];
     });
     this.renderer.material(id, { name, images, clear: !!clear });
+    this.craft.learn(id, name, images);
   }
+
+  /** What lies in the pit of this yard, see WebCampfire.cs. */
+  craftState(state: number, x: number, y: number, z: number, bottom: number) { this.craft.pit(state, [x, y, z], bottom); }
 
   texture(id: number, w: number, h: number, rgba: Uint8Array, srgb: number, mips: number, repeat: number) {
     this.renderer.texture(id, w, h, rgba, !!srgb, !!mips, !!repeat);
@@ -84,7 +103,7 @@ class MeatPage implements BrowserPage {
 
   upload(slot: number, upload: MeshUpload) {
     const start = this.stats && performance.now();
-    if (upload.vertices.length) this.renderer.mesh(slot, upload);
+    if (upload.vertices.length) { this.renderer.mesh(slot, upload); this.craft.watch(slot, upload.vertices); }
     if (upload.guides) {
       const mesh = upload.guides[0] === DeerView.tag ? this.deer.build(upload.guides) : this.guides.build(upload.guides);
       this.renderer.mesh(-slot,mesh);
@@ -101,7 +120,8 @@ class MeatPage implements BrowserPage {
     this.present(frameViews(ints, floats, view, items, many, lamps, lit, corners, points, runs, count));
   }
 
-  present(packet: PackedScene) {
+  present(given: PackedScene) {
+    const packet = this.craft.picture(given);
     const { view, lights, transforms, corners, overlays } = packet;
     // Complete the render uniforms on the consumer, after worker transfer.
     // Matrix4x4 is row-major. View depth is B / (depth + A).

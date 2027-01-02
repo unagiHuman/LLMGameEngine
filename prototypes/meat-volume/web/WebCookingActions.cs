@@ -54,7 +54,7 @@ internal sealed partial class MeatMake
                     LegSlot.Back=>RigFact.Back, _=>0
                 };
             }
-            if (support && p!=cut && OnBed(p) && InStand(p,at))
+            if (support && p!=cut && OnBed(p) && InStand(p,at) && !(handTripod && p.Kind==Stone && p.Top<Center.Y+.1f))
             {
                 flags|=RigFact.Inside;
                 if (p.Top>Center.Y+.058f) flags|=RigFact.High;

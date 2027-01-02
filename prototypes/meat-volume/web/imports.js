@@ -123,6 +123,7 @@ mergeInto(LibraryManager.library, {
   web_choices: function (facts, kind, wood, rubbing, meat, level, out, capacity) {
     return Module['page'].host.yard.choices(facts, kind, wood, rubbing, meat, level, HEAP32, out >>> 2, capacity);
   },
+  web_craft: function (state, x, y, z, bottom) { Module['page'].craftState(state, x, y, z, bottom); },
   web_rub_reset: function () { Module['page'].host.yard.stopRubbing(); },
   web_rub: function (delta, valid, done, lifted) { return Module['page'].host.yard.rub(delta, !!valid, !!done, !!lifted); },
   web_tinder: function (loaded, hot, rackWood, dry, fire, hanging, canHang, lastWood) {

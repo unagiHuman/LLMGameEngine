@@ -14,11 +14,14 @@ class BrowserInput {
 
   get pointing() { return this.buttons.size > 0 || this.fingers.size > 0; }
 
+  onStage?: () => void;
+
   // Called by WebMain.Start after the stage has replaced its input queues.
   stage(multiTouch: boolean, cancelOutside: boolean) {
     this.multiTouch = multiTouch;
     this.cancelOutside = cancelOutside;
     this.clear();
+    this.onStage?.();
   }
 
   private clear() {

@@ -98,6 +98,15 @@ internal sealed partial class MeatMake
         sound?.Button();
     }
 
+    /// <summary>The fuel that was made into a campfire of logs by hand. It burns higher than one handful of twigs,
+    /// but only in the picture: the heat is the same.</summary>
+    internal int Campfire { get; private set; } = -1;
+    private bool handTripod = false;
+    /// <summary>A tripod bound by hand stands over the fire even before meat hangs from it, its feet outside the stones.</summary>
+    internal bool Raised => handTripod && Meat == null && TripodPlan;
+    internal float TripodReach => handTripod ? .215f : .133f;
+    internal float TripodTop => handTripod ? .360f : .223f;
+
     // The old fixed hearth never warms up. Reuse its animated ribbons, point light
     // and crackle at the positions of the burning branches. A lid blocks the flame.
     internal void WoodEffects()
@@ -114,17 +123,29 @@ internal sealed partial class MeatMake
                 fire.WoodFire = p.Output;
                 fire.Torch = (p.At + Vector3.UnitY * .065f, .038f * p.Output);
             }
-            for (int i = 0; i < 7; i++)
+            // The logs carry tall flames wherever the draught is, close to those of craft.ts.
+            bool logs = p.Id == Campfire;
+#if WEB
+            if (p.Id == PitCoal) continue; // embers only
+#endif
+            float blaze = logs ? 2.3f : 1, show = logs ? Math.Min(1, p.Output * 2) : p.Output;
+            int tongues = logs ? 14 : 7;
+            for (int i = 0; i < tongues; i++)
             {
                 var (sn, cs) = MathF.SinCos(i * 2.4f);
-                float radius = .005f * i;
+                float radius = .035f / tongues * i * blaze;
                 var at = p.At + new Vector3(cs * radius, .008f, sn * radius);
-                float height = (.115f - i * .009f) * p.Output;
+#if WEB
+                // Under a flat stone some of them lick out along its long sides.
+                if (logs && i % 3 == 0 && p.At.Y < Center.Y + .05f && HearthMade)
+                    at = p.At + new Vector3(cs * radius * 1.9f, .012f, (i % 2 == 0 ? 1 : -1) * (.094f + .0007f * i));
+#endif
+                float height = (.115f - i * (.063f / tongues)) * (logs ? .80f + .45f * ((i * .618f) % 1) : 1) * show * blaze;
                 foreach (var cover in Parts)
                     if (OnBed(cover) && cover != p && cover.At.Y > at.Y &&
                         cover.Covers(at))
                         height = Math.Min(height, cover.Bottom - at.Y);
-                if (height > .01f) fire.Extra.Add((at, height, .012f, .85f * p.Output, (i * .23f + p.Id * .31f) % 1));
+                if (height > .01f) fire.Extra.Add((at, height, (logs ? .036f : .012f) * (1 - (logs ? .02f * i : 0)), logs ? show : .85f * show, (i * .23f + p.Id * .31f) % 1));
             }
         }
     }

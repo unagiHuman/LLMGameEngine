@@ -84,7 +84,7 @@ internal sealed partial class MeatMake
     }
 
 #endif
-    internal void OpenLeaf(int id, MeatChat chat, int tick, MeatSound? sound)
+    internal void OpenLeaf(int id, MeatChat? chat, int tick, MeatSound? sound)
     {
 #if WEB
         if ((uint)id >= Parts.Count || Meat is not { } food ||
@@ -110,7 +110,7 @@ internal sealed partial class MeatMake
         LeafJuice = Math.Clamp((Core - 26) / 36,0,1);
 #endif
         Changed();
-        chat.Earth(MeatChat.About.Open,tick,sound);
+        chat?.Earth(MeatChat.About.Open,tick,sound);
     }
 
     internal void Effects(float dt)

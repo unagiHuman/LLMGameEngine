@@ -9,5 +9,5 @@
     "noEmitOnError": true,
     "noEmit": true
   },
-  "files": ["input.ts", "ui.ts", "progress.ts", "interaction.ts", "hunt.ts", "session.ts", "play-flow.ts", "yard.ts", "cooking-actions.ts", "workshop.ts", "plans.ts", "cooking.ts", "verdict.ts", "rotation.ts", "cooking-hud.ts", "hud.ts", "guide.ts", "camera.ts", "game-loop.ts", "browser.ts", "renderer.ts", "materials.ts", "deer.ts", "workshop-guides.ts", "render-bridge.ts", "draw.js", "three-renderer.js", "render-stats.ts", "ahead.ts", "simulation.ts", "simulation-worker.ts"]
+  "files": ["input.ts", "ui.ts", "progress.ts", "interaction.ts", "hunt.ts", "session.ts", "play-flow.ts", "yard.ts", "cooking-actions.ts", "workshop.ts", "plans.ts", "cooking.ts", "verdict.ts", "rotation.ts", "cooking-hud.ts", "hud.ts", "guide.ts", "camera.ts", "game-loop.ts", "browser.ts", "renderer.ts", "materials.ts", "deer.ts", "workshop-guides.ts", "craft-ways.ts", "craft-woods.ts", "craft-fire.ts", "craft-shape.ts", "craft-sound.ts", "craft-rig.ts", "craft-oven.ts", "craft.ts", "render-bridge.ts", "draw.js", "three-renderer.js", "render-stats.ts", "ahead.ts", "simulation.ts", "simulation-worker.ts"]
 }

@@ -90,6 +90,7 @@ internal sealed class MeatMakeView(MeatMake site)
         }
         if (site.Meat is { Suspension: > 0 } hanging && held != hanging.Id)
             Tripod(s, hanging);
+        else if (site.Raised) Tripod(s, null);
         return background = s.Mesh("hunt-make", MeatScene.Hash);
     }
 
@@ -393,7 +394,11 @@ internal sealed class MeatMakeView(MeatMake site)
             if (site.Wild && !site.Creating)
             {
                 s.V.Add(new(v, Vector3.UnitY, new(3, 0)));
+#if WEB
+                s.C.Add(MeatMake.ForestFloor with { X = .5f * Clamp((o.Y - v.Y) / .075f) }); // how deep it is dug, see materials.ts
+#else
                 s.C.Add(MeatMake.ForestFloor);
+#endif
                 continue;
             }
             float depth = Clamp((o.Y - v.Y) / .075f);
@@ -575,9 +580,9 @@ internal sealed class MeatMakeView(MeatMake site)
             float y = row switch { 0 => -1, 1 => -.83f, 2 => -.46f, 3 => -.14f, 4 => .41f, 5 => .84f, _ => 1 };
             float width = split ? row switch { 0 or 6 => .91f, 1 or 5 => .99f, 3 => .95f, _ => 1 } :
                 pile ? row switch { 0 => 1, 1 => .99f, 2 => .97f, 3 => .94f, 4 => .84f, 5 => .58f, _ => .25f } :
-                row switch { 0 => .73f, 1 => .91f, 2 => .99f, 3 => 1, 4 => .96f, 5 => .90f, _ => .68f };
+                row switch { 0 => .55f, 1 => .78f, 2 => .95f, 3 => 1, 4 => .94f, 5 => .74f, _ => .46f };
             var (sn, cs) = MathF.SinCos((j + .22f * Noise(k)) * MathF.Tau / around - p.Angle * MathF.PI * .5f);
-            float exponent = split ? .39f : pile ? .89f : .44f + .36f * Noise(p.Id);
+            float exponent = split ? .39f : pile ? .89f : .86f + .14f * Noise(p.Id);
             float shade = Noise(k + row * 256);
             float r = width * (.863f + .125f * Noise(k + 5) + .052f * shade);
             float x = Round(cs, exponent) * r, z = Round(-sn, exponent) * r;
@@ -646,14 +651,14 @@ internal sealed class MeatMakeView(MeatMake site)
         }
     }
 
-    private void Tripod(CampShape s, MakePart food)
+    private void Tripod(CampShape s, MakePart? food)
     {
-        var knot = food.At with { Y = site.Center.Y + .223f };
+        var knot = (food?.At ?? site.Center) with { Y = site.Center.Y + site.TripodTop };
         var bark = new Vector4(.36f,.187f,.078f,1);
         var cord = new Vector4(.75f,.53f,.25f,1);
         for (int i=0; i<3; i++)
         {
-            var foot = site.Foot(food,i);
+            var foot = site.Foot(food?.At ?? site.Center,i);
             s.Rod(foot, knot + Vector3.Normalize(knot-foot)*.031f, .011f, 8, 4,
                 .18f, 5, 83+i, taper:.19f, colour:bark);
         }
@@ -662,6 +667,7 @@ internal sealed class MeatMakeView(MeatMake site)
             var y = knot - Vector3.UnitY*(.006f+j*.006f);
             s.Rod(y,y+Vector3.UnitY*.005f,.018f,10,4,colour:cord);
         }
+        if (food == null) return;
         for (int i=-1; i<=1; i+=2)
         {
             var x = Vector3.UnitX * (i * food.Half.X*.67f);
@@ -774,7 +780,7 @@ internal sealed class MeatMakeView(MeatMake site)
         }
     }
 
-    private static void Coals(CampShape s, MakePart p, Vector3 at)
+    private void Coals(CampShape s, MakePart p, Vector3 at)
     {
         if (!p.Placed)
         {
@@ -791,6 +797,17 @@ internal sealed class MeatMakeView(MeatMake site)
             }
             Surface(s, first, 14, 2, true, true);
         }
+        bool low = site.Parts.Exists(q => q.Placed && !q.Upright && q.Kind == MakeKind.Slab && q.At.Y > at.Y && q.Covers(at));
+        if (p.Id == site.Campfire && p.Placed)
+            for (int i = 0; i < 5; i++)
+            {
+                // Split logs leaned together, charred toward the middle.
+                var (sn, cs) = MathF.SinCos(.5f + i * 1.257f);
+                var foot = at + new Vector3(cs * .098f, .010f, sn * .098f);
+                var head = at + new Vector3(-cs * .012f, low ? .034f : .078f + .012f * (i % 3), -sn * .012f);
+                s.Rod(foot, Vector3.Lerp(foot, head, .46f), .0145f, 9, 4, .24f, 3, 61 + i, colour: new(.150f, .088f, .046f, 1));
+                s.Rod(Vector3.Lerp(foot, head, .44f), head, .0150f, 9, 4, .30f, 3, 71 + i, taper: .16f, colour: new(.060f, .034f, .021f, 1));
+            }
         for (int i = 0; i < 8; i++)
         {
             int k = i + p.Id * 31;

@@ -3069,6 +3069,19 @@ void Selection13(List<MeatControl> all)
         else if (Has(FoodChoice.Place))
         {
             var yard = scene.Make!;
+#if WEB
+            if (yard.HandPlace is { } spot)
+                Add(ControlKind.MakePlace, spot, () =>
+                {
+                    if (!yard.PutByHand(grain)) { sound?.Cannot(); return; }
+                    interaction.Dismiss(); up5 = false; progress.Offer(false);
+                    gauge?.Forget([piece]); lying6 = null;
+                    sound?.PickMeat();
+                    ObserveView7(Work5);
+                    Fly((-.24f, .52f, 1.42f, yard.Center + new Vector3(-.06f, .05f, 0)));
+                }, yard.FitsHand(grain) ? null : "大きすぎる");
+            else
+#endif
             Add(ControlKind.MakePlace, yard.RackBuilt ? "丸焼き専用" : yard.TripodPlan ? "枝に吊るす" : wild ? yard.Hottest != null ? "火の上へ" : "土の上へ" : "作った場所へ", () =>
             {
                 if (wild)

@@ -9,7 +9,7 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
   let ready = false, renew = false, restoring = false;
   let commandPending = false, awaitingCommand = false;
   const actions: number[] = [];
-  const blocked = () => page.gone || page.album.open || restoring;
+  const blocked = () => page.gone || page.album.open || restoring || page.craft.active;
   const command: SendCommand = request => {
     if (request === -1) {
       commandPending = false;
@@ -24,6 +24,7 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
     }
     const handle = displayedHandle(request);
     if (!actions.includes(handle) || (request > 0 && actions.indexOf(request) !== actions.lastIndexOf(request))) return 0;
+    if (page.craft.takes(request)) return 1;
     page.stats?.command(request);
     events.push(['command', request, displayed]);
     commandPending = true;
@@ -64,6 +65,7 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
           presented = true;
           break;
         case 'photo': if (!restoring) page.photo(...args); break;
+        case 'craftState': page.craftState(...args); break;
         case 'album': page.album.all(); break;
         case 'note': host.ui.note(...args); break;
         case 'stage':
@@ -110,6 +112,10 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
   const cancel = host.input.attach(host.canvas, blocked, pointer,
     (...args) => events.push(['key', args]), (...args) => events.push(['wheel', args]), () => progress.cancel());
   window.addEventListener('pagehide', () => worker.postMessage({flush: true}));
+  page.craft.settle(host.woods);
+  page.craft.cancel = cancel;
+  page.craft.send = request => { events.push(['command', request, displayed]); return 1; };
+  host.input.onStage = () => page.craft.again();
   let before = 0, paused = false, started = false;
   function round(now: number) {
     if (page.gone || page.album.open || document.hidden) {

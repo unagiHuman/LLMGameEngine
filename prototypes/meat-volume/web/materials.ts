@@ -592,13 +592,20 @@ float fireBounce(vec3 p, vec2 hearth) {
     }
     return warm;
 }
+// 1 in the evening, 0 at night. The fourth number of the eye's way is 1 at night and up to 2 before it.
+float dusk() { return clamp(mod(f_way.w, 4.0) - 1.0, 0.0, 1.0); }
+// Which woods, 0..3, see craft-woods.ts: mixed trees, by a stream, pines among rocks, birches.
+float forest() { return floor(f_way.w / 4.0 + 0.001); }
 // Mist under the moon: palest low down and behind the hung deer, so near trunks stand dark against it.
 // The sky, the far trunks and the last of the ground all fade into this same colour.
 vec3 nightMist(vec3 p) {
     vec2 way = p.xz - vec2(-0.50, -0.52);
     float toward = dot(way, vec2(-0.12, -0.993)) / max(0.01, length(way));
     float glow = (0.18 + 0.82 * smoothstep(0.45, 1.0, toward)) * (1.0 - smoothstep(-0.55, 1.75, p.y));
-    return vec3(0.01715, 0.01785, 0.01887) + vec3(0.0115, 0.0185, 0.0270) * glow;
+    vec3 night = vec3(0.01715, 0.01785, 0.01887) + vec3(0.0115, 0.0185, 0.0270) * glow;
+    // Evening: the last sun lies low in the haze between the trunks.
+    float low = 1.0 - smoothstep(-0.35, 1.30, p.y), west = smoothstep(-0.55, 0.95, toward);
+    return mix(night, mix(vec3(0.095, 0.105, 0.128), vec3(0.430, 0.245, 0.135), low * (0.20 + 0.80 * west)), dusk());
 }
 void main() {
     // Carried wood uses local metres. The platter packs its width into the same material slot.
@@ -657,6 +664,16 @@ void main() {
         vec3 bark = vec3(0.012, 0.011, 0.010) + vec3(0.013, 0.008, 0.005) * flake;
         bark += (vec3(0.003, 0.005, 0.009) * moon + vec3(0.135, 0.044, 0.008) * orange) * (0.12 + 1.28 * flake);
         vec3 shadow = vec3(0.01605, 0.01635, 0.01685) + vec3(0.00045, 0.00070, 0.0011) * moon * (0.40 + flake);
+        bark += (vec3(0.052, 0.036, 0.024) * (0.35 + 1.4 * flake) + vec3(0.10, 0.052, 0.022) * max(0.0, dot(face, vec3(-0.62, 0.20, -0.75))) * flake) * dusk();
+        shadow += vec3(0.026, 0.019, 0.015) * (0.6 + 0.8 * flake) * dusk();
+        // The trees of these woods, as far as there is light to tell.
+        float wood = forest(), seen = max(dusk(), 0.45 * (1.0 - haze)); vec3 tint = vec3(1.0);
+        if (wood > 2.5) {
+            float scar = smoothstep(0.58, 0.70, 0.72 * fast(vec3(p.x * 11.0, p.y * 42.0, p.z * 11.0)) + 0.28 * big);
+            tint = mix(vec3(2.35, 2.45, 2.65), vec3(0.55), scar);
+        } else if (wood > 1.5) tint = vec3(1.32, 0.94, 0.78);
+        else if (wood > 0.5) tint = mix(vec3(0.82, 0.94, 0.92), vec3(0.78, 1.18, 0.66), smoothstep(0.45, 0.70, big));
+        bark *= mix(vec3(1.0), tint, seen); shadow *= mix(vec3(1.0), tint, dusk());
         e = mix(bark, mix(shadow, night, 0.80 * smoothstep(1.90, 4.60, distanceOut)), haze);
         materialMetallic = mix(0.64, 1.0, haze);
         rough = 1.0;
@@ -731,9 +748,17 @@ void main() {
         float soil = clamp(0.66 * loam + 0.44 * big + 0.37 * mid + 0.19 * worn - 0.34, 0.0, 1.0);
         c = mix(vec3(0.020, 0.014, 0.010), vec3(0.108, 0.068, 0.037), soil);
         c *= 0.72 + 0.56 * fine + 0.38 * crumbs * (1.0 - worn);
+        float wood = forest();
+        c *= wood > 2.5 ? vec3(0.92, 1.10, 0.86) : wood > 1.5 ? vec3(1.28, 0.96, 0.78) : wood > 0.5 ? vec3(0.74, 0.84, 0.86) : vec3(1.0);
         float ash = 1.0 - smoothstep(0.85, 1.5, far + 0.5 * (big - 0.5));
         c = mix(c, vec3(0.13, 0.115, 0.10) * (0.6 + 0.6 * fine), 0.8 * ash);
         c *= 1.0 - 0.85 * (1.0 - smoothstep(0.80, 1.02, far));
+        // Where a pit is dug the turned earth shows, damp at the bottom (see Bank in MeatMakeView.cs).
+        if (vColor.b < 0.01 && vColor.r > 0.004) {
+            float cut = vColor.r * 2.0, clod = smoothstep(0.35, 0.75, mid);
+            vec3 turned = mix(vec3(0.105, 0.072, 0.047), vec3(0.040, 0.027, 0.019), clamp(cut + 0.25 * (big - 0.5), 0.0, 1.0)) * (0.60 + 0.45 * clod + 0.55 * fine);
+            c = mix(c, turned, smoothstep(0.02, 0.22, cut + 0.10 * (big - 0.5)));
+        }
         face = normalize(n + vec3(mid - 0.5, 0.0, big - 0.5) * (0.55 - 0.32 * worn));
         rough = 0.98 - 0.19 * worn;
         if (hearth.y < -0.5) {
@@ -742,8 +767,10 @@ void main() {
             vec3 glow = vec3(0.080, 0.026, 0.004) * fireBounce(p, hearth) * (0.55 + 0.85 * soil + 0.22 * crumbs);
             // Moonlight falls through the crowns in soft patches.
             float dapple = smoothstep(0.46, 0.66, fast(vec3(p.x * 2.3 + 0.5 * p.z, 1.7, p.z * 2.9)));
-            e = mix(vec3(0.009, 0.010, 0.012) + vec3(0.0045, 0.0068, 0.0098) * dapple * (0.5 + 0.9 * soil) + glow, night, mist);
-            c *= 1.0 - mist;
+            float dug = clamp(vColor.r * 2.0, 0.0, 1.0);
+            if (vColor.b < 0.01 && dug > 0.008) glow += c * smoothstep(0.02, 0.22, dug) * (vec3(0.20, 0.22, 0.26) + vec3(1.9, 0.95, 0.38) * fireBounce(p, vec2(1.16, -0.28))) * (0.35 + 0.65 * n.y);
+            e = mix(vec3(0.009, 0.010, 0.012) + vec3(0.0045, 0.0068, 0.0098) * dapple * (0.5 + 0.9 * soil) + glow + c * vec3(0.62, 0.50, 0.42) * (0.55 + 0.75 * dapple) * dusk(), night, mist);
+            c *= (1.0 - mist) * (vColor.b < 0.01 && vColor.r > 0.004 ? 0.0 : 1.0); // there the red channel tells a depth, not a colour
             materialMetallic = mist;
             rough = mix(rough, 1.0, mist);
             face = normalize(mix(face, vViewDirection, mist));
@@ -779,6 +806,10 @@ void main() {
         vec2 offset = fract(cell) - 0.15 - 0.70 * vec2(seed.y, fract(13.7 * seed.y));
         float star = smoothstep(0.944, 1.0, seed.x) * (1.0 - smoothstep(0.0, 0.0032, dot(offset, offset)));
         sky += vec3(0.075, 0.085, 0.095) * star;
+        // The evening sky between the crowns: peach low down, pale blue above, the woods a soft dark.
+        vec3 late = mix(vec3(0.62, 0.34, 0.165), vec3(0.155, 0.185, 0.245), smoothstep(0.05, 1.25, p.y));
+        woods = mix(woods, mix(vec3(0.034, 0.030, 0.026), vec3(0.085, 0.066, 0.046), 1.0 - crowns), dusk());
+        sky = mix(sky, late * (0.75 + 0.5 * bough), dusk());
         e = mix(night, mix(woods, sky, opening) + 0.75 * (night - vec3(0.01715, 0.01785, 0.01887)) * (0.45 + 0.75 * bough), smoothstep(0.015, 0.66, p.y + 0.07 * (0.5 - bough)));
     } else if (kind < 7.5) {
         float heat = vColor.r, burnt = vColor.g, gap = cracks(vec2(vUv.y * 5.0, run * 330.0)), ash = smoothstep(0.30, 0.62, 0.5 * mid + 0.5 * fine + 0.20 * n.y), open = 1.0 - smoothstep(0.02, 0.20, gap);
@@ -846,6 +877,7 @@ void main() {
                 float hot = clamp(vUv.y - 34.0, 0.0, 1.0);
                 float glow = smoothstep(0.075, 0.32, vColor.r - vColor.g);
                 c *= 0.74 + 0.52 * fine;
+                float wood = forest(); c *= wood > 2.5 ? vec3(1.24, 1.24, 1.20) : wood > 1.5 ? vec3(1.30, 1.00, 0.78) : wood > 0.5 ? vec3(0.76, 0.86, 0.94) : vec3(1.0);
                 c += vec3(0.24, 0.23, 0.225) * hot * grit * (1.0 - glow);
                 e += vec3(0.34, 0.062, 0.008) * hot * glow * (0.25 + 0.75 * mid);
             }
@@ -895,9 +927,136 @@ void main() {
             c = mix(mix(vec3(0.060, 0.062, 0.068), vec3(0.165, 0.165, 0.172), skin), vec3(0.40, 0.41, 0.43) * (0.80 + 0.35 * scratch), ground); c = mix(c, vec3(0.74, 0.75, 0.77), keen); materialMetallic = 0.62; rough = mix(0.52, 0.30, ground); face = normalize(n - rise * (0.34 * ground + 0.25 * keen) + rise * 0.10 * (scratch - 0.5));
         }
     }
-    if (!platter) c /= 1.0 + pow(length(vWorldPosition.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
+    if (!platter) c /= 1.0 + (1.0 - 0.85 * dusk()) * pow(length(vWorldPosition.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
     if (own) { c *= vColor.r; e *= vColor.r; }
     materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e; materialWorldNormal = face;
+}`,
+  // Things handled while a fire is made, see craft-shape.ts. vColor holds the place in the thing, and its heat.
+  craft: `varying vec3 vNormal;
+varying vec3 vViewDirection;
+uniform sampler2D noise;
+float fast(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    vec2 two = textureLod(noise, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0, 0.0).yx;
+    return mix(two.x, two.y, f.z);
+}
+float forest() { return floor(f_way.w / 4.0 + 0.001); } // as in camp
+void main() {
+    vec3 q = vColor.rgb - 0.5, t = vec3(dot(q, vec3(0.36, 0.48, -0.80)), dot(q, vec3(-0.80, 0.60, 0.0)), dot(q, vec3(0.48, 0.64, 0.60)));
+    vec3 n = normalize(vNormal); if (!gl_FrontFacing && dot(n, vViewDirection) < 0.0) n = -n;
+    float kind = floor(vUv.x), run = vUv.x - kind, along = vUv.y, heat = vColor.a, rough = 0.88;
+    float big = fast(t * 38.0 + 7.0), mid = fast(t * 140.0), fine = fast(t.zxy * 520.0);
+    vec3 c = vec3(0.0), e = vec3(0.0), face = n;
+    float wood = forest();
+    if (kind < 0.5 || kind > 13.5) { // bark; the poles wear the same in every wood
+        float ridge = fast(vec3(run * 23.0 + 1.1 * mid, along * 10.0, 3.0)), plate = fast(vec3(run * 41.0, along * 48.0, 8.0));
+        float split = (1.0 - smoothstep(0.20, 0.46, ridge)) * (0.55 + 0.45 * plate);
+        c = mix(vec3(0.030, 0.020, 0.014), vec3(0.135, 0.095, 0.064), 0.50 * ridge + 0.30 * plate + 0.20 * fine) * (1.0 - 0.72 * split);
+        c = mix(c, vec3(0.085, 0.095, 0.060), 0.40 * smoothstep(0.62, 0.80, big));
+        float bump = 0.55;
+        if (kind < 0.5 && wood > 2.5) { // birch: white paper, dark slits across
+            float slit = smoothstep(0.60, 0.70, fast(vec3(run * 16.0, along * 420.0, 5.0))) * smoothstep(0.35, 0.60, fast(vec3(run * 5.0, along * 60.0, 2.0)));
+            slit = max(0.75 * slit, smoothstep(0.74, 0.80, 0.8 * fast(vec3(run * 7.0, along * 95.0, 7.0)) + 0.2 * mid)); float peel = smoothstep(0.55, 0.80, fast(vec3(run * 5.0, along * 17.0, 9.0)));
+            c = mix(vec3(0.46, 0.43, 0.38), vec3(0.34, 0.235, 0.16), 0.55 * peel) * (0.80 + 0.30 * fine); c = mix(c, vec3(0.045, 0.036, 0.030), slit); bump = 0.18;
+        } else if (kind < 0.5 && wood > 1.5) c *= mix(vec3(1.15, 0.95, 0.85), vec3(1.60, 1.00, 0.70), smoothstep(0.35, 0.65, plate)); // pine: red plates
+        else if (kind < 0.5 && wood > 0.5) { c = mix(vec3(0.075, 0.078, 0.060), vec3(0.155, 0.150, 0.115), 0.6 * ridge + 0.4 * fine); c = mix(c, vec3(0.085, 0.115, 0.045), 0.6 * smoothstep(0.55, 0.75, big)); bump = 0.26; } // alder, smooth and mossy
+        face = normalize(n + bump * vec3(ridge - 0.5, plate - 0.5, mid - 0.5));
+    } else if (kind < 1.5) {
+        float grain = fast(vec3(q.x * 13.0 + q.y * 9.0, q.y * 50.0 + 8.0, q.z * 190.0)), line = fast(vec3(q.x * 30.0, q.z * 560.0, 4.0 + q.y * 30.0));
+        c = mix(vec3(0.215, 0.128, 0.064), vec3(0.465, 0.315, 0.178), 0.55 * grain + 0.30 * line + 0.15 * fine);
+        face = normalize(n + 0.16 * vec3(mid - 0.5, 0.0, line - 0.5)); rough = 0.78;
+    } else if (kind < 2.5) {
+        float bed = fast(vec3(q.x * 9.0 + big, q.y * 90.0, q.z * 9.0)), fleck = smoothstep(0.62, 0.82, 0.6 * mid + 0.4 * fine);
+        c = mix(vec3(0.060, 0.061, 0.062), vec3(0.165, 0.157, 0.143), 0.38 * bed + 0.34 * big + 0.28 * mid) * (0.74 + 0.52 * fine);
+        c *= wood > 2.5 ? vec3(1.24, 1.24, 1.20) : wood > 1.5 ? vec3(1.30, 1.00, 0.78) : wood > 0.5 ? vec3(0.76, 0.86, 0.94) : vec3(1.0);
+        c += vec3(0.055, 0.052, 0.046) * fleck; c = mix(c, vec3(0.10, 0.115, 0.055), (wood > 0.5 && wood < 2.5 ? 0.12 : 0.6) * smoothstep(0.58, 0.76, big) * smoothstep(0.1, 0.8, n.y));
+        face = normalize(n + 0.42 * (vec3(mid, fine, big) - 0.5)); rough = 0.90;
+    } else if (kind < 3.5) {
+        float side = fract(along + 0.0001), way = along; float vein = 1.0 - smoothstep(0.0, 0.10, side);
+        c = mix(vec3(0.120, 0.050, 0.018), vec3(0.420, 0.235, 0.090), clamp(run * 0.75 + 0.45 * (big - 0.5) + 0.25 * (mid - 0.3), 0.0, 1.0));
+        c *= 0.72 + 0.50 * fine; c = mix(c, vec3(0.42, 0.28, 0.14), 0.30 * vein); rough = 0.72;
+        c *= wood > 2.5 ? mix(vec3(0.95, 0.90, 0.75), vec3(1.15, 1.42, 0.90), smoothstep(0.25, 0.70, run)) : wood > 1.5 ? vec3(0.92, 0.72, 0.62) : wood > 0.5 ? vec3(1.05, 1.40, 1.70) : vec3(1.0);
+        e = c * 0.05; face = normalize(n + 0.30 * (vec3(mid, big, fine) - 0.5));
+    } else if (kind < 4.5) {
+        float hair = fast(vec3(run * 90.0, along * 60.0, 2.0));
+        c = mix(vec3(0.170, 0.100, 0.048), vec3(0.500, 0.350, 0.190), 0.55 * run + 0.45 * hair); rough = 0.80;
+    } else if (kind < 5.5) {
+        c = vec3(0.030, 0.019, 0.013) * (0.6 + 0.9 * mid); rough = 0.95;
+    } else if (kind < 6.5) {
+        float ground = 1.0 - smoothstep(0.30, 0.42, run), line = fast(vec3(along * 900.0, run * 9.0, 2.0));
+        c = mix(vec3(0.10, 0.10, 0.108), vec3(0.50, 0.51, 0.53) * (0.8 + 0.3 * line), ground); materialMetallic = 0.55; rough = 0.34; e = vec3(0.018, 0.020, 0.023) * (0.4 + ground);
+    } else if (kind < 7.5) {
+        float spot = smoothstep(0.64, 0.76, fast(vec3(run * 22.0, along * 95.0, 5.0)));
+        c = mix(vec3(0.090, 0.066, 0.042), vec3(0.215, 0.165, 0.105), 0.5 * mid + 0.5 * fast(vec3(run * 13.0, along * 40.0, 1.0))); c = mix(c, vec3(0.34, 0.29, 0.21), 0.6 * spot); rough = 0.70;
+    } else if (kind < 8.5) {
+        e = vec3(0.95, 0.58, 0.19) * 0.55;
+    } else if (kind < 9.5) {
+        // Turned earth: dry and crumbly where it lies loose, dark and damp at the bottom.
+        float clod = smoothstep(0.35, 0.75, mid), crumb = smoothstep(0.52, 0.80, fast(t * 260.0 + 3.0));
+        c = mix(vec3(0.088, 0.062, 0.043), vec3(0.036, 0.025, 0.018), clamp(run * 1.05 + 0.25 * (big - 0.5), 0.0, 1.0));
+        c *= (0.55 + 0.45 * clod + 0.55 * fine) * (0.80 + 0.45 * crumb); c = mix(c, vec3(0.17, 0.155, 0.135), 0.45 * smoothstep(0.78, 0.86, fast(t * 92.0 + 11.0)));
+        face = normalize(n + 0.75 * (vec3(mid, fine, fast(t.yzx * 190.0)) - 0.5)); rough = 0.97;
+    } else if (kind > 10.5) {
+        if (kind < 11.5) { // flint: dark glassy faces under a chalky rind
+            float rind = smoothstep(0.60, 0.70, 0.7 * big + 0.3 * mid);
+            c = mix(vec3(0.040, 0.044, 0.050) * (0.6 + 1.0 * mid), vec3(0.33, 0.31, 0.27) * (0.7 + 0.5 * fine), rind); rough = mix(0.66, 0.92, rind);
+            face = normalize(n + 0.38 * (vec3(big, mid, fine) - 0.5));
+        } else if (kind < 12.5) { // pyrite and brass
+            c = mix(vec3(0.20, 0.150, 0.070), vec3(0.58, 0.47, 0.25), 0.5 * mid + 0.5 * fine) * (0.45 + 0.75 * big); materialMetallic = 0.65; rough = 0.40;
+            face = normalize(n + 0.22 * (vec3(mid, fine, big) - 0.5)); e = c * 0.04;
+        } else { // felt of a dried fungus
+            c = mix(vec3(0.20, 0.105, 0.048), vec3(0.36, 0.215, 0.110), 0.6 * mid + 0.4 * fine); rough = 0.98; face = normalize(n + 0.6 * (vec3(mid, fine, big) - 0.5));
+        }
+    } else {
+        // A broad living leaf: its rib, the veins that leave it, and a waxy face.
+        float off = abs(run - 0.5) * 2.0, rib = 1.0 - smoothstep(0.02, 0.07, off);
+        float vein = 1.0 - smoothstep(0.03, 0.14, abs(fract(wood > 2.5 || wood > 0.5 && wood < 1.5 ? run * 9.0 : along * 13.0 - off * 1.7) - 0.5) * 2.0);
+        c = mix(vec3(0.045, 0.115, 0.022), vec3(0.120, 0.225, 0.052), 0.55 * big + 0.45 * mid) * (0.78 + 0.34 * fine);
+        c = mix(c, vec3(0.20, 0.29, 0.10), 0.75 * rib + 0.34 * vein * (1.0 - rib)); c = mix(c, vec3(0.19, 0.145, 0.05), 0.55 * smoothstep(0.90, 1.0, off));
+        face = normalize(n + 0.16 * (vec3(mid, big, fine) - 0.5)); rough = 0.46; e = c * 0.03;
+    }
+    float burnt = smoothstep(0.03, 0.30, heat), glow = smoothstep(0.36, 1.0, heat + 0.22 * (mid - 0.5));
+    if (kind < 7.5 || kind > 8.5) { c = mix(c, vec3(0.016, 0.013, 0.012) * (0.7 + 0.8 * fine), burnt); e += mix(vec3(1.5, 0.11, 0.006), vec3(4.2, 1.15, 0.16), glow) * glow * (0.45 + 0.9 * big); }
+#ifdef CHOSEN
+    float rim = 1.0 - abs(dot(n, vViewDirection)); e += c * 0.30 + vec3(0.85, 0.50, 0.15) * (0.05 + 0.42 * rim * rim);
+#endif
+    materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e; materialWorldNormal = face;
+}`,
+  // Its smoke and flames: vColor is seed, clock, strength and 0 for smoke, 1 for a flame.
+  craftAir: `varying vec2 vUv;
+varying vec3 vWorldPosition;
+uniform sampler2D noise;
+uniform sampler2D opaqueViewDepth;
+float fast(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    vec2 two = textureLod(noise, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0, 0.0).yx;
+    return mix(two.x, two.y, f.z);
+}
+void main() {
+    float seed = vColor.r, clock = vColor.g, strong = vColor.b;
+    float near = clamp((textureLod(opaqueViewDepth, vScreenUv, 0.0).r - vViewDepth) / 0.015, 0.0, 1.0) * smoothstep(0.05, 0.16, vViewDepth);
+    if (vColor.a > 1.5) { // a lens, the light behind it and the spot where it falls
+        float off = length(vUv), seen = smoothstep(-0.006, 0.0, textureLod(opaqueViewDepth, vScreenUv, 0.0).r - vViewDepth);
+        if (vColor.a < 2.5) {
+            float shine = smoothstep(0.16, 0.0, abs(vUv.x * 0.8 + vUv.y * 0.6 + 0.35)) * smoothstep(0.95, 0.5, off);
+            gl_FragColor = vec4(mix(vec3(0.42, 0.50, 0.54), vec3(1.5, 1.25, 0.95), shine), (step(off, 1.0) * (0.10 + 0.22 * smoothstep(0.55, 1.0, off)) + 0.40 * shine) * seen);
+        } else if (vColor.a < 3.5) gl_FragColor = vec4(1.6, 1.15, 0.62, strong * (1.0 - vUv.x * vUv.x) * 0.5 * seen);
+        else if (vColor.a > 4.5) gl_FragColor = vec4(mix(vec3(3.2, 0.75, 0.08), vec3(5.0, 2.6, 0.7), 1.0 - off), clamp(1.5 * (1.0 - off), 0.0, 1.0) * strong * seen);
+        else gl_FragColor = vec4(mix(vec3(1.6, 1.15, 0.6), vec3(7.0, 5.6, 3.6), strong * strong), clamp(1.25 * (1.0 - smoothstep(0.45, 1.0, off)), 0.0, 1.0) * mix(0.35, 1.0, strong) * seen);
+    } else if (vColor.a > 0.5) {
+        float h = 0.5 + 0.5 * vUv.y, sway = (fast(vec3(seed * 40.0, h * 2.2 - clock * 3.4, seed * 9.0)) - 0.5) * 1.5 * h * h;
+        float lick = fast(vec3(vUv.x * 1.9 + seed * 50.0, h * 3.1 - clock * 4.6, 2.0 + seed * 30.0));
+        float wide = (0.16 + 0.72 * pow(1.0 - h, 0.75)) * smoothstep(0.0, 0.13, h) * (0.72 + 0.56 * lick);
+        float x = abs(vUv.x - sway) / max(wide, 0.01), body = (1.0 - smoothstep(0.35, 1.0, x)) * (1.0 - smoothstep(0.50, 1.0, h + 0.5 * (0.5 - lick)));
+        float hot = clamp(1.25 * body - 0.55 * h, 0.0, 1.0);
+        vec3 fire = mix(vec3(1.9, 0.30, 0.016), vec3(4.4, 2.05, 0.46), hot); fire = mix(fire, vec3(0.35, 0.50, 1.6), 0.5 * (1.0 - smoothstep(0.0, 0.16, h)));
+        gl_FragColor = vec4(fire, clamp(body * 1.15, 0.0, 0.90) * strong * near);
+    } else {
+        float round = dot(vUv, vUv); vec3 at = vec3(vWorldPosition.x * 21.0, vWorldPosition.y * 11.0 - clock * 1.5, vWorldPosition.z * 21.0 + seed * 20.0);
+        float bend = fast(at), big = fast(at + vec3(1.5 * bend, 3.0, 1.1)), small = fast(at * 1.9 + 5.0), shape = 0.68 * big + 0.32 * (1.0 - abs(2.0 * small - 1.0));
+        float body = clamp(1.0 - round, 0.0, 1.0) * clamp(1.3 - 1.15 * sqrt(round) + 1.7 * (shape - 0.55), 0.0, 1.0) * smoothstep(0.25, 0.8, shape);
+        gl_FragColor = vec4(mix(vec3(0.34, 0.33, 0.33), vec3(0.66, 0.62, 0.58), 0.5 + 0.5 * vUv.y) * (0.75 + 0.5 * big), clamp(body * strong, 0.0, 0.75) * near);
+    }
 }`,
   // The wooden board.
   board: `varying vec3 vWorldPosition;

@@ -55,7 +55,7 @@ class CookingGuide {
     if (!(f & SiteFlag.Whole)) return '丸焼きには切る前の鹿が必要　別の見本を選べます';
     if (!this.yard.editor.creating) {
       if (!(f & SiteFlag.Nailed)) return '一頭のままなら鹿をタップして再び竿にくくれます';
-      return f & SiteFlag.Fire ? '「調理場を作る」→「鹿をくくる」' : '「調理場を作る」で火を起こし、鹿を竿にくくろう';
+      return f & SiteFlag.Fire ? '「調理場を作る」→「鹿をくくる」' : '「火を起こす」で焚き火を作り、鹿を竿にくくろう';
     }
     if (this.yard.editor.selection >= 0) return '空いた地面をタップして竿の操作に戻ろう';
     if (!(f & SiteFlag.Fire)) return f & SiteFlag.Tinder ? '「火を起こす」のあと「鹿をくくる」' : '奥の竿の下に枯れ枝を横に並べよう';
@@ -76,7 +76,7 @@ class CookingGuide {
     if ((f & SiteFlag.Tripod) && (f & SiteFlag.Fire)) return '小さな肉を岩で選んで「枝に吊るす」';
     if (f & SiteFlag.Tinder) return '「火を起こす」を押して、左右にこする';
     if (!(f & (SiteFlag.Fire | SiteFlag.Heating))) return f & SiteFlag.Near ?
-      '短い枯れ枝を広場の好きな所へ引っぱる' : '「調理場を作る」で枯れ枝から火を起こそう';
+      '短い枯れ枝を広場の好きな所へ引っぱる' : '「火を起こす」で、焼くための焚き火を作れる';
     if (f & (SiteFlag.Suspended | SiteFlag.Wrapped)) return '';
     if (!(f & SiteFlag.Meat)) return f & SiteFlag.Plate ? '岩の肉を選んで「火の上へ」' : '「鹿を切る」で肉を切り出そう';
     if (level < Math.fround(.035)) return '火の近くに肉を移そう';

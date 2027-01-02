@@ -20,7 +20,7 @@ type Calls<T, K extends keyof T> = {
   [P in K]: T[P] extends (...args: infer A) => unknown ? [P, A] : never
 }[K];
 type Change =
-  | Calls<MeatPage, 'program' | 'material' | 'texture' | 'text' | 'freeTexture' | 'freeMesh' | 'upload' | 'present' | 'photo'>
+  | Calls<MeatPage, 'program' | 'material' | 'texture' | 'text' | 'freeTexture' | 'freeMesh' | 'upload' | 'present' | 'photo' | 'craftState'>
   | Calls<CookingHud, 'button' | 'timer' | 'label' | 'trim'>
   | ['stage', Parameters<BrowserInput['stage']>]
   | ['album', []]
@@ -94,6 +94,7 @@ class SimulationWorker {
   note(text: string) { this.notices.push(text); }
   ahead = new AheadPieces();
   readonly album = { all: () => this.changes.push(['album', []]) };
+  craftState(...args: Parameters<MeatPage['craftState']>) { this.changes.push(['craftState', args]); }
   photo(text: string) { this.changes.push(['photo', [text]]); }
   program(...args: Parameters<MeatPage['program']>) { this.changes.push(['program', args]); }
   material(...args: Parameters<MeatPage['material']>) { this.changes.push(['material', args]); }
