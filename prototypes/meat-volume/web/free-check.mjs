@@ -8,6 +8,7 @@ let bad = 0;
 const free = 'meatPage.craft.free', body = id => `${free}.world.bodies.find(b=>b.id==='${id}')`;
 
 async function play(name, work, game = false) {
+  const phone = name === 'lesson';
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'free-check-')), mark = path.join(home, 'DevToolsActivePort');
   const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', `--window-size=${W},${H + 87}`, 'about:blank'], { stdio: 'ignore' });
   for (let n = 0; n < 200 && !fs.existsSync(mark); n++) await sleep(150);
@@ -34,7 +35,8 @@ async function play(name, work, game = false) {
       for (let k = 1; k < points.length; k++) for (let m = 1; m <= steps; m++) { const [a, b] = [points[k - 1], points[k]]; await mouse('mouseMoved', a[0] + (b[0] - a[0]) * m / steps, a[1] + (b[1] - a[1]) * m / steps); await sleep(12); }
       await sleep(60); if (up) { await mouse('mouseReleased', ...points.at(-1)); await sleep(300); }
     },
-    take: async (b, s, to) => g.drag([await g.at(await g.on(b, s)), await g.at(typeof to === 'string' ? await g.on(...to.split(' ')) : to)], 20),
+    /** A stick is raised or swung by the handles that show once it has been touched. */
+    take: async (b, s, to) => { if (s && (s > .7 || s < .3)) { const m = await g.at(await g.on(b, .5)); await g.drag([m, m], 1); } return g.drag([await g.at(await g.on(b, s)), await g.at(typeof to === 'string' ? await g.on(...to.split(' ')) : to)], 20); },
     /** Lifts the far end until the stick stands, then sets it down at x, z. */
     stand: async (b, x, z, long) => { const [a, , c] = await g.on(b, 0); await g.take(b, .9, [a, long + .03, c]); await g.take(b, .45, [x, .45 * long, z]); },
     sharpen: async b => { const k = await g.at(await ev(`${free}.tools[0].at`)), p = await g.at(await g.on(b, .20)), q = await g.at(await g.on(b, 0)); await g.drag([k, p, q, p, q, p, q, p, q], 8); },
@@ -42,6 +44,15 @@ async function play(name, work, game = false) {
     vine: async (to, turns = 0) => { const t = await ev(`${free}.tools.filter(t=>t.kind==='vine'&&!t.spent).at(-1).at`), c = await g.at(to); await g.drag([await g.at(t), c, ...Array.from({ length: turns * 12 }, (_, k) => [c[0] + 36 * Math.cos(k * .55), c[1] + 36 * Math.sin(k * .55)])], turns ? 4 : 14); },
     cross: () => ev(`${free}.spots().find(s=>s.at[1]>.15&&!${free}.world.lashed(s.a,s.b))?.at`),
     hang: async (meat, b, s) => { await g.vine(await g.on(meat, 0)); await g.take(meat, 0, `${b} ${s}`); },
+    /** The same with a finger; `points` in pixels. A second finger may turn about the first one at the end. */
+    touch: async (points, steps = 16, hold = 0, twist = 0) => {
+      const send = (type, ...all) => call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y], id) => ({ x, y, id })) });
+      await send('touchStart', points[0]); await sleep(60);
+      for (let k = 1; k < points.length; k++) for (let m = 1; m <= steps; m++) { const [a, b] = [points[k - 1], points[k]]; await send('touchMove', [a[0] + (b[0] - a[0]) * m / steps, a[1] + (b[1] - a[1]) * m / steps]); await sleep(14); }
+      await sleep(hold);
+      if (twist) { const p = points.at(-1), q = a => [p[0] + 90 * Math.cos(a), p[1] + 90 * Math.sin(a)]; await send('touchStart', p, q(0)); for (let m = 1; m <= 12; m++) { await send('touchMove', p, q(twist * m / 12)); await sleep(20); } await g.look(); }
+      await send('touchEnd'); await sleep(250);
+    },
     up: b => ev(`(()=>{const b=${body(b)};return !!b.string&&b.grains[0].x[1]>.10})()`),
     words: () => ev("[...document.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.textContent.trim()).join('|')"),
     button: async text => ev(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith('${text}'));if(!b)return;const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
@@ -59,7 +70,8 @@ async function play(name, work, game = false) {
     say: () => ev(`(()=>{const f=${free},w=f.world;return w.bodies.filter(b=>b.kind!=='stone').map(b=>b.id+' '+b.grains.slice(0,2).map(g=>g.x.map(v=>v.toFixed(2))).join('>')+(b.plant?' in '+b.plant.depth.toFixed(3):'')+(b.string?' hangs':'')).join('; ')+' ties '+w.lashes.map(l=>l.wraps)+' left '+f.left?.id})()`),
   };
   try {
-    await call('Page.enable'); await call('Runtime.enable'); await call('Page.navigate', { url: name === 'choice' ? url : url + (url.includes('?') ? '&' : '?') + 'free=1' + (game ? '' : '&sample=1') });
+    await call('Page.enable'); await call('Runtime.enable');
+    if (phone) { await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await call('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true }); } await call('Page.navigate', { url: name === 'choice' ? url : url + (url.includes('?') ? '&' : '?') + 'free=1' + (game ? '' : '&sample=1') });
     for (let n = 0; n < 300 && !(await ev('window.meatPage?.began||0')); n++) await sleep(100);
     if (name !== 'choice') { await g.click('火を起こす', 900); await sleep(1500); }
     const say = await work(g);
@@ -163,6 +175,38 @@ games.choice = async g => {
   const ring = await g.ev("new Set([...window.meatPage.craft.things.values()].filter(t=>t.name==='stone').map(t=>t.to.map(v=>v.toFixed(3)).join())).size"); if (ring !== 6) return `only ${ring} stones about the fire`;
   const up = await games.deer(g); if (up !== true) return up;
   return !await g.button('自由に組む') || 'the button still stands there though the fire burns';
+};
+/** A phone, fingers only, and somebody who does nothing but what the lesson says. */
+games.lesson = async g => {
+  const tap = async text => { for (let n = 0; n < 100 && !await g.button(text); n++) await sleep(100); await sleep(300); const p = await g.button(text); if (!p) throw Error(`no button ${text}; there are ${await g.words()}`); await g.touch([p], 1, 60); };
+  await sleep(1200); await g.look(); await tap('教わる'); await sleep(500);
+  const now = () => g.ev(`(()=>{const u=meatPage.craft.guide,l=u.lesson(),r=document.getElementById('craft').getBoundingClientRect(),k=r.width/1920,p=v=>{if(!v)return;const q=u.place(v);return [r.left+q.x*k,r.top+q.y*k]};return l&&{no:l.no,text:l.text,from:p(l.button??l.from),to:p(l.to),long:!!l.long,button:!!l.button}})()`);
+  let before = '', same = 0, seen = 0;
+  for (let n = 0; n < 60; n++) {
+    const l = await now(); if (!l) return 'the lesson has nothing to say';
+    if (l.text !== before) { console.log(`     ${l.no} ${l.text}`); before = l.text; same = 0; if (seen !== l.text) { await sleep(1700); await g.look(); seen = l.text; } } else if (++same > 7) return `the lesson does not go on after: ${l.text}`;
+    if (l.text.startsWith('これで台')) break;
+    if (!l.from) { await sleep(300); continue; }
+    if (l.long) await g.touch([l.from], 1, 220); else if (l.to) { const lift = l.no > 1 ? 390 * .085 : 0; await g.touch([l.from, [l.to[0], l.to[1] + lift]], 22, 150); } else await g.touch([l.from], 1, 40);
+    await sleep(l.button && !l.long ? 1500 : 400);
+  }
+  if (!before.startsWith('これで台')) return `it ended at: ${before}`;
+  // Turning with two fingers, a handle, and a touch on nothing.
+  const free5 = await g.at(await g.on('s5', .5)); await g.touch([free5], 1, 30); await g.look();
+  const way = () => g.ev(`(()=>{const w=${body('s5')}.rod.way;return Math.atan2(w[2],w[0])})()`), a = await way(); await g.touch([free5, [free5[0], free5[1] + 20]], 8, 50, 1.0); const d = Math.abs(await way() - a); if (d < .6) return `two fingers turned it by ${d.toFixed(2)} only`;
+  const top = await g.ev(`(()=>{const g=${free}.grips[1].at,r=document.getElementById('game').getBoundingClientRect();return [r.left+g[0]*r.width,r.top+g[1]*r.height]})()`); await g.touch([top, [top[0], top[1] - 110]], 20, 100); await g.look();
+  const up = await g.ev(`${body('s5')}.rod.way[1]`); if (Math.abs(up) < .5) return `the handle raised it by ${up.toFixed(2)} only`;
+  await tap('肉を取りに行く'); await sleep(2500); await g.look();
+  return !!await g.button('鹿を切る') || `no way back to the deer: ${await g.words()}`;
+};
+/** The second half of the lesson: the cut goes on the stand, nearer to the fire, and cooks. */
+games.lessonMeat = async g => {
+  await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.take('s0', .5, [0, .46, 0]); await g.click('教わる'); await g.head(); await g.click('組んだ台に掛ける'); await sleep(2500); await g.look();
+  const say = () => g.ev('(l=>l&&l.no+l.text)(meatPage.craft.guide.lesson())'), a = await say(); if (!a?.startsWith('6')) return `instead of the sixth step: ${a}`;
+  const [from, to] = await g.ev(`(()=>{const u=meatPage.craft.guide,l=u.lesson(),r=document.getElementById('craft').getBoundingClientRect(),k=r.width/1920;return [l.from,l.to].map(v=>{const q=u.place(v);return [r.left+q.x*k,r.top+q.y*k]})})()`); await g.drag([from, to], 20); await sleep(900); await g.look();
+  if (!await g.up('cut')) return 'the cut does not hang'; const b = await say(), high = (await g.on('cut', 0))[1]; if (!b?.startsWith('7')) return `instead of the last step: ${b}`;
+  await g.click('火に近づける'); await sleep(900); const low = (await g.on('cut', 0))[1]; if (low > high - .03) return `nearer went from ${high.toFixed(2)} to ${low.toFixed(2)}`;
+  await g.click('この台で焼く'); await sleep(3500); await g.look(); return !!await g.button('早送り') || 'nothing cooks';
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
 if (pictures) fs.mkdirSync(pictures, { recursive: true });

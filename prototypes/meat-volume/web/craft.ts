@@ -32,6 +32,7 @@ class CraftYard {
   private readonly oven: CraftOven;
   /** The yard without recipes, see craft-free.ts. Its button stands beside the one that makes a fire; with ?free=1 there is no other. */
   private free?: FreeCraft;
+  private guide?: FreeGuide;
   private readonly always = new URLSearchParams(location.search).get('free') === '1';
   private readonly choice = document.getElementById('craftFree') as HTMLButtonElement;
   private readonly tend = document.getElementById('craftTend') as HTMLButtonElement;
@@ -122,12 +123,13 @@ class CraftYard {
   private choose(bench: RigBench) {
     this.free = new FreeCraft({ ...bench, ray: (x, y) => this.ray(x, y), steam: at => this.steam(at) }, new URLSearchParams(location.search).get('sample') === '1');
     this.show.textContent = '困った時'; this.more.textContent = '最初に戻す';
+    this.guide = new FreeGuide(this.free, this.root, p => this.onScreen(p));
     this.fresh();
   }
   /** The yard with its recipes again. */
   private unchoose() {
     if (!this.free || this.always) return;
-    this.free = undefined;
+    this.free = undefined; this.guide?.remove(); this.guide = undefined;
     this.show.textContent = 'お手本を見る';
     this.hand.style.opacity = '0';
     this.fresh();
@@ -440,7 +442,7 @@ class CraftYard {
       try { c.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
       const [x, y] = place(e);
       this.pointer = { id: e.pointerId, x, y, downX: x, downY: y, moved: 0, last: this.ground(x, y), fall: 0 };
-      this.down(x, y);
+      this.down(x, y, e.pointerType === 'touch');
     });
     on('pointermove', e => { if (this.pointer?.id === e.pointerId) this.move(...place(e)); });
     on('pointerup', e => { if (this.pointer?.id === e.pointerId) this.up(false); });
@@ -453,13 +455,20 @@ class CraftYard {
     const k = this.look!;
     return { from: sub(k.eye, CraftYard.middle), way: add(k.way, sub(times(k.right, (2 * x - 1) / CraftYard.lensX), times(k.up, (2 * y - 1) / CraftYard.lensY))) };
   }
-  /** The wheel, or a second finger, brings the free yard nearer. */
+  /** The wheel, or a second finger, brings the free yard nearer. While something is in the hand they turn it instead. */
   private twoFingers() {
-    const c = this.canvas, on = new Map<number, [number, number]>(), far = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-    let last = 0;
-    c.addEventListener('wheel', e => { if (this.active && this.free) { e.preventDefault(); this.free.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022)); } }, { passive: false });
-    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = far(); if (this.pointer) this.up(true); } });
-    c.addEventListener('pointermove', e => { if (on.has(e.pointerId)) { on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2 && last) { const d = far(); this.free?.zoom(last / Math.max(1, d)); last = d; } } });
+    const c = this.canvas, on = new Map<number, [number, number]>(), apart = () => { const [a, b] = [...on.values()]; return { far: Math.hypot(a[0] - b[0], a[1] - b[1]), angle: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
+    let last = { far: 0, angle: 0 }, twist = false;
+    c.addEventListener('wheel', e => { if (!this.active || !this.free) return; e.preventDefault(); const d = Math.max(-60, Math.min(60, e.deltaY)); if (this.free.turns) this.free.twist(d * .004); else this.free.zoom(Math.exp(d * .0022)); }, { passive: false });
+    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = apart(); twist = this.free.turns; if (this.pointer && !twist) this.up(true); } });
+    c.addEventListener('pointermove', e => {
+      if (!on.has(e.pointerId)) return;
+      on.set(e.pointerId, [e.clientX, e.clientY]);
+      if (on.size !== 2 || !this.free) return;
+      const now = apart();
+      if (twist) { let d = now.angle - last.angle; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; this.free.twist(d); } else if (last.far) this.free.zoom(last.far / Math.max(1, now.far));
+      last = now;
+    });
     for (const end of ['pointerup', 'pointercancel'] as const) window.addEventListener(end, e => on.delete(e.pointerId));
   }
   private ground(x: number, y: number, high = 0): Vec {
@@ -494,10 +503,10 @@ class CraftYard {
     return f.step === FireStep.Grow && ['twigs', 'wood', 'stone'].includes(t.name);
   }
 
-  private down(x: number, y: number) {
+  private down(x: number, y: number, fingers = false) {
     const f = this.fire, w = CraftYard.work;
     this.quiet = 0;
-    if (this.free) return this.free.down(x, y);
+    if (this.free) return this.free.down(x, y, fingers);
     if (f.step === FireStep.Build) {
       // What was begun comes first where things lie close together.
       this.usesOven = !this.rig.busy && !(this.rig.under !== 'none' && this.rig.reaches(x, y)) && this.oven.down(x, y);
@@ -1093,9 +1102,11 @@ class CraftYard {
       this.hint.hidden = !text || off; this.back.hidden = this.show.hidden = this.more.hidden = off; this.lungs.hidden = true; this.back.textContent = '鹿に戻る';
       this.cook.hidden = off || !(game ? this.free.loaded : this.free.stands);
       if (this.cook.textContent !== go) this.cook.textContent = go;
-      const on = this.free.left?.rod.at(.5), [x, y] = on ? this.onScreen(on) : [0, 0]; // the hand that keeps something from falling
-      this.hand.toggleAttribute('hidden', !on);
-      if (on) { this.hand.style.transform = `translate(${x * 1920 - 34}px, ${y * 1080 - 8}px) scale(.8)`; this.hand.style.opacity = '.75'; }
+      const show = this.guide!.update(off || !!this.from, !!this.pointer), on = this.free.left?.rod.at(.5); // the hand that shows something, or keeps something from falling
+      this.hand.toggleAttribute('hidden', !show && !on);
+      if (show) { this.hand.style.transform = `translate(${show.x - 34}px, ${show.y - 8}px) scale(${show.press ? .92 : 1.08})`; this.hand.style.opacity = String(show.clear); }
+      else if (on) { const [x, y] = this.onScreen(on); this.hand.style.transform = `translate(${x * 1920 - 34}px, ${y * 1080 - 8}px) scale(.8)`; this.hand.style.opacity = '.75'; }
+      this.hand.classList.toggle('press', !!show?.press);
       return;
     }
     const build = f.step === FireStep.Build, free = build && !this.rig.busy && !this.oven.busy && !this.leaving && !this.leaveSoon && !this.inPit.state;
