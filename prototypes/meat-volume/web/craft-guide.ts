@@ -17,6 +17,9 @@ class FreeGuide {
   private readonly card: HTMLElement;
   private readonly teach: HTMLButtonElement;
   private readonly cook: HTMLButtonElement;
+  private readonly leave: HTMLButtonElement;
+  private readonly edge: SVGSVGElement;
+  private readonly land: SVGSVGElement;
   private learning = false;
   private looked = -1; // how far the eye had gone when the lesson began
   private asked: boolean;
@@ -29,13 +32,14 @@ class FreeGuide {
 
   constructor(private readonly free: FreeCraft, root: HTMLElement, private readonly onScreen: (p: Vec) => [number, number]) {
     const get = <T extends HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
-    this.pad = get('craftPad'); this.name = get('craftName'); this.panel = get('craftLesson'); this.card = get('craftCard'); this.teach = get('craftTeach'); this.cook = get('craftCook');
+    this.pad = get('craftPad'); this.name = get('craftName'); this.panel = get('craftLesson'); this.card = get('craftCard'); this.teach = get('craftTeach'); this.cook = get('craftCook'); this.leave = get('craftDrop'); this.edge = root.querySelector<SVGSVGElement>('#craftEdge')!; this.land = root.querySelector<SVGSVGElement>('#craftLand')!;
     this.grips = Array.from(root.querySelectorAll<HTMLElement>('.craftGrip'));
     this.asked = FreeGuide.kept;
     const [yes, no] = Array.from(this.card.querySelectorAll('button')), { signal } = this.end, pad = this.pad;
     yes.addEventListener('click', () => this.begin(), { signal });
     no.addEventListener('click', () => this.never(), { signal });
     this.teach.addEventListener('click', () => this.learning ? this.stop() : this.begin(), { signal });
+    this.leave.addEventListener('click', () => this.free.drop(), { signal });
     pad.addEventListener('pointerdown', e => { if (this.finger) return; e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch { /* already lifted */ } this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY }; pad.classList.add('held'); this.free.roll(true); }, { signal });
     pad.addEventListener('pointermove', e => {
       const f = this.finger;
@@ -53,7 +57,7 @@ class FreeGuide {
 
   private static get kept() { try { return localStorage.getItem('wild-free-taught') === '1'; } catch { return false; } }
   private never() { this.asked = true; try { localStorage.setItem('wild-free-taught', '1'); } catch { /* it asks again next time */ } }
-  private begin() { this.never(); this.learning = true; this.looked = this.free.looked; }
+  private begin() { this.never(); this.learning = true; this.free.drop(); this.looked = this.free.looked; }
   private stop() { this.learning = false; this.free.shine = this.free.aimAt = undefined; }
 
   /** Once a picture. Returns where the showing hand is. */
@@ -65,11 +69,13 @@ class FreeGuide {
     this.teach.hidden = !this.card.hidden;
     const word = this.learning ? '教わるのをやめる' : '教わる'; if (this.teach.textContent !== word) this.teach.textContent = word;
     this.pad.hidden = !f.canTurn && !this.finger;
+    this.leave.hidden = !f.byFinger || f.holds || !!this.finger || !f.chosen && !f.picked;
+    this.outline(); this.landing();
     const grips = f.grips;
     this.grips.forEach((g, n) => { const at = grips[n]?.at; g.hidden = !at; if (at) g.style.transform = `translate(${at[0] * 1920}px, ${at[1] * 1080}px)`; });
     const named = f.named;
     this.name.hidden = !named;
-    if (named) { const [x, y] = this.onScreen(named.at); if (this.name.textContent !== named.text) this.name.textContent = named.text; this.name.style.transform = `translate(${x * 1920}px, ${y * 1080 - 40}px) translate(-50%, -100%)`; }
+    if (named) { const [x, y] = this.onScreen(named.at); if (this.name.textContent !== named.text) this.name.textContent = named.text; this.name.style.transform = `translate(${x * 1920}px, ${y * 1080 - (named.covered ? 130 : 40)}px) translate(-50%, -100%)`; }
 
     const now = performance.now() / 1000, l = this.learning ? this.lesson() : undefined;
     f.shine = l?.body; f.aimAt = l?.aim;
@@ -89,14 +95,39 @@ class FreeGuide {
     const a = all[n], c = all[n + 1] ?? a, e = legs[n] ? clamp01(go / legs[n]) : 0;
     return { x: a.x + (c.x - a.x) * e, y: a.y + (c.y - a.y) * e, press: far ? t > .14 && t < .88 : t > .4 && t < .6, clear: Math.min(1, t * 9, (1 - t) * 9) * .9 };
   }
-  private hide() { for (const e of [this.pad, this.name, this.panel, this.card, this.teach, ...this.grips]) e.hidden = true; }
+  /** A white edge about what was chosen. It lies over the picture, so that the smallest thing shows, and what stands before something does not hide it. */
+  private outline() {
+    const on = this.free.edge; this.edge.toggleAttribute('hidden', !on);
+    if (!on) return;
+    const d = on.lines.map(l => 'M' + l.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L')).join(''), wide = on.wide + 8;
+    this.edge.querySelectorAll('path').forEach((p, n) => { p.setAttribute('d', d); p.setAttribute('stroke-width', String(wide + [0, 18, 12][n])); });
+  }
+  /** Where it comes down when the hand lets go. */
+  private landing() {
+    const d = this.free.lands.map(l => 'M' + l.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L') + 'Z').join('');
+    this.land.toggleAttribute('hidden', !d);
+    if (d) this.land.querySelectorAll('path').forEach(p => p.setAttribute('d', d));
+  }
+  private hide() { this.land.toggleAttribute('hidden', true);  this.edge.toggleAttribute('hidden', true); for (const e of [this.pad, this.leave, this.name, this.panel, this.card, this.teach, ...this.grips]) e.hidden = true; }
   private place(p: Point): { x: number; y: number } {
     if (Array.isArray(p)) { const [x, y] = this.onScreen(p); return { x: x * 1920, y: y * 1080 }; }
     return p instanceof HTMLElement ? { x: p.offsetLeft + p.offsetWidth * .5, y: p.offsetTop + p.offsetHeight * .62 } : p;
   }
 
   // ---- the lesson ----
+  /** The same work for a finger, which first chooses and then moves from a place beside the thing. */
   private lesson(): FreeLesson | undefined {
+    const l = this.plan(), f = this.free;
+    if (!l || !FreeGuide.coarse || !l.path.length) return l;
+    const name = /([^。]*?)をつかんで、/.exec(l.text)?.[1];
+    if (!name) return l;
+    const has = l.move === 'whittle' ? f.picked?.kind === 'knife' : l.move === 'wind' ? f.picked?.kind === 'vine' : f.chosen === l.body, more = l.text.slice(0, l.text.indexOf(name));
+    if (!has && !f.holds) return { no: l.no, move: 'touch', text: `${more}${name}に触って、選ぶ。白い縁が付く`, path: [l.path[0]], body: l.move === 'whittle' ? undefined : l.body };
+    const all = l.path.map(p => this.place(p)), fits = (x: number, y: number) => all.every(p => p.x + x > 20 && p.x + x < 1900 && p.y + y > 20 && p.y + y < 1060) && !(all[0].x + x < 400 && all[0].y + y > 420) && !(all[0].x + x > 1560 && (all[0].y + y < 440 || all[0].y + y > 900));
+    const [x, y] = [[0, 190], [-170, 110], [170, 110], [-210, 0], [210, 0], [0, -190], [-320, -60], [320, -60]].find(([x, y]) => fits(x, y)) ?? [0, 0];
+    return { ...l, text: l.text.replace(`${name}をつかんで、`, `離れた所をなぞって、${name.replace('の真ん中', '')}を動かす。`).replace('つかんだまま', '指を離さずに'), path: all.map(p => ({ x: p.x + x, y: p.y + y })) };
+  }
+  private plan(): FreeLesson | undefined {
     const f = this.free, w = f.world, cook = this.cook.hidden ? [] : [this.cook], game = f.game?.body;
     if (game) {
       const bar = w.bodies.filter(b => b.kind === 'stick').find(b => f.look(b).cradled) ?? w.bodies.find(b => b.kind === 'stick' && !w.lying(b)), at = game.grains[0].x;
@@ -117,7 +148,7 @@ class FreeGuide {
     }
     const bound = Math.max(0, ...w.lashes.filter(l => l.a.rod.body === laid || l.b.rod.body === laid).map(l => l.wraps)), spot = f.crossing(laid);
     if (spot && (bound < 3 || f.using === 'vine')) {
-      const v = f.vine, c = this.place(spot), ring = Array.from({ length: 25 }, (_, n) => ({ x: c.x + 62 * Math.cos(n * TAU / 12), y: c.y + 62 * Math.sin(n * TAU / 12) }));
+      const v = f.vine, c = this.place(spot), ring = Array.from({ length: 31 }, (_, n) => ({ x: c.x + 62 * Math.cos(n * TAU / 12), y: c.y + 62 * Math.sin(n * TAU / 12) }));
       return { no: 5, move: 'wind', text: '蔓をつかんで、棒が重なった所へ。つかんだまま、そのまわりをぐるぐる 2 周まわす', path: v ? [v.at, c, ...ring] : [], aim: undefined };
     }
     return { no: 5, move: 'press', text: 'これで台ができた。「肉を取りに行く」を押して、焼く肉を切ってこよう', path: cook, pulse: cook[0] };
@@ -136,7 +167,7 @@ class FreeGuide {
     }
     const x = other ? -Math.sign(other.grains[0].x[0] || 1) * .33 : b.grains[0].x[0] < 0 ? -.33 : .33;
     if (!set || f.hand?.body === b) return { no, move: 'carry', text: `${more}立てた棒をつかんで、火の${x > 0 ? '右' : '左'}の光る輪まで運ぶ`, path: [mid, [x, mid[1], 0]], body: b, aim: [x, .006, 0] };
-    const head = f.head(b), stones = f.world.bodies.filter(o => o.kind === 'stone'), far = (o: FreeBody) => Math.hypot(...sub(o.grains[0].x, b.grains[0].x)), stone = stones.sort((p, q) => far(p) - far(q))[0], up = add(head, [0, .16, 0]), down = add(head, [0, -.02, 0]);
+    const head = f.head(b), stones = f.world.bodies.filter(o => o.kind === 'stone'), far = (o: FreeBody) => Math.hypot(...sub(o.grains[0].x, b.grains[0].x)), stone = f.chosen?.kind === 'stone' ? f.chosen : stones.sort((p, q) => far(p) - far(q))[0], up = add(head, [0, .16, 0]), down = add(head, [0, -.02, 0]);
     return { no, move: 'pound', text: `${more}石をつかんで、棒の頭の上へ。上げて、下ろす。目盛りがいっぱいになるまでくり返す`, path: [stone.grains[0].x, up, down, up, down, up, down], body: stone };
   }
   private beam(b: FreeBody | undefined, forks: FreeBody[]): FreeLesson | undefined {

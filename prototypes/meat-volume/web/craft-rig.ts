@@ -68,7 +68,6 @@ class CraftRig {
   get done(): RigKind { return this.laid && this.stakes.every(s => s.tie >= 1) ? 'pole' : this.open >= 1 ? 'tripod' : 'none'; }
   get under() { return this.started; }
   get busy() { return this.step !== 'yard'; }
-  get carries() { return !!this.held; }
   private get stakes() { return this.parts.filter(p => p.kind === 'stake'); }
   private get legs() { return this.parts.filter(p => p.kind === 'leg'); }
   private part(id: string) { return this.parts.find(p => p.id === id)!; }

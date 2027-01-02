@@ -190,8 +190,8 @@ games.lesson = async g => {
     const l = await g.lesson(); if (!l) return 'the lesson has nothing to say';
     if (l.text !== before) { console.log(`     ${l.no} ${l.move}: ${l.text}`); before = l.text; same = 0; await sleep(1500); await g.look(); } else if (++same > 5) return `the lesson does not go on after: ${l.text}`;
     if (l.move === 'press') break;
-    const lift = ['carry', 'whittle', 'pound', 'wind'].includes(l.move) ? 33 : 0, path = l.path.map(([x, y], n) => [x, y + (n ? lift : 0)]), steps = l.move === 'wind' ? 3 : l.move === 'pound' || l.move === 'whittle' ? 7 : 18;
-    done.push([path, steps]); await g.touch(path, steps, 100, undefined, ['whittle', 'pound', 'wind'].includes(l.move)); await sleep(500);
+    const path = l.path, steps = l.move === 'wind' ? 3 : l.move === 'pound' || l.move === 'whittle' ? 7 : 18;
+    done.push([path, steps]); await g.touch(path, steps, 100, undefined, ['carry', 'whittle', 'pound', 'wind'].includes(l.move)); await sleep(500);
   }
   const taught = await built(); if (!before.startsWith('これで台') || !taught) return `it ended at: ${before}`;
   const extra = (await g.words()).split('|').filter(w => !words.includes(w)); if (extra.join() !== '肉を取りに行く') return `the lesson brought other buttons: ${extra}`;
@@ -223,16 +223,20 @@ games.slips = async g => {
     const all=[...f.world.bodies.filter(b=>!b.id.startsWith('m')).map(b=>b.id),'knife','vine'],end=()=>{f.up(true);f.reset()};
     const spot=id=>{const o=f.world.bodies.find(b=>b.id===id),p=o?o.rod.at(.15+.7*rnd()):[...f[id].at].map((v,k)=>k?v:v-(id==='knife'?.15*rnd():0));const q=c.onScreen(p);return [q[0]+off()/W,q[1]+off()/H]};
     const go=(p,px)=>{const a=6.2832*rnd();f.down(p[0],p[1],true);for(let k=1;k<=4;k++)f.move(p[0]+px*k/4*Math.cos(a)/W,p[1]+px*k/4*Math.sin(a)/H)},sel=()=>f.chosen?.id??f.picked?.kind??'';
-    const out={n:0,drag:0,wrong:0,none:0,slip:0,first:0,found:0,then:0,thenWrong:0,each:{}};
+    const out={n:0,moved:0,slip:0,first:0,found:0,then:0,thenWrong:0,slid:0,hops:0,each:{}},is=id=>{const u=f.pending?.on;return (u?.body?.id??u?.tool?.kind)===id};
     for(const id of all)for(let n=0;n<60;n++){out.n++;
-      go(spot(id),60);const h=held();h===id?out.drag++:h?out.wrong++:out.none++;const e=out.each[id]??=[0,0,{}];h===id?e[0]++:h?e[2][h]=(e[2][h]??0)+1:e[1]++;end();
+      go(spot(id),60);if(held())out.moved++;end();
       go(spot(id),14);if(held())out.slip++;end();
       const p=spot(id);let t=0;for(;t<4;t++){f.down(p[0],p[1],true);f.up();if(sel()===id)break}
-      if(!t)out.first++;if(t<4){out.found++;go(spot(id),60);const q=held();q===id?out.then++:q&&out.thenWrong++}end();}
+      const e=out.each[id]??=[0,0];if(!t){out.first++;e[0]++}if(t<4){out.found++;go([.15+.7*rnd(),.1+.8*rnd()],60);const q=held();q===id?out.then++:q&&out.thenWrong++}end();
+      // Without lifting: the finger slides towards what is meant, up to 35 degrees beside the way, until that shines.
+      let q=spot(id),h=0;f.down(q[0],q[1],true);if(!is(id)&&f.pending?.on){f.move(q[0]+16/W,q[1]);f.move(q[0],q[1]);
+        for(;h<6&&!is(id);h++){const at=f.hop.at,o=f.world.bodies.find(b=>b.id===id),v=c.onScreen(o?o.rod.at(f.along(at.x,at.y,o.rod).s):f[id].at),a=Math.atan2((v[1]-at.y)*H,(v[0]-at.x)*W)+(rnd()-.5)*1.2;q=[q[0]+25*Math.cos(a)/W,q[1]+25*Math.sin(a)/H];f.move(q[0],q[1])}}
+      const ok=is(id);f.up();if(ok&&sel()===id){out.slid++;out.hops+=h;e[1]++}end();}
     f.eye={yaw:.10,pitch:.62,far:2.35};return out})()`), pc = (a, b) => (100 * a / b).toFixed(1) + '%';
-  console.log(`     drag at once: meant ${pc(r.drag, r.n)}, another thing ${pc(r.wrong, r.n)}, nothing ${pc(r.none, r.n)}; a tap that slips 14 px moves something ${pc(r.slip, r.n)}; chosen by the first tap ${pc(r.first, r.n)}, within four ${pc(r.found, r.n)}; then dragged: meant ${pc(r.then, r.found)}, another ${pc(r.thenWrong, r.found)}`);
-  console.log('     of 60 each, meant/nothing/others:', Object.entries(r.each).map(([k, [a, b, o]]) => `${k} ${a}/${b}/${Object.entries(o).map(([k, n]) => k + ':' + n).join('+') || 0}`).join('  '));
-  await sleep(600); await g.look(); return r.wrong / r.n < .03 && r.slip / r.n < .01 && r.found / r.n > .97 && r.thenWrong / r.found < .02 && r.then / r.found > .95 || 'fingers still move what they do not mean';
+  console.log(`     with nothing chosen a drag moves something ${pc(r.moved, r.n)}, a tap that slips 14 px ${pc(r.slip, r.n)}; chosen by the first tap ${pc(r.first, r.n)}, within four ${pc(r.found, r.n)}, by sliding on ${pc(r.slid, r.n)} (${(r.hops / r.slid).toFixed(2)} steps); then dragged anywhere: meant ${pc(r.then, r.found)}, another ${pc(r.thenWrong, r.found)}`);
+  console.log('     of 60 each, first tap/sliding:', Object.entries(r.each).map(([k, e]) => k + ' ' + e.join('/')).join('  '));
+  await sleep(600); await g.look(); return r.moved / r.n < .03 && r.slip / r.n < .01 && r.found / r.n > .97 && r.slid / r.n > .95 && r.thenWrong / r.found < .02 && r.then / r.found > .95 || 'fingers still move what they do not mean';
 };
 const view = g => g.ev('meatPage.studio.at.map(v=>+v.toFixed(3))'), open = g => g.ev('meatPage.studio.active');
 /** The camera goes round, nearer and aside while the game stands still; the picture is the one that was looked at, and the game's own view is where it was. */
@@ -261,27 +265,41 @@ games.photoPhone = async g => {
   const ok = await shoot(g, () => g.touch([[400, 200], [560, 170]]), () => two([380, 200], [460, 200], [330, 200], [510, 200]), () => two([380, 200], [460, 200], [420, 160], [500, 160]), tap);
   return ok === true ? JSON.stringify(await g.ev(`${free}.eye`)) === f || 'the view of the yard moved' : ok;
 };
-/** A finger that rests goes about to choose and carries nothing; the glass shows what the finger hides. */
+/** Choosing and moving are two things: a finger that slides chooses the next thing, and what was chosen goes as the finger goes, wherever that is. */
 games.aim = async g => {
-  const send = (type, ...all) => g.call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y]) => ({ x, y })) }), glass = () => g.ev("!document.getElementById('loupe').hidden"), sel = () => g.ev(`${free}.chosen?.id??${free}.picked?.kind`);
-  const places = () => g.ev(`JSON.stringify(${free}.world.bodies.map(b=>b.grains.map(q=>q.x.map(v=>+v.toFixed(2)))))`);
+  const send = (type, ...all) => g.call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y], id) => ({ x, y, id })) }), sel = () => g.ev(`${free}.chosen?.id??${free}.picked?.kind??''`);
+  const places = not => g.ev(`JSON.stringify(${free}.world.bodies.filter(b=>b.id!=='${not}').map(b=>b.grains.map(q=>q.x.map(v=>+v.toFixed(2)))))`), eye = () => g.ev(`(()=>{const e=${free}.eye;return [e.yaw,e.pitch,e.far]})()`);
+  const slide = async (from, to, ms = 16) => { await send('touchStart', from); await sleep(50); for (let n = 1; n <= 14; n++) { await send('touchMove', [from[0] + (to[0] - from[0]) * n / 14, from[1] + (to[1] - from[1]) * n / 14]); await sleep(ms); } };
   await sleep(1500); const ids = await g.ev(`${free}.world.bodies.map(b=>b.id)`), was = await places(); let right = 0; const wrong = [];
+  // Always from the same long stick, towards what shines not yet.
   for (const id of ids) {
-    const p = await g.at(await g.on(id, .5)), q = [p[0] + 22, p[1] + 16]; await g.ev(`void ${free}.choose(undefined)`); await send('touchStart', q); await sleep(460);
-    for (let n = 1; n <= 8; n++) { await send('touchMove', [q[0] - 22 * n / 8, q[1] - 16 * n / 8]); await sleep(20); } await sleep(60);
-    if (id === ids[2]) { await g.look(); if (!await glass()) return 'no glass over the finger'; } await send('touchEnd'); await sleep(80); const s = await sel(); s === id ? right++ : wrong.push(`${id}>${s}`);
+    await g.ev(`void ${free}.drop()`); let p = await g.at(await g.on('s0', .5)), n = 0; await send('touchStart', p); await sleep(40);
+    for (let k = 1; k <= 3; k++) await send('touchMove', p = [p[0] + 6, p[1]]);
+    for (; n < 12; n++) {
+      const way = await g.ev(`(()=>{const f=${free},c=meatPage.craft,at=f.hop?.at,b=${body(id)};if(!at||f.pending.on?.body===b)return;const q=c.onScreen(b.rod.at(f.along(at.x,at.y,b.rod).s)),x=(q[0]-at.x)*16,y=(q[1]-at.y)*9,d=Math.hypot(x,y)||1;return [x/d,y/d]})()`);
+      if (!way) break;
+      for (let k = 1; k <= 4; k++) { await send('touchMove', [p[0] + way[0] * 6.2 * k, p[1] + way[1] * 6.2 * k]); await sleep(8); } p = [p[0] + way[0] * 24.8, p[1] + way[1] * 24.8];
+    }
+    await sleep(60); if (id === 'r1') await g.look(); await send('touchEnd'); await sleep(60); const s = await sel(); s === id ? right++ : wrong.push(`${id}>${s}`);
   }
-  console.log(`     slid on to ${right} of ${ids.length}; others: ${wrong.join(' ')}`); const now = await places(); if (await glass()) return 'the glass stays'; if (right < ids.length - 1) return 'the finger does not choose what it slides on to';
-  if (now !== was) return 'choosing moved something';
-  const m = await g.at(await g.on('r0', .5)); await g.touch([m], 1, 60); await send('touchStart', m); for (let n = 1; n <= 12; n++) { await send('touchMove', [m[0] - 5 * n, m[1] - 4 * n]); await sleep(20); } await sleep(200); await g.look(); const shown = await glass(); await send('touchEnd');
-  return shown || 'no glass over what is carried';
-};
-/** The head of the deer on the rock, moved with a finger: the glass shows it in the game itself too, and only while it is carried. */
-games.meatTouch = async g => {
-  const send = (type, ...all) => g.call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y]) => ({ x, y })) }), glass = () => g.ev("!document.getElementById('loupe').hidden");
-  await g.call('Emulation.setTouchEmulationEnabled', { enabled: true }); await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.take('s0', .5, [0, .46, 0]); await g.head(); const t = []; await send('touchStart', [1100, 640]); await sleep(250); t.push(await glass()); await send('touchEnd'); await sleep(900);
-  await send('touchStart', [559, 320]); await sleep(250); for (let n = 1; n <= 20; n++) { await send('touchMove', [559 - 6 * n, 320 + 2 * n]); await sleep(25); } await sleep(300); t.push(await glass()); await g.look(); await send('touchEnd'); await sleep(500); t.push(await glass()); await g.look();
-  return t.join() === 'false,true,false' || `glass on the ground, in the hand, after: ${t}`;
+  console.log(`     slid on to ${right} of ${ids.length}; others: ${wrong.join(' ')}`); if (right < ids.length) return 'the finger does not choose what it slides to';
+  if (await places() !== was) return 'choosing moved something';
+  // The stone, moved with the finger far from it and right over another stick.
+  await g.ev(`void ${free}.drop()`); const stone = async () => g.at(await g.on('r0', .5)), m = await stone(); await g.touch([m], 1, 60); if (await sel() !== 'r0') return `a touch chose ${await sel()}`; await g.look();
+  for (const [from, to] of [[await g.at(await g.on('s3', .5)), [.88, .034, .33]], [[480, 90], [.58, .034, .60]]]) { // bare earth, and back
+    const a = await stone(), c = await g.at(to), dx = c[0] - a[0], dy = c[1] - a[1], rest = await places('r0'); await slide(from, [from[0] + dx, from[1] + dy]); await sleep(300); await g.look(); const b = await stone(); await send('touchEnd'); await sleep(500);
+    console.log(`     finger ${Math.hypot(from[0] - a[0], from[1] - a[1]).toFixed(0)} px away went ${dx.toFixed(0)} ${dy.toFixed(0)}, the stone ${(b[0] - a[0]).toFixed(0)} ${(b[1] - a[1]).toFixed(0)}`);
+    if (Math.hypot(b[0] - a[0] - dx, b[1] - a[1] - dy) > 12) return 'the stone did not go as the finger went'; if (await places('r0') !== rest) return 'something else moved too'; if (await sel() !== 'r0') return 'it is not chosen any more';
+  }
+  // Two fingers move the eye while something is chosen, also when one of them came first.
+  const all = await places();
+  for (const late of [0, 90]) {
+    const a = await eye(); let p = [380, 200], q = [460, 200]; if (late) { await send('touchStart', p); for (let n = 0; n < 4; n++) { await send('touchMove', p = [p[0] + 7, p[1]]); await sleep(12); } } await send('touchStart', p, q);
+    for (let n = 1; n <= 14; n++) { await send('touchMove', [p[0] + n, p[1] - 2 * n], [q[0] + 6 * n, q[1] - 2 * n]); await sleep(16); } await send('touchEnd'); await sleep(400); const b = await eye();
+    if (Math.abs(b[0] - a[0]) < .1 || b[2] > a[2] * .9) return `two fingers moved the eye only from ${a} to ${b}`; if (await places() !== all || await sel() !== 'r0') return 'two fingers moved a thing, or it is not chosen any more';
+  }
+  const b = await g.button('選ぶのをやめる'); if (!b) return 'no button that ends the choice'; await g.touch([b], 1, 60); if (await sel()) return 'the button did not end the choice';
+  await g.ev(`void(${free}.eye={yaw:.10,pitch:.62,far:2.35})`); await sleep(300); await g.touch([await stone()], 1, 60); if (await sel() !== 'r0') return `it cannot be chosen again, but ${await sel()}`; await g.touch([[330, 60]], 1, 60); return !await sel() || 'a touch on nothing did not end the choice';
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
 if (pictures) fs.mkdirSync(pictures, { recursive: true });

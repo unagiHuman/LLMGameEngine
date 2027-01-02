@@ -60,13 +60,23 @@ class FreeCraft {
   /** The same for a tool. Only one of the two is there. */
   picked?: FreeTool;
   /** The finger is down and has not moved yet. A touch only chooses; what will move is settled here, and shines before it does. */
-  private pending?: { on?: Under; end?: 0 | 1; sure: boolean };
+  private pending?: { on?: Under; end?: 0 | 1 };
   private tap?: { x: number; y: number }; // the last touch that chose something
   private others = false; // more things lie where it was
   private over?: Under; // under the mouse
-  private aiming = false; // the finger rested: it goes about to choose, and carries nothing
+  /** The finger goes about to choose and carries nothing: from `from` on it has to go a fixed way for the next thing, and `at` is the
+   * place on the one that shines. So the smallest thing is as easy to reach as the largest, wherever the finger is. */
+  private hop?: { from: { x: number; y: number }; at: { x: number; y: number } };
+  /** From the finger to what it moves. A finger need not lie on a thing that was chosen. */
+  private shift = { x: 0, y: 0 };
+  private lag = { x: 0, y: 0 }; // what the finger went before it took hold; it is made up for on the way, without a jump
+  private onIt = false; // but this one began there
+  private before?: () => void; // puts back what a finger took that only came before a second one
+  private began = 0;
+  private moves = 0; // how often a finger has moved something
   /** For a photograph: no light on what is chosen, no rings. */
   plain = false;
+  private hands?: Vec[]; // what would carry it if it were let go now
   /** What the lesson speaks of. */
   shine?: FreeBody;
   aimAt?: Vec;
@@ -105,7 +115,7 @@ class FreeCraft {
   reset() {
     const w = this.world = new FreeWorld(), lie = (id: string, x: number, z: number, yaw: number, long: number, r: number, seed: number) =>
       w.stick(id, [x, r, z], [Math.cos(yaw), 0, Math.sin(yaw)], long, r, seed);
-    this.game = undefined; this.touched = this.live = false; this.chosen = this.picked = this.pending = this.tap = this.over = this.shine = this.aimAt = undefined; this.others = this.turning = false; this.left = undefined; this.rolling = false; this.will = ''; this.corded = new Set(); this.hand = this.tool = this.left = this.caught = this.cutting = this.hang = undefined;
+    this.game = undefined; this.touched = this.live = false; this.chosen = this.picked = this.pending = this.hop = this.before = this.tap = this.over = this.shine = this.aimAt = undefined; this.others = this.turning = false; this.left = undefined; this.rolling = false; this.will = ''; this.corded = new Set(); this.hand = this.tool = this.left = this.caught = this.cutting = this.hang = undefined;
     lie('s0', -.20, .38, .01, .98, .0115, 1); lie('s1', -.18, .49, .01, .98, .0110, 2);
     lie('s2', -.52, -.33, .03, .76, .0105, 3); lie('s3', -.74, -.52, .00, .76, .0100, 4); lie('s4', -.34, -.71, .00, .76, .0105, 5);
     lie('s5', .36, -.33, .06, .56, .0090, 6); lie('s6', .38, -.53, .02, .56, .0088, 7);
@@ -227,28 +237,35 @@ class FreeCraft {
 
   down(x: number, y: number, fingers = false) {
     if (this.rolling) this.roll(false);
-    this.aiming = false; this.live = true; this.fingers = fingers; this.hung = false; this.way = 0; this.over = undefined;
+    this.hop = this.before = undefined; this.shift = { x: 0, y: 0 }; this.lag = { x: 0, y: 0 }; this.onIt = false; this.began = this.clock; this.live = true; this.fingers = fingers; this.hung = false; this.way = 0; this.over = undefined;
     this.last = { x, y, at: this.clock }; this.spot = { x, y };
     this.tip = ''; this.asked = 0;
     const all = this.under(x, y, fingers ? .046 : .030), mine = all.find(u => this.isChosen(u)), first = all[0];
     for (const { end, at: [a, b] } of this.grips) {
       const [c, d] = this.bench.onScreen(this.chosen!.rod.at(.5)), half = Math.hypot(a - c, (b - d) * 9 / 16);
-      if (Math.hypot(x - a, (y - b) * 9 / 16) <= Math.min(fingers ? .050 : .036, .62 * half)) { this.pending = { on: mine, end, sure: true }; return; }
+      if (Math.hypot(x - a, (y - b) * 9 / 16) <= Math.min(fingers ? .045 : .036, .62 * half)) { this.pending = { on: mine, end }; return; }
     }
-    // What was chosen goes before its neighbours. Without it, a finger between two things moves neither.
+    // A finger moves what was chosen, wherever it is put down. While nothing is, it chooses.
+    if (fingers) { this.pending = { on: this.chosen || this.picked ? undefined : first }; return; }
+    // What was chosen goes before its neighbours.
     const on = mine && mine.far < Math.max(first.far, 0) + (fingers ? .034 : .010) ? mine : first;
-    this.pending = { on, sure: !on || on === mine || !fingers || all.length < 2 || all[1].far - Math.max(0, first.far) > .020 };
+    this.pending = { on };
   }
   /** The finger has moved far enough: now the thing is in the hand. */
   private grab() {
     const p = this.pending!, { x, y } = this.spot, u = p.on;
     this.pending = this.tap = undefined; this.others = false;
+    if (this.fingers && p.end === undefined) {
+      if (this.chosen || this.picked) return this.take(x, y);
+      if (!u) { this.turning = true; return; }
+      this.pending = p; this.hop = { from: { ...this.spot }, at: this.place(u, x, y) };
+      return;
+    }
     if (p.end !== undefined) {
       const body = this.chosen!, s = this.along(x, y, body.rod).s;
       this.seize(body, p.end ? Math.max(.86, s) : Math.min(.14, s), 'swing', x, y);
       this.bench.knock(800, .04, .2);
     } else if (!u) this.turning = true;
-    else if (!p.sure) { this.choose(u); this.touched = true; this.live = false; this.tip = '近くに別の物がある。光った物を、もう一度つかむ'; this.asked = 5; this.bench.knock(420, .04, .2); }
     else if (u.tool) { this.touched = true; this.choose(u); this.tool = u.tool; this.bench.knock(u.tool.kind === 'knife' ? 2100 : 700, .05, .25); }
     else {
       const { body, rod, s } = u;
@@ -258,36 +275,71 @@ class FreeCraft {
       this.bench.knock(this.round(body) ? 500 : 800, .04, .2);
     }
   }
+  /** What was chosen comes into the hand and goes as the finger goes, as far from it as it is now. */
+  private take(x: number, y: number) {
+    const b = this.chosen, t = this.picked, w = this.world, over = b && this.bodies(x, y, .030, [b.kind]).find(u => u.body === b);
+    this.touched = true; this.moves++;
+    this.lag = { x: this.last.x - x, y: this.last.y - y };
+    const s = !b || this.round(b) ? 0 : over ? over.rod === b.rod ? over.s : 1 : .5, [p, q] = this.bench.onScreen(!b ? t!.at : this.round(b) ? b.grains[0].x : b.rod.at(s));
+    this.shift = { x: p - x, y: q - y }; this.onIt = Math.hypot(p - x, (q - y) * 9 / 16) < .050;
+    this.spot = { x: p, y: q };
+    if (t) { const to = [...t.to] as Vec; this.before = () => { t.to = to; }; this.tool = t; this.bench.knock(t.kind === 'knife' ? 2100 : 700, .05, .25); return; }
+    const was = b!.grains.map(g => [...g.x] as Vec), plant = b!.plant && { ...b!.plant }, string = b!.string;
+    this.before = () => { b!.grains.forEach((g, n) => { g.x = was[n]; g.v = [0, 0, 0]; }); b!.plant = plant; b!.string = string; w.wake(); };
+    this.seize(b!, s, 'carry', p, q);
+    if (string && !string.tip) { this.hang = string.on; this.line = string.long; this.hung = true; }
+    this.bench.knock(this.round(b!) ? 500 : 800, .04, .2);
+  }
+  private place(u: Under, x: number, y: number) {
+    if (u.tool) { const [a, b] = this.bench.onScreen(u.tool.at); return { x: a, y: b }; }
+    const rod = u.rod!, { s } = this.along(x, y, rod), [a, b] = this.bench.onScreen(rod.at(s));
+    return { x: a, y: b };
+  }
+  /** The next thing into the direction the finger went. */
+  private next(dx: number, dy: number): { on: Under; at: { x: number; y: number } } | undefined {
+    const { x, y } = this.hop!.at, far = Math.hypot(dx, dy), now = this.pending!.on;
+    let best: { on: Under; at: { x: number; y: number } } | undefined, least = 9, vine: FreeTool | undefined;
+    for (const t of this.tools) if (t.kind === 'vine' && !t.spent) vine = t; // one heap, its top
+    const all: Under[] = [...this.world.bodies.flatMap(b => b.rods.map(rod => ({ body: b, rod, s: 0, far: 0 }))), ...this.tools.filter(t => !t.spent && (t === vine || t.kind === 'knife')).map(tool => ({ tool, far: 0 }))];
+    for (const on of all) if (!this.same(on, now) && !(on.tool?.kind === 'vine' && now?.tool?.kind === 'vine')) {
+      const at = this.place(on, x, y);
+      if (at.x < 0 || at.x > 1 || at.y < 0 || at.y > 1) continue;
+      const p = at.x - x, q = (at.y - y) * 9 / 16, d = Math.hypot(p, q), ahead = d > .004 ? (p * dx + q * dy) / d / far : 1;
+      if (ahead > .5 && d / ahead < least) { least = d / ahead; best = { on, at }; }
+    }
+    return best;
+  }
+  /** Nothing is chosen any more. */
+  drop() { if (!this.hand && !this.tool) { this.choose(); this.tap = undefined; this.others = false; } }
+
   /** A touch chooses. Once more at the same place, and it is the turn of the next thing that lies there. */
   private touch(x: number, y: number) {
-    const near = this.under(x, y, this.fingers ? .046 : .026), all = near.length || !this.fingers ? near : this.under(x, y, .075).slice(0, 1), t = this.tap, again = t && Math.hypot(x - t.x, (y - t.y) * 9 / 16) < (this.fingers ? .030 : .010), now = all.findIndex(u => this.isChosen(u));
+    const all = this.under(x, y, this.fingers ? .046 : .026), t = this.tap, again = t && Math.hypot(x - t.x, (y - t.y) * 9 / 16) < (this.fingers ? .030 : .010), now = all.findIndex(u => this.isChosen(u));
     if (!all.length) { this.choose(); this.tap = undefined; this.others = false; return; }
     this.choose(all[again && now >= 0 ? (now + 1) % all.length : 0]);
     this.touched = true; this.others = all.length > 1;
     if (!again) this.tap = { x, y };
     this.bench.knock(this.picked ? 1500 : 700, .03, .15);
   }
-  /** A second finger came down. It turns what was chosen and is held; else the two bring the yard nearer. */
-  second() { if (this.pending?.on && this.isChosen(this.pending.on)) this.grab(); }
+  /** A second finger came down. It turns what the first one carries. Two that come together move the eye, and nothing else. */
+  second(): 'turn' | 'look' | 'none' {
+    if (this.pending) return 'look';
+    if (this.before && this.clock - this.began < .22) { const back = this.before; this.hand = this.tool = this.hang = this.blow = this.caught = this.near = undefined; this.world.grasps = []; this.world.ghost = undefined; back(); return 'look'; }
+    return this.turns ? 'turn' : this.hand || this.tool ? 'none' : 'look';
+  }
   /** The mouse shows beforehand what it would take. */
   hover(x: number, y: number) {
     if (this.live || this.hand || this.tool) return;
     const all = this.under(x, y, .030), mine = all.find(u => this.isChosen(u));
     this.over = mine && mine.far < Math.max(all[0].far, 0) + .010 ? mine : all[0];
   }
-  /** What the finger covers, on the picture. */
-  get focus(): [number, number] | undefined {
-    if (!this.fingers || !this.live) return;
-    if (this.tool) return this.bench.onScreen(this.tool.at);
-    if (this.hand) return this.bench.onScreen(this.round(this.hand.body) ? this.hand.body.rod.a.x : this.hand.body.rod.at(this.hand.s));
-    return this.pending?.on ? [this.spot.x, this.spot.y] : undefined;
-  }
   /** What the name stands beside: under the finger before it moves, else what was chosen. */
-  get named(): { text: string; at: Vec } | undefined {
+  get named(): { text: string; at: Vec; covered: boolean } | undefined {
     if (this.hand || this.tool || this.turning) return;
-    if (this.pending?.on && this.fingers) return; // the words below the picture say it
     const p = this.pending?.on, b = p ? p.body : this.chosen, t = p ? p.tool : this.picked, text = b ? FreeCraft.call(b) : t ? t.kind === 'knife' ? 'ナイフ' : '蔓' : '';
-    return text ? { text: text + (this.others && !p ? '（もう一度触ると、隣の物）' : ''), at: b ? add(b.rod.at(.5), [0, b.tall, 0]) : t!.at } : undefined;
+    if (!text) return;
+    const at = b ? add(b.rod.at(.5), [0, b.tall, 0]) : t!.at;
+    return { text: text + (this.others && !p ? '（もう一度触ると、隣の物）' : ''), at, covered: !!p && this.fingers && this.gap(this.last.x, this.last.y, at) < .08 };
   }
 
   move(x: number, y: number) {
@@ -295,25 +347,39 @@ class FreeCraft {
     const dx = x - this.last.x, dy = y - this.last.y, dt = Math.max(.004, this.clock - this.last.at);
     this.last = { x, y, at: this.clock };
     this.way += Math.hypot(dx, dy * 9 / 16);
-    if (this.aiming) { this.spot = { x, y }; const on = this.under(x, y, .075)[0]; if (on && !this.same(on, this.pending!.on)) { this.pending = { on, sure: true }; this.bench.knock(900, .02, .08); } return; }
+    if (this.hop) {
+      const h = this.hop, p = x - h.from.x, q = (y - h.from.y) * 9 / 16, far = Math.hypot(p, q);
+      if (far < FreeCraft.stride) return;
+      const next = this.next(p, q);
+      if (next) { this.pending = { on: next.on }; this.hop = { from: { x, y }, at: next.at }; this.bench.knock(900, .02, .08); }
+      else { const k = 1 - FreeCraft.stride / far; h.from.x += p * k; h.from.y += q * k / 9 * 16; } // the way back is no longer for it
+      return;
+    }
     if (this.pending) { // a finger rolls a little when it only touches, so it is the distance that counts and not the way
       const d = this.spot, far = Math.hypot(x - d.x, (y - d.y) * 9 / 16);
       if (far < (this.fingers ? .022 : .005)) return;
-      this.way = far; this.grab();
-      if (!this.live) return;
+      this.way = far;
+      this.grab();
+      if (this.hop) { this.move(x, y); return; }
     }
-    if (this.turning) { const e = this.eye, was = e.pitch; e.yaw -= dx * 4.2; e.pitch = Math.max(.10, Math.min(1.25, e.pitch + dy * 2.2)); this.looked += Math.abs(dx * 4.2) + Math.abs(e.pitch - was); return; }
-    // A finger covers what it holds, so the thing rises a little above it.
-    const up = this.fingers && !this.hung && this.hand?.how !== 'swing' ? Math.min(.085, this.way * .8) : 0, was = this.spot;
-    this.spot = { x, y: y - up };
-    if (this.tool) this.tool.kind === 'knife' ? this.cut(x, y - up, was) : this.wind(x, y - up);
+    if (this.turning) return this.gaze(dx, dy);
+    const t = this.shift, was = this.spot, l = this.lag, rest = Math.max(0, 1 - Math.hypot(dx, dy * 9 / 16) / .03); l.x *= rest; l.y *= rest;
+    const clear = this.hand && !this.hung && this.hand.how !== 'swing';
+    t.x = Math.max(.01, Math.min(.99, x + t.x)) - x; t.y = Math.max(.01, Math.min(.99, y + t.y)) - y; // it stays on the picture
+    // Whoever does begin on the thing still sees it: it rises above the finger.
+    const up = this.onIt && clear ? Math.min(.14, this.way * .9) : 0;
+    this.spot = { x: x + t.x - l.x, y: y + t.y - up - l.y };
+    if (this.tool) this.tool.kind === 'knife' ? this.cut(this.spot.x, this.spot.y, was) : this.wind(this.spot.x, this.spot.y);
     else if (this.hand) { this.hand.moved = true; this.drag(dt); }
   }
   private drag(dt = .016) {
     const { x, y } = this.spot, h = this.hand!;
-    this.will = '';
+    this.will = ''; this.hands = undefined;
     h.body.kind === 'stone' ? this.pound(x, y, dt) : h.how === 'swing' ? this.swing(x, y) : this.carry(x, y);
   }
+
+  /** The eye goes about the yard. */
+  gaze(dx: number, dy: number) { const e = this.eye, was = e.pitch; e.yaw -= dx * 4.2; e.pitch = Math.max(.10, Math.min(1.25, e.pitch + dy * 2.2)); this.looked += Math.abs(dx * 4.2) + Math.abs(e.pitch - was); }
 
   /** What the hand holds can be turned with the pad, a second finger or the wheel. */
   get turns() { const h = this.hand; return !!h && h.how === 'carry' && !this.round(h.body) && !this.tied(h.body); }
@@ -349,7 +415,7 @@ class FreeCraft {
   up(cancelled = false) {
     if (!this.live) return;
     this.live = false;
-    const p = this.pending, aimed = this.aiming; this.pending = undefined; this.aiming = false;
+    const p = this.pending, aimed = !!this.hop; this.pending = this.hop = this.before = undefined;
     if (p && !cancelled) if (aimed) { this.choose(p.on); this.touched = true; this.others = false; this.tap = undefined; this.bench.knock(700, .03, .15); } else this.touch(this.spot.x, this.spot.y);
     this.release(cancelled);
   }
@@ -537,9 +603,10 @@ class FreeCraft {
         const g = level(x, y, c[1]), d = sub(c, g), run = dot(d, way), s = h.s + run / long, far = Math.hypot(...sub(d, times(way, run)));
         if (far < .18 && s > .02 && s < .98) found.push({ at: c, s, far });
       }
-      found = found.sort((a, c) => a.far - c.far).slice(0, 2);
+      this.hands = undefined; found = found.sort((a, c) => a.far - c.far).slice(0, 2);
       if (found.length < 2 || Math.abs(found[0].s - found[1].s) * long <= .10) found = found.filter(c => c.far < .10).slice(0, 1); // two at once draw it from farther away
       const up = (p: Vec) => add(p, [0, .002, 0]);
+      if (found.length) this.hands = found.map(c => c.at);
       if (found.length === 2 && Math.abs(found[0].s - found[1].s) * long > .10) {
         this.will = '離すと、二か所にのる';
         const [p, q] = found[0].s < found[1].s ? found : [found[1], found[0]], w = unit(sub(q.at, p.at));
@@ -672,10 +739,6 @@ class FreeCraft {
     this.clock += dt; this.asked = Math.max(0, this.asked - dt);
     if (this.chosen && !w.bodies.includes(this.chosen)) this.chosen = undefined;
     if (this.hand || this.tool) w.wake();
-    if (this.pending && this.fingers && !this.aiming && this.pending.end === undefined && this.clock - this.last.at > .30) {
-      const on = this.pending.on ?? this.under(this.spot.x, this.spot.y, .075)[0];
-      if (on && !this.isChosen(on)) { this.aiming = true; this.pending = { on, sure: true }; }
-    }
     w.advance(dt);
     if (w.bump > .30) this.bench.knock(300 + 260 * Math.random(), .10, Math.min(.8, w.bump * .5));
     w.bump = 0;
@@ -688,6 +751,7 @@ class FreeCraft {
   /** Cuts that hang over the fire, off the ground. */
   get hanging() { return this.world.bodies.filter(b => b.string && b.grains[0].x[1] > .10 && Math.hypot(b.grains[0].x[0], b.grains[0].x[2]) < .16).length; }
 
+  get byFinger() { return this.fingers; }
   get holds() { return !!this.hand || !!this.tool; }
   private upright(b: FreeBody) { return Math.abs(b.rod.way[1]) > .96; }
   private mine(l: Lash, b: FreeBody) { return l.a.rod.body === b || l.b.rod.body === b; }
@@ -700,6 +764,7 @@ class FreeCraft {
     if (kind === 'vine' && this.caught) return { text: '蔓の締まり', full: Math.min(1, (this.caught.lash?.wraps ?? 0) / FreeCraft.tight) };
     if (this.blow) return { text: '土に入った深さ', full: Math.min(1, (this.blow.on.plant?.depth ?? 0) / FreeCraft.deep) };
   }
+  static readonly stride = .034; // widths of the picture a finger goes from one thing to the next
   static readonly deep = .065; // metres: a post that stands firm
   static readonly tight = 4; // turns of a vine
   get knife() { return this.tools.find(t => t.kind === 'knife')!; }
@@ -710,7 +775,8 @@ class FreeCraft {
   // ---- help, only when it is asked for ----
   help() {
     const w = this.world, sticks = w.bodies.filter(b => b.kind === 'stick' || b.kind === 'fork'), up = sticks.filter(b => !w.lying(b)), cords = w.bodies.some(b => this.corded.has(b)), can = [
-      '触った物が光って、選ばれる。選んだ物は、隣に何があってもそれだけが動く。違う物が光ったら、同じ所をもう一度触る',
+      this.fingers ? '触った物に白い縁が付いて、選ばれる。あとはどこに指を置いてなぞっても、その物だけが動く。物の上に指を置かなくてよい' : '触った物に白い縁が付いて、選ばれる。違う物だったら、同じ所をもう一度押す',
+      this.fingers && '物に触ってそのままなぞると、縁が隣の物へ一つずつ移る。離した所で決まる。選んだ後は、別の物に軽く触ると替わる',
       '棒に触ってから、「回す」の板を上下になぞると起き上がり、左右になぞると向きが変わる。' + (this.fingers ? 'つかんだまま、もう 1 本の指でなぞってもよい' : 'つかんだまま、ホイールでもよい（Shift で向き）'),
       '両端の丸い持ち手を引くと、反対の端を残して起こしたり、傾けたりできる',
       up.length > 0 && !sticks.some(b => b.sharp[0] > .5 || b.sharp[1] > .5) && 'ナイフをつかんで、棒の端に沿って往復させると、とがる。とがった棒は土に深く刺さる',
@@ -720,15 +786,16 @@ class FreeCraft {
       cords && !this.hanging && '蔓をかけた肉は、棒の上まで運ぶと吊るせる',
       w.bodies.some(b => b.string && !b.string.tip) && '吊るした肉をつかんで下へ引くと、火に近づく',
       'ナイフで棒を横切るようにこすると、切り分けられる。蔓も切れる',
-      '何もない所をなぞると、まわりを見渡せる。' + (this.fingers ? '2 本の指で広げると近づく' : 'ホイールで近づく'),
+      this.fingers ? '2 本の指を一緒に動かすと見渡せて、広げると近づく。何も選んでいなければ、1 本でも見渡せる' : '何もない所をなぞると、まわりを見渡せる。ホイールで近づく',
     ].filter((t): t is string => !!t);
     this.told = (this.told + 1) % can.length;
     this.tip = can[this.told]; this.asked = 7;
   }
   get caption() {
     if (this.asked > 0) return this.tip;
-    { const p = this.fingers && !this.hand && !this.tool ? this.pending?.on : undefined; if (p) return (p.body ? FreeCraft.call(p.body) : p.tool!.kind === 'knife' ? 'ナイフ' : '蔓') + (this.aiming ? '　ずらすと選び直せる。離すと決まる' : ''); }
+    { const p = this.fingers && !this.hand && !this.tool ? this.pending?.on : undefined; if (p) return (p.body ? FreeCraft.call(p.body) : p.tool!.kind === 'knife' ? 'ナイフ' : '蔓') + '　ずらすと隣の物へ。離すと決まる'; }
     if (this.hand) return this.will;
+    if (this.fingers && this.moves < 3 && !this.live && (this.chosen || this.picked)) return 'どこに指を置いてなぞっても、選んだ物だけが動く';
     return this.tool ? this.tool.kind === 'knife' ? '棒に沿って動かすと、とがる。横切ると、切れる' : '棒どうしが触れた所か、肉の上へ' : '';
   }
 
@@ -750,6 +817,24 @@ class FreeCraft {
   cradleOf(b: FreeBody): Vec { return add(b.grains[1].x, times(b.rod.way, .03)); }
 
   aim(at: (yaw: number, pitch: number, far: number, x: number, y: number, z: number) => Look): Look { const e = this.eye; return at(e.yaw, e.pitch, e.far, .03, .21, .03); }
+
+  /** Where what is carried comes down: rings on the earth, or at what will hold it. */
+  get lands(): [number, number][][] {
+    const h = this.hand, out: [number, number][][] = [];
+    if (!h || h.how !== 'carry' || !h.moved || this.hang || this.blow) return out;
+    const b = h.body, ring = (p: Vec, r: number) => out.push(Array.from({ length: 20 }, (_, n) => { const [x, y] = this.bench.onScreen([p[0] + r * Math.cos(n * TAU / 20), p[1], p[2] + r * Math.sin(n * TAU / 20)]); return [x * 1920, y * 1080]; }));
+    if (this.hands) { for (const p of this.hands) ring(p, .034); return out; }
+    const [x, , z] = this.round(b) ? b.grains[0].x : b.plant || this.upright(b) ? b.grains[b.rod.way[1] > 0 ? 0 : 1].x : b.rod.at(h.s);
+    ring([x, .004, z], Math.max(.040, this.round(b) ? b.r * 1.3 : 0));
+    return out;
+  }
+  /** The edge that says what was chosen, as lines on the picture with a breadth, 1920 across. */
+  get edge(): { lines: [number, number][][]; wide: number } | undefined {
+    const p = this.pending?.on, b = p ? p.body : this.chosen, t = p ? p.tool : this.picked, on = (v: Vec): [number, number] => { const [x, y] = this.bench.onScreen(v); return [x * 1920, y * 1080]; };
+    if (!b && (!t || this.tool)) return;
+    const m = b ? b.rod.at(.5) : t!.at, r = b ? b.kind === 'stone' ? b.r * 1.15 : b === this.game?.body ? Math.max(b.r, b.rod.r) : b.r : t!.kind === 'vine' ? .030 : .012, [x, y] = on(m), { way } = this.bench.ray(x / 1920, y / 1080), side = unit(cross(way, [0, 1, 0])), [c, d] = on(add(m, times(side, r)));
+    return { lines: b ? b.rods.map(o => [on(o.at(0)), on(o.at(1))]) : t!.kind === 'vine' ? [[[x, y], [x, y]]] : [[on(add(m, [-.13, 0, -.036])), on(add(m, [.10, 0, .028]))]], wide: 2 * Math.hypot(c - x, d - y) };
+  }
 
   // ---- the picture ----
   private rope(id: string, on: Hold, from: Vec) {
@@ -805,7 +890,6 @@ class FreeCraft {
     // An end in the hand: the ring shows what stays where it is. It doubles once the stick would stand there.
     const h = this.hand;
     if (h?.how === 'swing' && h.low) { const foot = h.body.grains[1 - h.end].x, at: Vec = [foot[0], .006, foot[2]], up = h.end ? h.body.rod.way[1] : -h.body.rod.way[1]; mark(at, .036); if (up > .5 && !(h.body.kind === 'fork' && !h.end)) mark(at, .056); }
-    if (h?.how === 'carry' && !this.hang && h.moved && h.body.kind !== 'stone') { const [x, , z] = this.round(h.body) ? h.body.grains[0].x : h.body.plant || this.upright(h.body) ? h.body.grains[h.body.rod.way[1] > 0 ? 0 : 1].x : h.body.rod.at(h.s); mark([x, .006, z], .044); }
     if (this.aimAt) mark(this.aimAt, .075);
     if (this.hang) mark(this.hang.rod.at(this.hang.s), .026);
   }

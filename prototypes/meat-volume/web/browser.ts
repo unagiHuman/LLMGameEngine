@@ -25,7 +25,6 @@ interface BrowserPage {
   memory?: () => number;
   craft?: CraftYard;
   studio: PhotoStudio;
-  holds: boolean;
 }
 
 class MeatRules {
@@ -44,7 +43,6 @@ class MeatRules {
 
 class MeatBrowser {
   readonly input = new BrowserInput();
-  session?: GameSession; // without a worker, see page.html
   progress?: BrowserProgress;
   readonly hud: CookingHud;
   readonly options: number;
@@ -113,7 +111,6 @@ class MeatBrowser {
         return;
       }
       paused = false;
-      page.holds = this.session?.interaction.touching ?? false;
       page.store.picture();
       const from = performance.now();
       try {

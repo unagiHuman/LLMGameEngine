@@ -36,8 +36,6 @@ type GamePacket = {
   bytes: number;
   workerMs: number;
   inputAt?: number;
-  /** A lump of food is in the hand. */
-  holds: boolean;
 };
 interface WorkerStore extends PlanStore {
   open(): Promise<void>;
@@ -195,7 +193,7 @@ class SimulationWorker {
     for (const text of this.notices) this.changes.push(['note', [text]]);
     this.notices.length = 0;
     const {changes, arena} = this;
-    const value: GamePacket = {changes, end, workerMs, inputAt, pcm, memory: this.memory(), holds: this.host.session.interaction.touching,
+    const value: GamePacket = {changes, end, workerMs, inputAt, pcm, memory: this.memory(),
       recycle: arena.reusable(), bytes: arena.bytes + (pcm?.byteLength ?? 0)};
     this.changes = [];
     const transfer: Transferable[] = arena.buffers;

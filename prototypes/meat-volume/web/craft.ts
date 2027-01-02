@@ -446,7 +446,7 @@ class CraftYard {
     const on = (kind: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel', act: (e: PointerEvent) => void) =>
       c.addEventListener(kind, e => { if (this.active) { e.preventDefault(); act(e); } });
     on('pointerdown', e => {
-      if (this.pointer || e.button) return;
+      if (this.pointer || e.button || this.looking) return;
       try { c.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
       const [x, y] = place(e);
       this.pointer = { id: e.pointerId, x, y, downX: x, downY: y, moved: 0, last: this.ground(x, y), fall: 0 };
@@ -463,7 +463,8 @@ class CraftYard {
     const k = this.look!;
     return { from: sub(k.eye, CraftYard.middle), way: add(k.way, sub(times(k.right, (2 * x - 1) / CraftYard.lensX), times(k.up, (2 * y - 1) / CraftYard.lensY))) };
   }
-  /** The wheel, or a second finger, brings the free yard nearer. While something is in the hand they turn it instead. */
+  /** Two fingers move the eye, and the wheel brings it nearer. While something is in the hand a second finger or the wheel turns it instead. */
+  private looking = false; // two fingers move the eye, until both are gone
   private twoFingers() {
     const c = this.canvas, on = new Map<number, [number, number]>(), far = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
     let last = 0, turner = -1;
@@ -473,16 +474,26 @@ class CraftYard {
       const cut = (d: number) => Math.max(-60, Math.min(60, d)), side = cut(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX), up = e.shiftKey ? 0 : cut(e.deltaY);
       if (this.free.turns) this.free.turn(side * .004, -up * .004); else this.free.zoom(Math.exp(up * .0022));
     }, { passive: false });
-    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { if (this.pointer) this.free.second(); last = far(); turner = this.free.turns ? e.pointerId : -1; if (this.pointer && turner < 0) this.up(true); } });
+    c.addEventListener('pointerdown', e => {
+      if (!this.active || !this.free) return;
+      on.set(e.pointerId, [e.clientX, e.clientY]);
+      if (on.size !== 2) return;
+      const use = this.pointer ? this.free.second() : 'look';
+      last = far(); turner = use === 'turn' ? e.pointerId : -1;
+      if (use !== 'look') return;
+      if (this.pointer) this.up(true);
+      this.looking = true;
+    });
     c.addEventListener('pointermove', e => {
       const was = on.get(e.pointerId);
       if (!was) return;
       on.set(e.pointerId, [e.clientX, e.clientY]);
       if (on.size !== 2 || !this.free) return;
-      if (turner >= 0) { const k = 1920 / c.getBoundingClientRect().width; if (e.pointerId === turner) this.free.turn((e.clientX - was[0]) * k * FreeGuide.turning, (was[1] - e.clientY) * k * FreeGuide.turning); }
-      else { const d = far(); if (last) this.free.zoom(last / Math.max(1, d)); last = d; }
+      const r = c.getBoundingClientRect(), dx = e.clientX - was[0], dy = e.clientY - was[1], k = 1920 / r.width;
+      if (e.pointerId === turner) this.free.turn(dx * k * FreeGuide.turning, -dy * k * FreeGuide.turning);
+      else if (this.looking) { const d = far(); this.free.zoom(last / Math.max(1, d)); last = d; this.free.gaze(dx / 2 / r.width, dy / 2 / r.height); }
     });
-    for (const end of ['pointerup', 'pointercancel'] as const) window.addEventListener(end, e => on.delete(e.pointerId));
+    for (const end of ['pointerup', 'pointercancel'] as const) window.addEventListener(end, e => { on.delete(e.pointerId); if (e.pointerId === turner) turner = -1; if (!on.size) this.looking = false; });
   }
   private ground(x: number, y: number, high = 0): Vec {
     const k = this.look, m = CraftYard.middle;
@@ -494,12 +505,6 @@ class CraftYard {
   private onScreen(p: Vec): [number, number] {
     const k = this.look!, d = sub(add(p, CraftYard.middle), k.eye), w = Math.max(.02, dot(d, k.way));
     return [.5 + .5 * CraftYard.lensX * dot(d, k.right) / w, .5 - .5 * CraftYard.lensY * dot(d, k.up) / w];
-  }
-
-  /** What a finger would hide: see loupe.ts. */
-  get underFinger(): LoupeSpot {
-    if (this.free) return this.free.focus;
-    return this.held ? this.onScreen(this.held.thing.at) : this.pointer && this.fire.step === FireStep.Build && (this.rig.carries || this.oven.carries) ? true : undefined;
   }
 
   private pick(x: number, y: number): Thing | undefined {

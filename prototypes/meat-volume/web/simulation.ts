@@ -41,7 +41,6 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
   };
   function apply(packet: GamePacket, id: number) {
     memory = packet.memory;
-    page.holds = packet.holds;
     displayed = id;
     ready = packet.end === 0;
     awaitingCommand = false;
