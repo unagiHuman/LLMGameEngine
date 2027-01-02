@@ -1,7 +1,7 @@
 {
-  "maker": ["claude", "-p", "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config",
+  "maker": ["claude", "-p", "--output-format", "json", "--no-session-persistence", "--setting-sources", "project", "--strict-mcp-config",
             "--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(node {tools}/check-game.mjs *),Bash(engine list),Bash(engine add *),Bash(engine explain *)"],
-  "reviewer": ["claude", "-p", "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config",
+  "reviewer": ["claude", "-p", "--output-format", "json", "--no-session-persistence", "--setting-sources", "project", "--strict-mcp-config",
                "--tools", "Read,Glob,Grep"],
   "check": ["node", "{tools}/check-game.mjs", "{game}", "{out}"],
   "tryWith": "node {tools}/check-game.mjs . .cache/longrun/try   (a scene name behind it plays only that scene)",
@@ -15,7 +15,9 @@
   "triesPerTask": 3,
   "stopAfterFlatReviews": 3,
   "limitWaitMinutes": 15,
-  "freeGigabytes": 20,
+  "freeGigabytes": 30,
+  "gameGigabytes": 15,
+  "roundMegabytes": 200,
   "maxTokens": 0,
   "useApiKeys": false
 }
