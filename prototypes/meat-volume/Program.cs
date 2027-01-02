@@ -4878,19 +4878,39 @@ UiLayer? PhotoOverlay7() => words.Printed(progress.Review);
 void Snap7()
 {
     snap7 = false; sound?.Button(); var dish = progress.Review;
-    var original = (scene.Yaw, scene.Pitch, scene.Distance, scene.Target);
+    var original = (scene.Yaw, scene.Pitch, scene.Distance, scene.Target); var eye7 = original;
     if (includeMake18) scene.Make?.FrameDish();
     try
     {
+#if !WEB
         presenter.EndPresent(); scene.Move(); presenter.Present(scene.Frame(tick, Shown()) with { Overlay = PhotoOverlay7() }, true);
+#endif
+        eye7 = (scene.Yaw, scene.Pitch, scene.Distance, scene.Target);
     }
     finally
     {
         if (includeMake18) { (scene.Yaw,scene.Pitch,scene.Distance,scene.Target) = original; scene.Move(); includeMake18 = false; }
     }
     string text = dish is { } v ? $"鹿をさばいて焼いた一皿　{new string('★', v.Stars)}{new string('☆', 5 - v.Stars)}　{v.Dish}（{v.Inside}） #ワイルドクッキング" : progress.Done ? "鹿をさばいて焼いた一皿 #ワイルドクッキング" : "夜の森で、鹿をさばいて焚き火で焼いています #ワイルドクッキング";
+#if WEB
+    MeatAlbum.Aim(text, eye7.Yaw, eye7.Pitch, eye7.Distance, eye7.Target);
+#else
     if (MeatAlbum.Keep(Taken, text) is { } told) snapped7 = (told, tick);
+#endif
 }
+#if WEB
+// The game stands still meanwhile, and its own eye stays where it was.
+void Look7(float yaw, float pitch, float distance, Vector3 to)
+{
+    var own = (scene.Yaw, scene.Pitch, scene.Distance, scene.Target);
+    try
+    {
+        (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = (yaw, pitch, distance, to);
+        presenter.EndPresent(); scene.Move(); presenter.Present(scene.Frame(tick, Shown()) with { Overlay = PhotoOverlay7() }, true);
+    }
+    finally { (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = own; scene.Move(); }
+}
+#endif
 #if WEB
 StationAction Station7(bool includeMenu)
 {
@@ -9738,6 +9758,7 @@ void Play()
         return true;
     }
 #if WEB
+    WebMain.Look = Look7;
     WebMain.Commands = new(() => leaving || !Flow6() || interaction.Pressed != null || fingers.Count > 0 ? [] : Buttons7());
     bool lighting = false;
     long lap = 0;

@@ -69,7 +69,7 @@ class FreeGuide {
     this.grips.forEach((g, n) => { const at = grips[n]?.at; g.hidden = !at; if (at) g.style.transform = `translate(${at[0] * 1920}px, ${at[1] * 1080}px)`; });
     const named = f.named;
     this.name.hidden = !named;
-    if (named) { const [x, y] = this.onScreen(named.at); if (this.name.textContent !== named.text) this.name.textContent = named.text; this.name.style.transform = `translate(${x * 1920}px, ${y * 1080 - (named.covered ? 130 : 40)}px) translate(-50%, -100%)`; }
+    if (named) { const [x, y] = this.onScreen(named.at); if (this.name.textContent !== named.text) this.name.textContent = named.text; this.name.style.transform = `translate(${x * 1920}px, ${y * 1080 - 40}px) translate(-50%, -100%)`; }
 
     const now = performance.now() / 1000, l = this.learning ? this.lesson() : undefined;
     f.shine = l?.body; f.aimAt = l?.aim;

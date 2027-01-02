@@ -124,6 +124,7 @@ class CraftOven {
   get done(): OvenKind { return this.embers >= 1 ? 'pit' : this.roof ? 'hearth' : 'none'; }
   get begun(): OvenKind { return this.dug > 0 || this.step === 'dig' ? 'pit' : this.roof || this.wall > 0 ? 'hearth' : 'none'; }
   get busy() { return this.step !== 'yard'; }
+  get carries() { return !!this.held; }
   /** The work at a pit that the game already has. */
   get serving() { return ['wrap', 'cover', 'clear', 'open'].includes(this.step); }
   private part(id: string) { return this.parts.find(p => p.id === id)!; }

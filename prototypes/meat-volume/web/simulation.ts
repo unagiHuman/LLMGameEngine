@@ -9,7 +9,7 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
   let ready = false, renew = false, restoring = false;
   let commandPending = false, awaitingCommand = false;
   const actions: number[] = [];
-  const blocked = () => page.gone || page.album.open || restoring || page.craft.active;
+  const blocked = () => page.gone || page.album.open || page.studio.active || restoring || page.craft.active;
   const command: SendCommand = request => {
     if (request === -1) {
       commandPending = false;
@@ -41,6 +41,7 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
   };
   function apply(packet: GamePacket, id: number) {
     memory = packet.memory;
+    page.holds = packet.holds;
     displayed = id;
     ready = packet.end === 0;
     awaitingCommand = false;
@@ -127,10 +128,22 @@ async function runSimulation(api: SimulationApi, page: MeatPage, host: MeatBrows
       requestAnimationFrame(round);
       return;
     }
-    paused = false;
-    const from = performance.now();
+    const studio = page.studio, from = performance.now();
+    if (studio.active && !paused) cancel();
+    paused = studio.active;
     try {
       const state = sim.begin(now);
+      if (studio.active) {
+        // The game stands still. Only the eye goes about.
+        if (!state.fresh && last) page.present(last);
+        const pose = state.ready && studio.take(renew);
+        if (pose && sim.submit({events: [], renew, font: host.ui.cardFont, audio: 0, recycle: spare, pose}, spare ? [spare] : [])) { renew = false; spare = undefined; }
+        else if (state.ready) studio.still();
+        before = now;
+        page.sent = 0;
+        requestAnimationFrame(round);
+        return;
+      }
       if (!state.fresh && last) page.present(last);
       if (!started && page.pictures) { started = true; page.first(); }
       if (state.ready && (state.due || events.length || renew) && !page.album.open) {

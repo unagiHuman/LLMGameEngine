@@ -17,6 +17,9 @@ class CraftYard {
   private static readonly material = 40;
 
   active = false;
+  /** The camera of the player goes about, see studio.ts: everything here stands still and follows the eye of the game. */
+  posing = 0; // how far the eye is from what it looks at
+  photo?: (text: string, from: Pose) => void;
   fire = new FireCraft();
   /** How much of the evening is left, 1..0. */
   dusk = 1;
@@ -112,6 +115,11 @@ class CraftYard {
       this.sound.knock(420, .2, .5);
     };
     this.choice.onclick = () => { if (this.active || !this.wanted || !this.look) return; this.choose(bench); this.open(); };
+    document.getElementById('craftPhoto')!.onclick = () => {
+      const k = this.look; if (!k) return;
+      const far = this.free?.eye.far ?? 1.1, to = add(k.eye, times(k.way, far));
+      this.photo?.(this.free ? '森にある物で、焼く台を組んだ #ワイルドクッキング' : '森で火を起こす #ワイルドクッキング', [Math.atan2(-k.way[0], -k.way[2]), Math.asin(-k.way[1]), far, to[0], to[1], to[2]]);
+    };
     this.twoFingers();
     if (this.always) this.choose(bench);
     this.oven.blocked = () => this.rig.under !== 'none' ? '先に、作りかけの台を「台をほどく」で戻そう' : '';
@@ -486,6 +494,12 @@ class CraftYard {
   private onScreen(p: Vec): [number, number] {
     const k = this.look!, d = sub(add(p, CraftYard.middle), k.eye), w = Math.max(.02, dot(d, k.way));
     return [.5 + .5 * CraftYard.lensX * dot(d, k.right) / w, .5 - .5 * CraftYard.lensY * dot(d, k.up) / w];
+  }
+
+  /** What a finger would hide: see loupe.ts. */
+  get underFinger(): LoupeSpot {
+    if (this.free) return this.free.focus;
+    return this.held ? this.onScreen(this.held.thing.at) : this.pointer && this.fire.step === FireStep.Build && (this.rig.carries || this.oven.carries) ? true : undefined;
   }
 
   private pick(x: number, y: number): Thing | undefined {
@@ -900,7 +914,7 @@ class CraftYard {
 
   /** Changes the coming picture: the evening always, the yard only while it is open. */
   picture(packet: PackedScene): PackedScene {
-    const now = performance.now(), dt = Math.min(.05, (now - (this.before || now)) / 1000);
+    const now = performance.now(), dt = this.posing ? 0 : Math.min(.05, (now - (this.before || now)) / 1000);
     this.before = now;
     this.foreign ||= !this.active && !this.fire.lit && this.burning(packet.lights);
     // The last light waits for whoever still builds.
@@ -925,9 +939,11 @@ class CraftYard {
     }
     if (!this.active) { this.look = theirs; return { ...packet, view: v }; }
 
-    this.advance(dt);
+    if (!this.posing) this.advance(dt);
     const aim = this.aim();
-    if (this.leaving) {
+    if (this.free) this.free.plain = !!this.posing;
+    if (this.posing) this.look = theirs;
+    else if (this.leaving) {
       this.leaving += dt;
       const t = ease((this.leaving - .45) / .5); // the game's own eye has flown to its yard by then
       this.look = this.between(aim, theirs, t);
@@ -957,7 +973,7 @@ class CraftYard {
   private camera(v: Float32Array) {
     const k = this.look!, x = CraftYard.lensX, y = CraftYard.lensY, d = (a: Vec) => dot(a, k.eye);
     // Whoever walks about the free yard looks past the trees that come between.
-    const near = this.free && !this.from && !this.leaving ? Math.max(.02, this.free.eye.far - 1.08) : .02, deep = 12 / (12 - near);
+    const near = this.free && !this.from && !this.leaving ? Math.max(.02, (this.posing || this.free.eye.far) - 1.08) : .02, deep = 12 / (12 - near);
     for (let n = 0; n < 3; n++) { v[n * 4] = k.right[n] * x; v[n * 4 + 1] = -k.up[n] * y; v[n * 4 + 2] = k.way[n] * deep; v[n * 4 + 3] = k.way[n]; }
     v[12] = -d(k.right) * x; v[13] = d(k.up) * y; v[14] = -d(k.way) * deep - deep * near; v[15] = -d(k.way);
     v.set(k.eye, 32);

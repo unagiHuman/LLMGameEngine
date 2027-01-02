@@ -238,9 +238,9 @@ namespace Engine.Rendering
         [DllImport("__Internal", EntryPoint = "web_free_mesh")] internal static extern void FreeMesh(int slot);
         [DllImport("__Internal", EntryPoint = "web_draw")] internal static extern void Draw(void* view, void* items, int many, void* lamps, int lit, void* corners, int points, void* runs, int count);
         [DllImport("__Internal", EntryPoint = "web_read")] internal static extern void Read(byte* rgba);
-        [DllImport("__Internal", EntryPoint = "web_photo")] internal static extern void Photo(char* text, int length);
+        [DllImport("__Internal", EntryPoint = "web_photo")] internal static extern void Photo(char* text, int length, float yaw, float pitch, float distance, float x, float y, float z);
         [DllImport("__Internal", EntryPoint = "web_album")] internal static extern void Album();
-        [DllImport("__Internal", EntryPoint = "web_run")] internal static extern void Run(delegate* unmanaged<int, int, int> frame, delegate* unmanaged<int, int, float, float, void> pointer, delegate* unmanaged<int, int, void> key, delegate* unmanaged<float, void> wheel, delegate* unmanaged<void> renew, delegate* unmanaged<int, short*> hear, delegate* unmanaged<int, int> command);
+        [DllImport("__Internal", EntryPoint = "web_run")] internal static extern void Run(delegate* unmanaged<int, int, int> frame, delegate* unmanaged<int, int, float, float, void> pointer, delegate* unmanaged<int, int, void> key, delegate* unmanaged<float, void> wheel, delegate* unmanaged<void> renew, delegate* unmanaged<int, short*> hear, delegate* unmanaged<int, int> command, delegate* unmanaged<float, float, float, float, float, float, void> pose);
         [DllImport("__Internal", EntryPoint = "web_files")] internal static extern void Files(char* folder, int length);
     }
 }

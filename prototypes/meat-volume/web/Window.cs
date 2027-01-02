@@ -85,9 +85,17 @@ internal static unsafe class WebMain
 #else
             MeatVolumePrototype.MeatStage.Home.Split(' ')
 #endif
-            ); if (MeatVolumePrototype.MeatAhead.Helper) return 0; Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear, &Command); return 0;
+            ); if (MeatVolumePrototype.MeatAhead.Helper) return 0; Page.Run(&Frame, &MeatVolumePrototype.Ios.PhoneWindow.Pointer, &MeatVolumePrototype.Ios.PhoneWindow.Key, &MeatVolumePrototype.Ios.PhoneWindow.Wheel, &Renew, &Hear, &Command, &Pose); return 0;
     }
     internal static WebCommands? Commands;
+    /// <summary>Draws what stands there, without a step of the game, as an eye anywhere else sees it. For the camera of studio.ts.</summary>
+    internal static Action<float, float, float, Vector3>? Look;
+    [UnmanagedCallersOnly]
+    private static void Pose(float yaw, float pitch, float distance, float x, float y, float z)
+    {
+        try { Look?.Invoke(yaw, pitch, distance, new(x, y, z)); }
+        catch (Exception e) { Console.Error.WriteLine(e); }
+    }
     [UnmanagedCallersOnly]
     private static int Command(int request)
     {
@@ -100,7 +108,7 @@ internal static unsafe class WebMain
     [DllImport("__Internal", EntryPoint = "web_input_mode")] private static extern void InputMode(int multiTouch, int cancelOutside);
     private static void Start(string[] args)
     {
-        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Execute = null; Commands = null;
+        Engine.Platform.Windows.WindowsAudioOutput.Quiet(); MeatProgram.Next = null; MeatProgram.Execute = null; Commands = null; Look = null;
         // Reapply the page's pointer mode when another deer is started.
         // The page may also ask for one of the four forests (?woods=1..4), to look at it again.
         int page = Options();

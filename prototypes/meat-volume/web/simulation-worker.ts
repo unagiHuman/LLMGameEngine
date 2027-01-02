@@ -15,6 +15,8 @@ type StepGame = {
   renew: boolean;
   recycle?: ArrayBuffer;
   inputAt?: number;
+  /** Draw once from here instead of a step of the game, see studio.ts. */
+  pose?: Pose;
 };
 type Calls<T, K extends keyof T> = {
   [P in K]: T[P] extends (...args: infer A) => unknown ? [P, A] : never
@@ -34,6 +36,8 @@ type GamePacket = {
   bytes: number;
   workerMs: number;
   inputAt?: number;
+  /** A lump of food is in the hand. */
+  holds: boolean;
 };
 interface WorkerStore extends PlanStore {
   open(): Promise<void>;
@@ -55,6 +59,7 @@ class SimulationWorker {
   private renew!: () => void;
   private command!: SendCommand;
   private hear!: Hear;
+  private pose!: SendPose;
   private memory!: () => number; // supplied by web_run
   private notices: string[] = [];
 
@@ -86,8 +91,8 @@ class SimulationWorker {
       },
     },
     run: (_page: unknown, frame: () => number, pointer: SendPointer, key: SendKey, wheel: SendWheel,
-          renew: () => void, command: SendCommand, hear: Hear) => {
-      Object.assign(this, {frame, pointer, key, wheel, renew, command, hear});
+          renew: () => void, command: SendCommand, hear: Hear, pose: SendPose) => {
+      Object.assign(this, {frame, pointer, key, wheel, renew, command, hear, pose});
     },
   };
   files(fs: unknown, folder: string) { this.store.files(fs, folder); }
@@ -95,7 +100,7 @@ class SimulationWorker {
   ahead = new AheadPieces();
   readonly album = { all: () => this.changes.push(['album', []]) };
   craftState(...args: Parameters<MeatPage['craftState']>) { this.changes.push(['craftState', args]); }
-  photo(text: string) { this.changes.push(['photo', [text]]); }
+  photo(...args: Parameters<MeatPage['photo']>) { this.changes.push(['photo', args]); }
   program(...args: Parameters<MeatPage['program']>) { this.changes.push(['program', args]); }
   material(...args: Parameters<MeatPage['material']>) { this.changes.push(['material', args]); }
   text(...args: Parameters<MeatPage['text']>) { this.changes.push(['text', args]); }
@@ -159,6 +164,7 @@ class SimulationWorker {
     this.arena = new this.api.TransferArena(input.recycle);
     this.host.ui.cardFont = input.font;
     if (input.renew) this.renew();
+    if (input.pose) { this.pose(...input.pose); return this.finish(0, performance.now() - start); }
     for (const event of input.events) {
       switch (event[0]) {
         case 'pointer': this.pointer(...event[1]); break;
@@ -189,7 +195,7 @@ class SimulationWorker {
     for (const text of this.notices) this.changes.push(['note', [text]]);
     this.notices.length = 0;
     const {changes, arena} = this;
-    const value: GamePacket = {changes, end, workerMs, inputAt, pcm, memory: this.memory(),
+    const value: GamePacket = {changes, end, workerMs, inputAt, pcm, memory: this.memory(), holds: this.host.session.interaction.touching,
       recycle: arena.reusable(), bytes: arena.bytes + (pcm?.byteLength ?? 0)};
     this.changes = [];
     const transfer: Transferable[] = arena.buffers;

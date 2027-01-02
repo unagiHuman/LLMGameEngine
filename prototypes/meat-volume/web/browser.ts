@@ -1,6 +1,8 @@
 // Browser scheduling. The game owns the stage, simulation, cooking speed
 // and UI hit targets. The page provides the canvas and frame counters.
 type Hear = (frames: number) => Int16Array;
+type Pose = [yaw: number, pitch: number, distance: number, x: number, y: number, z: number];
+type SendPose = (...pose: Pose) => void;
 interface BrowserPage {
   canvas: HTMLCanvasElement;
   gone?: boolean;
@@ -22,6 +24,8 @@ interface BrowserPage {
   stats?: RenderStats;
   memory?: () => number;
   craft?: CraftYard;
+  studio: PhotoStudio;
+  holds: boolean;
 }
 
 class MeatRules {
@@ -40,6 +44,7 @@ class MeatRules {
 
 class MeatBrowser {
   readonly input = new BrowserInput();
+  session?: GameSession; // without a worker, see page.html
   progress?: BrowserProgress;
   readonly hud: CookingHud;
   readonly options: number;
@@ -65,10 +70,10 @@ class MeatBrowser {
 
   // Called once by web_run. A new stage resets input without adding listeners.
   run(page: BrowserPage, frame: () => -1 | 0 | 1 | 2, pointer: SendPointer,
-      key: SendKey, wheel: SendWheel, renew: () => void, command: SendCommand, hear: Hear) {
+      key: SendKey, wheel: SendWheel, renew: () => void, command: SendCommand, hear: Hear, pose: SendPose) {
     page.renew = renew;
     let ready = false;
-    const blocked = () => !!page.gone || page.album.open || !!page.craft?.active;
+    const blocked = () => !!page.gone || page.album.open || page.studio.active || !!page.craft?.active;
     const progress = this.progress = new BrowserProgress(request => {
       if (request > 0 && page.craft?.takes(request)) return 1;
       if (request !== 0 && request !== -1) page.stats?.command(request);
@@ -97,7 +102,18 @@ class MeatBrowser {
         requestAnimationFrame(round);
         return;
       }
+      if (page.studio.active) {
+        if (!paused) cancel();
+        paused = true;
+        before = now;
+        const at = page.studio.take(true)!;
+        pose(...at);
+        page.studio.still();
+        requestAnimationFrame(round);
+        return;
+      }
       paused = false;
+      page.holds = this.session?.interaction.touching ?? false;
       page.store.picture();
       const from = performance.now();
       try {

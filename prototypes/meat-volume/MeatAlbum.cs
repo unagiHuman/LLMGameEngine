@@ -19,8 +19,7 @@ internal static class MeatAlbum
     internal static unsafe string? Keep(Func<byte[]> picture, string text)
     {
 #if WEB
-        fixed (char* t = text) Engine.Rendering.Page.Photo(t, text.Length);
-        return null;
+        throw new NotSupportedException("the page takes the picture, see Aim");
 #elif IOS
         return null;
 #else
@@ -37,6 +36,13 @@ internal static class MeatAlbum
 #endif
     }
 
+#if WEB
+    /// <summary>The page looks about from here with a camera of its own, until the player is content with the view (web/studio.ts).</summary>
+    internal static unsafe void Aim(string text, float yaw, float pitch, float distance, Vector3 to)
+    {
+        fixed (char* t = text) Engine.Rendering.Page.Photo(t, text.Length, yaw, pitch, distance, to.X, to.Y, to.Z);
+    }
+#endif
     internal static void Open()
     {
 #if WEB

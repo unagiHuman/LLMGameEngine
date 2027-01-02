@@ -8,7 +8,7 @@ let bad = 0;
 const free = 'meatPage.craft.free', body = id => `${free}.world.bodies.find(b=>b.id==='${id}')`;
 
 async function play(name, work, game = false) {
-  const phone = name === 'lesson' || name === 'slips';
+  const phone = ['lesson', 'slips', 'photoPhone', 'aim'].includes(name);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'free-check-')), mark = path.join(home, 'DevToolsActivePort');
   const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', `--window-size=${W},${H + 87}`, 'about:blank'], { stdio: 'ignore' });
   for (let n = 0; n < 200 && !fs.existsSync(mark); n++) await sleep(150);
@@ -26,7 +26,7 @@ async function play(name, work, game = false) {
   const ev = async e => { const r = await call('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description); return r.result?.value; };
   const mouse = (type, x, y) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
   const g = {
-    ev, sleep,
+    ev, sleep, call,
     look: async () => pictures && fs.writeFileSync(path.join(pictures, `${name}-${++no}.png`), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
     at: p => ev(`(()=>{const [x,y]=meatPage.craft.onScreen(${JSON.stringify(p)}),r=document.getElementById('game').getBoundingClientRect();return [r.left+x*r.width,r.top+y*r.height]})()`),
     on: (b, s) => ev(`${body(b)}.rod.at(${s})`),
@@ -76,7 +76,7 @@ async function play(name, work, game = false) {
     await call('Page.enable'); await call('Runtime.enable');
     if (phone) { await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await call('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true }); } await call('Page.navigate', { url: name === 'choice' ? url : url + (url.includes('?') ? '&' : '?') + 'free=1' + (game ? '' : '&sample=1') });
     for (let n = 0; n < 300 && !(await ev('window.meatPage?.began||0')); n++) await sleep(100);
-    if (name !== 'choice') { await g.click('火を起こす', 900); await sleep(1500); }
+    if (name !== 'choice' && name !== 'photo') { await g.click('火を起こす', 900); await sleep(1500); }
     const say = await work(g);
     const ok = say === true && !errors.length;
     console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : `${say === true ? '' : say} ${errors.slice(0, 2).join(' | ')} :: ${await g.say()}`);
@@ -101,7 +101,7 @@ const cases = {
     const after = await g.ev(`${free}.world.bodies.length`); if (after !== before + 1) return 'the knife did not cut the stick through';
     // The point that was whittled carries a cut without any vine.
     const tip = await g.ev(`${free}.world.bodies.find(b=>b.sharp[0]>.9)?.id`); if (!tip) return 'the knife made no point';
-    await g.take(tip, .1, [.45, .45, -.2]); await g.take('m2', 0, `${tip} .03`); await sleep(600); await g.look(); return await g.ev(`!!${body('m2')}.string`) || 'the point did not hold the meat';
+    await g.take(tip, .1, [.68, .50, -.36]); await g.take('m2', 0, `${tip} .03`); await sleep(600); await g.look(); return await g.ev(`!!${body('m2')}.string`) || 'the point did not hold the meat';
   },
 };
 const games = {
@@ -233,6 +233,55 @@ games.slips = async g => {
   console.log(`     drag at once: meant ${pc(r.drag, r.n)}, another thing ${pc(r.wrong, r.n)}, nothing ${pc(r.none, r.n)}; a tap that slips 14 px moves something ${pc(r.slip, r.n)}; chosen by the first tap ${pc(r.first, r.n)}, within four ${pc(r.found, r.n)}; then dragged: meant ${pc(r.then, r.found)}, another ${pc(r.thenWrong, r.found)}`);
   console.log('     of 60 each, meant/nothing/others:', Object.entries(r.each).map(([k, [a, b, o]]) => `${k} ${a}/${b}/${Object.entries(o).map(([k, n]) => k + ':' + n).join('+') || 0}`).join('  '));
   await sleep(600); await g.look(); return r.wrong / r.n < .03 && r.slip / r.n < .01 && r.found / r.n > .97 && r.thenWrong / r.found < .02 && r.then / r.found > .95 || 'fingers still move what they do not mean';
+};
+const view = g => g.ev('meatPage.studio.at.map(v=>+v.toFixed(3))'), open = g => g.ev('meatPage.studio.active');
+/** The camera goes round, nearer and aside while the game stands still; the picture is the one that was looked at, and the game's own view is where it was. */
+const shoot = async (g, turn, nearer, slide, press) => {
+  await press('写真'); await sleep(700); if (!await open(g)) return 'the camera did not open';
+  const a = await view(g); await g.look(); await turn(); await sleep(400); const b = await view(g); await g.look();
+  await nearer(); await sleep(400); const c = await view(g); await slide(); await sleep(400); const d = await view(g); await g.look();
+  console.log('     view at first, turned, nearer, aside:', [a, b, c, d].map(v => v.join(' ')).join(' | '));
+  if (Math.abs(b[0] - a[0]) < .3 || Math.abs(c[2] - a[2]) < .1 * a[2] || Math.hypot(...[3, 4, 5].map(k => d[k] - c[k])) < .03) return 'the view did not follow the hand';
+  await press('撮る'); for (let n = 0; n < 50 && !await g.ev('meatPage.album.open'); n++) await sleep(100); await sleep(500); await g.look();
+  if (!await g.ev("!!document.querySelector('#album>img')?.naturalWidth")) return 'there is no picture';
+  await press('もう一枚撮る'); await sleep(500); if (!await open(g) || (await view(g)).join() !== d.join()) return 'the camera did not wait where it was';
+  await press('元の向き'); await sleep(400); if ((await view(g)).join() !== a.join()) return 'the first view did not come back';
+  await press('やめる'); await sleep(700); await g.look(); return !await open(g) || 'the camera stays open';
+};
+games.photo = async g => {
+  const mouse = (type, x, y, o) => g.call('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...o }), right = async () => { await mouse('mousePressed', 600, 400, { button: 'right', buttons: 2, clickCount: 1 }); for (let n = 1; n < 12; n++) { await mouse('mouseMoved', 600 + 9 * n, 400 - 5 * n, { button: 'right', buttons: 2 }); await sleep(16); } await mouse('mouseReleased', 708, 340, { button: 'right', buttons: 0, clickCount: 1 }); };
+  await sleep(1500); const before = await g.ev('[...meatPage.craft.before ? [1] : [], meatPage.pictures]');
+  const ok = await shoot(g, () => g.drag([[800, 400], [500, 330]]), async () => { for (let n = 0; n < 5; n++) { await mouse('mouseWheel', 640, 360, { deltaX: 0, deltaY: -80 }); await sleep(40); } }, right, t => g.click(t, 200));
+  if (ok !== true) return ok; await sleep(500); return await g.ev('meatPage.pictures') > before.at(-1) && !!await g.button('写真') || 'the game did not go on';
+};
+games.photoPhone = async g => {
+  const tap = async t => { for (let n = 0; n < 50 && !await g.button(t); n++) await sleep(100); const p = await g.button(t); if (!p) throw Error(`no button ${t}; there are ${await g.words()}`); await g.touch([p], 1, 60); };
+  const two = async (a, b, c, d) => { const send = (type, ...all) => g.call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y], id) => ({ x, y, id })) }), m = (p, q, t) => p.map((v, k) => v + (q[k] - v) * t); await send('touchStart', a, b); for (let n = 1; n <= 14; n++) { await send('touchMove', m(a, c, n / 14), m(b, d, n / 14)); await sleep(16); } await send('touchEnd'); };
+  await sleep(1200); const f = JSON.stringify(await g.ev(`${free}.eye`));
+  const ok = await shoot(g, () => g.touch([[400, 200], [560, 170]]), () => two([380, 200], [460, 200], [330, 200], [510, 200]), () => two([380, 200], [460, 200], [420, 160], [500, 160]), tap);
+  return ok === true ? JSON.stringify(await g.ev(`${free}.eye`)) === f || 'the view of the yard moved' : ok;
+};
+/** A finger that rests goes about to choose and carries nothing; the glass shows what the finger hides. */
+games.aim = async g => {
+  const send = (type, ...all) => g.call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y]) => ({ x, y })) }), glass = () => g.ev("!document.getElementById('loupe').hidden"), sel = () => g.ev(`${free}.chosen?.id??${free}.picked?.kind`);
+  const places = () => g.ev(`JSON.stringify(${free}.world.bodies.map(b=>b.grains.map(q=>q.x.map(v=>+v.toFixed(2)))))`);
+  await sleep(1500); const ids = await g.ev(`${free}.world.bodies.map(b=>b.id)`), was = await places(); let right = 0; const wrong = [];
+  for (const id of ids) {
+    const p = await g.at(await g.on(id, .5)), q = [p[0] + 22, p[1] + 16]; await g.ev(`void ${free}.choose(undefined)`); await send('touchStart', q); await sleep(460);
+    for (let n = 1; n <= 8; n++) { await send('touchMove', [q[0] - 22 * n / 8, q[1] - 16 * n / 8]); await sleep(20); } await sleep(60);
+    if (id === ids[2]) { await g.look(); if (!await glass()) return 'no glass over the finger'; } await send('touchEnd'); await sleep(80); const s = await sel(); s === id ? right++ : wrong.push(`${id}>${s}`);
+  }
+  console.log(`     slid on to ${right} of ${ids.length}; others: ${wrong.join(' ')}`); const now = await places(); if (await glass()) return 'the glass stays'; if (right < ids.length - 1) return 'the finger does not choose what it slides on to';
+  if (now !== was) return 'choosing moved something';
+  const m = await g.at(await g.on('r0', .5)); await g.touch([m], 1, 60); await send('touchStart', m); for (let n = 1; n <= 12; n++) { await send('touchMove', [m[0] - 5 * n, m[1] - 4 * n]); await sleep(20); } await sleep(200); await g.look(); const shown = await glass(); await send('touchEnd');
+  return shown || 'no glass over what is carried';
+};
+/** The head of the deer on the rock, moved with a finger: the glass shows it in the game itself too, and only while it is carried. */
+games.meatTouch = async g => {
+  const send = (type, ...all) => g.call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y]) => ({ x, y })) }), glass = () => g.ev("!document.getElementById('loupe').hidden");
+  await g.call('Emulation.setTouchEmulationEnabled', { enabled: true }); await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.take('s0', .5, [0, .46, 0]); await g.head(); const t = []; await send('touchStart', [1100, 640]); await sleep(250); t.push(await glass()); await send('touchEnd'); await sleep(900);
+  await send('touchStart', [559, 320]); await sleep(250); for (let n = 1; n <= 20; n++) { await send('touchMove', [559 - 6 * n, 320 + 2 * n]); await sleep(25); } await sleep(300); t.push(await glass()); await g.look(); await send('touchEnd'); await sleep(500); t.push(await glass()); await g.look();
+  return t.join() === 'false,true,false' || `glass on the ground, in the hand, after: ${t}`;
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
 if (pictures) fs.mkdirSync(pictures, { recursive: true });

@@ -29,6 +29,8 @@ class MeatPage implements BrowserPage {
 
   constructor(readonly canvas: HTMLCanvasElement, private readonly renderer: GameRenderer) {
     if (new URLSearchParams(location.search).get('stats') === '1') this.stats = new RenderStats(renderer);
+    this.studio = new PhotoStudio(canvas, text => this.album.take(this.renderer.pixels(true), text));
+    this.loupe = new FingerLoupe(canvas);
     // The name of a second program only says that the thing shines.
     renderer.program('craft', surfaceGlsl.craft, true, true);
     renderer.program('craftChosen', '#define CHOSEN\n' + surfaceGlsl.craft, true, true);
@@ -41,6 +43,7 @@ class MeatPage implements BrowserPage {
       renderer.material(42, { name: 'craftAir', images, clear: true });
     }, () => (this.sound as unknown as { context?: AudioContext }).context);
     CookingHud.fireFirst = () => this.craft.wanted;
+    this.craft.photo = (text, from) => this.photo(text, from);
     renderer.onContext(() => {
       this.gone = true;
       this.lost?.();
@@ -122,6 +125,7 @@ class MeatPage implements BrowserPage {
   }
 
   present(given: PackedScene) {
+    this.craft.posing = this.studio.active ? this.studio.distance : 0;
     const packet = this.craft.picture(given);
     const { view, lights, transforms, corners, overlays } = packet;
     // Complete the render uniforms on the consumer, after worker transfer.
@@ -160,6 +164,8 @@ class MeatPage implements BrowserPage {
       view, night: !!view[39], lights, items: this.items, transforms, corners, runs: this.runs,
     })) {
       this.drawn = used;
+      const spot = this.craft.active ? this.craft.underFinger : this.holds ? true : undefined;
+      this.loupe.update(this.studio.active || this.album.open ? undefined : spot);
       this.pictures++;
       if (this.stats) this.stats.drawMs += performance.now() - begin!;
     }
@@ -172,7 +178,12 @@ class MeatPage implements BrowserPage {
     }
   }
 
-  photo(text: string) { this.album.take(this.renderer.pixels(true), text); }
+  /** The player looks for the view first. */
+  photo(text: string, from: Pose) { this.studio.open(text, from); }
+  readonly studio: PhotoStudio;
+  /** Something is carried with the finger that is down, see loupe.ts. */
+  holds = false;
+  private readonly loupe: FingerLoupe;
 }
 
 // Synchronous drawing borrows WASM memory. A worker copies exactly these

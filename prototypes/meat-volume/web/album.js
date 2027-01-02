@@ -1,8 +1,8 @@
 // The photographs: taken by the game, kept in the browser, saved or shared by the player. While the album is open the game stands still.
 'use strict';
 class MeatAlbum {
-  constructor(tell) {
-    this.tell = tell; this.urls = []; this.kept = []; const box = this.box = document.createElement('div'); box.id = 'album'; box.hidden = true; document.body.append(box);
+  constructor(tell, studio) {
+    this.tell = tell; this.studio = studio; this.urls = []; this.kept = []; const box = this.box = document.createElement('div'); box.id = 'album'; box.hidden = true; document.body.append(box);
     // Keys pressed here are not the game's.
     for (const type of ['keydown', 'keyup']) addEventListener(type, e => { if (box.hidden) return; e.stopImmediatePropagation(); if (type === 'keydown' && e.key === 'Escape') this.close(); }, { capture: true });
   }
@@ -23,6 +23,9 @@ class MeatAlbum {
       this.one(photo, trouble || 'アルバムに入れました');
     } catch (e) { console.warn(e); this.close(); this.tell('写真を撮れませんでした'); }
   }
+  // The camera waits behind the picture that was just taken.
+  more() { return this.studio?.active && this.button('もう一枚撮る', () => this.close()); }
+  leave() { this.close(); if (this.studio?.active) this.studio.close(); }
   word(text) { const p = document.createElement('p'); p.textContent = text; return p; }
   button(text, act) { const b = document.createElement('button'); b.textContent = text; b.onclick = act; return b; }
   row(...all) { const d = document.createElement('div'); d.className = 'row'; d.append(...all.filter(Boolean)); return d; }
@@ -37,7 +40,7 @@ class MeatAlbum {
     const share = can && this.button('シェア', async () => { try { await navigator.share(send); told.textContent = ''; } catch (e) { if (e?.name !== 'AbortError') { console.warn(e); share.hidden = true; told.textContent = 'ここではシェア画面を開けません。「端末に保存」か「Xに投稿」を使ってください'; } } });
     const post = this.button('Xに投稿', () => this.post(photo, told));
     const drop = photo.key === undefined ? null : this.button('消す', async () => { if (drop.textContent === '消す') { drop.textContent = '本当に消す'; return; } try { await this.ask('readwrite', s => s.delete(photo.key)); this.all(); } catch (e) { console.warn(e); told.textContent = '消せませんでした'; } });
-    this.box.replaceChildren(this.picture(photo), told, this.row(save, share, post, this.button('アルバム', () => this.all()), drop, this.button('ゲームに戻る', () => this.close())));
+    this.box.replaceChildren(this.picture(photo), told, this.row(save, share, post, this.button('アルバム', () => this.all()), drop, this.more(), this.button('ゲームに戻る', () => this.leave())));
   }
   // A post cannot carry the picture by its address, so the picture goes to the clipboard, to be pasted.
   async post(photo, told) {
@@ -53,6 +56,6 @@ class MeatAlbum {
     this.box.hidden = false; let keys = []; const each = 6; try { keys = (await this.ask('readonly', s => s.getAllKeys())).reverse(); leaf = Math.max(0, Math.min(leaf, Math.ceil(keys.length / each) - 1)); this.kept = await Promise.all(keys.slice(leaf * each, leaf * each + each).map(k => this.ask('readonly', s => s.get(k)))); } catch (e) { console.warn(e); this.kept = []; }
     if (this.box.hidden) return; this.clear(); const sheet = document.createElement('div'); sheet.className = 'sheet';
     for (const photo of this.kept) { const i = this.picture(photo), b = document.createElement('button'), d = new Date(photo.when), s = document.createElement('span'); s.textContent = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; b.append(i, s); b.onclick = () => this.one(photo); sheet.append(b); }
-    this.box.replaceChildren(this.word(keys.length ? `アルバム　${keys.length}枚` : 'アルバムには、まだ写真がありません'), sheet, this.row(leaf > 0 && this.button('新しい写真', () => this.all(leaf - 1)), (leaf + 1) * each < keys.length && this.button('古い写真', () => this.all(leaf + 1)), this.button('ゲームに戻る', () => this.close())));
+    this.box.replaceChildren(this.word(keys.length ? `アルバム　${keys.length}枚` : 'アルバムには、まだ写真がありません'), sheet, this.row(leaf > 0 && this.button('新しい写真', () => this.all(leaf - 1)), (leaf + 1) * each < keys.length && this.button('古い写真', () => this.all(leaf + 1)), this.more(), this.button('ゲームに戻る', () => this.leave())));
   }
 }

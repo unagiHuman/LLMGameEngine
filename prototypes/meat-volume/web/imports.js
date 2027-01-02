@@ -155,7 +155,7 @@ mergeInto(LibraryManager.library, {
   web_free_mesh: function (slot) { Module['page'].freeMesh(slot); },
   web_draw: function (view, items, many, lamps, lit, corners, points, runs, count) { Module['page'].draw(HEAPU8, HEAP32, HEAPF32, view, items, many, lamps, lit, corners, points, runs, count); },
   web_photo__deps: ['$webText'],
-  web_photo: function (text, length) { Module['page'].photo(webText(text, length)); },
+  web_photo: function (text, length, yaw, pitch, distance, x, y, z) { Module['page'].photo(webText(text, length), [yaw, pitch, distance, x, y, z]); },
   web_hud_button__deps: ['$webText'],
   web_hud_button: function (slot, action, style, flags, forest, x, y, w, h, name, n, reason, m) {
     Module['page'].host.hud.button(slot, action, style, flags, forest, x, y, w, h, webText(name, n), webText(reason, m));
@@ -177,7 +177,7 @@ mergeInto(LibraryManager.library, {
   web_album: function () { Module['page'].album?.all(); },
   web_read: function (rgba) { Module['page'].read(HEAPU8.subarray(rgba, rgba + 1920 * 1080 * 4)); },
   web_run__deps: ['$getWasmTableEntry'],
-  web_run: function (frame, pointer, key, wheel, renew, hear, command) {
+  web_run: function (frame, pointer, key, wheel, renew, hear, command, pose) {
     const page = Module['page'], samples = getWasmTableEntry(hear);
     page.memory = () => HEAPU8.length;
     const execute = getWasmTableEntry(frame);
@@ -186,7 +186,7 @@ mergeInto(LibraryManager.library, {
       frames => {
         const at = samples(frames) >> 1;
         return HEAP16.slice(at, at + frames * 2);
-      });
+      }, getWasmTableEntry(pose));
   },
   web_files__deps: ['$FS', '$ENV', '$webText'],
   web_files__postset: "ENV['TZ'] = 'Here'; ENV['TZDIR'] = '/zone';", // see store.js
