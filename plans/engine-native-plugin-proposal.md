@@ -4,7 +4,7 @@
 
 ## 答え
 
-できる見込み。今の鍵付きのゲーム本体（`Program.cs` と csproj）は変えず、C# を**別の部品（動的ライブラリ）**として作り、ページから呼ぶ。iPhone では MoltenVK と同じように `.app` の `Frameworks/` に入れて署名する。
+できる（iPhone の実機で確認した）。今の鍵付きのゲーム本体（`Program.cs` と csproj）は変えず、C# を**別の部品（動的ライブラリ）**として作り、ページから呼ぶ。iPhone では MoltenVK と同じように `.app` の `Frameworks/` に入れて署名する。
 
 ## 遊ぶ側（AI）から見た形
 
@@ -42,8 +42,7 @@ step(positions, velocities, dt);              // 型付き配列はコピーせ�
 
 ## まだ確かめていない事
 
-- **iPhone の実機で読み込めるか。** エンジン本体も NativeAOT なので、同じアプリに .NET が 2 つ入る。Mac では部品どうしで動いたが、iPhone では未確認。最初に確かめる。
-- iPhone で TypeScript 版よりどれだけ速いか。使用メモリーの増え方。
+- 実際のゲームでの効果、長い時間の動作、発熱。TestFlight・App Store の審査での扱い。
 - C# の部品は部品ごとに自分のメモリー管理（GC）を持つ。計算の中で `new` をしない決まりにする。
 - Windows の部品の作成（既にある `engine dev offload` との役割分け）。
 
@@ -52,11 +51,19 @@ step(positions, velocities, dt);              // 型付き配列はコピーせ�
 - `src/Engine.Js.Game/JsPlugins.cs`：部品を開き、型付き配列をコピーせずに渡す。ページには `globalThis.__enginePlugins`（`has`、`bind`）だけを出した。`engine/plugins` と `engine build` はまだ無い。
 - 同じ計算（1,000 匹が互いに全部を見る）を TypeScript・C#・C で書き、60 コマ分の結果が全ビット一致（Mac、C は `-ffp-contract=off`）。
 - Mac の中央値：TypeScript 5.6 ms、C# 5.2 ms、C 3.9 ms（1 回の測定）。Mac では JavaScript も速いので、C# に移す理由は小さい。ページからの呼び出しは 1 回 約 1.5 マイクロ秒。最初の読み込みは 215 ms（作った直後の 1 回だけの測定）。
-- iPhone 用の確認アプリは、部品を `Frameworks/` に入れて署名するところまで通った。**実機では未確認**（この時 iPhone がつながっていなかった）。
+- **iPhone 16 Pro Max（実機、同日）：読み込めた。** エンジン本体（NativeAOT）の中で、C# の部品と C の部品が動いた。同じ計算の中央値、3 回の起動：
+
+  | 回 | TypeScript | C# | C |
+  |---|---|---|---|
+  | 1 | 65.3 ms | 2.9 ms | 2.2 ms |
+  | 2 | 63.4 ms | 2.7 ms | 2.2 ms |
+  | 3 | 75.2 ms | 3.2 ms | 2.5 ms |
+
+  C# は約 23 倍速い。結果は全ビット一致。読み込みは 0.9〜5.8 ms、メモリーは約 0.4 MB 増、呼び出しは 1 回 0.7〜0.8 マイクロ秒。C# だけで動かすと 60 fps（間隔の中央値 16.67 ms、20 ms 超えは 8 秒で 0〜1 回）。この時の C# は 5.5〜6.3 ms。負荷が軽いと CPU の速度が下がるためと見ているが、確かめていない。
 
 ## 進め方
 
-1. 小さな部品を iPhone の確認用アプリに入れ、読み込みと速さを測る。だめなら静的に組み込む形へ変える。
+1. （済み）小さな部品を iPhone の確認用アプリに入れ、読み込みと速さを測る。
 2. Mac の `build` / `dev`、結果の比較、ブラウザでの切り替え。
 3. iPhone の `release`、追加機能の ZIP。
 4. Windows、説明と見本、ゲームに入る決まりの更新。
