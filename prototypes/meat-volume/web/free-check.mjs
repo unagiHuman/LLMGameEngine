@@ -8,7 +8,7 @@ let bad = 0;
 const free = 'meatPage.craft.free', body = id => `${free}.world.bodies.find(b=>b.id==='${id}')`;
 
 async function play(name, work, game = false) {
-  const phone = name === 'lesson';
+  const phone = name === 'lesson' || name === 'slips';
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'free-check-')), mark = path.join(home, 'DevToolsActivePort');
   const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', `--window-size=${W},${H + 87}`, 'about:blank'], { stdio: 'ignore' });
   for (let n = 0; n < 200 && !fs.existsSync(mark); n++) await sleep(150);
@@ -195,11 +195,11 @@ games.lesson = async g => {
   }
   const taught = await built(); if (!before.startsWith('これで台') || !taught) return `it ended at: ${before}`;
   const extra = (await g.words()).split('|').filter(w => !words.includes(w)); if (extra.join() !== '肉を取りに行く') return `the lesson brought other buttons: ${extra}`;
-  await tap('教わるのをやめる'); await tap('最初に戻す'); await g.ev(`void(${free}.eye={yaw:.10,pitch:.55,far:2.45})`); await sleep(700);
+  await tap('教わるのをやめる'); await tap('最初に戻す'); await g.ev(`void(${free}.eye={yaw:.10,pitch:.62,far:2.35})`); await sleep(700);
   for (const [path, steps] of done) { await g.touch(path, steps, 100); await sleep(500); }
   await g.look(); const alone = await built(); console.log(`     taught ${taught}, alone ${alone}`); if (alone.split(',')[0] !== taught.split(',')[0] || alone.split(',')[2] !== '2' || !(+alone.split(',')[1] > 1)) return 'without the lesson the same fingers built something else';
   // Turning with a second finger while the first one holds, a handle, and the pad again.
-  const way = () => g.ev(`(()=>{const w=${body('s5')}.rod.way;return [Math.atan2(w[2],w[0]),Math.abs(w[1])]})()`), mid = async () => g.at(await g.on('s5', .5)), m = await mid(), [a] = await way(); await g.touch([m, [m[0] + 30, m[1] + 20]], 8, 50, [60, 0]); await sleep(300); const [b] = await way(); if (Math.abs(b - a) < .6) return `a second finger turned it by ${(b - a).toFixed(2)} only`;
+  const way = () => g.ev(`(()=>{const w=${body('s5')}.rod.way;return [Math.atan2(w[2],w[0]),Math.abs(w[1])]})()`), mid = async () => g.at(await g.on('s5', .5)), m = await mid(); await g.touch([m], 1, 60); await g.look(); if (await g.ev(`${free}.chosen?.id`) !== 's5') return `a touch chose ${await g.ev(`${free}.chosen?.id`)} instead of s5`; const [a] = await way(); await g.touch([m, [m[0] + 30, m[1] + 20]], 8, 50, [60, 0]); await sleep(300); const [b] = await way(); if (Math.abs(b - a) < .6) return `a second finger turned it by ${(b - a).toFixed(2)} only`;
   const m2 = await mid(); await g.touch([m2, [m2[0], m2[1] + 20]], 8, 50, [0, -95]); await sleep(300); const [, up] = await way(); if (up < .9) return `a second finger raised it to ${up.toFixed(2)} only`; await g.look();
   await tap('肉を取りに行く'); await sleep(2500); await g.look();
   return !!await g.button('鹿を切る') || `no way back to the deer: ${await g.words()}`;
@@ -213,6 +213,26 @@ games.lessonMeat = async g => {
   const high = (await g.on('cut', 0))[1]; await g.drag(l.path, 20); await sleep(900); const low = (await g.on('cut', 0))[1]; await g.look(); if (low > high - .03) return `the pull went from ${high.toFixed(2)} to ${low.toFixed(2)}`;
   l = await g.lesson(); if (l?.move !== 'press') return `after the pull: ${l?.text}`;
   await g.click('この台で焼く'); await sleep(3500); await g.look(); return !!await g.button('早送り') || 'nothing cooks';
+};
+/** Fingers that land beside what they mean: about 11 px off (1.8 mm) on a phone. What do they move? Without pictures in between, so it is quick. */
+games.slips = async g => {
+  const r = await g.ev(`(()=>{
+    const c=meatPage.craft,f=c.free,b=document.getElementById('game').getBoundingClientRect(),W=b.width,H=b.height;let seed=7;
+    const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648},off=()=>Math.sqrt(-2*Math.log(rnd()+1e-9))*Math.cos(6.2832*rnd())*11;
+    const held=()=>f.hand?.moved?f.hand.body.id:f.tool?f.tool.kind:'',kind=id=>id[0]==='v'?'vine':id==='knife'?id:id;
+    const all=[...f.world.bodies.filter(b=>!b.id.startsWith('m')).map(b=>b.id),'knife','vine'],end=()=>{f.up(true);f.reset()};
+    const spot=id=>{const o=f.world.bodies.find(b=>b.id===id),p=o?o.rod.at(.15+.7*rnd()):[...f[id].at].map((v,k)=>k?v:v-(id==='knife'?.15*rnd():0));const q=c.onScreen(p);return [q[0]+off()/W,q[1]+off()/H]};
+    const go=(p,px)=>{const a=6.2832*rnd();f.down(p[0],p[1],true);for(let k=1;k<=4;k++)f.move(p[0]+px*k/4*Math.cos(a)/W,p[1]+px*k/4*Math.sin(a)/H)},sel=()=>f.chosen?.id??f.picked?.kind??'';
+    const out={n:0,drag:0,wrong:0,none:0,slip:0,first:0,found:0,then:0,thenWrong:0,each:{}};
+    for(const id of all)for(let n=0;n<60;n++){out.n++;
+      go(spot(id),60);const h=held();h===id?out.drag++:h?out.wrong++:out.none++;const e=out.each[id]??=[0,0,{}];h===id?e[0]++:h?e[2][h]=(e[2][h]??0)+1:e[1]++;end();
+      go(spot(id),14);if(held())out.slip++;end();
+      const p=spot(id);let t=0;for(;t<4;t++){f.down(p[0],p[1],true);f.up();if(sel()===id)break}
+      if(!t)out.first++;if(t<4){out.found++;go(spot(id),60);const q=held();q===id?out.then++:q&&out.thenWrong++}end();}
+    f.eye={yaw:.10,pitch:.62,far:2.35};return out})()`), pc = (a, b) => (100 * a / b).toFixed(1) + '%';
+  console.log(`     drag at once: meant ${pc(r.drag, r.n)}, another thing ${pc(r.wrong, r.n)}, nothing ${pc(r.none, r.n)}; a tap that slips 14 px moves something ${pc(r.slip, r.n)}; chosen by the first tap ${pc(r.first, r.n)}, within four ${pc(r.found, r.n)}; then dragged: meant ${pc(r.then, r.found)}, another ${pc(r.thenWrong, r.found)}`);
+  console.log('     of 60 each, meant/nothing/others:', Object.entries(r.each).map(([k, [a, b, o]]) => `${k} ${a}/${b}/${Object.entries(o).map(([k, n]) => k + ':' + n).join('+') || 0}`).join('  '));
+  await sleep(600); await g.look(); return r.wrong / r.n < .03 && r.slip / r.n < .01 && r.found / r.n > .97 && r.thenWrong / r.found < .02 && r.then / r.found > .95 || 'fingers still move what they do not mean';
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
 if (pictures) fs.mkdirSync(pictures, { recursive: true });

@@ -67,9 +67,9 @@ class FreeGuide {
     this.pad.hidden = !f.canTurn && !this.finger;
     const grips = f.grips;
     this.grips.forEach((g, n) => { const at = grips[n]?.at; g.hidden = !at; if (at) g.style.transform = `translate(${at[0] * 1920}px, ${at[1] * 1080}px)`; });
-    const b = f.chosen, idle = !!b && !f.holds;
-    this.name.hidden = !idle;
-    if (b && idle) { const [x, y] = this.onScreen(add(b.rod.at(.5), [0, b.tall, 0])); this.name.textContent = f.name; this.name.style.transform = `translate(${x * 1920}px, ${y * 1080 - 40}px) translate(-50%, -100%)`; }
+    const named = f.named;
+    this.name.hidden = !named;
+    if (named) { const [x, y] = this.onScreen(named.at); if (this.name.textContent !== named.text) this.name.textContent = named.text; this.name.style.transform = `translate(${x * 1920}px, ${y * 1080 - (named.covered ? 130 : 40)}px) translate(-50%, -100%)`; }
 
     const now = performance.now() / 1000, l = this.learning ? this.lesson() : undefined;
     f.shine = l?.body; f.aimAt = l?.aim;
@@ -104,7 +104,7 @@ class FreeGuide {
       if (f.room > .03) return { no: 7, move: 'carry', text: '吊るした肉をつかんで、炎のすぐ上まで、まっすぐ下へ引く', path: [at, sub(at, [0, f.room, 0])], body: game };
       return { no: 7, move: 'press', text: 'ちょうどよい高さ。「この台で焼く」を押す', path: cook, pulse: cook[0] };
     }
-    if (f.looked - this.looked < .30) return { no: 1, move: 'look', text: `何もない所をなぞると、まわりを見渡せる。${FreeGuide.coarse ? '2 本の指で広げる' : 'ホイールを回す'}と近づく`, path: [{ x: 880, y: 350 }, { x: 1060, y: 350 }] };
+    if (f.looked - this.looked < .30) return { no: 1, move: 'look', text: `何もない所をなぞると、まわりを見渡せる。${FreeGuide.coarse ? '2 本の指で広げる' : 'ホイールを回す'}と近づく`, path: [{ x: 400, y: 370 }, { x: 570, y: 370 }] };
     const forks = w.bodies.filter(b => b.kind === 'fork'), bars = w.bodies.filter(b => b.kind === 'stick' && b.long > .74).sort((a, b) => b.long - a.long), laid = w.bodies.find(b => b.kind === 'stick' && f.look(b).cradled);
     if (!laid || f.hand?.body === laid) {
       const set = (b: FreeBody) => f.look(b).upright && Math.hypot(b.grains[0].x[0], b.grains[0].x[2]) > .20 && Math.hypot(b.grains[0].x[0], b.grains[0].x[2]) < .50;

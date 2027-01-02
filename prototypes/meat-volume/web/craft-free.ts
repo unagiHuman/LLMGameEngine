@@ -6,6 +6,8 @@ type FreeBench = {
   chip: (at: Vec) => void; steam: (at: Vec) => void; draw: RigBench['draw'];
 };
 type FreeTool = { id: string; kind: 'knife' | 'vine'; at: Vec; to: Vec; spent: boolean };
+/** What lies under the finger: a thing at a place along it, or a tool, and how far off it is on the picture. */
+type Under = { body: FreeBody; rod: FreeRod; s: number; tool?: undefined; far: number } | { tool: FreeTool; body?: undefined; far: number };
 type Spot = { a: FreeRod; b: FreeRod; s: number; t: number; at: Vec };
 
 const freeParts = {
@@ -50,11 +52,18 @@ type Loop = { x: number; low: number; high: number; back: number; front: number 
 class FreeCraft {
   world = new FreeWorld();
   /** Winding turns to the right of the eye, its height, and how far it stands. */
-  eye = { yaw: .10, pitch: .55, far: 2.45 };
+  eye = { yaw: .10, pitch: .62, far: 2.35 };
   private tools: FreeTool[] = [];
   hand?: { body: FreeBody; s: number; how: 'carry' | 'swing'; from: Vec[]; off: Vec; pivot: Vec; end: 0 | 1; low: boolean; back: boolean; moved: boolean; pin?: Vec; roll?: { flat: Vec; pitch: number; head: number }; pried: number };
   /** What was touched last. Its handles and buttons show, see craft-guide.ts. */
   chosen?: FreeBody;
+  /** The same for a tool. Only one of the two is there. */
+  picked?: FreeTool;
+  /** The finger is down and has not moved yet. A touch only chooses; what will move is settled here, and shines before it does. */
+  private pending?: { on?: Under; end?: 0 | 1; sure: boolean };
+  private tap?: { x: number; y: number }; // the last touch that chose something
+  private others = false; // more things lie where it was
+  private over?: Under; // under the mouse
   /** What the lesson speaks of. */
   shine?: FreeBody;
   aimAt?: Vec;
@@ -93,17 +102,17 @@ class FreeCraft {
   reset() {
     const w = this.world = new FreeWorld(), lie = (id: string, x: number, z: number, yaw: number, long: number, r: number, seed: number) =>
       w.stick(id, [x, r, z], [Math.cos(yaw), 0, Math.sin(yaw)], long, r, seed);
-    this.game = undefined; this.touched = this.live = false; this.chosen = this.shine = this.aimAt = undefined; this.rolling = false; this.will = ''; this.corded = new Set(); this.hand = this.tool = this.left = this.caught = this.cutting = this.hang = undefined;
-    lie('s0', -.20, .33, .03, .98, .0115, 1); lie('s1', -.18, .39, -.02, .98, .0110, 2);
-    lie('s2', -.52, -.36, .05, .76, .0105, 3); lie('s3', -.56, -.43, .00, .76, .0100, 4); lie('s4', -.50, -.51, -.04, .76, .0105, 5);
-    lie('s5', .30, -.36, .10, .56, .0090, 6); lie('s6', .28, -.44, .02, .56, .0088, 7);
-    w.fork('f0', [.30, .021, .23], [1, 0, .06], [0, 0, 1], 3); w.fork('f1', [.34, .021, .12], [1, 0, -.05], [0, 0, 1], 8);
-    w.ball('r0', 'stone', [.64, .034, .47], .034, 1.1, 5); w.ball('r1', 'stone', [.75, .030, .43], .030, .8, 9);
+    this.game = undefined; this.touched = this.live = false; this.chosen = this.picked = this.pending = this.tap = this.over = this.shine = this.aimAt = undefined; this.others = this.turning = false; this.left = undefined; this.rolling = false; this.will = ''; this.corded = new Set(); this.hand = this.tool = this.left = this.caught = this.cutting = this.hang = undefined;
+    lie('s0', -.20, .38, .01, .98, .0115, 1); lie('s1', -.18, .49, .01, .98, .0110, 2);
+    lie('s2', -.52, -.33, .03, .76, .0105, 3); lie('s3', -.74, -.52, .00, .76, .0100, 4); lie('s4', -.34, -.71, .00, .76, .0105, 5);
+    lie('s5', .36, -.33, .06, .56, .0090, 6); lie('s6', .38, -.53, .02, .56, .0088, 7);
+    w.fork('f0', [.36, .021, .25], [1, 0, .02], [0, 0, 1], 3); w.fork('f1', [.38, .021, .13], [1, 0, -.02], [0, 0, 1], 8);
+    w.ball('r0', 'stone', [.58, .034, .60], .034, 1.1, 5); w.ball('r1', 'stone', [.76, .030, .59], .030, .8, 9);
     if (this.samples) { w.ball('m0', 'meat', [.30, .035, .56], .032, .45, 1); w.ball('m1', 'meat', [.40, .042, .57], .040, .85, 2); w.ball('m2', 'meat', [.50, .030, .56], .027, .28, 3); }
     w.rock = [-.44, -.02, .14];
     for (let n = 0; n < 6; n++) { const a = TAU * (n + .5) / 6; w.fixed.push({ at: [.15 * Math.cos(a), .034, .15 * Math.sin(a)], r: .042 }); }
     const put = (id: string, kind: FreeTool['kind'], at: Vec) => ({ id, kind, at: [...at] as Vec, to: [...at] as Vec, spent: false });
-    this.tools = [put('knife', 'knife', [.06, .014, .51]), ...Array.from({ length: 7 }, (_, n) => put('v' + n, 'vine', [-.31 + .012 * Math.sin(n * 2.4), .002 + .013 * n, .25 + .012 * Math.cos(n * 2.4)]))];
+    this.tools = [put('knife', 'knife', [.10, .014, .62]), ...Array.from({ length: 7 }, (_, n) => put('v' + n, 'vine', [-.31 + .012 * Math.sin(n * 2.4), .002 + .013 * n, .25 + .012 * Math.cos(n * 2.4)]))];
   }
 
   // ---- the cut that the player took from the deer ----
@@ -117,7 +126,7 @@ class FreeCraft {
     const at: Vec = [.30, half[1], .50], b = w.ball('cut', 'meat', at, Math.cbrt(half[0] * half[1] * half[2]), Math.max(.05, kg), 1);
     b.tall = half[1]; b.knot = [0, half[1] * 1.15, 0];
     this.corded.add(b); // it comes with a vine about it
-    this.chosen = b;
+    this.chosen = b; this.picked = undefined;
     this.game = { body: b, half, told: at, loops: [-.45, .45].map(k => ({ x: k * half[0], low: -half[1], high: half[1], back: -half[2], front: half[2] })) };
   }
   /** Where the vines go about it: 10 and 11 the two girths, then 12 where along it they are, and its middle of weight. */
@@ -149,16 +158,35 @@ class FreeCraft {
     const [c, d] = this.bench.onScreen(r.b.x), u = c - a, v = (d - b) * 9 / 16, p = x - a, q = (y - b) * 9 / 16, s = clamp01((p * u + q * v) / (u * u + v * v + 1e-9));
     return { s, far: Math.hypot(p - u * s, q - v * s) };
   }
-  private nearest(x: number, y: number, reach: number, kinds: FreeKind[], not?: FreeBody) {
-    let best: { body: FreeBody; rod: FreeRod; s: number } | undefined, least = reach;
+  private nearest(x: number, y: number, reach: number, kinds: FreeKind[], not?: FreeBody) { return this.bodies(x, y, reach, kinds, not)[0]; }
+  /** Everything near the finger once, the closest first. */
+  private bodies(x: number, y: number, reach: number, kinds: FreeKind[], not?: FreeBody) {
+    const all: { body: FreeBody; rod: FreeRod; s: number; far: number }[] = [];
     const { from } = this.bench.ray(x, y); // of two under the finger the nearer one counts, but a stone that shows beside a post is meant: the post can be taken anywhere else
-    for (const body of this.world.bodies) if (body !== not && kinds.includes(body.kind)) for (const rod of body.rods) {
-      const { s, far } = this.along(x, y, rod), [m] = this.bench.onScreen(rod.at(s)), [n] = this.bench.onScreen(add(rod.at(s), [rod.r, 0, 0]));
-      const own = Math.max(0, far - Math.abs(n - m)) + (body.kind === 'stick' || body.kind === 'fork' ? .002 : body.kind === 'stone' && far < Math.abs(n - m) ? -.012 : 0) + .006 * (Math.hypot(...sub(rod.at(s), from)) - 1);
-      if (own < least) { least = own; best = { body, rod, s }; }
+    for (const body of this.world.bodies) if (body !== not && kinds.includes(body.kind)) {
+      let best: { body: FreeBody; rod: FreeRod; s: number; far: number } | undefined, least = reach;
+      for (const rod of body.rods) {
+        const { s, far } = this.along(x, y, rod), [m] = this.bench.onScreen(rod.at(s)), [n] = this.bench.onScreen(add(rod.at(s), [rod.r, 0, 0]));
+        const own = Math.max(0, far - Math.abs(n - m)) + (body.kind === 'stick' || body.kind === 'fork' ? .002 : body.kind === 'stone' && far < Math.abs(n - m) ? -.012 : 0) + .006 * (Math.hypot(...sub(rod.at(s), from)) - 1);
+        if (own < least) { least = own; best = { body, rod, s, far: own }; }
+      }
+      if (best) all.push(best);
     }
-    return best && { ...best, far: least };
+    return all.sort((a, b) => a.far - b.far);
   }
+  /** The same with the tools. Of vines in one heap only the closest counts. */
+  private under(x: number, y: number, reach: number): Under[] {
+    const all: Under[] = this.bodies(x, y, reach, ['stick', 'fork', 'stone', 'meat']);
+    let vine: Under | undefined, knife: Under | undefined;
+    for (const t of this.tools) if (!t.spent) for (const o of t.kind === 'knife' ? [.02, -.04, -.10, -.16] : [0]) {
+      const far = this.gap(x, y, add(t.at, [o, .01, 0])) - (t.kind === 'vine' ? .016 : .006), was = t.kind === 'vine' ? vine : knife;
+      if (far < reach && (!was || far < was.far)) t.kind === 'vine' ? vine = { tool: t, far } : knife = { tool: t, far };
+    }
+    for (const t of [vine, knife]) if (t) all.push(t);
+    return all.sort((a, b) => a.far - b.far);
+  }
+  private isChosen(u: Under) { return u.body ? u.body === this.chosen : u.tool === this.picked; }
+  private choose(u?: Under) { this.chosen = u?.body; this.picked = u?.tool; }
   /** Where sticks touch and a vine could hold them. */
   private spots(): Spot[] {
     const rods = this.world.bodies.filter(b => b.kind === 'stick' || b.kind === 'fork').flatMap(b => b.rods), out: Spot[] = [];
@@ -195,30 +223,59 @@ class FreeCraft {
 
   down(x: number, y: number, fingers = false) {
     if (this.rolling) this.roll(false);
-    this.live = true; this.fingers = fingers; this.hung = false; this.way = 0;
+    this.live = true; this.fingers = fingers; this.hung = false; this.way = 0; this.over = undefined;
     this.last = { x, y, at: this.clock }; this.spot = { x, y };
-    this.tip = '';
+    this.tip = ''; this.asked = 0;
+    const all = this.under(x, y, fingers ? .046 : .030), mine = all.find(u => this.isChosen(u)), first = all[0];
     for (const { end, at: [a, b] } of this.grips) {
-      const body = this.chosen!, [c, d] = this.bench.onScreen(body.rod.at(.5)), half = Math.hypot(a - c, (b - d) * 9 / 16);
-      if (Math.hypot(x - a, (y - b) * 9 / 16) > Math.min(fingers ? .050 : .036, .62 * half)) continue;
-      const s = this.along(x, y, body.rod).s;
-      this.seize(body, end ? Math.max(.86, s) : Math.min(.14, s), 'swing', x, y);
+      const [c, d] = this.bench.onScreen(this.chosen!.rod.at(.5)), half = Math.hypot(a - c, (b - d) * 9 / 16);
+      if (Math.hypot(x - a, (y - b) * 9 / 16) <= Math.min(fingers ? .050 : .036, .62 * half)) { this.pending = { on: mine, end, sure: true }; return; }
+    }
+    // What was chosen goes before its neighbours. Without it, a finger between two things moves neither.
+    const on = mine && mine.far < Math.max(first.far, 0) + (fingers ? .034 : .010) ? mine : first;
+    this.pending = { on, sure: !on || on === mine || !fingers || all.length < 2 || all[1].far - Math.max(0, first.far) > .020 };
+  }
+  /** The finger has moved far enough: now the thing is in the hand. */
+  private grab() {
+    const p = this.pending!, { x, y } = this.spot, u = p.on;
+    this.pending = this.tap = undefined; this.others = false;
+    if (p.end !== undefined) {
+      const body = this.chosen!, s = this.along(x, y, body.rod).s;
+      this.seize(body, p.end ? Math.max(.86, s) : Math.min(.14, s), 'swing', x, y);
       this.bench.knock(800, .04, .2);
-      return;
+    } else if (!u) this.turning = true;
+    else if (!p.sure) { this.choose(u); this.touched = true; this.live = false; this.tip = '近くに別の物がある。光った物を、もう一度つかむ'; this.asked = 5; this.bench.knock(420, .04, .2); }
+    else if (u.tool) { this.touched = true; this.choose(u); this.tool = u.tool; this.bench.knock(u.tool.kind === 'knife' ? 2100 : 700, .05, .25); }
+    else {
+      const { body, rod, s } = u;
+      this.choose(u);
+      this.seize(body, rod === body.rod ? s : 1, 'carry', x, y); // wherever it is taken, it goes along
+      if (body.string && !body.string.tip) { this.hang = body.string.on; this.line = body.string.long; this.hung = true; }
+      this.bench.knock(this.round(body) ? 500 : 800, .04, .2);
     }
-    let tool: FreeTool | undefined, least = fingers ? .046 : .034;
-    for (const t of this.tools) if (!t.spent) for (const o of t.kind === 'knife' ? [0, -.06, -.12, -.18] : [0]) {
-      const far = this.gap(x, y, add(t.at, [o, .01, 0])) - (t.kind === 'vine' ? .012 : 0);
-      if (far < least) { least = far; tool = t; }
-    }
-    const got = this.nearest(x, y, fingers ? .042 : .026, ['stick', 'fork', 'stone', 'meat']);
-    if (tool && (!got || least < got.far + .004)) { this.touched = true; this.chosen = undefined; this.tool = tool; this.bench.knock(tool.kind === 'knife' ? 2100 : 700, .05, .25); return; }
-    if (!got) { this.turning = true; return; }
-    const { body, rod } = got, round = this.round(body);
-    this.chosen = body;
-    this.seize(body, rod === body.rod ? got.s : 1, 'carry', x, y); // wherever it is taken, it goes along
-    if (body.string && !body.string.tip) { this.hang = body.string.on; this.line = body.string.long; this.hung = true; }
-    this.bench.knock(round ? 500 : 800, .04, .2);
+  }
+  /** A touch chooses. Once more at the same place, and it is the turn of the next thing that lies there. */
+  private touch(x: number, y: number) {
+    const all = this.under(x, y, this.fingers ? .046 : .026), t = this.tap, again = t && Math.hypot(x - t.x, (y - t.y) * 9 / 16) < (this.fingers ? .030 : .010), now = all.findIndex(u => this.isChosen(u));
+    if (!all.length) { this.choose(); this.tap = undefined; this.others = false; return; }
+    this.choose(all[again && now >= 0 ? (now + 1) % all.length : 0]);
+    this.touched = true; this.others = all.length > 1;
+    if (!again) this.tap = { x, y };
+    this.bench.knock(this.picked ? 1500 : 700, .03, .15);
+  }
+  /** A second finger came down. It turns what was chosen and is held; else the two bring the yard nearer. */
+  second() { if (this.pending?.on && this.isChosen(this.pending.on)) this.grab(); }
+  /** The mouse shows beforehand what it would take. */
+  hover(x: number, y: number) {
+    if (this.live || this.hand || this.tool) return;
+    const all = this.under(x, y, .030), mine = all.find(u => this.isChosen(u));
+    this.over = mine && mine.far < Math.max(all[0].far, 0) + .010 ? mine : all[0];
+  }
+  /** What the name stands beside: under the finger before it moves, else what was chosen. */
+  get named(): { text: string; at: Vec; covered: boolean } | undefined {
+    if (this.hand || this.tool || this.turning) return;
+    const p = this.pending?.on, b = p ? p.body : this.chosen, t = p ? p.tool : this.picked, text = b ? FreeCraft.call(b) : t ? t.kind === 'knife' ? 'ナイフ' : '蔓' : '';
+    return text ? { text: text + (this.others && !p ? '（もう一度触ると、隣の物）' : ''), at: b ? add(b.rod.at(.5), [0, b.tall, 0]) : t!.at, covered: !!p && this.fingers } : undefined;
   }
 
   move(x: number, y: number) {
@@ -226,8 +283,13 @@ class FreeCraft {
     const dx = x - this.last.x, dy = y - this.last.y, dt = Math.max(.004, this.clock - this.last.at);
     this.last = { x, y, at: this.clock };
     this.way += Math.hypot(dx, dy * 9 / 16);
+    if (this.pending) { // a finger rolls a little when it only touches, so it is the distance that counts and not the way
+      const d = this.spot, far = Math.hypot(x - d.x, (y - d.y) * 9 / 16);
+      if (far < (this.fingers ? .022 : .005)) return;
+      this.way = far; this.grab();
+      if (!this.live) return;
+    }
     if (this.turning) { const e = this.eye, was = e.pitch; e.yaw -= dx * 4.2; e.pitch = Math.max(.10, Math.min(1.25, e.pitch + dy * 2.2)); this.looked += Math.abs(dx * 4.2) + Math.abs(e.pitch - was); return; }
-    if (this.hand && this.way < (this.fingers ? .012 : .004)) return; // a touch only chooses
     // A finger covers what it holds, so the thing rises a little above it.
     const up = this.fingers && !this.hung && this.hand?.how !== 'swing' ? Math.min(.085, this.way * .8) : 0, was = this.spot;
     this.spot = { x, y: y - up };
@@ -274,7 +336,8 @@ class FreeCraft {
   up(cancelled = false) {
     if (!this.live) return;
     this.live = false;
-    if (this.turning && !cancelled && this.way < .008) this.chosen = undefined; // a touch on nothing
+    const p = this.pending; this.pending = undefined;
+    if (p && !cancelled) this.touch(this.spot.x, this.spot.y);
     this.release(cancelled);
   }
   private release(cancelled = false) {
@@ -309,7 +372,7 @@ class FreeCraft {
     if (!this.cutting || this.cutting.done < .02) this.cutting = undefined;
     w.wake();
   }
-  private spend(t: FreeTool) { t.spent = true; }
+  private spend(t: FreeTool) { t.spent = true; if (this.picked === t) this.picked = undefined; }
   private letGo() { this.left = undefined; this.world.grasps = []; this.world.wake(); }
   private keep(b: FreeBody) {
     this.left = b;
@@ -611,7 +674,7 @@ class FreeCraft {
   get holds() { return !!this.hand || !!this.tool; }
   private upright(b: FreeBody) { return Math.abs(b.rod.way[1]) > .96; }
   private mine(l: Lash, b: FreeBody) { return l.a.rod.body === b || l.b.rod.body === b; }
-  get name() { const b = this.chosen; return !b ? '' : b.kind === 'fork' ? '二又の棒' : b.kind === 'stone' ? '石' : b.kind === 'meat' ? '肉' : b.long > .9 ? '長い棒' : b.long > .6 ? '中くらいの棒' : '短い棒'; }
+  private static call(b: FreeBody) { return b.kind === 'fork' ? '二又の棒' : b.kind === 'stone' ? '石' : b.kind === 'meat' ? '肉' : b.long > .9 ? '長い棒' : b.long > .6 ? '中くらいの棒' : '短い棒'; }
   /** How far the work of the tool in the hand has come, 0..1. It shows with and without the lesson. */
   get gauge(): { text: string; full: number } | undefined {
     const on = this.near?.rod, kind = this.tool?.kind;
@@ -630,7 +693,7 @@ class FreeCraft {
   // ---- help, only when it is asked for ----
   help() {
     const w = this.world, sticks = w.bodies.filter(b => b.kind === 'stick' || b.kind === 'fork'), up = sticks.filter(b => !w.lying(b)), cords = w.bodies.some(b => this.corded.has(b)), can = [
-      '触った物が光る。つかんで動かすと、運べる',
+      '触った物が光って、選ばれる。選んだ物は、隣に何があってもそれだけが動く。違う物が光ったら、同じ所をもう一度触る',
       '棒に触ってから、「回す」の板を上下になぞると起き上がり、左右になぞると向きが変わる。' + (this.fingers ? 'つかんだまま、もう 1 本の指でなぞってもよい' : 'つかんだまま、ホイールでもよい（Shift で向き）'),
       '両端の丸い持ち手を引くと、反対の端を残して起こしたり、傾けたりできる',
       up.length > 0 && !sticks.some(b => b.sharp[0] > .5 || b.sharp[1] > .5) && 'ナイフをつかんで、棒の端に沿って往復させると、とがる。とがった棒は土に深く刺さる',
@@ -678,7 +741,7 @@ class FreeCraft {
   }
   private static axes(way: Vec, hint: Vec): Axes { let z = sub(hint, times(way, dot(hint, way))); z = Math.hypot(...z) < .01 ? unit(cross(way, [1, .2, .1])) : unit(z); return [cross(way, z), way, z]; }
   paint() {
-    const b = this.bench, w = this.world, flat: Axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], held = this.hand?.body, lit = (o: FreeBody) => o === held || o === this.chosen || o === this.shine;
+    const b = this.bench, w = this.world, flat: Axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], held = this.hand?.body, lit = (o: FreeBody) => o === held || (this.pending?.on ? o === this.pending.on.body : o === this.chosen) || o === this.shine || o === this.over?.body, ready = (t: FreeTool) => t === this.tool || (this.pending?.on ? t === this.pending.on.tool : t === this.picked) || t === this.over?.tool;
     for (const o of w.bodies) {
       const at = o.grains[0].x;
       if (o.kind === 'stone') { b.draw(o.id, 0, () => new CraftShape().stone([0, 0, 0], [o.r * 1.25, o.r, o.r * 1.1], 90 + o.seed).upload(), at, flat, lit(o)); continue; }
@@ -709,11 +772,11 @@ class FreeCraft {
       if (Math.abs(dot(m, k)) < .85) { const v = cross(side, u); b.draw(id + 'x', l.wraps, make, at, [side, v, cross(side, v)]); }
     });
     for (const t of this.tools) if (!t.spent) {
-      if (t.kind === 'vine') b.draw(t.id, 0, () => craftParts.coilOfVine(t.id.charCodeAt(1)), t.at, flat, t === this.tool);
+      if (t.kind === 'vine') b.draw(t.id, 0, () => craftParts.coilOfVine(t.id.charCodeAt(1)), t.at, flat, ready(t));
       else {
         const on = this.near?.rod, axes: Axes = this.tool !== t ? [unit([.96, 0, .27]), [0, .12, -.99], [0, .99, .12]] : on || this.sawn ? [unit([.28, .30, -.91]), [0, 0, 0], [0, 0, 0]] : [unit([.9, .2, .3]), [0, 0, 0], [0, 0, 0]];
         if (this.tool === t) { const { from } = b.ray(.5, .5), away = unit(sub(t.at, from)); axes[0] = unit(add(cross(away, [0, 1, 0]), times(away, .5))); axes[0] = times(axes[0], -1); axes[2] = unit(cross(axes[0], [0, 1, 0])); axes[1] = cross(axes[2], axes[0]); }
-        b.draw(t.id, 0, craftParts.knife, this.tool === t ? add(t.at, [0, on ? on.r * .7 : 0, 0]) : t.at, axes, false);
+        b.draw(t.id, 0, craftParts.knife, this.tool === t ? add(t.at, [0, on ? on.r * .7 : 0, 0]) : t.at, axes, this.tool !== t && ready(t));
       }
     }
     // With a vine in the hand, the places it could hold shine softly.

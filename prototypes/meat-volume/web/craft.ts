@@ -444,7 +444,7 @@ class CraftYard {
       this.pointer = { id: e.pointerId, x, y, downX: x, downY: y, moved: 0, last: this.ground(x, y), fall: 0 };
       this.down(x, y, e.pointerType === 'touch');
     });
-    on('pointermove', e => { if (this.pointer?.id === e.pointerId) this.move(...place(e)); });
+    on('pointermove', e => { if (this.pointer?.id === e.pointerId) this.move(...place(e)); else if (!this.pointer && e.pointerType === 'mouse') this.free?.hover(...place(e)); });
     on('pointerup', e => { if (this.pointer?.id === e.pointerId) this.up(false); });
     on('pointercancel', e => { if (this.pointer?.id === e.pointerId) this.up(true); });
     window.addEventListener('blur', () => { if (this.active && this.pointer) this.up(true); });
@@ -465,7 +465,7 @@ class CraftYard {
       const cut = (d: number) => Math.max(-60, Math.min(60, d)), side = cut(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX), up = e.shiftKey ? 0 : cut(e.deltaY);
       if (this.free.turns) this.free.turn(side * .004, -up * .004); else this.free.zoom(Math.exp(up * .0022));
     }, { passive: false });
-    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = far(); turner = this.free.turns ? e.pointerId : -1; if (this.pointer && turner < 0) this.up(true); } });
+    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { if (this.pointer) this.free.second(); last = far(); turner = this.free.turns ? e.pointerId : -1; if (this.pointer && turner < 0) this.up(true); } });
     c.addEventListener('pointermove', e => {
       const was = on.get(e.pointerId);
       if (!was) return;
