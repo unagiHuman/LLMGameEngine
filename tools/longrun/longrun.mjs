@@ -109,7 +109,7 @@ function makerPrompt(s) {
   const aside = s.aside ? `\nThe work before this round was put aside because it failed ${config.triesPerTask} times (longrun/BLOCKED.md). Do not do the same again: take another way or another task.\n` : '';
   return `You are building the game in this folder, one round of many. You remember nothing of earlier rounds: the files tell you everything.
 ${last}${aside}
-Read first: longrun/GOAL.md (what the person wants; it decides), longrun/REVIEW.md (what the reviewer found in the pictures and plays; the worst comes first),
+Read first: AGENTS.md of the game if there is one (its rules hold: TypeScript and three.js, fast from the start, C# only as the last resort), longrun/GOAL.md (what the person wants; it decides), longrun/REVIEW.md (what the reviewer found in the pictures and plays; the worst comes first),
 longrun/BLOCKED.md, longrun/TASKS.md, longrun/NOTES.md, and the README.md of the game for the engine's own help.
 
 Then do ONE task that brings the game closest to the goal, small enough for ${Math.floor(config.roundMinutes * .7)} minutes. Finish it: a small thing that works beats a large one half done.

@@ -1,5 +1,7 @@
 # js-three
 
+**First read [AGENTS.md](AGENTS.md):** TypeScript and three.js for everything, fast from the start, C# only as the last resort.
+
 For lighting, reflections, worn materials, DOF and shadows, start with **Improve the look** at the top of
 `docs/js-backend.md` in the SDK named by `sdk-path.txt`.
 

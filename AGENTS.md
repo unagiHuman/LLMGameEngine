@@ -215,6 +215,10 @@ Unityのプロフェッショナル
 
 作業の結果は専用の進捗文書と plans/history/ に書き、AGENTS.md には現在地の1行だけを更新する。
 
+## ゲーム制作の基本ルール
+
+2027-01-02・ユーザー指定。新しいゲームは、描画もロジックも TypeScript と Three.js で組み、最初から速さに気をつける。計測し、作り方とエンジンの機能で直しても足りない重い計算だけを C# に移す。手順は[ゲームに入る決まり](assets/templates/js-three/AGENTS.md)。エンジンの制作と、既にある C# のゲームには当てはめない。
+
 ## 描画開発の基本ルール
 
 2026-10-04のユーザー合意。「Three.jsのように、LLMが描画全体を自由に組み立てられること」を描画設計の基礎に置く。詳細は[公開描画APIの基礎](spec/render-composition-v1.md)と[長期設計](spec/llm-rendering-development-architecture.md)を参照する。

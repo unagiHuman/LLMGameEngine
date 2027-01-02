@@ -125,6 +125,7 @@ function New-CorePayload($Sdk,$Id,$Material) {
     New-Folder "$Sdk/build"
     Save-Json "$Sdk/template/sdk-template.json" $profile
     foreach ($file in $profile.contentFiles) { Copy-Payload "$template/$file" "$Sdk/template/$file" }
+    Copy-Payload "$template/AGENTS.md" "$Sdk/template/AGENTS.md"
     $program = [IO.File]::ReadAllText("$template/Program.cs.template")
     $check = @"
 #if ENGINE_JS_PHYSICS

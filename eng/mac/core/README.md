@@ -1,5 +1,7 @@
 # js-three / Apple Silicon
 
+**First read [AGENTS.md](AGENTS.md):** TypeScript and three.js for everything, fast from the start, C# only as the last resort.
+
 Run `engine dev` here. Edit src/index.js (box colour 0xe2703a) or src/index.html and save.
 Use `engine dev status`, `engine dev iterate -Capture shot.png` and `engine dev stop`.
 Fix syntax errors and save again. The window continues drawing the last good page.
