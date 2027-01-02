@@ -7,6 +7,7 @@
 //   node longrun.mjs status|stop <game>     stop: after the round that runs now; start again goes on from there
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,6 +75,8 @@ if (verb === 'stop') {
   if (!holder()) { console.log('nothing runs'); process.exit(0); }
   write(files.stop, ''); console.log('stops after the round that runs now'); process.exit(0);
 }
+// Room on the disk, in GB. A test puts its own number into a file.
+const free = () => { if (process.env.LONGRUN_TEST_FREE) return Number(read(process.env.LONGRUN_TEST_FREE)); const d = fs.statfsSync(game); return d.bavail * d.bsize / 1e9; };
 const loadState = () => { const t = read(files.state); return t ? JSON.parse(t) : null; };
 if (verb === 'status') {
   const s = loadState(); if (!s) { console.log('not started'); process.exit(0); }
@@ -85,13 +88,20 @@ try { config = JSON.parse(read(at('longrun', 'config.json'))); } catch (e) { sto
 const list = (v, name) => Array.isArray(v) && v.length && v.every(x => typeof x === 'string') ? v : stopWith('LONGRUN_CONFIG', `${name} has to be a list of texts`);
 const number = (v, name) => v > 0 ? v : stopWith('LONGRUN_CONFIG', `${name} has to be above 0`);
 list(config.maker, 'maker'); list(config.reviewer, 'reviewer'); list(config.check, 'check'); list(config.makerMayWrite, 'makerMayWrite');
-for (const name of ['roundMinutes', 'checkMinutes', 'reviewMinutes', 'reviewEveryMinutes', 'triesPerTask', 'stopAfterFlatReviews', 'freeGigabytes', 'limitWaitMinutes']) number(config[name], name);
+for (const name of ['roundMinutes', 'checkMinutes', 'reviewMinutes', 'reviewEveryMinutes', 'triesPerTask', 'stopAfterFlatReviews', 'freeGigabytes', 'gameGigabytes', 'roundMegabytes', 'limitWaitMinutes']) number(config[name], name);
 // The ChatGPT app for the Mac brings its own codex along.
 const inApp = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
 const onPath = name => (process.env.PATH ?? '').split(path.delimiter).some(d => d && fs.existsSync(path.join(d, name)));
 const codex = !onPath('codex') && fs.existsSync(inApp) ? inApp : 'codex';
+config.watchSeconds ??= 5;
 const fill = words => words.map(w => w.replaceAll('{codex}', codex).replaceAll('{tools}', here).replaceAll('{game}', game).replaceAll('{out}', path.join(out, 'check')));
 const mayWrite = name => config.makerMayWrite.some(p => p.endsWith('/') ? name.startsWith(p) : name === p);
+
+const gameSize = () => new Promise(done => { // GB: the folder of the game with its .git and .cache, and the temporary folder of the round
+  if (process.platform === 'win32') return done(0);
+  const du = spawn('du', ['-sk', game, ...(state.temp ? [state.temp] : [])], { stdio: ['ignore', 'pipe', 'ignore'] }); let t = '';
+  du.stdout.on('data', d => { t += d; }); du.on('error', () => done(0)); du.on('close', () => done(t.split('\n').reduce((s, l) => s + (parseInt(l) || 0), 0) * 1024 / 1e9));
+});
 
 const goal = () => read(at('longrun', 'GOAL.md')).trim();
 function makerPrompt(s) {
@@ -105,6 +115,7 @@ longrun/BLOCKED.md, longrun/TASKS.md, longrun/NOTES.md, and the README.md of the
 Then do ONE task that brings the game closest to the goal, small enough for ${Math.floor(config.roundMinutes * .7)} minutes. Finish it: a small thing that works beats a large one half done.
 - You may write only: ${config.makerMayWrite.join(', ')}. Everything else is put back and the round fails.
 - longrun/scenes.json names what the check plays and photographs. Add a scene when there is something new to see. Keep one scene that plays the whole game to its end.
+- The disk is shared: at most ${config.roundMegabytes} MB of new or changed files in one round, no copies of the game, temporary files only in $TMPDIR (emptied after the round).
 - After you stop, a program checks the game and keeps your work only if it passes. Do not commit. Nobody answers questions: decide yourself and note the decision.
 ${config.tryWith ? `- To see your work before you stop: ${fill([config.tryWith])[0]}\n` : ''}- Latest pictures of the game: .cache/longrun/pictures. Look at them. What the last check said, with the times for a frame: .cache/longrun/check.log.
 - Say what you did not verify. Never make a check easier to pass it.
@@ -165,10 +176,14 @@ const note = (kind, data = {}) => {
 };
 if (process.platform === 'darwin') spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {}).unref();
 
+// Everything the agents and checks put into the temporary folder goes with the round.
+const emptyTemp = () => { if (state.temp && path.basename(state.temp).startsWith('longrun-')) fs.rmSync(state.temp, { recursive: true, force: true }); delete state.temp; };
+
 let running = null;
 const killGroup = (child, signal) => { try { process.kill(process.platform === 'win32' ? child.pid : -child.pid, signal); } catch {} };
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
   if (running) killGroup(running, 'SIGKILL');
+  emptyTemp();
   state.ended = `stopped by ${signal}; start goes on`; save(); process.exit(130);
 });
 // Killed hard, this program leaves its agent behind, and two would write at once. The time it began tells it from a stranger with the same number.
@@ -178,8 +193,10 @@ if (state.child?.born && born(state.child.pid) === state.child.born) {
   note('ended', { text: 'the agent an earlier start had left behind' });
 }
 delete state.child;
+emptyTemp();
 // The agents use the sign-in of the person. A key in the environment would be billed for every token instead.
 const env = { ...process.env, LONGRUN: '1' };
+delete env.LONGRUN_TEST_FREE;
 if (!config.useApiKeys) for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
 for (const name of Object.keys(env)) if (/^CLAUDE(?!_CONFIG_DIR$|_CODE_OAUTH_TOKEN$|_CODE_USE_)/.test(name)) delete env[name]; // started from inside an agent: not its child
 
@@ -187,21 +204,32 @@ function run(words, minutes, input, log) {
   return new Promise(done => {
     const [file, ...args] = fill(words);
     const started = Date.now();
+    if (!state.temp || !fs.existsSync(state.temp)) state.temp = fs.mkdtempSync(path.join(fs.realpathSync(process.platform === 'win32' ? os.tmpdir() : '/tmp'), 'longrun-')); // short: sockets in it may have 104 letters;
+    env.TMPDIR = env.TMP = env.TEMP = state.temp;
     const child = running = spawn(file, args, { cwd: game, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     if (child.pid) { state.child = { pid: child.pid, born: born(child.pid) }; save(); }
     let text = '', errors = '', late = false, end = null;
     const keep = (a, b) => (a + b).slice(-(8 << 20));
+    // A full disk would stop every program on this PC: look while it works, not only between the rounds.
+    let full = '', looks = 0, sizing = false;
+    const watch = setInterval(async () => {
+      if (running !== child) return;
+      const room = free(); state.leastFree = Math.min(state.leastFree ?? room, room);
+      if (room < config.freeGigabytes) full ||= 'disk';
+      else if (looks++ % 6 === 0 && !sizing) { sizing = true; if (await gameSize() > config.gameGigabytes) full ||= 'game'; sizing = false; }
+      if (full && running === child) { killGroup(child, 'SIGKILL'); clearInterval(watch); }
+    }, config.watchSeconds * 1000);
     child.stdout.setEncoding('utf8').on('data', d => { text = keep(text, d); });
     child.stderr.setEncoding('utf8').on('data', d => { errors = keep(errors, d); });
     child.stdin.on('error', () => {}).end(input ?? '');
     const timer = setTimeout(() => { late = true; killGroup(child, 'SIGTERM'); end = setTimeout(() => killGroup(child, 'SIGKILL'), 10000); }, minutes * minute);
     const finish = (code, problem) => {
       if (!running) return; running = null; delete state.child;
-      clearTimeout(timer); clearTimeout(end); killGroup(child, 'SIGKILL'); // a window or server it left behind
+      clearTimeout(timer); clearTimeout(end); clearInterval(watch); killGroup(child, 'SIGKILL'); // a window or server it left behind
       if (problem) errors += problem;
       fs.mkdirSync(out, { recursive: true });
       fs.writeFileSync(path.join(out, log), `${text.slice(-400000)}\n--- stderr\n${errors.slice(-100000)}`);
-      done({ code, text, errors, late, ms: Date.now() - started });
+      done({ code, text, errors, late, full, ms: Date.now() - started });
     };
     child.on('error', e => finish(-1, `${file}: ${e.message}`));
     child.on('exit', code => setTimeout(() => finish(code ?? -1), 200)); // the pipes may stay open in something it left behind
@@ -224,7 +252,7 @@ function answer(r) {
     }
   }
   if (!text) text = r.text; // plain text, or JSON of the agent's own
-  const failed = !r.late && (r.code !== 0 || bad);
+  const failed = !r.late && !r.full && (r.code !== 0 || bad);
   const why = failed ? `${text}\n${r.errors}`.trim().slice(-2000) : '';
   return { text: String(text).trim(), fresh, cached, failed, why,
     limit: failed && /usage limit|hit your .*limit|limit reached|rate.?limit|too many requests|overloaded|\b(429|529)\b/i.test(why),
@@ -232,11 +260,51 @@ function answer(r) {
 }
 const count = a => { state.tokens += a.fresh; state.cached += a.cached; };
 
+// What is committed stays on the disk for good, so too much never gets that far: the largest files go until the rest fits.
+let tooBig = [];
+function trim() {
+  const names = [...new Set(git('ls-files', '-m', '-o', '--exclude-standard', '-z').split('\0').filter(Boolean))];
+  const sized = names.map(n => { try { return [n, fs.lstatSync(at(n)).size]; } catch { return [n, 0]; } }).sort((a, b) => b[1] - a[1]);
+  let sum = sized.reduce((s, x) => s + x[1], 0); const gone = [];
+  for (const [n, size] of sized) {
+    if (sum <= config.roundMegabytes * 1e6) break;
+    if (gitTry('cat-file', '-e', `${state.good}:${n}`) === null) fs.rmSync(at(n), { recursive: true, force: true }); else git('checkout', '-q', state.good, '--', n);
+    sum -= size; gone.push(`${n} (${(size / 1e6).toFixed(1)} MB)`);
+  }
+  return gone;
+}
+// Products of builds that were broken off, temporary files, old logs. Only what came during this run and nobody uses.
+const builds = () => { try { return fs.readdirSync(at('.cache', 'runs')); } catch { return []; } };
+function tidy() {
+  emptyTemp();
+  const old = new Set(state.builds ?? []), left = builds().filter(n => !old.has(n));
+  const busy = left.length && process.platform !== 'win32' ? spawnSync('ps', ['-axo', 'command'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout : '';
+  for (const n of left) if (process.platform !== 'win32' && !busy.includes(`runs/${n}`)) fs.rmSync(at('.cache', 'runs', n), { recursive: true, force: true });
+  let logs = []; try { logs = fs.readdirSync(out).filter(n => /^(round|review)-\d+\.log$/.test(n)).map(n => path.join(out, n)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs); } catch {}
+  for (const f of logs.slice(60)) fs.rmSync(f, { force: true });
+  if (state.round % 10 === 0) gitTry('gc', '--auto', '-q');
+}
+// Waits while the disk is too full; somebody may make room. Work goes on with 5 GB more than the limit, so that it does not stop and go.
+async function room() {
+  tidy();
+  const size = await gameSize(); state.size = size;
+  if (size > config.gameGigabytes) { state.ended = `LONGRUN_SIZE: the folder of the game has ${size.toFixed(1)} GB, ${config.gameGigabytes} are allowed. Look at .cache and .git`; return; }
+  let now = free(); state.leastFree = Math.min(state.leastFree ?? now, now);
+  if (now >= config.freeGigabytes) return;
+  const from = Date.now(), enough = config.freeGigabytes + Math.min(5, config.freeGigabytes / 4);
+  note('waits', { text: `only ${now.toFixed(1)} GB free on the disk, goes on at ${enough.toFixed(0)}` });
+  while (now < enough && Date.now() < deadline && !fs.existsSync(files.stop)) {
+    save(`waits for room on the disk: ${now.toFixed(1)} GB free, goes on at ${enough.toFixed(0)}`);
+    await new Promise(r => setTimeout(r, Math.min(30, config.watchSeconds * 3) * 1000)); now = free();
+  }
+  state.waitedMs += Date.now() - from; if (now >= enough) note('goes on', { text: `${now.toFixed(1)} GB free` });
+}
+
 // The work as it lies in the folder, whatever the agent did with git.
 function changes() {
   const branch = gitTry('symbolic-ref', '--short', 'HEAD');
   if (branch !== state.branch) throw Error(`LONGRUN_BRANCH: the folder is on ${branch}, the run belongs to ${state.branch}. Nothing was touched`);
-  git('reset', '-q', '--soft', state.good); git('add', '-A');
+  git('reset', '-q', '--mixed', state.good); tooBig = trim(); git('add', '-A');
   return git('diff', '--cached', '--name-only', '--no-renames', '-z', state.good).split('\0').filter(Boolean);
 }
 function commitTree(message) { return git('commit-tree', git('write-tree'), '-p', state.good, '-m', message); }
@@ -275,11 +343,21 @@ async function check(log = 'check.log') {
   fs.rmSync(path.join(out, 'check'), { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'check'), { recursive: true });
   const r = await run(config.check, config.checkMinutes, '', log);
   const text = (r.text + '\n' + r.errors).trim();
-  return { pass: r.code === 0 && !r.late, text: r.late ? `LONGRUN_CHECK_TIME: the check did not end within ${config.checkMinutes} minutes\n${text.slice(-3000)}` : text.slice(-4000) };
+  return { full: r.full, pass: r.code === 0 && !r.late, text: r.late ? `LONGRUN_CHECK_TIME: the check did not end within ${config.checkMinutes} minutes\n${text.slice(-3000)}` : text.slice(-4000) };
 }
 function keepPictures() {
   const from = path.join(out, 'check', 'pictures'); if (!fs.existsSync(from)) return;
   fs.rmSync(path.join(out, 'pictures'), { recursive: true, force: true }); fs.cpSync(from, path.join(out, 'pictures'), { recursive: true });
+}
+
+// A round that was ended because the disk filled. Returns what the maker did wrong, or nothing if somebody else filled the disk:
+// then the work stays in the folder, no try is counted, and the run waits for room.
+async function broken(why) {
+  const grown = await gameSize() - (state.size ?? 0); changes();
+  note('broken off', { text: why === 'disk' ? `the disk was nearly full; the game itself grew by ${grown.toFixed(1)} GB` : `the folder of the game grew over ${config.gameGigabytes} GB` });
+  for (const name of ['try', 'check']) fs.rmSync(path.join(out, name), { recursive: true, force: true });
+  if (why === 'disk' && grown < 1 && !tooBig.length) return '';
+  return `LONGRUN_BIG: the round was ended because it wrote ${grown.toFixed(1)} GB in the folder of the game and $TMPDIR. Write far less.${tooBig.length ? ` Taken away: ${tooBig.slice(0, 8).join(', ')}` : ''}`;
 }
 
 async function make() {
@@ -289,9 +367,12 @@ async function make() {
   const a = answer(r); count(a); state.workedMs += r.ms; state.sinceReviewMs += r.ms;
   if (!await usable(a)) return;
   state.errors = 0;
-  const names = changes(), strange = names.filter(n => !mayWrite(n));
   let trouble = '';
-  if (strange.length) {
+  if (r.full) { trouble = await broken(r.full); if (!trouble) return save(); }
+  const names = changes(), strange = names.filter(n => !mayWrite(n));
+  if (trouble) {} // nothing more to look at
+  else if (tooBig.length) trouble = `LONGRUN_BIG: more than ${config.roundMegabytes} MB in one round. These files were taken away: ${tooBig.slice(0, 8).join(', ')}`;
+  else if (strange.length) {
     for (const n of strange) {
       if (gitTry('cat-file', '-e', `${state.good}:${n}`) === null) { git('rm', '-q', '--cached', '--', n); fs.rmSync(at(n), { force: true }); }
       else git('checkout', '-q', state.good, '--', n);
@@ -302,7 +383,8 @@ async function make() {
   else {
     save(`round ${state.round}: the check plays the game`);
     const c = await check();
-    if (!c.pass) trouble = c.text;
+    if (c.full) { trouble = await broken(c.full); if (!trouble) return save(); }
+    else if (!c.pass) trouble = c.text;
   }
   if (!trouble) {
     const title = a.text.split('\n').filter(x => x.trim()).at(-1)?.replace(/^[\s*#>-]+|\*+$/g, '').slice(0, 100) || 'no summary';
@@ -326,7 +408,7 @@ async function review() {
   const r = await run(config.reviewer, config.reviewMinutes, reviewerPrompt(state), `review-${String(state.reviews.length + 1).padStart(3, '0')}.log`);
   const a = answer(r); count(a); state.workedMs += r.ms;
   const touched = changes(); if (touched.length) { putAside('the reviewer changed files'); note('reviewer changed files', { text: touched.slice(0, 5).join(', ') }); }
-  if (!await usable(a)) return;
+  if (!await usable(a) || r.full) return;
   let j; try { j = JSON.parse(a.text.slice(a.text.indexOf('{'), a.text.lastIndexOf('}') + 1)); } catch {}
   if (!j || !(j.score >= 0 && j.score <= 10) || typeof j.better !== 'boolean' || typeof j.done !== 'boolean' || !Array.isArray(j.problems)) {
     await usable({ failed: true, why: 'the reviewer gave no usable answer' }); return;
@@ -349,6 +431,7 @@ function report(s) {
   const h = ms => (ms / 60 / minute).toFixed(1), k = n => `${Math.round(n / 1000)}k`;
   const rows = s.reviews.map((r, i) => `| ${i + 1} | ${r.hours} | ${r.round} | ${r.score} | ${r.better ? 'yes' : 'no'} | ${k(r.tokens)} |`).join('\n');
   return `rounds ${s.round}: kept ${s.kept}, put aside ${s.putAside}. Worked ${h(s.workedMs)} h, waited ${h(s.waitedMs)} h. Tokens ${k(s.tokens)} new, ${k(s.cached)} cached.
+disk: ${free().toFixed(0)} GB free now, ${(s.leastFree ?? free()).toFixed(0)} at the least; the game has ${(s.size ?? 0).toFixed(1)} GB
 branch ${s.branch}, last good ${s.good.slice(0, 8)}, started from ${s.first.slice(0, 8)}
 
 | Review | Hours | Round | Score | Better | Tokens so far |
@@ -357,23 +440,26 @@ ${rows}\n`;
 }
 
 try {
+  state.builds ??= builds();
   save('the first check'); note('start', { text: `${hours} h of work, branch ${state.branch}` });
-  if (!state.round) {
-    const c = await check();
-    if (!c.pass) { console.error(c.text); state.ended = 'LONGRUN_START: the game does not pass its check before the first round'; } else keepPictures();
+  await room();
+  if (!state.round && !state.ended && free() >= config.freeGigabytes) {
+    let c; do { await room(); c = state.ended ? { pass: false, text: state.ended } : await check(); } while (c.full && Date.now() < deadline && !fs.existsSync(files.stop));
+    if (!c.pass) { console.error(c.text); state.ended ??= 'LONGRUN_START: the game does not pass its check before the first round'; } else keepPictures();
   }
   const budget = state.workedMs + hours * 60 * minute; // these hours, on top of what an earlier start has used
   while (!state.ended) {
     if (fs.existsSync(files.stop)) { state.ended = 'stopped as asked; start goes on'; break; }
     if (Date.now() >= deadline) { state.ended = 'the time on the clock is over'; break; }
     if (config.maxTokens && state.tokens >= config.maxTokens) { state.ended = `LONGRUN_TOKENS: ${state.tokens} of ${config.maxTokens} used`; break; }
-    const disk = fs.statfsSync(game); if (disk.bavail * disk.bsize < config.freeGigabytes * 1e9) { state.ended = `LONGRUN_DISK: less than ${config.freeGigabytes} GB free`; break; }
+    await room(); if (state.ended) break;
+    if (free() < config.freeGigabytes) { if (fs.existsSync(files.stop)) continue; state.ended = `LONGRUN_DISK: still only ${free().toFixed(1)} GB free when the time was over`; break; }
     const over = state.workedMs >= budget, due = state.kept > (state.reviewedKept ?? 0) && !state.trouble && !changes().length;
     if (due && (over || !state.reviews.length || state.sinceReviewMs >= config.reviewEveryMinutes * minute)) { await review(); if (over && state.sinceReviewMs === 0) state.ended ??= 'the hours are used up'; continue; }
     if (over) { state.ended = 'the hours are used up'; break; }
     await make();
   }
 } catch (e) { state.ended = /^LONGRUN_/.test(e.message) ? e.message : `LONGRUN_BROKEN: ${e.stack}`; }
-save('nothing'); write(path.join(out, 'report.md'), `# ${state.ended}\n\n${report(state)}`);
+tidy(); save('nothing'); write(path.join(out, 'report.md'), `# ${state.ended}\n\n${report(state)}`);
 note('end', { text: state.ended }); console.log('\n' + report(state));
 process.exit(/^LONGRUN_/.test(state.ended) ? 1 : 0);

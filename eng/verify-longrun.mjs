@@ -22,6 +22,9 @@ const t = turns[Math.min(n, turns.length - 1)];
 for (const [name, text] of Object.entries(t.write ?? {})) { fs.mkdirSync(path.dirname(name), {recursive: true}); fs.writeFileSync(name, text === '#' ? 'x' + n + '\\n' : text); }
 for (const name of t.remove ?? []) fs.rmSync(name);
 for (const args of t.git ?? []) execFileSync('git', args, {stdio: 'ignore'});
+if (t.free) fs.writeFileSync(path.join(folder, 'free'), t.free);
+if (t.big) for (const [name, mb] of Object.entries(t.big)) { const f = name.replace('TMP', process.env.TMPDIR); fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, Buffer.alloc(mb * 1e6, 1)); }
+fs.appendFileSync(file + '.tmp', process.env.TMPDIR + '\\n');
 if (t.leave) { const c = spawn('sleep', ['300'], {stdio: 'ignore'}); fs.writeFileSync(file + '.left', String(c.pid)); c.unref(); }
 if (t.hang) await new Promise(r => setTimeout(r, 60000));
 if (t.fail) { console.log(JSON.stringify({type: 'result', is_error: true, result: t.fail})); process.exit(1); }
@@ -40,21 +43,21 @@ const say = (score, better, done = false) => ({ say: 'Here:\n' + JSON.stringify(
 
 function prepare(name, maker, reviewer, change = {}) {
   const side = path.join(temp, name + '-side'), game = path.join(temp, name);
-  fs.mkdirSync(path.join(game, 'src'), { recursive: true }); fs.mkdirSync(side);
+  fs.mkdirSync(path.join(game, 'src'), { recursive: true }); fs.mkdirSync(side); fs.writeFileSync(path.join(side, 'free'), '100');
   fs.writeFileSync(path.join(game, 'src/game.js'), 'first\n'); fs.writeFileSync(path.join(game, 'Program.cs'), 'mine\n');
   const init = spawnSync('node', [tool, 'init', game], { encoding: 'utf8' }); if (init.status) throw Error(init.stderr);
   git(game, 'config', 'user.name', 't'); git(game, 'config', 'user.email', 't@example.com');
   fs.writeFileSync(path.join(game, 'longrun/GOAL.md'), 'A ball that jumps.\n');
   const file = path.join(game, 'longrun/config.json'), c = JSON.parse(fs.readFileSync(file));
   Object.assign(c, { maker: ['node', agent, 'maker', side], reviewer: ['node', agent, 'reviewer', side], check: ['node', checker, '{out}'],
-    roundMinutes: 1, checkMinutes: 1, reviewMinutes: 1, reviewEveryMinutes: 1e-6, limitWaitMinutes: .01, freeGigabytes: .001 }, change);
+    roundMinutes: 1, checkMinutes: 1, reviewMinutes: 1, reviewEveryMinutes: 1e-6, limitWaitMinutes: .01, freeGigabytes: 20, watchSeconds: .1 }, change);
   fs.writeFileSync(file, JSON.stringify(c)); git(game, 'add', '-A'); git(game, 'commit', '-qm', 'the game');
   fs.writeFileSync(path.join(side, 'maker.json'), JSON.stringify(maker)); fs.writeFileSync(path.join(side, 'reviewer.json'), JSON.stringify(reviewer));
   return { game, side, has: f => fs.existsSync(path.join(game, f)), text: f => fs.readFileSync(path.join(game, f), 'utf8'),
     state: () => JSON.parse(fs.readFileSync(path.join(game, '.git/longrun/state.json'))), aside: n => git(game, 'show', '--name-only', '--format=%s', `refs/longrun/aside/${n}`) };
 }
 const children = new Set();
-const launch = (g, ...more) => { const c = spawn('node', [tool, 'start', g.game, ...(more.length ? more : ['--hours', '1'])], { env: { ...process.env, ANTHROPIC_API_KEY: 'x', CLAUDECODE: '1' } });
+const launch = (g, ...more) => { const c = spawn('node', [tool, 'start', g.game, ...(more.length ? more : ['--hours', '1'])], { env: { ...process.env, LONGRUN_TEST_FREE: path.join(g.side, 'free'), ANTHROPIC_API_KEY: 'x', CLAUDECODE: '1' } });
   children.add(c); c.said = ''; c.stdout.on('data', d => c.said += d); c.stderr.on('data', d => c.said += d);
   c.over = new Promise(r => c.on('exit', code => { children.delete(c); r({ code, said: c.said }); })); return c; };
 const start = (g, ...more) => launch(g, ...more).over;
@@ -147,6 +150,27 @@ const tests = {
     const t = prepare('tokens', [good], [say(5, true)], { maxTokens: 100 }); await start(t); is(/LONGRUN_TOKENS/.test(t.state().ended) && t.state().tokens === 120, 'tokens', t.state().ended);
     const b = prepare('sick', [good], [say(5, true)]); fs.writeFileSync(path.join(b.game, 'src/game.js'), 'broken'); git(b.game, 'commit', '-qam', 'b'); const r = await start(b); is(/LONGRUN_START/.test(r.said) && b.state().round === 0, 'sick', r.said);
   },
+  async 'the disk fills while the agent works: ended at once, waits for room, goes on with the same work'() {
+    const g = prepare('disk', [{ write: { 'src/half.js': 'h' }, free: '12', hang: true }, good], [say(5, true, true)]), began = Date.now(), c = launch(g);
+    await until('waiting', () => /waits only 12\.0 GB/.test(c.said)); is(Date.now() - began < 20000 && g.state().tries === 0 && g.has('src/half.js'), 'broken off', c.said);
+    let lives = true; try { process.kill(+fs.readFileSync(path.join(g.side, 'maker.pid'), 'utf8').split('\n')[0], 0); } catch { lives = false; } is(!lives, 'the agent is ended');
+    fs.writeFileSync(path.join(g.side, 'free'), '22'); await new Promise(r => setTimeout(r, 700)); is(+fs.readFileSync(path.join(g.side, 'maker.n')) === 1, 'not at once: it would stop and go');
+    fs.writeFileSync(path.join(g.side, 'free'), '90'); const r = await c.over, s = g.state();
+    is(r.code === 0 && s.kept === 1 && s.putAside === 0 && g.has('src/half.js') && s.leastFree === 12, 'goes on', r.said); clean(g);
+    for (const d of fs.readFileSync(path.join(g.side, 'maker.tmp'), 'utf8').trim().split('\n')) is(/longrun-/.test(d) && !fs.existsSync(d), 'the temporary folder is gone');
+    const e = prepare('disk-end', [{ free: '12', hang: true }], [say(5, true)]), q = await start(e, '--hours', '1', '--deadline', '0.001'); is(/LONGRUN_DISK/.test(e.state().ended), 'never any room', q.said);
+  },
+  async 'the maker itself writes too much'() {
+    const g = prepare('big', [{ ...good, big: { 'src/huge.bin': 3, 'src/small.bin': 1 } }, { big: { 'TMP/junk': 30 }, hang: true }, good], [say(5, true, true)], { roundMegabytes: 2, gameGigabytes: .02 });
+    const r = await start(g), s = g.state(), p = n => fs.readFileSync(path.join(g.side, 'maker.prompt' + n), 'utf8');
+    is(s.kept === 1 && s.round === 3 && !g.has('src/huge.bin') && g.has('src/small.bin') && p(1).includes('src/huge.bin (3.0 MB)') && p(2).includes('LONGRUN_BIG'), 'taken away, told, goes on', r.said); clean(g);
+    is(!git(g.game, 'rev-list', '--objects', '--all').includes('huge.bin'), 'never committed');
+    const f = prepare('full', [{ big: { '.cache/junk': 30 }, hang: true }], [say(5, true)], { gameGigabytes: .02 }), q = await start(f); is(/LONGRUN_SIZE/.test(f.state().ended), 'junk nobody can sort', q.said);
+  },
+  async 'products that a broken build left are removed, older ones stay'() {
+    const g = prepare('builds', [{ ...good, big: { '.cache/runs/new/game.dll': 1 } }], [say(5, true, true)]); fs.mkdirSync(path.join(g.game, '.cache/runs/old'), { recursive: true });
+    const r = await start(g); await start(g, '--hours', '0.00001'); is(r.code === 0 && g.has('.cache/runs/old') && !g.has('.cache/runs/new'), 'tidy', r.said);
+  },
   async 'what start refuses'() {
     const g = prepare('refuses', [good], [say(5, true)]);
     is(/LONGRUN_HOURS/.test((await start(g, '--deadline', '1')).said), 'hours');
@@ -159,8 +183,8 @@ const tests = {
   },
 };
 let wrong = 0; const began = Date.now(), names = Object.keys(tests);
-await Promise.all(Array.from({ length: 4 }, async () => { for (let n; (n = names.shift());) {
-  try { await tests[n](); console.log('ok     ' + n); } catch (e) { wrong++; console.log(`WRONG  ${n}\n${e.message}`); }
+await Promise.all(Array.from({ length: 6 }, async () => { for (let n; (n = names.shift());) {
+  try { await Promise.race([tests[n](), new Promise((_, no) => setTimeout(no, 60000, Error('no end after 60 s')).unref())]); console.log('ok     ' + n); } catch (e) { wrong++; console.log(`WRONG  ${n}\n${e.message}`); }
 } }));
 for (const c of children) c.kill('SIGKILL');
 if (!wrong) fs.rmSync(temp, { recursive: true, force: true }); else console.log('left for a look: ' + temp);
