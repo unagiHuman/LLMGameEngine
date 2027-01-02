@@ -457,17 +457,22 @@ class CraftYard {
   }
   /** The wheel, or a second finger, brings the free yard nearer. While something is in the hand they turn it instead. */
   private twoFingers() {
-    const c = this.canvas, on = new Map<number, [number, number]>(), apart = () => { const [a, b] = [...on.values()]; return { far: Math.hypot(a[0] - b[0], a[1] - b[1]), angle: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
-    let last = { far: 0, angle: 0 }, twist = false;
-    c.addEventListener('wheel', e => { if (!this.active || !this.free) return; e.preventDefault(); const d = Math.max(-60, Math.min(60, e.deltaY)); if (this.free.turns) this.free.twist(d * .004); else this.free.zoom(Math.exp(d * .0022)); }, { passive: false });
-    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = apart(); twist = this.free.turns; if (this.pointer && !twist) this.up(true); } });
+    const c = this.canvas, on = new Map<number, [number, number]>(), far = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    let last = 0, turner = -1;
+    c.addEventListener('wheel', e => {
+      if (!this.active || !this.free) return;
+      e.preventDefault();
+      const cut = (d: number) => Math.max(-60, Math.min(60, d)), side = cut(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX), up = e.shiftKey ? 0 : cut(e.deltaY);
+      if (this.free.turns) this.free.turn(side * .004, -up * .004); else this.free.zoom(Math.exp(up * .0022));
+    }, { passive: false });
+    c.addEventListener('pointerdown', e => { if (!this.active || !this.free) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 2) { last = far(); turner = this.free.turns ? e.pointerId : -1; if (this.pointer && turner < 0) this.up(true); } });
     c.addEventListener('pointermove', e => {
-      if (!on.has(e.pointerId)) return;
+      const was = on.get(e.pointerId);
+      if (!was) return;
       on.set(e.pointerId, [e.clientX, e.clientY]);
       if (on.size !== 2 || !this.free) return;
-      const now = apart();
-      if (twist) { let d = now.angle - last.angle; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; this.free.twist(d); } else if (last.far) this.free.zoom(last.far / Math.max(1, now.far));
-      last = now;
+      if (turner >= 0) { const k = 1920 / c.getBoundingClientRect().width; if (e.pointerId === turner) this.free.turn((e.clientX - was[0]) * k * FreeGuide.turning, (was[1] - e.clientY) * k * FreeGuide.turning); }
+      else { const d = far(); if (last) this.free.zoom(last / Math.max(1, d)); last = d; }
     });
     for (const end of ['pointerup', 'pointercancel'] as const) window.addEventListener(end, e => on.delete(e.pointerId));
   }
@@ -1095,11 +1100,11 @@ class CraftYard {
   }
 
   private words() {
-    const f = this.fire, text = this.caption();
+    const f = this.fire, gauge0 = this.free?.gauge, text = gauge0 ? gauge0.text + (gauge0.full >= 1 ? '　十分' : '') : this.caption();
     if (this.shown !== text) { this.shown = text; this.hint.textContent = text; }
     if (this.free) {
       const off = !!this.leaving, game = !!this.free.game, go = game ? 'この台で焼く' : '肉を取りに行く';
-      this.hint.hidden = !text || off; this.back.hidden = this.show.hidden = this.more.hidden = off; this.lungs.hidden = true; this.back.textContent = '鹿に戻る';
+      this.hint.hidden = !text || off; this.back.hidden = this.show.hidden = this.more.hidden = off; const gauge = off ? undefined : gauge0; this.lungs.hidden = !gauge; if (gauge) (this.lungs.firstElementChild as HTMLElement).style.width = gauge.full * 100 + '%'; this.back.textContent = '鹿に戻る';
       this.cook.hidden = off || !(game ? this.free.loaded : this.free.stands);
       if (this.cook.textContent !== go) this.cook.textContent = go;
       const show = this.guide!.update(off || !!this.from, !!this.pointer), on = this.free.left?.rod.at(.5); // the hand that shows something, or keeps something from falling

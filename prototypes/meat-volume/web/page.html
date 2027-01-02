@@ -62,10 +62,9 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
 #craftAir{position:absolute;left:50%;bottom:136px;width:420px;height:16px;margin-left:-210px;background:#170f09cd;border-radius:8px;overflow:hidden}
 #craftAir i{display:block;height:100%;background:#cfe6f2}
 #craftHand{position:absolute;left:0;top:0;width:96px;height:120px;transform-origin:34px 8px;filter:drop-shadow(0 5px 9px #000a)}
-#craft #craftActs button,#craft #craftSpin button,#craft #craftCard button{position:static}
-#craftActs{position:absolute;right:36px;bottom:170px;display:flex;flex-direction:column-reverse;gap:14px;align-items:flex-end}#craft #craftActs button{min-width:300px;border-bottom-color:var(--gold)}
-#craftSpin{position:absolute;left:48px;top:500px;display:flex;gap:18px}#craft #craftSpin button{width:150px;height:136px;padding:0;font-size:28px;line-height:1.1;touch-action:none}#craftSpin svg{display:block;width:60px;height:60px;margin:0 auto 4px}
-#craft .pulse{outline:6px solid #ffd981;animation:craftPulse 1.1s ease-in-out infinite}@keyframes craftPulse{50%{outline-color:#ffd98133}}
+#craft #craftCard button{position:static}
+#craftPad{position:absolute;left:48px;top:440px;width:280px;height:280px;border-radius:50%;border:5px solid #ffe2a0;background:#170f09b8;pointer-events:auto;touch-action:none;cursor:grab;box-sizing:border-box;color:#ffe2a0}#craftPad.held{background:#5a3d17d0;cursor:grabbing}#craftPad svg{position:absolute;inset:0;width:100%;height:100%}#craftPad span{position:absolute;left:0;right:0;text-align:center;font-size:30px;top:50%;transform:translateY(-50%);color:#fff6e9}#craftPad small{position:absolute;left:0;right:0;text-align:center;font-size:22px}
+#craft .pulse{outline-offset:4px;outline:6px solid #ffd981;animation:craftPulse 1.1s ease-in-out infinite}@keyframes craftPulse{50%{outline-color:#ffd98133}}
 .craftGrip{position:absolute;left:0;top:0;width:88px;height:88px;margin:-44px;border-radius:50%;border:5px solid #ffe2a0;background:#170f0980;box-shadow:0 0 0 3px #0006;box-sizing:border-box}.craftGrip svg{width:100%;height:100%}
 #craftName{position:absolute;left:0;top:0;background:#170f09cd;padding:6px 20px;border-radius:8px;font-size:32px;white-space:nowrap}
 #craftLesson{position:absolute;left:50%;top:156px;transform:translateX(-50%);width:max-content;max-width:1000px;box-sizing:border-box;white-space:normal;background:#170f09e6;border-left:8px solid var(--gold);padding:16px 30px;border-radius:8px;font-size:40px;line-height:1.4}#craftLesson small{display:block;font-size:26px;color:var(--gold)}
@@ -203,8 +202,7 @@ button{font:inherit;color:#ffc861;background:#1d1713;border:0;border-bottom:2px 
     <div id="craftHint" role="status"></div>
     <button id="craftBack">鹿に戻る</button><button id="craftShow">お手本を見る</button><button id="craftCook" hidden>肉を取りに行く</button><button id="craftMore" hidden>石や葉も使う</button>
     <div id="craftAir" hidden><i></i></div>
-    <div id="craftActs"></div>
-    <div id="craftSpin" hidden><button aria-label="左に回す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="transform:scaleX(-1)"><path d="M20 12a8 8 0 1 1-2.6-5.9M18 2v5h-5"/></svg>回す</button><button aria-label="右に回す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9M18 2v5h-5"/></svg>回す</button></div>
+    <div id="craftPad" role="group" aria-label="回す：上下で起こす・倒す、左右で向き" hidden><svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M44 31l6-6 6 6M44 69l6 6 6-6M27 44l-6 6 6 6M73 44l6 6-6 6"/></svg><small style="top:20px">起こす</small><span>回す</span><small style="bottom:20px">倒す</small></div>
     <div class="craftGrip" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#ffe2a0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M8.5 8.5 12 5l3.5 3.5M8.5 15.5 12 19l3.5-3.5"/></svg></div>
     <div class="craftGrip" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#ffe2a0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M8.5 8.5 12 5l3.5 3.5M8.5 15.5 12 19l3.5-3.5"/></svg></div>
     <div id="craftName" hidden></div>

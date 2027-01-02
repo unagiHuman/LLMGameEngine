@@ -44,15 +44,18 @@ async function play(name, work, game = false) {
     vine: async (to, turns = 0) => { const t = await ev(`${free}.tools.filter(t=>t.kind==='vine'&&!t.spent).at(-1).at`), c = await g.at(to); await g.drag([await g.at(t), c, ...Array.from({ length: turns * 12 }, (_, k) => [c[0] + 36 * Math.cos(k * .55), c[1] + 36 * Math.sin(k * .55)])], turns ? 4 : 14); },
     cross: () => ev(`${free}.spots().find(s=>s.at[1]>.15&&!${free}.world.lashed(s.a,s.b))?.at`),
     hang: async (meat, b, s) => { await g.vine(await g.on(meat, 0)); await g.take(meat, 0, `${b} ${s}`); },
-    /** The same with a finger; `points` in pixels. A second finger may turn about the first one at the end. */
-    touch: async (points, steps = 16, hold = 0, twist = 0) => {
+    /** The same with a finger; `points` in pixels. `second`: how a second finger moves while the first one holds. */
+    touch: async (points, steps = 14, hold = 0, second, shot) => {
       const send = (type, ...all) => call('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y], id) => ({ x, y, id })) });
       await send('touchStart', points[0]); await sleep(60);
       for (let k = 1; k < points.length; k++) for (let m = 1; m <= steps; m++) { const [a, b] = [points[k - 1], points[k]]; await send('touchMove', [a[0] + (b[0] - a[0]) * m / steps, a[1] + (b[1] - a[1]) * m / steps]); await sleep(14); }
       await sleep(hold);
-      if (twist) { const p = points.at(-1), q = a => [p[0] + 90 * Math.cos(a), p[1] + 90 * Math.sin(a)]; await send('touchStart', p, q(0)); for (let m = 1; m <= 12; m++) { await send('touchMove', p, q(twist * m / 12)); await sleep(20); } await g.look(); }
+      if (second) { const p = points.at(-1), q = [p[0] - 160, p[1]]; await send('touchStart', p, q); for (let m = 1; m <= 14; m++) { await send('touchMove', p, [q[0] + second[0] * m / 14, q[1] + second[1] * m / 14]); await sleep(16); } await g.look(); }
+      if (shot) await g.look();
       await send('touchEnd'); await sleep(250);
     },
+    /** What the lesson asks for now, its path in pixels of the page. */
+    lesson: () => ev(`(()=>{const u=meatPage.craft.guide,l=u.lesson(),r=document.getElementById('craft').getBoundingClientRect(),k=r.width/1920;return l&&{no:l.no,move:l.move,text:l.text,path:l.path.map(v=>{const q=u.place(v);return [r.left+q.x*k,r.top+q.y*k]})}})()`),
     up: b => ev(`(()=>{const b=${body(b)};return !!b.string&&b.grains[0].x[1]>.10})()`),
     words: () => ev("[...document.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.textContent.trim()).join('|')"),
     button: async text => ev(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith('${text}'));if(!b)return;const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
@@ -176,36 +179,39 @@ games.choice = async g => {
   const up = await games.deer(g); if (up !== true) return up;
   return !await g.button('自由に組む') || 'the button still stands there though the fire burns';
 };
-/** A phone, fingers only, and somebody who does nothing but what the lesson says. */
+/** A phone, fingers only, and somebody who does nothing but what the lesson says. Then the very same fingers without any lesson. */
 games.lesson = async g => {
   const tap = async text => { for (let n = 0; n < 100 && !await g.button(text); n++) await sleep(100); await sleep(300); const p = await g.button(text); if (!p) throw Error(`no button ${text}; there are ${await g.words()}`); await g.touch([p], 1, 60); };
+  const built = () => g.ev(`(()=>{const f=${free},b=f.world.bodies.find(b=>b.kind==='stick'&&f.look(b).cradled);return b?[b.id,Math.max(0,...f.world.lashes.map(l=>l.wraps)),f.world.bodies.filter(b=>b.plant&&b.plant.depth>.06).length].join():''})()`);
   await sleep(1200); await g.look(); await tap('教わる'); await sleep(500);
-  const now = () => g.ev(`(()=>{const u=meatPage.craft.guide,l=u.lesson(),r=document.getElementById('craft').getBoundingClientRect(),k=r.width/1920,p=v=>{if(!v)return;const q=u.place(v);return [r.left+q.x*k,r.top+q.y*k]};return l&&{no:l.no,text:l.text,from:p(l.button??l.from),to:p(l.to),long:!!l.long,button:!!l.button}})()`);
-  let before = '', same = 0, seen = 0;
-  for (let n = 0; n < 60; n++) {
-    const l = await now(); if (!l) return 'the lesson has nothing to say';
-    if (l.text !== before) { console.log(`     ${l.no} ${l.text}`); before = l.text; same = 0; if (seen !== l.text) { await sleep(1700); await g.look(); seen = l.text; } } else if (++same > 7) return `the lesson does not go on after: ${l.text}`;
-    if (l.text.startsWith('これで台')) break;
-    if (!l.from) { await sleep(300); continue; }
-    if (l.long) await g.touch([l.from], 1, 220); else if (l.to) { const lift = l.no > 1 ? 390 * .085 : 0; await g.touch([l.from, [l.to[0], l.to[1] + lift]], 22, 150); } else await g.touch([l.from], 1, 40);
-    await sleep(l.button && !l.long ? 1500 : 400);
+  const words = await g.words(), done = [];
+  let before = '', same = 0;
+  for (let n = 0; n < 50; n++) {
+    const l = await g.lesson(); if (!l) return 'the lesson has nothing to say';
+    if (l.text !== before) { console.log(`     ${l.no} ${l.move}: ${l.text}`); before = l.text; same = 0; await sleep(1500); await g.look(); } else if (++same > 5) return `the lesson does not go on after: ${l.text}`;
+    if (l.move === 'press') break;
+    const lift = ['carry', 'whittle', 'pound', 'wind'].includes(l.move) ? 33 : 0, path = l.path.map(([x, y], n) => [x, y + (n ? lift : 0)]), steps = l.move === 'wind' ? 3 : l.move === 'pound' || l.move === 'whittle' ? 7 : 18;
+    done.push([path, steps]); await g.touch(path, steps, 100, undefined, ['whittle', 'pound', 'wind'].includes(l.move)); await sleep(500);
   }
-  if (!before.startsWith('これで台')) return `it ended at: ${before}`;
-  // Turning with two fingers, a handle, and a touch on nothing.
-  const free5 = await g.at(await g.on('s5', .5)); await g.touch([free5], 1, 30); await g.look();
-  const way = () => g.ev(`(()=>{const w=${body('s5')}.rod.way;return Math.atan2(w[2],w[0])})()`), a = await way(); await g.touch([free5, [free5[0], free5[1] + 20]], 8, 50, 1.0); const d = Math.abs(await way() - a); if (d < .6) return `two fingers turned it by ${d.toFixed(2)} only`;
-  const top = await g.ev(`(()=>{const g=${free}.grips[1].at,r=document.getElementById('game').getBoundingClientRect();return [r.left+g[0]*r.width,r.top+g[1]*r.height]})()`); await g.touch([top, [top[0], top[1] - 110]], 20, 100); await g.look();
-  const up = await g.ev(`${body('s5')}.rod.way[1]`); if (Math.abs(up) < .5) return `the handle raised it by ${up.toFixed(2)} only`;
+  const taught = await built(); if (!before.startsWith('これで台') || !taught) return `it ended at: ${before}`;
+  const extra = (await g.words()).split('|').filter(w => !words.includes(w)); if (extra.join() !== '肉を取りに行く') return `the lesson brought other buttons: ${extra}`;
+  await tap('教わるのをやめる'); await tap('最初に戻す'); await g.ev(`void(${free}.eye={yaw:.10,pitch:.55,far:2.45})`); await sleep(700);
+  for (const [path, steps] of done) { await g.touch(path, steps, 100); await sleep(500); }
+  await g.look(); const alone = await built(); console.log(`     taught ${taught}, alone ${alone}`); if (alone.split(',')[0] !== taught.split(',')[0] || alone.split(',')[2] !== '2' || !(+alone.split(',')[1] > 1)) return 'without the lesson the same fingers built something else';
+  // Turning with a second finger while the first one holds, a handle, and the pad again.
+  const way = () => g.ev(`(()=>{const w=${body('s5')}.rod.way;return [Math.atan2(w[2],w[0]),Math.abs(w[1])]})()`), mid = async () => g.at(await g.on('s5', .5)), m = await mid(), [a] = await way(); await g.touch([m, [m[0] + 30, m[1] + 20]], 8, 50, [60, 0]); await sleep(300); const [b] = await way(); if (Math.abs(b - a) < .6) return `a second finger turned it by ${(b - a).toFixed(2)} only`;
+  const m2 = await mid(); await g.touch([m2, [m2[0], m2[1] + 20]], 8, 50, [0, -95]); await sleep(300); const [, up] = await way(); if (up < .9) return `a second finger raised it to ${up.toFixed(2)} only`; await g.look();
   await tap('肉を取りに行く'); await sleep(2500); await g.look();
   return !!await g.button('鹿を切る') || `no way back to the deer: ${await g.words()}`;
 };
 /** The second half of the lesson: the cut goes on the stand, nearer to the fire, and cooks. */
 games.lessonMeat = async g => {
   await g.stand('f0', .34, 0, .43); await g.stand('f1', -.34, 0, .43); await g.take('s0', .5, [0, .46, 0]); await g.click('教わる'); await g.head(); await g.click('組んだ台に掛ける'); await sleep(2500); await g.look();
-  const say = () => g.ev('(l=>l&&l.no+l.text)(meatPage.craft.guide.lesson())'), a = await say(); if (!a?.startsWith('6')) return `instead of the sixth step: ${a}`;
-  const [from, to] = await g.ev(`(()=>{const u=meatPage.craft.guide,l=u.lesson(),r=document.getElementById('craft').getBoundingClientRect(),k=r.width/1920;return [l.from,l.to].map(v=>{const q=u.place(v);return [r.left+q.x*k,r.top+q.y*k]})})()`); await g.drag([from, to], 20); await sleep(900); await g.look();
-  if (!await g.up('cut')) return 'the cut does not hang'; const b = await say(), high = (await g.on('cut', 0))[1]; if (!b?.startsWith('7')) return `instead of the last step: ${b}`;
-  await g.click('火に近づける'); await sleep(900); const low = (await g.on('cut', 0))[1]; if (low > high - .03) return `nearer went from ${high.toFixed(2)} to ${low.toFixed(2)}`;
+  let l = await g.lesson(); if (l?.no !== 6) return `instead of the sixth step: ${l?.text}`;
+  await g.drag(l.path, 20); await sleep(900); await g.look(); if (!await g.up('cut')) return 'the cut does not hang';
+  l = await g.lesson(); if (l?.no !== 7 || l.move !== 'carry') return `instead of the pull: ${l?.text}`;
+  const high = (await g.on('cut', 0))[1]; await g.drag(l.path, 20); await sleep(900); const low = (await g.on('cut', 0))[1]; await g.look(); if (low > high - .03) return `the pull went from ${high.toFixed(2)} to ${low.toFixed(2)}`;
+  l = await g.lesson(); if (l?.move !== 'press') return `after the pull: ${l?.text}`;
   await g.click('この台で焼く'); await sleep(3500); await g.look(); return !!await g.button('早送り') || 'nothing cooks';
 };
 const queue = [...Object.entries(cases), ...Object.entries(games).map(e => [...e, true])].filter(([name]) => !only || name === only);
