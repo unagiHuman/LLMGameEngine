@@ -46,6 +46,12 @@ Choose a unique bundle ID and keep it across updates. Play saves and pipeline ca
 LocalApplicationData/LLMGameEngine/Games/<bundleId>. Captures, self-tests and stats use no saves by default.
 The app's Contents/Resources/THIRD-PARTY-NOTICES.txt lists its licenses.
 
+## Plugins in C# or C
+
+A heavy loop of a game can be a folder `plugins/<name>` with plugin.json and .cs or .c files. Build, dev, check and both
+releases take it in, and `engine check` compares it with its TypeScript version. How to write one: "How C# is used" in the
+game's AGENTS.md. C needs Xcode's compiler; C# needs nothing more for the Mac app, and the ios-arm64 add-on for the iPhone.
+
 ## iPhone app
 
 For your own iPhone. App Store, TestFlight and sharing the app with others are outside this command.

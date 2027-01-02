@@ -14,7 +14,7 @@ const archive = name => {
   return files;
 };
 // What the engine gives a page beyond a browser has no types of its own: it is any.
-const ENGINE = `declare module 'engine/*';\ndeclare module 'cannon-es';\ndeclare var EngineXR: any;\n`;
+const ENGINE = `declare module 'engine/*';\ndeclare module 'engine/plugins' { export const native: boolean; export function plugin<T extends (...args: any[]) => number | void>(name: string, fn: string, script: T): T; }\ndeclare module 'cannon-es';\ndeclare var EngineXR: any;\n`;
 
 export function checkTypes(ts, game) {
   const src = path.join(game, 'src'), unix = f => f.replaceAll('\\', '/');

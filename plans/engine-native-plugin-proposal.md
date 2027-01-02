@@ -1,6 +1,6 @@
 # ネイティブプラグインの案（配布 SDK のゲームに C# / C を足す）
 
-2027-01-02。**案と、読み込む部分の試作。** 利用者の質問「Unity のネイティブプラグインのような仕組みにできないか」への答え。
+2027-01-02。**Mac と iPhone 用は作った（下の「作った物」）。Windows は未着手。** 利用者の質問「Unity のネイティブプラグインのような仕組みにできないか」への答え。
 
 ## 答え
 
@@ -60,6 +60,15 @@ step(positions, velocities, dt);              // 型付き配列はコピーせ�
   | 3 | 75.2 ms | 3.2 ms | 2.5 ms |
 
   C# は約 23 倍速い。結果は全ビット一致。読み込みは 0.9〜5.8 ms、メモリーは約 0.4 MB 増、呼び出しは 1 回 0.7〜0.8 マイクロ秒。C# だけで動かすと 60 fps（間隔の中央値 16.67 ms、20 ms 超えは 8 秒で 0〜1 回）。この時の C# は 5.5〜6.3 ms。負荷が軽いと CPU の速度が下がるためと見ているが、確かめていない。
+
+## 作った物（2027-01-02）
+
+- ゲームの `plugins/<名前>/` に `plugin.json` と C#（または C）を置く。作るのは `eng/mac/core/plugins.ps1`、呼ぶのは `engine/plugins`（`src/Engine.Js.Game/js/plugins.js` と `JsPlugins.cs`）。見本は `eng/mac/core/plugin-example`。
+- 開発中の C# は普通の DLL（追加の道具は不要、変わらなければ作り直さない）。製品では NativeAOT の動的ライブラリ。Mac は `Contents/Frameworks/*.dylib`、iPhone は `Frameworks/<名前>.framework`。
+- 比較：`engine check`、Mac の `release`（署名した .app の中）、iPhone の `release` の再生検査で、同じ入力を TypeScript 版にも渡し、最初の違いで止める。最初の 120 コマで呼ばれない関数は `JS_PLUGIN_NOT_COMPARED` と出す。iPhone の機械語そのものの比較は、実機の試作で 1 度行っただけ。
+- C# の例外は、落ちずに `JS_PLUGIN_FAILED` としてページへ返る。C の誤りは落ちる。
+- iPhone 用の追加機能の ZIP は 28.5 → 67.2 MB（コンパイラーと実行部品）。
+- C# の部品の中の .NET は `statfs` を使うので、部品ごとにプライバシーの申告が要る。本体と同じ物を入れる。C の部品は、要る時に自分の `PrivacyInfo.xcprivacy` を置く。
 
 ## 進め方
 

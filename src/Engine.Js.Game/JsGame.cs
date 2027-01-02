@@ -240,6 +240,7 @@ internal sealed class JsGameArgs
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
+                case "--plugin-check": JsPlugins.Compare = true; break;
                 case "--typescript": a.TypeScript = Path.GetFullPath(Next(ref i, "--typescript")); break;
                 case "--typescript-tools": a.TypeScriptTools = Path.GetFullPath(Next(ref i, "--typescript-tools")); break;
                 case "--typescript-target": a.TypeScriptTarget = Path.GetFullPath(Next(ref i, "--typescript-target")); break;

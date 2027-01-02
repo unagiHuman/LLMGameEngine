@@ -42,6 +42,19 @@ Measure with the product's `--stats out.json`, in the worst scene and on the slo
 - Share typed arrays instead of copying them every frame.
 - **Windows SDK:** first `engine dev offload` (it converts a TypeScript method and compares the results). It needs
   the TypeScript compiled to `src/*.js` with `tsc` (`tools/offload/README.md` of the SDK). Write C# by hand only if it cannot convert the loop.
-- **Mac and iPhone SDK:** a game cannot add C# there. Another `.cs` file is ignored without a message, and a changed `Program.cs` stops with
-  `SDK_GAME_FILE`. Write down the loop and its numbers, and tell the person that the engine needs this function. Do not work around the lock.
+- **Mac and iPhone SDK:** a plugin, `plugins/<name>/` beside `src/`. `engine build`, `dev`, `check` and `release` build it. `Program.cs` and the `.csproj` stay locked.
+
+  ```
+  plugins/boids/plugin.json   {"functions": {"step": ["f32", "f32", "number"]}}
+  plugins/boids/Boids.cs      public static class Plugin { public static double step(Span<float> p, Span<float> v, double dt) { ... } }
+  src/boids.ts                export function step(p: Float32Array, v: Float32Array, dt: number): number { ... }
+  ```
+  ```ts
+  import {plugin} from 'engine/plugins';
+  import {step as script} from './boids.ts';
+  const step = plugin('boids', 'step', script); // C# on a Mac and an iPhone, the TypeScript version in a browser
+  ```
+  `engine check` runs both and stops at the first difference. Calculate in `double` and round to `float` only when storing, as JavaScript does.
+  No `new` inside the function. C works too (`double step(float* p, int pLength, float* v, int vLength, double dt)` in a `.c` file).
+  After a change of a plugin: `engine dev update`. On an iPhone one such loop took 65 ms in TypeScript and 3 ms in C#; on a Mac they were nearly equal, so measure on the iPhone.
 - Write down why, and how many milliseconds it saved. If it saved little, go back to TypeScript.

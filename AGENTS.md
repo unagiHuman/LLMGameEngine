@@ -1,3 +1,5 @@
+2027-01-02：[ゲーム独自の C# と C のプラグイン](plans/engine-native-plugin-proposal.md#作った物2027-01-02)。`plugins/` に置くと Mac と iPhone 用の SDK が組み込み、`engine check` が TypeScript 版と結果を比べる。Windows は未着手、組み込み済みのアプリは iPhone では未確認。
+
 2027-01-01：[モデルビューワー](plans/model-viewer-v1-progress.md)。js-three のゲームで `engine model` がモデル 1 つを窓に出し、止めた場面を保存して同じ絵を撮り直せる。Windows で確認。
 
 2026-12-30：[レビュー修正](plans/engine-review-fixes-progress.md)。優先10件と追加12件を修正し Windows で主要確認。GravityGate の既存のゴール時刻差は継続。

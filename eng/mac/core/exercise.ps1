@@ -45,6 +45,20 @@ function Invoke-CoreExercise {
         if ($stage.binding.binarySdk.binarySdkJsonSha256 -cne $result.stages.package.manifest) { throw 'Wrong pinned SDK' }
     }
     Invoke-Stage check @('new') { Invoke-Logged $engine @('check') check 30 $test }
+    Invoke-Stage plugins @('new') {
+        # A game of its own: C# and C beside the TypeScript, then a C# that calculates something else.
+        Invoke-Logged $engine @('new','js-three','Shoal') pluginsNew 60 $homeDir
+        $shoal = "$homeDir/Shoal"
+        foreach ($f in Get-Payload "$PSScriptRoot/plugin-example") { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$shoal/$($f.path)")); [IO.File]::Copy("$PSScriptRoot/plugin-example/$($f.path)","$shoal/$($f.path)",$true) }
+        Invoke-Logged $engine @('check') pluginsCheck 90 $shoal
+        if (!(Select-String -LiteralPath "$out/logs/pluginsCheck.log" -SimpleMatch 'JS_PLUGINS_OK' -Quiet)) { throw 'The plugins were not compared' }
+        $source = "$shoal/plugins/boids/Boids.cs"
+        $right = [IO.File]::ReadAllText($source)
+        [IO.File]::WriteAllText($source,$right.Replace('far = 9','far = 9.1'))
+        try { Invoke-Logged $engine @('check') pluginsWrong 90 $shoal; throw 'Accepted a wrong plugin' }
+        catch { if (!(Select-String -LiteralPath "$out/logs/pluginsWrong.stderr.log" -SimpleMatch 'JS_PLUGIN_DIFFERENT: boids.step' -Quiet)) { throw } }
+        finally { [IO.File]::WriteAllText($source,$right) }
+    }
     Invoke-Stage rejections @('new') {
         . "$PSScriptRoot/install.ps1" -Store $store -Dotnet $dotnet
         . "$PSScriptRoot/checks.ps1"
